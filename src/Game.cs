@@ -6,7 +6,7 @@ using Godot;
 
 namespace CityGame;
 
-public enum DataView { None, Land, Air, Noise, Crime, Police, Fire, Health, School, Parks, Traffic, Zones, Jobs, Education, Flows, Transit, Hoods }
+public enum DataView { None, Land, Air, Noise, Crime, Police, Fire, Health, School, Parks, Traffic, Zones, Jobs, Education, Flows, Transit, Hoods, Under }
 
 /// <summary>The running game: owns the city, everything that draws it, the tools and the interface.</summary>
 public partial class Game : Node3D
@@ -82,7 +82,7 @@ public partial class Game : Node3D
         if (HoldHour is { } hold) Hour = hold; else Hour = DayCycle || !Playing ? Playing ? City.Hour : 10 : 11; Sky.TimeOfDay = View != DataView.None || Map.On /* MAP */ ? 11 : Hour; Sky.SetFocus(Rig.ShownFocus, Rig.Shown);
         if (!City.Paused) { SignalPhase.Time += Math.Min(dt, 0.1f) * Life.Pace[Math.Clamp(City.Speed - 1, 0, 2)]; RenderingServer.GlobalShaderParameterSet("signal_time", SignalPhase.Time); }
         if (Playing && !City.Over) { long tk = System.Diagnostics.Stopwatch.GetTimestamp(); City.Tick(dt); double tms = System.Diagnostics.Stopwatch.GetElapsedTime(tk).TotalMilliseconds; SimMs += (tms - SimMs) * 0.05; SimWorst = Math.Max(tms, SimWorst * 0.997); } Overlay.MetresPerPixel = 2 * Rig.Shown * MathF.Tan(Rig.Cam.Fov * MathF.PI / 360) / Math.Max(1, GetViewport().GetVisibleRect().Size.Y);
-        PointAtGround(); bool ui = OverUi; if (Tool != null) { Tool.Process(dt); if (_hasHover) Tool.Hover(_hover, ui); } Tunnels.Visible = Below; bool grid = Tool is RoadTool or CivicTool && !ui && _hasHover; _terrain.SetGrid(grid ? 0.6f : 0, _hover, 160);
+        PointAtGround(); bool ui = OverUi; if (Tool != null) { Tool.Process(dt); if (_hasHover) Tool.Hover(_hover, ui); } Life.Under = Tunnels.Visible = Below; bool grid = Tool is RoadTool or CivicTool && !ui && _hasHover; _terrain.SetGrid(grid ? 0.6f : 0, _hover, 160);
         Life.Step(dt, Rig.ShownFocus, Rig.Cam.GlobalPosition, Map.On && Life.Who == null ? 1e5f : Rig.Shown, Gfx.Night); Far.Step(dt, Life.Moved, new Vector2(Rig.ShownFocus.X, Rig.ShownFocus.Z), Life.Real, Map.On); // MAP: nobody to draw, nobody new to send out
         if ((_push -= delta) <= 0) { _push = 2; PushRoads(); } if (View != DataView.None && (_dataT -= delta) <= 0) { _dataT = 1.2; PaintData(); } HoodFrame(delta); if (_stopsFor != City.LinesDrawn) { _stopsFor = City.LinesDrawn; ShowStops(); }
         if (Playing && TestCity == null && AutosaveMinutes > 0 && (_autosave += delta) > AutosaveMinutes * 60) { _autosave = 0; _ = SaveGame.Save(City, City.Name + " (autosave)"); Hud.Toast("Autosaved", 0); }
@@ -96,7 +96,7 @@ public partial class Game : Node3D
 
     public TunnelView Tunnels;
     /// <summary>Whether the subway shows through the ground: in the Transit view, and while the player works on it. Otherwise nobody sees it.</summary>
-    public bool Below => !Map.On && (View == DataView.Transit || SelT is { T.IsSubway: true } || Tool is RoadTool { Kind: RoadKind.Subway } or CivicTool { Def.Stop: RoadKind.Subway } or LineTool { Kind: TransitKind.Subway } or MoveTool { Held.Civic.Stop: RoadKind.Subway } or BulldozeTool { Digs: true });
+    public bool Below => !Map.On && (View is DataView.Transit or DataView.Under || Life?.Selected is Walker { Deep: true } || SelT is { T.IsSubway: true } || Tool is RoadTool { Kind: RoadKind.Subway } or CivicTool { Def.Stop: RoadKind.Subway } or LineTool { Kind: TransitKind.Subway } or MoveTool { Held.Civic.Stop: RoadKind.Subway } or BulldozeTool { Digs: true });
     float? _aim;
     bool OverUi { get { var c = GetViewport().GuiGetHoveredControl(); return c != null && c != Ov; } }
     void PointAtGround()
@@ -126,7 +126,7 @@ public partial class Game : Node3D
 
     public void SetView(DataView v)
     {
-        View = v; Sky.DataView = v is DataView.None or DataView.Zones ? 0 : 1; Roads?.SetTrafficView(v == DataView.Traffic ? 1 : 0); if (Tool is not ZoneTool) Zones?.Show(v == DataView.Zones || Tool is RoadTool, v == DataView.Zones); _dataT = 0; if (v is DataView.None or DataView.Traffic or DataView.Zones or DataView.Flows or DataView.Transit) _terrain?.SetOverlay(null, 0); _tintFor = -1; Hud.RefreshView(); if (DozeT != null) { DozeT.Glass = v == DataView.Transit; if (Tool == DozeT) Hud.RefreshTool(); /* what it takes first depends on the view */ }
+        View = v; Sky.DataView = v is DataView.None or DataView.Zones ? 0 : 1; Roads?.SetTrafficView(v == DataView.Traffic ? 1 : 0); if (Tool is not ZoneTool) Zones?.Show(v == DataView.Zones || Tool is RoadTool, v == DataView.Zones); _dataT = 0; if (v is DataView.None or DataView.Traffic or DataView.Zones or DataView.Flows or DataView.Transit or DataView.Under) _terrain?.SetOverlay(null, 0); _tintFor = -1; Hud.RefreshView(); if (DozeT != null) { DozeT.Glass = v == DataView.Transit; if (Tool == DozeT) Hud.RefreshTool(); /* what it takes first depends on the view */ }
     }
     public static Color Ramp(float v, bool goodHigh) { v = Math.Clamp(v, 0, 1); if (!goodHigh) v = 1 - v; var a = new Color(0.82f, 0.16f, 0.13f); var b = new Color(0.97f, 0.78f, 0.24f); var c = new Color(0.17f, 0.66f, 0.33f); return v < 0.5f ? a.Lerp(b, v * 2) : b.Lerp(c, v * 2 - 1); }
     void PaintData()
@@ -212,7 +212,7 @@ public partial class Game : Node3D
         {
             case Key.Escape: Back(true); return true; case Key.Space: City.Paused = !City.Paused; return true; case Key.Key1: case Key.Key2: case Key.Key3: City.Paused = false; City.Speed = (int)(k.Keycode - Key.Key0); return true;
             case Key.B: SetTool(Tool == DozeT ? null : DozeT); return true; case Key.R: Hud.OpenGroup("Roads"); return true; case Key.Z: Hud.OpenGroup("Zones"); return true; case Key.P: Hud.OpenGroup("Parks"); return true; case Key.U: Hud.OpenGroup("Utilities"); return true; case Key.G: Hud.OpenGroup("Buildings"); return true; case Key.L: Hud.OpenLayouts(); return true; case Key.C: Hud.OpenGroup("Services"); return true; case Key.T: Hud.OpenGroup("Transit"); return true; case Key.F: ToggleFollow(); return true; case Key.H: Hud.Visible = !Hud.Visible; return true; case Key.Quoteleft: Hud.ShowIcons = !Hud.ShowIcons; Hud.Toast(Hud.ShowIcons ? "Neighborhood bubbles are back" : "Neighborhood bubbles are hidden. Press ` to show them again", 0); return true;
-            case Key.F5: SaveNow(City.Name); return true; case Key.F12: Shot(); return true; case Key.F10: ToggleDev(); return true; case Key.F9: Hud.ToggleDevPanel(); return true; case Key.V: SetTool(Tool == MoveT ? null : MoveT); return true; case Key.M: Map.On = !Map.On; return true; // MAP
+            case Key.F5: SaveNow(City.Name); return true; case Key.F12: Shot(); return true; case Key.F10: ToggleDev(); return true; case Key.F9: Hud.ToggleDevPanel(); return true; case Key.V: SetTool(Tool == MoveT ? null : MoveT); return true; case Key.N: ToggleUnder(); return true; case Key.M: Map.On = !Map.On; return true; // MAP
         }
         return false;
     }
@@ -228,6 +228,18 @@ public partial class Game : Node3D
 
     // ------------------------------------------------------------ lines and labels in the scene
 
+    /// <summary>Each station in the underground view: its name, the line, and how many wait on the platforms.</summary>
+    void UnderLabels(Overlay o)
+    {
+        foreach (var g in City.Stops.Where(s => s.Kind == TransitKind.Subway && s.B != null).GroupBy(s => s.B)) { var b = g.Key; var at = new Vector3(b.Center.X, b.Y + 4, b.Center.Y); float d = at.DistanceTo(Rig.Cam.GlobalPosition); if (d > 4500) continue; var (w, m) = Life.FolkAt(b); o.Label(at, (b.Name ?? g.First().Name) + (w + m > 0 && d < 1500 ? $"    {w} waiting" + (m > 0 ? $", {m} walking" : "") : ""), Colors.White, Vector2.Zero, 14); }
+    }
+    /// <summary>The N key, the map list and the button at a station: the city turns pale and everything below it shows.</summary>
+    public void ToggleUnder(Building at = null)
+    {
+        bool on = at != null || View != DataView.Under; Map.On = false; SetView(on ? DataView.Under : DataView.None); if (at != null) { Rig.Follow = null; Life.Following = false; Rig.GoTo(new Vector3(at.Center.X, at.Y - 8, at.Center.Y), 62); }
+        if (on && !City.Rail.Edges.Values.Any(e => e.T.IsSubway)) Hud.Toast("No subway yet. Build stations and tunnels under Transit", 0);
+    }
+
     readonly List<Vector3> _line = new();
     void PaintOverlay(Overlay o)
     {
@@ -241,7 +253,7 @@ public partial class Game : Node3D
         if (SelE != null && ShowRoutes && City.Net.Edges.ContainsKey(SelE.Id)) Routes(o);
         if (SelT != null) { _line.Clear(); int q = SelT.C.IsArc ? 16 : 2; for (int i = 0; i <= q; i++) _line.Add(SelT.Pos(SelT.Length * i / q) + Vector3.Up * 0.8f); o.Poly3(_line, new Color(0.45f, 0.80f, 1f), 4); }
         if (View == DataView.Traffic || Tool is RoadTool { Mode: RoadMode.Junction }) Jams(o); if (View == DataView.Transit || Tool is LineTool || Tool is RoadTool { Kind: RoadKind.Rail or RoadKind.Subway } || Tool is CivicTool { Def: { Stop: not null } or { Look: Look.TramDepot or Look.BusDepot } }) LinesMap(o);
-        if (View == DataView.Flows) Flows(o); PaintHoods(o); PaintDev(o); if (Tool == null && Rig.Shown < 1400 && !Map.On /* MAP */) Troubles(o);
+        if (View == DataView.Under) UnderLabels(o); if (View == DataView.Flows) Flows(o); PaintHoods(o); PaintDev(o); if (Tool == null && Rig.Shown < 1400 && !Map.On /* MAP */) Troubles(o);
     }
 
     double _flowAt = -99; List<Hood> _dist = new();

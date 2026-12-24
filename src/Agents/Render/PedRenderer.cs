@@ -12,7 +12,7 @@ public partial class PedRenderer : Node3D
     const string Dir = "res://assets/people/";
     static readonly float[] NaturalSpeed = { 1.012f, 1.495f, 0, 0, 1.214f, 1.530f, 0, 0 }; // m/s: male walk, fast, idle, phone, then female
 
-    InstanceBatch[] _near, _far, _shadow; InstanceBatch _contact;
+    InstanceBatch[] _near, _far, _shadow, _well, _below; InstanceBatch _contact; ShaderMaterial _wellMat;
     float[] _speed, _length;
     readonly float[] _tint = new float[18 * 256 * 2];
 
@@ -28,15 +28,15 @@ public partial class PedRenderer : Node3D
         var far = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/ped_far.gdshader") };
         foreach (var m in new[] { near, far }) { m.SetShaderParameter("color_tex", color); m.SetShaderParameter("anim_tex", anim); }
         near.SetShaderParameter("normal_tex", GD.Load<Texture2DArray>(Dir + "ped_normal.res"));
-        near.SetShaderParameter("hair_tex", GD.Load<Texture2DArray>(Dir + "ped_hair.res"));
+        near.SetShaderParameter("hair_tex", GD.Load<Texture2DArray>(Dir + "ped_hair.res")); _wellMat = (ShaderMaterial)near.Duplicate(); _wellMat.Shader = GD.Load<Shader>("res://shaders/ped_well.gdshader"); var below = (ShaderMaterial)far.Duplicate(); below.Shader = GD.Load<Shader>("res://shaders/ped_below.gdshader"); below.RenderPriority = 21; foreach (var m in new[] { _wellMat, below }) { m.SetShaderParameter("color_tex", color); m.SetShaderParameter("anim_tex", anim); } _wellMat.SetShaderParameter("normal_tex", near.GetShaderParameter("normal_tex")); _wellMat.SetShaderParameter("hair_tex", near.GetShaderParameter("hair_tex"));
 
-        int n = Avatars.Length; _near = new InstanceBatch[n]; _far = new InstanceBatch[n]; _shadow = new InstanceBatch[n];
+        int n = Avatars.Length; _near = new InstanceBatch[n]; _far = new InstanceBatch[n]; _shadow = new InstanceBatch[n]; _well = new InstanceBatch[n]; _below = new InstanceBatch[n];
         for (int i = 0; i < n; i++)
         {
             var m0 = GD.Load<Mesh>($"{Dir}ped_{i:00}_0.res"); var m1 = GD.Load<Mesh>($"{Dir}ped_{i:00}_1.res");
             _near[i] = new InstanceBatch(this, $"Near{i}", m0, near, GeometryInstance3D.ShadowCastingSetting.Off, 2f);
             _far[i] = new InstanceBatch(this, $"Far{i}", m1, far, GeometryInstance3D.ShadowCastingSetting.Off, 2f);
-            _shadow[i] = new InstanceBatch(this, $"Shadow{i}", m1, far, GeometryInstance3D.ShadowCastingSetting.ShadowsOnly, 2f);
+            _shadow[i] = new InstanceBatch(this, $"Shadow{i}", m1, far, GeometryInstance3D.ShadowCastingSetting.ShadowsOnly, 2f); _well[i] = new InstanceBatch(this, $"Well{i}", m0, _wellMat, GeometryInstance3D.ShadowCastingSetting.Off, 2f); _below[i] = new InstanceBatch(this, $"Below{i}", m1, below, GeometryInstance3D.ShadowCastingSetting.Off, 2f);
         }
         _contact = new InstanceBatch(this, "Contact", new PlaneMesh { Size = Vector2.One }, new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/veh_contact.gdshader") },
             GeometryInstance3D.ShadowCastingSetting.Off, 1f);
@@ -62,17 +62,20 @@ public partial class PedRenderer : Node3D
         _tint[(avatar * 256 + t) * 2] = Pack(hu, su, vu); _tint[(avatar * 256 + t) * 2 + 1] = Pack(hl, sl, vl);
     }
 
+    /// <summary>The openings of the subway stations near the camera.</summary>
+    public void Wells(Vector4[] at, Vector4[] dir, int n) { if (_wellMat == null) return; _wellMat.SetShaderParameter("wells", n); if (n > 0) { _wellMat.SetShaderParameter("well_at", at); _wellMat.SetShaderParameter("well_dir", dir); } }
+
     public void SetFrame(ReadOnlySpan<PedInst> peds, Vector3 cameraPos)
     {
         if (_near == null) return;
-        for (int i = 0; i < _near.Length; i++) { _near[i].Begin(); _far[i].Begin(); _shadow[i].Begin(); }
+        for (int i = 0; i < _near.Length; i++) { _near[i].Begin(); _far[i].Begin(); _shadow[i].Begin(); _well[i].Begin(); _below[i].Begin(); }
         _contact.Begin();
         int q = (int)Gfx.Preset; var cull = ViewCull.From(this);
         float nearD = (q switch { 0 => 7f, 1 => 16f, 2 => 35f, _ => 90f }) / cull.Zoom, farD = (q switch { 0 => 220f, 1 => 350f, 2 => 500f, _ => 950f }) / Math.Max(0.5f, cull.Zoom), shadowD = q switch { 0 => 25f, 1 => 60f, 2 => 120f, _ => 320f };
         foreach (ref readonly var p in peds)
         {
             float d = p.Pos.DistanceTo(cameraPos);
-            if (d > farD) continue;
+            if (d > farD && p.Where != 2 || p.Where == 1 && d > 260) continue;
             int a = p.Avatar % Avatars.Length, clip = (int)p.Anim, made = clip < 4 ? clip : p.Anim == PedAnim.SitPhone ? 3 : 2; bool female = Avatars[a].Female;
             float s = p.Scale <= 0 ? 1 : p.Scale;
             // walking: correct for this person's own stride so the feet stay planted
@@ -83,6 +86,7 @@ public partial class PedRenderer : Node3D
             float id = a + (p.Highlight ? 32 : 0) + (made == 3 ? 64 : 0);
             int ti = (a * 256 + p.Tint) * 2;
             var z = new Vector3(p.Dir.X, 0, p.Dir.Z).Normalized() * s; var x = new Vector3(z.Z, 0, -z.X); var y = new Vector3(0, s, 0);
+            if (p.Where > 0) { if (cull.Sees(p.Pos + new Vector3(0, 0.9f, 0), 1.2f)) (p.Where == 1 ? _well[a] : _below[a]).Add(x, y, z, p.Pos, row, id, _tint[ti], _tint[ti + 1]); continue; }
             if (cull.Sees(p.Pos + new Vector3(0, 0.9f, 0), 1.2f))
             {
                 (d < nearD || p.Fade > 0 ? _near[a] : _far[a]).Add(x, y, z, p.Pos, row, id + 256 * (int)(p.Fade * 15 + 0.5f), _tint[ti], _tint[ti + 1]);
@@ -90,7 +94,7 @@ public partial class PedRenderer : Node3D
             }
             if (d < shadowD && p.Fade < 0.5f) _shadow[a].Add(x, y, z, p.Pos, row, id + 128, 0, 0);
         }
-        for (int i = 0; i < _near.Length; i++) { _near[i].End(); _far[i].End(); _shadow[i].End(); }
+        for (int i = 0; i < _near.Length; i++) { _near[i].End(); _far[i].End(); _shadow[i].End(); _well[i].End(); _below[i].End(); }
         _contact.End();
     }
 }

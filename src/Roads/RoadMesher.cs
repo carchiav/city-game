@@ -327,7 +327,7 @@ public static class RoadMesher
         float kind = 0; foreach (var l in L) kind = Math.Max(kind, (float)l.E.T.Kind);
         // Right turns only: the main road, its median and its lanes run straight on, and the side road ends at its edge.
         int ma = n.MainA, mb = n.MainB; bool right = n.Control == NodeControl.RightOnly || RunsPast(n, out ma, out mb); if (n.Control == NodeControl.RightOnly) (ma, mb) = (n.MainA, n.MainB); if (right) foreach (int i in new[] { ma, mb }) { var l = L[i]; var e = l.E; float a = l.AtStart ? 0 : e.Length - l.Cut, b = l.AtStart ? l.Cut : e.Length; if (b - a > 0.05f) Sweep(m, e.C, e.T, a, b, e.HeightAt, null, e.Slot, PastFlags(n, l), 0, true, 0, null, n.Shape == JunctionShape.Merge && e.T.Fast && b - a > 4 ? new Flank { At = Enumerable.Range(1, (int)((b - a) / 2)).Select(i => a + (b - a) * i / ((int)((b - a) / 2) + 1)).ToList() } : null, e.Merge(0) || e.Merge(1) ? e.Extra : null); }
-        bool Main(int i) => right && (i == ma || i == mb);
+        bool Main(int i) => right && (i == ma || i == mb); var blend = RoadBlend.Of(n); blend?.Draw(m, F, FNoPark, KerbH);
 
         if (n.Shape == JunctionShape.Merge)
         {
@@ -361,9 +361,10 @@ public static class RoadMesher
         {
             var li = L[i]; var lj = L[(i + 1) % k];
             var kerb = new List<(Vector2 p, float y)>(); var outer = new List<(Vector2 p, float y)>();
-            Corner(n, li, lj, kerb, outer, m.Far, out bool square);
+            if (blend != null) { int c = m.Far ? 6 : 16; for (int q = 0; q <= c; q++) { float t = (i == 0 ? q : c - q) / (float)c; int sd = i == 0 ? -1 : 1; kerb.Add(blend.At(t, sd * blend.Edge(t))); outer.Add(blend.At(t, sd * blend.Outer(t))); } } else Corner(n, li, lj, kerb, outer, m.Far, out _);
             // Road surface: a fan from the middle of the junction.
-            if (n.Shape != JunctionShape.Merge && right)
+            if (blend != null) { }
+            else if (n.Shape != JunctionShape.Merge && right)
             {
                 // The side road opens onto the edge of the main road.
                 bool mi = Main(i), mj = Main((i + 1) % k); if (!(mi && mj)) { var main = mi ? li : mj ? lj : L[ma]; var d = L[mb].Dir(0); var o = Curve2.RightOf(d); var side = mi ? lj : li; if (side.Dir(0).Dot(o) < 0) o = -o; int c = Flat(n.P + o * main.E.T.Asphalt, n.Y, SPlain, Vector3.Up, kind), prev = -1; if (!mi) prev = Flat(li.At(li.Cut), li.Y(li.Cut), SPlain, Vector3.Up, kind); foreach (var (p, y) in kerb) { int v = Flat(p, y, SPlain, Vector3.Up, kind); if (prev >= 0) m.Tri(c, prev, v); prev = v; } if (!mj) { int v = Flat(lj.At(lj.Cut), lj.Y(lj.Cut), SPlain, Vector3.Up, kind); m.Tri(c, prev, v); } }

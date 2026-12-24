@@ -62,7 +62,7 @@ public partial class Hud
         ["Air pollution"] = "Comes from cars, trucks, industry and power plants, and drifts over a few blocks. It drives people away, hurts their health and drags land value down.",
         ["Noise"] = "Busy roads, highways, loading docks and stadiums. Only the loudest one nearby counts. Shops hardly mind, homes do.",
         ["Crime"] = "Grows with crowding, low pay, people out of work and empty buildings. A police station in reach takes away up to three quarters of it.",
-        ["People boarding a day"] = "Everyone who gets on here in a day.",
+        ["People boarding a day"] = "Everyone who gets on here in a day.", ["On the platforms now"] = "People waiting for a train down there at this moment. Look below to see them, and click one to see where they are going.",
         ["Cars a day"] = "All cars in both directions on an average day.", ["Trucks a day"] = "Deliveries and freight. A truck takes the room of two cars and wears the road down far more.", ["Bus riders a day"] = "People on buses passing here, who would otherwise mostly be in cars.", ["Streetcar riders a day"] = "People who take this streetcar line in a day.", ["Riders a day"] = "People who take this line in a day.",
         ["Vehicles this hour"] = "Real vehicles passing at this time of day. One lane can take about 1,800 an hour on a green light.",
         ["Parking in the street"] = "Cars standing at the kerb out of the places there are. Over 95% drivers start to circle.",

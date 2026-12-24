@@ -22,9 +22,10 @@ public partial class Life
             if (l.Kind is TransitKind.Streetcar or TransitKind.Bus || l.Vehicles == 0 || l.Way.Count == 0) continue; bool deep = l.Kind == TransitKind.Subway; var set = deep ? Subway : Consist; float gap = (deep ? RailSizes.SubwayGap : RailSizes.TrainGap) / 2, up = deep ? 0 : RailSizes.RailTop, len = set.Sum(k => RailSizes.Length[(int)k]);
             for (int u = 0; u < l.Vehicles; u++)
             {
-                var (where, v, doors, stop) = l.Place((float)((_rails + u * (double)l.Headway) % l.Trip)); if (!Spot(l, where, 0, gap, up, out var mid, out _)) continue; if (Flat(mid).DistanceTo(at) > reach * 4 + 900) continue; Trains.Add((l, u, mid)); float off = len / 2, load = Math.Clamp(l.Riders / Math.Max(1, l.Vehicles * 900f), 0.06f, 0.95f);
+                var (where, v, doors, stop) = l.Place((float)((_rails + u * (double)l.Headway) % l.Trip)); if (!Spot(l, where, 0, gap, up, out var mid, out _)) continue; if (Flat(mid).DistanceTo(at) > reach * 4 + 900) continue; Trains.Add((l, u, mid)); int first = Below.Count; float off = len / 2, load = Math.Clamp(l.Riders / Math.Max(1, l.Vehicles * 900f), 0.06f, 0.95f);
                 if (!deep) foreach (var x in _gates) if (Flat(mid).DistanceTo(x.P) < len / 2 + 30 + v * 5) x.Train = true;
                 for (int i = 0; i < set.Length; i++) { float L = RailSizes.Length[(int)set[i]]; off -= L / 2; if (Spot(l, where, off, gap, up, out var p, out var d)) { var car = new RailCar { Pos = p, Dir = d, Kind = set[i], Paint = l.Paint, Doors = doors, DoorSide = 1, Full = load }; if (deep) Below.Add(car); else { if (n >= _ri.Length) Array.Resize(ref _ri, n * 2); _ri[n++] = car; } } off -= L / 2; }
+                if (deep && Below.Count > first) AtPlatform(l, stop, doors, Below[first].Dir, first);
             }
         }
         foreach (var v in Cars) if (v.Line is { Kind: TransitKind.Streetcar }) { Sections(v); for (int i = 0; i < 3; i++) { var k = (RailKind)((int)RailKind.TramHead + i); var (p, d) = _parts[i]; if (n >= _ri.Length) Array.Resize(ref _ri, n * 2); _ri[n++] = new RailCar { Pos = p + Vector3.Up * 0.02f, Dir = d, Kind = k, Paint = v.Line.Paint, Doors = v.Doors, DoorSide = 1, Full = Math.Clamp(v.Line.Riders / Math.Max(1, v.Line.Vehicles * 700f), 0.08f, 0.95f) }; } }

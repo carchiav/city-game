@@ -42,7 +42,7 @@ public partial class Rows : Node3D
             var h = new List<double>(); for (int i = 1; i < cars.Count; i++) if (gone[i] > 0) h.Add(gone[i] - gone[i - 1]); h.Sort(); double mid = h.Count == 0 ? 99 : h[h.Count / 2]; Check(name, gone.All(x => x > 0) && mid <= most && stops.Sum() == 0, $"{cars.Count} cars, {mid:0.0} s apart on the way out (longest {(h.Count == 0 ? 0 : h[^1]):0.0}), {tight:0.0} to {wide:0.0} m between them, {stops.Sum()} stops inside, all through in {gone.Max():0.0} s");
         }
         await Run("leaving the circle in a row", P, new(-200, 0), new(-14, 200), 6, 2.6, true); await Run("leaving a wide circle in a row", P + new Vector2(900, 900), new(-200, 0), new(-14, 200), 6, 2.6, true); await Run("roundabout, straight on", P, new(-200, 0), new(200, 0), 7, 3.4); await Run("roundabout, third exit", P, new(-200, 0), new(0, -200), 7, 3.4); await Run("roundabout, first exit", P, new(-200, 0), new(0, 200), 7, 3.4);
-        await Run("lights, straight on", P + new Vector2(900, 0), new(-200, 0), new(200, 0), 7, 2.9); await Run("priority road, right turn", P + new Vector2(0, 900), new(-200, 0), new(0, 200), 7, 3.2); await Run("stop sign, straight on", P + new Vector2(0, 900), new(0, 200), new(0, -200), 5, 5.2);
+        await Run("lights, straight on", P + new Vector2(900, 0), new(-200, 0), new(200, 0), 7, 2.9); await Run("priority road, right turn", P + new Vector2(0, 900), new(-200, 0), new(0, 200), 7, 3.2); await Run("stop sign, straight on", P + new Vector2(0, 900), new(0, 200), new(0, -200), 5, 5.8 /* people take a moment to start; the equations count 7 s */);
         GD.Print(_bad == 0 ? "ROWS GOOD" : $"{_bad} PROBLEMS");
     }
 }

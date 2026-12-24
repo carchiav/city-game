@@ -18,7 +18,7 @@ public partial class TunnelView : Node3D
 
     // Half outlines from the floor to the crown, seen along the track with the rails at height 0.
     static readonly Vector2[] Tube = { new(3.7f, -0.55f), new(3.95f, 1.4f), new(3.55f, 3.2f), new(2.3f, 4.5f), new(0, 5.05f) }, Hall = { new(6.7f, -0.55f), new(6.8f, 2.2f), new(6.3f, 4.2f), new(4.2f, 5.4f), new(0, 5.8f) };
-    const float Inner = 3.25f, Outer = 6.35f, Floor = 1.05f; // platforms: edge at the track, edge at the wall, height above the rails
+    const float Inner = Life.PlatEdge, Outer = Life.PlatWall, Floor = Life.PlatHeight; // platforms: edge at the track, edge at the wall, height above the rails
 
     sealed class Buf
     {
@@ -46,7 +46,7 @@ public partial class TunnelView : Node3D
     public override void _Process(double delta)
     {
         if (!Visible || _c == null) { _look = 0; return; } if ((_look -= delta) <= 0) { _look = 0.4; var now = (_c.RailVersion, _c.LinesDrawn, Paints()); if (now != _made) { _made = now; Rebuild(); } }
-        _head.Begin(); _mid.Begin(); foreach (var x in _life.Below) { bool end = x.Kind == RailKind.SubwayTail; var z = x.Dir.Normalized(); if (end) z = -z; var r = Vector3.Up.Cross(z).Normalized(); var k = RailRenderer.LineColor(x.Paint).SrgbToLinear(); (x.Kind == RailKind.SubwayMid ? _mid : _head).Add(r, z.Cross(r), z, x.Pos, k.R, k.G, k.B, 0); } _head.End(); _mid.End();
+        _head.Begin(); _mid.Begin(); foreach (var x in _life.Below) { bool end = x.Kind == RailKind.SubwayTail; var z = x.Dir.Normalized(); if (end) z = -z; var r = Vector3.Up.Cross(z).Normalized(); var k = RailRenderer.LineColor(x.Paint).SrgbToLinear(); /* how far the doors are open, plus 1 for a car in the middle, below zero where the car faces backwards */ float open = (Math.Clamp(x.Doors, 0, 1) * 0.9f + 0.01f + (x.Kind == RailKind.SubwayMid ? 1 : 0)) * (end ? -1 : 1); (x.Kind == RailKind.SubwayMid ? _mid : _head).Add(r, z.Cross(r), z, x.Pos, k.R, k.G, k.B, open); } _head.End(); _mid.End();
     }
     /// <summary>Changes when a line gets another color or a station comes or goes.</summary>
     int Paints() { int h = 17; foreach (var l in _c.Lines) if (l.Kind == TransitKind.Subway) h = h * 31 + l.Paint + l.Way.Count * 8; foreach (var b in _c.Buildings.Values) if (b.Civic?.Stop == RoadKind.Subway) h += b.Id * 7919; return h; }
@@ -112,10 +112,10 @@ public partial class TunnelView : Node3D
         }
         foreach (var (_, e, s, b) in halls)
         {
-            // From the foot of the stairs in the lot along the street down to a platform, and the lift. The places are those of Lot.SubwayStation.
-            var c = paint.GetValueOrDefault(e, Plain); var f = new Vector3(b.Front.X, 0, b.Front.Y); var r = Vector3.Up.Cross(f); var o = new Vector3(b.Center.X, b.Y, b.Center.Y); Vector3 L(float x, float y, float z) => o + r * x + f * z + Vector3.Up * y; var foot = L(-3.1f, -5.4f, -4.75f); Duct(shell, solid, L(-3.1f, 0, 4.6f), foot, r, 1.5f, Vector3.Up * 2.7f, c);
-            float sf = e.C.Closest(new Vector2(foot.X, foot.Z), out _), sg = MathF.Sign((new Vector2(foot.X, foot.Z) - e.C.At(sf)).Dot(e.C.Right(sf))), along = MathF.Sign(e.C.Dir(sf).Dot(new Vector2(r.X, r.Z))), to = Math.Clamp(sf + along * 13, 1, e.Length - 1); if (sg == 0) sg = 1; var q = e.C.Offset(to, sg * 4.9f); Duct(shell, solid, foot, new Vector3(q.X, e.HeightAt(to) + Floor, q.Y), f, 1.3f, Vector3.Up * 2.7f, c);
-            var lift = L(4.2f, 0, -4.7f); e.C.Closest(new Vector2(lift.X, lift.Z), out float d); if (d < 6.5f && d > 3) Duct(shell, solid, new Vector3(lift.X, e.HeightAt(sf) + Floor, lift.Z) - f * 1.1f, lift - f * 1.1f, r, 1.1f, f * 2.2f, c);
+            // Stairs and passages from the street down to both platforms, and the lift. The places are those of Lot.SubwayStation.
+            var c = paint.GetValueOrDefault(e, Plain); var f = new Vector3(b.Front.X, 0, b.Front.Y); var r = Vector3.Up.Cross(f); var o = new Vector3(b.Center.X, b.Y, b.Center.Y); Vector3 L(float x, float y, float z) => o + r * x + f * z + Vector3.Up * y;
+            if (Life.WayOf(_c, b) is { } way) { var done = new HashSet<Vector3>(); foreach (var q in way.Down) for (int i = 1; i < q.Length; i++) { if (!done.Add(q[i])) continue; var go = q[i] - q[i - 1]; go.Y = 0; Duct(shell, solid, q[i - 1], q[i], Vector3.Up.Cross(go), i == 1 ? 1.7f : 1.3f, Vector3.Up * 2.7f, c); } }
+            float sf = e.C.Closest(new Vector2(L(-3.1f, 0, -4.7f).X, L(-3.1f, 0, -4.7f).Z), out _); var lift = L(4.2f, 0, -4.7f); e.C.Closest(new Vector2(lift.X, lift.Z), out float d); if (d < 6.5f && d > 3) Duct(shell, solid, new Vector3(lift.X, e.HeightAt(sf) + Floor, lift.Z) - f * 1.1f, lift - f * 1.1f, r, 1.1f, f * 2.2f, c);
         }
         var m = shell.Mesh(); _inner.Mesh = m; _outer.Mesh = m; _solid.Mesh = solid.Mesh();
     }

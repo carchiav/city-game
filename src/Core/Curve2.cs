@@ -227,12 +227,23 @@ public static class PathMaker
             var all = new List<Curve2>(); if (first is { } x) all.Add(x); all.AddRange(mid); if (last is { } y) all.Add(y);
             float worst = Math.Min(200, r); foreach (var c in mid) if (c.IsArc && MathF.Abs(c.Sweep) > 0.03f) worst = Math.Min(worst, c.R); if (worst > top * 1.05f) { top = worst; won = all; }
         }
-        return won;
+        return won ?? ((from ?? to) is { } main && (from?.Dir ?? dp) is { } go && (to?.Dir ?? dq) is { } come ? Loop(p, go, q, come, main.Side) : null);
         static Curve2? Peel(Vector2 at, Vector2 dir, Main m, float side, Vector2 goal, float r)
         {
             float k = m.Bend + side / r, l = MathF.Sqrt(2 * r * m.Clear); if ((goal - at).Dot(dir) < l * 0.9f) return null;
             if (MathF.Abs(k) < 1e-4f) return Curve2.Line(at, at + dir * l); return 1 / MathF.Abs(k) < 32 ? null : Curve2.ArcFrom(at, dir, 1 / MathF.Abs(k), l * k);
         }
+    }
+
+    /// <summary>The leaf of a cloverleaf: one even circle, turning the same way all along, from p round to q. It is as small as the two ends allow, with a short straight at one of them where they are not equally far out. Null where the ends don't call for a loop.</summary>
+    public static List<Curve2> Loop(Vector2 p, Vector2 dp, Vector2 q, Vector2 dq, float side, float least = 32)
+    {
+        float det = dp.Cross(dq); if (MathF.Abs(det) < 0.25f) return null; float turn = MathF.Atan2(det, dp.Dot(dq)) * side; if (turn <= 0) turn += MathF.Tau; if (turn < MathF.PI * 1.08f || turn > MathF.PI * 1.85f) return null;
+        // p + a dp + r k + b dq = q, with k the way round for a radius of 1. The smallest r for which neither straight runs backwards.
+        var k = Curve2.ArcFrom(Vector2.Zero, dp, 1, side * turn).B; var w = q - p; float a0 = w.Cross(dq) / det, a1 = k.Cross(dq) / det, b0 = dp.Cross(w) / det, b1 = dp.Cross(k) / det, lo = least, hi = 260; foreach (var (c0, c1) in new[] { (a0, a1), (b0, b1) }) { if (c1 < -1e-4f) lo = Math.Max(lo, c0 / c1); else if (c1 > 1e-4f) hi = Math.Min(hi, c0 / c1); else if (c0 < -0.01f) return null; }
+        if (lo > hi) return null; float r = lo, a = a0 - r * a1, b = b0 - r * b1; if (a > r * 2.5f || b > r * 2.5f) return null; var l = new List<Curve2>(); var at = p; if (a > 0.5f) { l.Add(Curve2.Line(p, p + dp * a)); at = p + dp * a; } /* a third each: no piece turns further than the ground plan can follow */ for (int i = 0; i < 3; i++) { l.Add(Curve2.ArcFrom(at, i == 0 ? dp : l[^1].Dir(l[^1].Length), r, side * turn / 3)); at = l[^1].B; } if (b > 0.5f) l.Add(Curve2.Line(at, q));
+        // A very short straight at the highway would leave no room to stop or to join. The last third of the circle takes it in: two arcs of nearly the same size.
+        if (b is > 0.5f and < 30 && Biarc(l[^2].A, l[^2].Dir(0), q, dq) is { } z && z.TrueForAll(c => c.R > least * 0.75f && c.Length > 8)) { l.RemoveRange(l.Count - 2, 2); l.AddRange(z); } if (a is > 0.5f and < 30 && Biarc(p, dp, l[1].B, l[1].Dir(l[1].Length)) is { } y && y.TrueForAll(c => c.R > least * 0.75f && c.Length > 8)) { l.RemoveRange(0, 2); l.InsertRange(0, y); } return l;
     }
 
     /// <summary>Turns a line drawn by hand into a few long arcs and straights. Stays within about a metre and a half of the hand, never tighter than the road can bend.</summary>

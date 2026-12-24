@@ -219,7 +219,7 @@ public sealed partial class City
         float[] outShare = { 0, .55f, .37f, .08f };
         // Current total by reason and road: take one wave out, let it choose again, put it back.
         var sum = new float[6][]; for (int c = 0; c < 6; c++) { sum[c] = new float[m]; for (int b = 0; b < Waves; b++) { var w = s.Wave[c][b]; for (int i = 0; i < m; i++) sum[c][i] += w[i]; } }
-        float oa = Junctions.Out[Junctions.Am], ha = Junctions.Home[Junctions.Am], xa = Junctions.Other[Junctions.Am], la = Junctions.Lorry[Junctions.Am], op = Junctions.Out[Junctions.Pm], hp = Junctions.Home[Junctions.Pm], xp = Junctions.Other[Junctions.Pm], lp = Junctions.Lorry[Junctions.Pm];
+        const float K = Junctions.Bustle; float oa = K * Junctions.Out[Junctions.Am], ha = K * Junctions.Home[Junctions.Am], xa = K * Junctions.Other[Junctions.Am], la = K * Junctions.Lorry[Junctions.Am], op = K * Junctions.Out[Junctions.Pm], hp = K * Junctions.Home[Junctions.Pm], xp = K * Junctions.Other[Junctions.Pm], lp = K * Junctions.Lorry[Junctions.Pm];
         var bus0 = new float[m]; var bus1 = new float[m];
         // Seconds along every road in the morning (T) and in the evening (P): the drive itself, then the wait at its end.
         void Times()

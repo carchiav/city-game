@@ -271,7 +271,7 @@ public sealed partial class City
         foreach (var road in arms.GroupBy(x => x.E).ToList())
         {
             // Cut from the far end first, so that the first part still lies where it did.
-            var e = road.Key; var cuts = road.OrderByDescending(x => x.S).ToList(); var nodes = new List<RoadNode>(); foreach (var c in cuts) { var m = Net.Split(e, c.S); nodes.Add(m); ring.Add((MathF.Atan2(m.P.Y - p.Y, m.P.X - p.X), m)); e = m.Edges.First(x => x.B == m); }
+            var e = road.Key; var cuts = road.OrderByDescending(x => x.S).ToList(); var nodes = new List<RoadNode>(); foreach (var c in cuts) { var m = Net.Split(e, c.S); nodes.Add(m); ring.Add((MathF.Atan2(m.P.Y - p.Y, m.P.X - p.X), m)); e = m.Edges.FirstOrDefault(x => x.B == m && x.A == e.A) ?? m.Edges.FirstOrDefault(x => x.B == m) ?? e; /* a cut right at the end of a road gives the junction that is there already */ }
             foreach (var m in nodes) foreach (var x in m.Edges.ToArray()) if (x.C.At(x.Length / 2).DistanceTo(p) < r - 0.1f) Net.Remove(x, false);
             // The road eases to the height of the ring over its last stretch.
             foreach (var m in nodes) { float off = y - m.Y; m.Y = y; foreach (var x in m.Edges) { bool a = x.A == m; float len = Math.Min(RingEase, x.Length * 0.8f); for (int i = 0; i < x.Y.Length; i++) { float s = x.Length * i / (x.Y.Length - 1), from = a ? s : x.Length - s; if (from < len) { float k = 1 - from / len; x.Y[i] += off * k * k * (3 - 2 * k); } } touched.Add(x); } }
@@ -449,10 +449,17 @@ public sealed partial class City
         Unregister(b); ServicesDirty |= b.Civic != null; if (OwnPlatform(b) is { } own) { Rail.Remove(own); Rail.Commit(); }
         return cost;
     }
-    public void Bulldoze(RoadEdge e)
+    public void Bulldoze(RoadEdge e) => Bulldoze(new List<RoadEdge> { e });
+    /// <summary>Several pieces in one go, one step to undo.</summary>
+    public void Bulldoze(List<RoadEdge> l)
     {
-        var face = Facing(e); var u = Begin("bulldoze", e.C.Bounds(120)); Spend(u, ClearCost(e) + face.Sum(BuyOut));
-        foreach (var b in face) { u.Removed.Add(b); Unregister(b); ServicesDirty |= b.Civic != null; } Net.Remove(e); Net.Commit();
+        var face = l.SelectMany(Facing).Distinct().ToList(); var area = l[0].C.Bounds(120); foreach (var e in l) area = area.Merge(e.C.Bounds(120)); var u = Begin("bulldoze", area); Spend(u, l.Sum(ClearCost) + face.Sum(BuyOut)); bool fast = l.Any(e => e.T.TakesMergeLane);
+        foreach (var b in face) { u.Removed.Add(b); Unregister(b); ServicesDirty |= b.Civic != null; } foreach (var e in l) Net.Remove(e); if (fast) MergeLane.Tidy(Net, area.Grow(400)); Net.Commit();
+    }
+    /// <summary>All pieces of a ramp from one junction to the next. It is built from a few curves, but to the player it is one thing.</summary>
+    public static List<RoadEdge> RampOf(RoadEdge e)
+    {
+        var l = new List<RoadEdge> { e }; if (e.T.Kind != RoadKind.Ramp) return l; foreach (var from in new[] { e.A, e.B }) { var n = from; var at = e; while (n.Edges.Count == 2 && !n.Outside && l.Count < 60) { var x = n.Edges[0] == at ? n.Edges[1] : n.Edges[0]; if (x.T != e.T || l.Contains(x)) break; l.Add(x); at = x; n = x.Other(n); } } return l;
     }
     /// <summary>The buildings that front this road. Without it nobody could reach them, so they go when it goes.</summary>
     public List<Building> Facing(RoadEdge e) { var l = new List<Building>(); foreach (var b in BuildingsIn(e.C.Bounds(e.T.Half + 24))) if (b.Edge?.Id == e.Id) l.Add(b); return l; }

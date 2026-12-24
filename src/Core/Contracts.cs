@@ -154,6 +154,8 @@ public enum PedAnim : byte { Walk, WalkFast, Idle, Phone, /* made from Idle and 
 /// <summary>One visible person this frame. Position is on the ground between the feet.</summary>
 public struct PedInst
 {
+    /// <summary>0 on the street, 1 on the stairs of a subway station, 2 below the ground and seen through it.</summary>
+    public byte Where;
     public Vector3 Pos;
     /// <summary>Unit vector (horizontal) the person faces.</summary>
     public Vector3 Dir;

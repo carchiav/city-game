@@ -15,6 +15,9 @@ public static class Junctions
     public const float Real = 2.4f; /// <summary>Metres of lane per waiting car.</summary>
     public const float Room = 7.2f;
 
+    /// <summary>Vehicles in traffic for each trip the routes count: errands, visits and deliveries that nobody lists one by one. The routes, the hourly queues and the cars on screen all use it, so they agree.</summary>
+    public const float Bustle = 3;
+
     // What share of a day's trips is under way in each hour: out to work, home from work, everything else, lorries.
     public static readonly float[] Out = Norm(.4f, .3f, .3f, .5f, 1.4f, 3.6f, 9.5f, 19.5f, 21.5f, 11.5f, 5, 3.6f, 4, 4.4f, 4.2f, 3, 2, 1.6f, 1.1f, .9f, .8f, .8f, .7f, .5f);
     public static readonly float[] Home = Norm(1, .6f, .4f, .3f, .3f, .4f, 1, 1.3f, 1.1f, 1.2f, 1.6f, 2.6f, 5, 4.6f, 5.2f, 9.5f, 17, 20, 12, 6, 3.6f, 3, 2.2f, 1.5f);
@@ -26,7 +29,7 @@ public static class Junctions
     public const int Am = 8, Pm = 17; // the hours that decide which way people drive
 
     /// <summary>Vehicles an hour along a road in one direction at this hour. Lorries count double.</summary>
-    public static float Flow(RoadEdge e, int way, float hour) => e.Why[way] * At(Out, hour) + e.Why[2 + way] * At(Home, hour) + e.Why[4 + way] * At(Other, hour) + e.Trucks[way] * 2 * At(Lorry, hour);
+    public static float Flow(RoadEdge e, int way, float hour) => Bustle * (e.Why[way] * At(Out, hour) + e.Why[2 + way] * At(Home, hour) + e.Why[4 + way] * At(Other, hour) + e.Trucks[way] * 2 * At(Lorry, hour));
 
     /// <summary>Capacity of each arriving arm, given what arrives on every arm (vehicles an hour).</summary>
     public static void Capacity(RoadNode n, float[] q, float[] cap, bool plan = false)
@@ -74,7 +77,7 @@ public static class Junctions
         var l = n.Legs[i]; if (Ring(l.E)) return false; foreach (var o in n.Legs) if (Ring(o.E)) return true;
         if (l.E.T.Kind == RoadKind.Ramp) foreach (var o in n.Legs) if (o.E != l.E && o.CanArrive && o.E.T.Rank > l.E.T.Rank) return true; if (l.E.T.Fast) return false; int top = 0; foreach (var o in n.Legs) if (o.CanArrive) top = Math.Max(top, o.E.T.Rank); return l.E.T.Rank < top;
     }
-    public static bool Ring(RoadEdge e) => e.T.OneWay && !e.T.Fast && e.C.IsArc && e.C.R < 62;
+    public static bool Ring(RoadEdge e) { if (!e.T.OneWay || e.T.Fast || !e.C.IsArc || e.C.R >= 62) return false; foreach (var n in stackalloc[] { 0, 1 }) { bool on = false; foreach (var x in (n == 0 ? e.A : e.B).Edges) on |= x != e && x.T.OneWay && x.C.IsArc && x.C.C.DistanceTo(e.C.C) < 0.6f; if (!on) return false; } return true; } /* a bend in a one-way road is no roundabout: the circle has to go on at both ends */
 
     /// <summary>Share of an arm's traffic that turns left, and what comes the other way.</summary>
     public static float LeftShare(RoadNode n, int i, out float opposing, float[] q)

@@ -53,7 +53,7 @@ public sealed class RoadPlan
 public sealed class RoadPlanner
 {
     readonly RoadNetwork _net; readonly HeightField _hf;
-    public bool RoundCorners = true;
+    public bool RoundCorners = true; /* a copied road may be as steep as the one it was copied from: levelled junctions leave short steep bits beside them */ public float Steep;
     /// <summary>The network this one meets at level crossings and bridges: tracks for roads, roads for tracks.</summary>
     public RoadNetwork Other;
     /// <summary>How far below the ground, or the bed of a river, the rails of a subway lie. Where the land dips they may come up to Shallow, and never above Roof: the tunnel needs that much earth over it.</summary>
@@ -111,7 +111,7 @@ public sealed class RoadPlanner
         }
         plan.Cost += plan.Earth * type.CostPerM * 0.07f; // digging and banking
         foreach (var (e, tip) in plan.Square) plan.Cost += (e.A.P.DistanceTo(tip) + e.B.P.DistanceTo(tip)) * e.T.CostPerM * 0.5f;
-        if (plan.MaxGrade > type.MaxGrade * 1.03f) plan.Error ??= "Too steep";
+        if (plan.MaxGrade > Math.Max(type.MaxGrade * 1.03f, exact != null ? Steep : 0)) plan.Error ??= "Too steep";
         return plan;
     }
 
@@ -597,13 +597,13 @@ public sealed class RoadPlanner
             {
                 var p = new Vector2(ix * W.HStep, iz * W.HStep);
                 float h0 = hf.H[iz * W.HN + ix], h = h0, bestIn = 0, setY = 0, sum = 0, wsum = 0, closest = 1e9f; bool inside = false, mine = false;
-                float lo = -1e9f, hi = 1e9f;
+                float lo = -1e9f, hi = 1e9f, under = 1e9f;
                 foreach (var (e, bb, my) in near)
                 {
                     if (!bb.HasPoint(p)) continue;
                     float pad = e.Side + 4.4f;
                     float s = e.C.Closest(p, out float d);
-                    if (d > pad + Reach || e.BridgeAt(s)) continue;
+                    if (d > pad + Reach) continue; if (e.BridgeAt(s)) { if (d < pad + 12) under = Math.Min(under, e.HeightAt(s) - 1.1f + Math.Max(0, d - pad) * 0.42f); continue; } /* the ground never comes up through a low bridge */
                     float y = e.HeightAt(s) - 0.2f, outD = d - pad;
                     if (outD <= 0)
                     {
@@ -616,7 +616,7 @@ public sealed class RoadPlanner
                         if (my && outD < 30) { float room = outD * 0.42f + outD * outD * 0.02f; lo = Math.Max(lo, y - room); hi = Math.Min(hi, y + room); }
                     }
                 }
-                if (inside) { hf.H[iz * W.HN + ix] = setY; continue; }
+                if (inside) { hf.H[iz * W.HN + ix] = setY; continue; } bool low = h0 > under;
                 if (mine && h0 > W.Water + 0.5f)
                 {
                     // The ground between streets becomes one even surface that ties them together, and eases back into
@@ -624,7 +624,7 @@ public sealed class RoadPlanner
                     float level = sum / wsum, t = 1 - Mathf.SmoothStep(20f, Reach, closest); t *= 1 - Mathf.SmoothStep(5f, 13f, MathF.Abs(h0 - level)); h = Mathf.Lerp(h0, level, t);
                 }
                 if (lo > -1e8f || hi < 1e8f) h = lo <= hi ? Math.Clamp(h, lo, hi) : (lo + hi) * 0.5f;
-                if (h != h0) hf.H[iz * W.HN + ix] = h;
+                if (h > under) h = low ? Math.Min(h0, Math.Max(under, h0 - 1.6f)) : Math.Max(h0, under); if (h != h0) hf.H[iz * W.HN + ix] = h;
             }
         });
         return new Rect2I(x0, z0, x1 - x0 + 1, z1 - z0 + 1);

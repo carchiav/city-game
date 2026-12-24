@@ -1,4 +1,7 @@
 void vertex() {
+#ifdef PED_WELL
+	{ vec3 me = MODEL_MATRIX[3].xyz; float near = 1e9; v_at = vec4(0.0, -1e6, 0.0, 0.0); v_dir = vec4(1.0, 0.0, 0.0, 0.0); for (int i = 0; i < wells; i++) { float d = distance(me.xz, well_at[i].xz); if (d < near) { near = d; v_at = well_at[i]; v_dir = well_dir[i]; } } }
+#endif
 	int data = int(INSTANCE_CUSTOM.y + 0.5);
 	int avatar = data & 31;
 	int part = int(COLOR.r * 8.0 + 0.5);
@@ -81,4 +84,16 @@ void fragment() {
 		float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
 		EMISSION += vec3(0.25, 0.75, 1.0) * (rim * 1.1 + 0.02);
 	}
+#ifdef PED_BELOW
+	float up = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y; ALBEDO = (col * 1.35 + 0.015) * (0.72 + 0.28 * up); if (v_id.z == 1) ALBEDO = mix(ALBEDO, vec3(0.20, 0.72, 1.0), 0.55);
+	ALPHA = 1.0; DEPTH = min(FRAGCOORD.z * 20.0, 1.0);
+#endif
+#ifdef PED_WELL
+	DEPTH = FRAGCOORD.z; vec3 at = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, eye = CAMERA_POSITION_WORLD;
+	if (at.y < v_at.y) {
+		if (eye.y <= v_at.y) discard; vec3 h = mix(eye, at, (eye.y - v_at.y) / (eye.y - at.y)); vec2 q = h.xz - v_at.xz, side = vec2(v_dir.y, -v_dir.x);
+		if (abs(dot(q, v_dir.xy)) > v_dir.w || abs(dot(q, side)) > v_dir.z || abs(dot(at.xz - v_at.xz, side)) > v_dir.z) discard;
+		h += normalize(eye - h) * (0.08 - min(0.06, 0.006 * distance(at, h))); DEPTH = FRAGCOORD.z * VERTEX.z / (VIEW_MATRIX * vec4(h, 1.0)).z; ALBEDO *= max(0.16, exp((at.y - v_at.y) * 0.34));
+	}
+#endif
 }

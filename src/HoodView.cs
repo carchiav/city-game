@@ -26,7 +26,7 @@ public partial class Game
     void HoodFrame(double delta)
     {
         if (SelH != null && !City.Hoods.Contains(SelH)) { SelH = City.HoodById(_selHoodId); if (SelH == null) { SelNeed = null; SelectionChanged?.Invoke(); } _tintFor = -1; }
-        bool want = SelH != null && View == DataView.None || View == DataView.Hoods; if (!want) { if (_tinted) { _tinted = false; if (View is DataView.None or DataView.Traffic or DataView.Zones or DataView.Flows or DataView.Transit) _terrain?.SetOverlay(null, 0); } return; }
+        bool want = SelH != null && View == DataView.None || View == DataView.Hoods; if (!want) { if (_tinted) { _tinted = false; if (View is DataView.None or DataView.Traffic or DataView.Zones or DataView.Flows or DataView.Transit or DataView.Under) _terrain?.SetOverlay(null, 0); } return; }
         if (_tintFor == City.HoodVersion * 100 + HoodStat && (_tintAt -= delta) > 0) return; _tintFor = City.HoodVersion * 100 + HoodStat; _tintAt = 1.5; _tinted = true; Tint();
     }
     (float lo, float hi) _statRange; public (float lo, float hi) StatRange => _statRange;

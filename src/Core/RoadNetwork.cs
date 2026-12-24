@@ -194,7 +194,7 @@ public sealed class RoadEdge
     /// <summary>Cars a day by direction and by why they drive: 0-1 out to work, 2-3 home from work, 4-5 everything else.</summary>
     public readonly float[] Why = new float[6];
     /// <summary>What happens where each direction ends, right now: vehicles waiting, how full that arm of the junction is, vehicles an hour getting in.</summary>
-    public readonly float[] Queue = new float[2], Fill = new float[2], Inflow = new float[2]; /// <summary>Share of the peak hour that the road ahead was too full to let anyone out.</summary>
+    public readonly float[] Queue = new float[2], Fill = new float[2], Inflow = new float[2], /* what the routes wanted here when Inflow was worked out */ Meant = new float[2]; /// <summary>Share of the peak hour that the road ahead was too full to let anyone out.</summary>
     public readonly float[] Blocked = new float[2], Held = new float[2]; /// <summary>Vehicles an hour the junction at the end lets out right now, by the equations.</summary>
     public readonly float[] Out = new float[2];
     /// <summary>Kerbside places, how many are taken at the busiest and at the quietest, and seconds spent looking for one.</summary>
@@ -393,13 +393,14 @@ public sealed class RoadNetwork
 
     public void Remove(RoadEdge e, bool merge = true)
     {
-        if (!Edges.ContainsKey(e.Id)) return; if (e.T.Kind == RoadKind.Ramp) foreach (var n in new[] { e.A, e.B }) if (MergeLane.At(n, e, out _, out _, out _, out _)) MergeLane.Set(this, n, e, 0, null); /* its merge lane goes with it */
+        if (!Edges.ContainsKey(e.Id)) return;
         Drop(e);
         foreach (var n in new[] { e.A, e.B })
         {
             if (n.Edges.Count == 0) DropNode(n); else if (n.Edges.Count == 1 && n.Edges[0] is { T.Kind: RoadKind.Ramp } left) n.P = left.A == n ? left.C.A : left.C.B; /* a ramp whose highway is gone ends where it ends */
             else if (merge) TryMerge(n);
         }
+        if (e.T.Kind == RoadKind.Ramp) MergeLane.Tidy(this, e.C.Bounds(450)); /* its merge lane goes with it */
     }
 
     /// <summary>Joins two edges into one where a node no longer does anything.</summary>
@@ -407,7 +408,7 @@ public sealed class RoadNetwork
     {
         if (n.Edges.Count != 2) return false;
         var e = n.Edges[0]; var f = n.Edges[1];
-        const RoadOpt ends = RoadOpt.TurnA | RoadOpt.TurnB; if (e == f || e.T != f.T || (e.Opt & ~ends) != (f.Opt & ~ends) || e.C.IsArc != f.C.IsArc || e.Length + f.Length > 420) return false;
+        const RoadOpt ends = RoadOpt.TurnA | RoadOpt.TurnB; if (e == f || e.T != f.T || (e.Opt & ~ends) != (f.Opt & ~ends) || e.C.IsArc != f.C.IsArc || e.Length + f.Length > (Math.Min(e.Length, f.Length) < 60 ? 9000 : 420)) return false; /* a tiny piece joins even a long neighbour */
         // Put them in order so that e ends at n and f starts there.
         if (e.B != n) (e, f) = (f, e);
         bool flipE = e.B != n, flipF = f.A != n;
@@ -621,7 +622,7 @@ public sealed class RoadNetwork
                 SetWalkCorners(n, L); return;
             }
             n.Shape = JunctionShape.Taper;
-            if (bend < 0.3f) { L[0].Cut = Math.Min(7f, L[0].E.Length * 0.4f); L[1].Cut = Math.Min(7f, L[1].E.Length * 0.4f); SetWalkCorners(n, L); return; }
+            if (bend < 0.3f) { float ease = L[0].E.T.Fast || L[1].E.T.Fast ? 16 : 9; L[0].Cut = Math.Min(ease, L[0].E.Length * 0.4f); L[1].Cut = Math.Min(ease, L[1].E.Length * 0.4f); SetWalkCorners(n, L); return; }
         }
 
         for (int i = 0; i < k; i++)
@@ -670,7 +671,7 @@ public sealed class RoadNetwork
         {
             int big = 0, med = 0;
             foreach (var l in L) { if (l.E.T.Rank >= 3) big++; else if (l.E.T.Rank == 2) med++; }
-            bool ring = L.Count(l => l.E.T.OneWay && l.E.C.IsArc) >= 2;
+            bool ring = false; for (int i = 0; i < k; i++) for (int j = i + 1; j < k; j++) ring |= L[i].E.T.OneWay && L[j].E.T.OneWay && L[i].E.C.IsArc && L[j].E.C.IsArc && L[i].E.C.C.DistanceTo(L[j].E.C.C) < 0.6f;
             if (!L.Any(l => l.E.T.Merges) && !ring) n.Control = n.Set == AutoLights ? NodeControl.Signals : n.Set is > 0 and <= 1 + (int)NodeControl.AllStop ? (NodeControl)(n.Set - 1) : big > 0 && !(L.Any(l => l.E.T.Kind == RoadKind.Highway1) && big <= 2) || med >= 3 ? NodeControl.Signals : NodeControl.Stop;
         }
         SetCrossings(n, L);

@@ -126,7 +126,7 @@ public sealed partial class City
     RoadPlan PlanRoad(Layout.Road r, in Spot s)
     {
         var c = s.OutC(r.C); var h = new float[Math.Max(r.H.Length, (int)(r.C.Length / 12) + 2)]; for (int i = 0; i < h.Length; i++) { float u = i / (float)(h.Length - 1), f = u * (r.H.Length - 1); int k = Math.Min((int)f, r.H.Length - 2); h[i] = Mathf.Lerp(r.H[k], r.H[k + 1], f - k) + s.Height(r.C.At(r.C.Length * u)); }
-        var a = s.Out(r.A); var b = s.Out(r.B); return Planner.Plan(new() { c }, RoadType.Of(r.Kind), 0, 0, a.DistanceTo(c.A) > 0.3f ? a : null, b.DistanceTo(c.B) > 0.3f ? b : null, h);
+        float own = 0; for (int i = 1; i < r.H.Length; i++) own = Math.Max(own, MathF.Abs(r.H[i] - r.H[i - 1]) * (r.H.Length - 1) / r.C.Length); Planner.Steep = Math.Min(own * 1.15f + 0.02f, 0.26f); var a = s.Out(r.A); var b = s.Out(r.B); return Planner.Plan(new() { c }, RoadType.Of(r.Kind), 0, 0, a.DistanceTo(c.A) > 0.3f ? a : null, b.DistanceTo(c.B) > 0.3f ? b : null, h);
     }
     /// <summary>Highways first, then the bigger roads, and ramps when what they join is there.</summary>
     static IEnumerable<Layout.Road> InOrder(Layout l) => l.Roads.OrderBy(r => { var t = RoadType.Of(r.Kind); return t.Kind == RoadKind.Ramp ? 3 : t.Fast ? 0 : t.IsPath ? 2 : 1; }).ThenByDescending(r => RoadType.Of(r.Kind).Rank).ThenByDescending(r => r.C.Length);

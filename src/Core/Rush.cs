@@ -34,8 +34,8 @@ public sealed partial class City
     void Pass(RoadNode n, float h)
     {
         var L = n.Legs; int k = L.Length; if (k > 16) return; const float dt = FlowStep;
-        if (k == 1 || n.Outside) { foreach (var l in L) { if (l.CanLeave) l.E.Inflow[l.AtStart ? 0 : 1] = Junctions.Flow(l.E, l.AtStart ? 0 : 1, h); if (l.CanArrive) { l.E.Queue[l.Way] = 0; l.E.Fill[l.Way] = l.E.Inflow[l.Way] / (Junctions.Sat * Math.Max(1, l.E.CarLanes(l.Way))); } } return; }
-        for (int i = 0; i < k; i++) { bool a = L[i].CanArrive; _q[i] = a ? L[i].E.Inflow[L[i].Way] : 0; _dem[i] = a ? Junctions.Flow(L[i].E, L[i].Way, h) : 0; }
+        if (k == 1 || n.Outside) { foreach (var l in L) { if (l.CanLeave) { int o = l.AtStart ? 0 : 1; l.E.Inflow[o] = l.E.Meant[o] = Junctions.Flow(l.E, o, h); } if (l.CanArrive) { l.E.Queue[l.Way] = 0; l.E.Fill[l.Way] = l.E.Inflow[l.Way] / (Junctions.Sat * Math.Max(1, l.E.CarLanes(l.Way))); } } return; }
+        for (int i = 0; i < k; i++) { bool a = L[i].CanArrive; var e = L[i].E; int w = L[i].Way; _dem[i] = a ? Junctions.Flow(e, w, h) : 0; /* the hour changes everywhere at once; only what a jam holds back, or lets go, travels from junction to junction */ _q[i] = !a ? 0 : e.Meant[w] > 0.5f ? _dem[i] * Math.Min(4, e.Inflow[w] / e.Meant[w]) : _dem[i]; }
         // Who goes where, from the routes; the split of what leaves when no route is known yet.
         bool known = n.Turn.Length == k * k; for (int i = 0; i < k; i++) { float s = 0; for (int j = 0; j < k; j++) { float t = i == j || !L[j].CanLeave || !n.May(i, j) ? 0 : known && k > 2 ? n.Turn[i * k + j] : 0; _sh[i * k + j] = t; s += t; } if (s <= 0.01f) { s = 0; for (int j = 0; j < k; j++) if (i != j && L[j].CanLeave && n.May(i, j)) { float t = 1 + Junctions.Flow(L[j].E, L[j].AtStart ? 0 : 1, h); _sh[i * k + j] = t; s += t; } } for (int j = 0; j < k && s > 0; j++) _sh[i * k + j] /= s; }
         Junctions.Capacity(n, _q, _cap); float worst = 0;
@@ -51,8 +51,8 @@ public sealed partial class City
         for (int j = 0; j < k; j++)
         {
             if (!L[j].CanLeave) continue; int w = L[j].AtStart ? 0 : 1; float want = Junctions.Flow(L[j].E, w, h), through = 0, came = 0; for (int i = 0; i < k; i++) { through += _dem[i] * _sh[i * k + j]; came += _out[i] * _sh[i * k + j]; }
-            // What starts on this road itself, plus whatever really got through the junction.
-            L[j].E.Inflow[w] = Math.Max(0, want - through) + came;
+            // What starts on this road itself, plus whatever really got through the junction. The others have arrived: their trip ends before the next junction.
+            L[j].E.Inflow[w] = Math.Max(0, want - through) + came * (through > want ? want / through : 1); L[j].E.Meant[w] = want;
         }
     }
 

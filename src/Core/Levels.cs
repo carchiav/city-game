@@ -21,6 +21,9 @@ public sealed partial class City
     }
     float Risk(Building b) => (b.Dev == Dev.ID ? 0.000034f : b.Wealth == 1 ? 0.000021f : 0.000012f) * (1.15f - 0.05f * b.Level) * (1 - 0.45f * Math.Min(1, CovFire[W.SimIndex(b.Center.X, b.Center.Y)])) * TroubleScale;
 
+    /// <summary>Seconds that sirens still lose to the queues standing on their way at this moment.</summary>
+    float Held(Trip way) { float t = 0; for (int i = 0; i < way.Edges.Length; i++) if (Net.Edges.TryGetValue(way.Edges[i], out var e)) { int w = way.Dirs[i]; t += 1.5f + Math.Min(15, 0.15f * 3600 * e.Queue[w] / Math.Max(60, e.Out[w])); } return t; }
+
     public void Ignite(Building b)
     {
         if (BlazeAt(b) != null || b.Burnt > 0.02f || !Buildings.ContainsKey(b.Id)) return; var f = new Blaze { B = b }; Blazes.Add(f);
@@ -29,7 +32,7 @@ public sealed partial class City
         {
             if (s.Look is not (Look.FireStation or Look.FireHouse) || s.State != BuildState.Active || Blazes.Count(x => x.Station == s) >= 3) continue; float far = s.Center.DistanceTo(b.Center); if (far > 3600 || far > best * 14) continue; var way = Route(s, b, Mode.Car, Purpose.Work, false); if (way == null) continue;
             // Sirens and lights: cars pull over, red lights don't count for much, but a jammed street still slows them down.
-            float t = 9 / Math.Max(0.4f, Fund(s.Civic)) + way.Meters / 17 + Math.Max(0, way.Seconds - way.Meters / 14) * 0.3f; if (t < best) { best = t; f.Station = s; f.Eta = t; }
+            float t = 9 / Math.Max(0.4f, Fund(s.Civic)) + way.Meters / 17 + Held(way); if (t < best) { best = t; f.Station = s; f.Eta = t; }
         }
         var at = new Vector3(b.Center.X, b.Y, b.Center.Y); string where = b.IsHome ? $"a home on {b.Edge?.Name ?? "the edge of town"}" : b.Name ?? b.Civic?.Name ?? $"a building on {b.Edge?.Name}";
         Say(f.Station != null ? $"Fire at {where}. Engines are on their way from {f.Station.Name ?? "the fire station"}." : $"Fire at {where}, and no fire station can get there.", f.Station != null ? 2 : 3, at); FireStarted?.Invoke(f);
