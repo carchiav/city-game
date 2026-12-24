@@ -196,11 +196,11 @@ sealed partial class Lot
     {
         Base(Lawn, 0x7E7A70); float k = Var == 1 ? -1 : 1; uint team = Var switch { 0 => 0x2B4F86u, 1 => 0x8E2F27u, _ => 0x2F6A4Au }; float cx = -k * 8; TrackField(cx, 0, 23.6f, 48, 4, true); float bx = k * 21.6f; Rigid(bx, 0); Bleachers(bx, 0, -k * 90, 38, 6, team); Warped();
         Rigid(k * 32, 32); Block(k * 32 - 5.5f, 25, k * 32 + 5.5f, 39, 0, 3.6f, 1, M(Tex.Brick, 0x83574A), Fac.CivicSquare, Trim.White, M(Tex.Plain, team), 0.7f, Roofing); Push(0, 0, 39); Door(k * 32, 0.08f, 1.8f, 2.3f, team, White, true); Sign("SPORTS", k * 32, 3.1f, 4.4f, 0.8f, 0.1f, team, Trim.White, true); Pop(); Warped();
-        float px0 = k > 0 ? 21 : -hw + 1, px1 = k > 0 ? hw - 1 : -21; Pave(px0, 41, px1, hd, Tarmac, 0.076f); Bays(px0 + 0.4f, 41.4f, px1 - 0.4f, 46.4f, false, -1); Ribbon(new Vector2[] { new(k * 29, 41), new(k * 29, 20), new(k * 29, -20), new(k * 29, -hd + 4) }, 2.2f, Paving, 0.083f);
+        float px0 = k > 0 ? 21 : -hw + 1, px1 = k > 0 ? hw - 1 : -21; Pave(px0, 41, px1, hd, Tarmac, 0.076f); Bays(px0 + 0.4f, 41.4f, px1 - 0.4f, 46.4f, false, -1); Route((k * 36.4f, hd), (k * 36.4f, 49.4f), (k * 22.8f, 49.4f)); Ribbon(new Vector2[] { new(k * 29, 41), new(k * 29, 20), new(k * 29, -20), new(k * 29, -hd + 4) }, 2.2f, Paving, 0.083f);
         for (int s = -1; s <= 1; s += 2) for (int e = -1; e <= 1; e += 2) Floodlight(cx + s * 30.2f, e * 28, 18, s > 0 ? -90 - e * 25 : 90 + e * 25);
         Prop(cx, -54.6f, 0, () => { for (int q = -1; q <= 1; q += 2) BoxC(q * 3, 0, 0, 0.3f, 6, 0.3f, DarkSteel); BoxC(0, 3f, 0, 8f, 3.2f, 0.4f, Black, Side.All); Push(0, 0, 0.2f); Digits(24, -2, 4.6f, 1.6f, 0.03f); Digits(17, 2, 4.6f, 1.6f, 0.03f); Pop(); });
-        FenceSteel(-hw + 0.5f, hd - 0.5f, k > 0 ? 20 : -hw + 1, hd - 0.5f, 1.6f); FenceSteel(-hw + 0.5f, hd - 0.5f, -hw + 0.5f, -hd + 0.5f, 1.6f, 0x6E7476, 0.8f); FenceSteel(hw - 0.5f, -hd + 0.5f, hw - 0.5f, 40, 1.6f, 0x6E7476, 0.8f); FenceSteel(-hw + 0.5f, -hd + 0.5f, hw - 0.5f, -hd + 0.5f, 1.6f, 0x6E7476, 0.8f);
-        for (int i = 0; i < 12; i++) Tree(k * (hw - 3), -50 + i * 6.3f, 7, 11); for (int i = 0; i < 4; i++) { float s = i % 2 * 2 - 1, e = i / 2 * 2 - 1; Tree(cx + s * 27, e * 48, 7, 11); Tree(cx + s * 22, e * 53, 7, 11); } Flags(k * 24, 49.5f, 2);
+        FenceSteel(k > 0 ? -hw + 0.5f : -20, hd - 0.5f, k > 0 ? 20 : hw - 0.5f, hd - 0.5f, 1.6f); FenceSteel(-hw + 0.5f, hd - 0.5f, -hw + 0.5f, -hd + 0.5f, 1.6f, 0x6E7476, 0.8f); FenceSteel(hw - 0.5f, -hd + 0.5f, hw - 0.5f, 40, 1.6f, 0x6E7476, 0.8f); FenceSteel(-hw + 0.5f, -hd + 0.5f, hw - 0.5f, -hd + 0.5f, 1.6f, 0x6E7476, 0.8f);
+        for (int i = 0; i < 12; i++) Tree(k * (hw - 3), -50 + i * 6.3f, 7, 11); for (int i = 0; i < 4; i++) { float s = i % 2 * 2 - 1, e = i / 2 * 2 - 1; Tree(cx + s * 27, e * 48, 7, 11); Tree(cx + s * 22, e * 53, 7, 11); } Flags(k > 0 ? 14 : -18, 53, 2);
     }
 
     // ------------------------------------------------------------ special parks

@@ -114,16 +114,17 @@ sealed partial class Lot
 
     /// <summary>
     /// Car park with rows along x: row, aisle, row, row, aisle, row from the road inwards, as many as fit. The driveway at gate cuts through every row but the last.
-    /// Accessible places are next to the building.
+    /// Accessible places are next to the building. Records the drives: from the street at gate down to each aisle and along it both ways.
     /// </summary>
     void CarPark(float x0, float z0, float x1, float z1, float gate, float gw = 6.6f, bool lamps = true)
     {
         Pave(x0, z0, x1, z1, Tarmac, 0.072f); float z = z1, d = z1 - z0; if (d < 5.2f || x1 - x0 < 5) return; bool isles = Tier > 1 && x1 - x0 > 19; float a = x0 + 0.4f, b = x1 - 0.4f;
-        if (d < 10.9f) { Row(z0 + 0.2f, -1, false, true); return; } // one row at the building, reached straight from the road
+        void Aisle(float za) { Route((gate, hd), (gate, za), (a + 1.3f, za)); Route((gate, hd), (gate, za), (b - 1.3f, za)); }
+        if (d < 10.9f) { _open = d < 8.4f; Row(z0 + 0.2f, -1, false, true); if (!_open) Aisle((z0 + 5.2f + z1) / 2); _open = false; return; } // one row at the building, reached straight from the road when there is no room for an aisle
         for (int i = 0; ; i++)
         {
-            float left = z - z0; if (left < 5f || i % 2 == 0 && left < 10.9f) break; bool last = left - 5f - (i % 2 == 0 ? 6f : 0) < 5f; Row(z - 5f, i % 2 == 0 ? 1 : -1, i % 2 == 0 || !last, i % 2 == 1 && last); z -= i % 2 == 0 ? 11f : 5f;
-            if (lamps && i % 2 == 0) { for (float x = a + 6; x < b - 3; x += 17) if (MathF.Abs(x - gate) > gw) LampPost(x, z + 11f - 5.15f, Tier == 3 ? 4.6f : 6f, Tier < 3, 0x5A5F62); }
+            float left = z - z0; if (left < 5f || i % 2 == 0 && left < 10.9f) break; bool last = left - 5f - (i % 2 == 0 ? 6f : 0) < 5f; Row(z - 5f, i % 2 == 0 ? 1 : -1, i % 2 == 0 || !last, i % 2 == 1 && last); if (i % 2 == 0) Aisle(z - 8f); z -= i % 2 == 0 ? 11f : 5f;
+            if (lamps && i % 2 == 0) { for (float x = a + 6; x < b - 3; x += 17) if (MathF.Abs(x - gate) > gw) LampPost(x, z + 11f, Tier == 3 ? 4.6f : 6f, Tier < 3, 0x5A5F62); }
         }
         void Row(float zr, int dir, bool gap, bool ada)
         {
@@ -139,7 +140,7 @@ sealed partial class Lot
     /// <summary>Two accessible places with a hatched strip between them.</summary>
     void Accessible(float cx, float z0, int dir)
     {
-        for (int k = -1; k <= 1; k += 2) { Bays(cx + (k < 0 ? -2.7f : 0.6f), z0, cx + (k < 0 ? -0.6f : 2.7f), z0 + 5, false, dir); Pave(cx + k * 1.65f - 0.6f, z0 + 1.9f, cx + k * 1.65f + 0.6f, z0 + 3.1f, M(Tex.Plain, 0x2A5F9E), 0.092f); }
+        Rigid(cx, z0 + 2.5f); for (int k = -1; k <= 1; k += 2) { Bays(cx + (k < 0 ? -2.7f : 0.6f), z0, cx + (k < 0 ? -0.6f : 2.7f), z0 + 5, false, dir); Pave(cx + k * 1.65f - 0.6f, z0 + 1.9f, cx + k * 1.65f + 0.6f, z0 + 3.1f, M(Tex.Plain, 0x2A5F9E), 0.092f); } Warped();
         var s = To; To &= Lod.Near; for (int i = 0; i < 6; i++) { float z = z0 + 0.3f + i * 0.8f; Quad(new(cx - 0.5f, 0.09f, z + 0.12f), new(cx + 0.5f, 0.09f, z + 0.62f), new(cx + 0.5f, 0.09f, z + 0.5f), new(cx - 0.5f, 0.09f, z), White); } To = s;
     }
 
@@ -159,7 +160,7 @@ sealed partial class Lot
     {
         float lw = 3.6f, gap = 0.7f, o = side > 0 ? bx1 + gap : bx0 - gap - lw, zb = bz0 - gap - lw; var lane = M(Tex.Concrete, 0x8A8780); Pave(o, zb, o + lw, hd, lane, 0.079f); float i0 = full ? bx0 - gap - lw : -hw + 0.6f, i1 = full ? bx1 + gap + lw : hw - 0.6f; Pave(side > 0 ? i0 : o, zb, side > 0 ? o + lw : i1, zb + lw, lane, 0.079f);
         for (float z = bz1 - 2; z > zb + 5; z -= 7) LaneArrow(o + lw / 2, z, 0); LaneArrow(o + lw / 2, hd - 4, 0); LaneArrow((bx0 + bx1) / 2, zb + lw / 2, side > 0 ? 90 : -90); float e = side > 0 ? o + lw : o; LaneLine(e, zb + 1, e, hd - 3, 0xD0A63C);
-        MenuBoard((bx0 + bx1) / 2 - side * 2.5f, zb - 0.5f, 0); Prop((bx0 + bx1) / 2 - side * 6f, zb + 0.1f, 0, () => { BoxC(0, 0, 0, 0.14f, 2.9f, 0.14f, DarkSteel, Side.Ring); BoxC(0, 2.8f, lw / 2, 0.12f, 0.14f, lw, M(Tex.Stripe, 0xD9A82E), Side.All); });
+        MenuBoard((bx0 + bx1) / 2 - side * 2.5f, zb - 0.5f, 0); Prop((bx0 + bx1) / 2 - side * MathF.Min(6f, (bx1 - bx0) / 2 + 1f), zb + 0.1f, 0, () => { BoxC(0, 0, 0, 0.14f, 2.9f, 0.14f, DarkSteel, Side.Ring); BoxC(0, 2.8f, lw / 2, 0.12f, 0.14f, lw, M(Tex.Stripe, 0xD9A82E), Side.All); });
     }
 
     /// <summary>Lit menu with a speaker post.</summary>

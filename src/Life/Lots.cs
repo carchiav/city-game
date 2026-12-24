@@ -1,0 +1,80 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+
+namespace CityGame;
+
+/// <summary>
+/// Parking lots with a real way in. A car leaves the lane at the driveway, follows it past the building to its row and turns into a
+/// place. Leaving, it backs out, drives the same way to the street, stops at the pavement and waits for a gap.
+/// </summary>
+public partial class Life
+{
+    /// <summary>The bays and driveways of one building, turned to the world.</summary>
+    sealed class LotGround { public BuildingSpec Shape; public Vector2[] Ground; public float Y; public (Vector3 p, Vector3 d, int way, float along)[] Spots; public Vector3[][] Ways; }
+    readonly Dictionary<int, LotGround> _lots = new(); readonly Dictionary<int, Car> _lotBusy = new();
+
+    LotGround LotOf(Building b)
+    {
+        if (_lots.TryGetValue(b.Id, out var g) && g.Shape.Equals(b.Shape) && g.Ground == b.Ground && g.Y == b.Y) return g; var (wf, wb) = b.Warp(); var l = BuildingFactory.Parking(b.Shape, wf, wb); if (l.Spots.Length == 0) return null; var x = b.Xform();
+        g = new LotGround { Shape = b.Shape, Ground = b.Ground, Y = b.Y, Spots = l.Spots.Select(s => (x * s.Pos, (x.Basis * s.Dir).Normalized(), s.Drive, s.Along)).ToArray(), Ways = l.Drives.Select(w => w.Select(q => x * q).ToArray()).ToArray() }; if (_lots.Count > 1500) _lots.Clear(); _lots[b.Id] = g; return g;
+    }
+
+    /// <summary>A line of points with rounded corners, and how far along each one lies.</summary>
+    internal sealed class LotTrack
+    {
+        public readonly List<Vector3> P = new(); public readonly List<float> At = new(); public float Length => At[^1];
+        public LotTrack(List<Vector3> raw, float round)
+        {
+            var l = new List<Vector3> { raw[0] }; for (int i = 1; i < raw.Count; i++) if (raw[i].DistanceSquaredTo(l[^1]) > 0.04f) l.Add(raw[i]); if (l.Count == 1) l.Add(l[0] + Vector3.Right * 0.05f);
+            for (int i = 0; i < l.Count; i++)
+            {
+                if (i == 0 || i == l.Count - 1) { Add(l[i]); continue; } var a = l[i - 1] - l[i]; var b = l[i + 1] - l[i]; float ra = Math.Min(round, a.Length() * (i == 1 ? 0.95f : 0.48f)), rb = Math.Min(round, b.Length() * (i == l.Count - 2 ? 0.95f : 0.48f)); var p0 = l[i] + a.Normalized() * ra; var p2 = l[i] + b.Normalized() * rb; for (int k = 0; k <= 7; k++) { float t = k / 7f, u = 1 - t; Add(p0 * (u * u) + l[i] * (2 * u * t) + p2 * (t * t)); }
+            }
+        }
+        void Add(Vector3 p) { if (P.Count == 0) { P.Add(p); At.Add(0); return; } float d = p.DistanceTo(P[^1]); if (d < 0.02f) return; P.Add(p); At.Add(At[^1] + d); }
+        public Vector3 Spot(float s) { s = Math.Clamp(s, 0, Length); int lo = 0, hi = P.Count - 1; while (lo < hi - 1) { int m = (lo + hi) / 2; if (At[m] <= s) lo = m; else hi = m; } return P[lo].Lerp(P[hi], Math.Clamp((s - At[lo]) / Math.Max(0.001f, At[hi] - At[lo]), 0, 1)); }
+        /// <summary>Where a car's length points when its middle is here.</summary>
+        public Vector3 Heading(float s) { var d = Spot(s + 1.3f) - Spot(s - 1.3f); return d.LengthSquared() < 1e-5f ? Vector3.Zero : d.Normalized(); }
+    }
+
+    static Vector3 PointOn(Vector3[] way, float along, out Vector3 dir) { dir = (way[1] - way[0]).Normalized(); for (int i = 0; i + 1 < way.Length; i++) { float l = way[i].DistanceTo(way[i + 1]); if (l > 0.01f) dir = (way[i + 1] - way[i]) / l; if (along <= l || i + 2 == way.Length) return way[i] + dir * Math.Min(along, l); along -= l; } return way[^1]; }
+    static List<Vector3> WayTo(Vector3[] way, float along) { var l = new List<Vector3>(); float at = 0; for (int i = 0; i < way.Length; i++) { if (i > 0) at += way[i].DistanceTo(way[i - 1]); if (at >= along - 0.3f) break; l.Add(way[i]); } l.Add(PointOn(way, along, out _)); return l; }
+
+    /// <summary>Turns off the road into the driveway and on to the bay. False when the car has to wait: somebody else is on it.</summary>
+    bool DriveIn(Car v, RoadEdge e)
+    {
+        var b = v.Spot; if (b?.Lane == null) return false; if (_lotBusy.TryGetValue(b.LotId, out var o) && o != v && !o.Gone && o.Parking != 0 && v.Wait < 45) { v.V = 0; v.Wait += 0.05f; v.Lights |= CarLights.Brake | Side_(v, b.P); return true; }
+        var pts = new List<Vector3> { v.Pos, v.Pos + v.Dir * 1.2f }; pts.AddRange(WayTo(b.Lane, b.LaneAt)); var a = pts[^1]; pts.Add(b.P); v.Track = new LotTrack(pts, 4.2f); v.U = 0; v.L = v.Track.Length; v.Parking = 2; v.Hold = 0; v.V = Math.Max(v.V, 1); if ((b.P - a).Dot(b.D) < 0 && b.P.DistanceTo(a) > 1) b.D = -b.D; _lotBusy[b.LotId] = v; _manoeuvre.Add(v); return true;
+    }
+    static CarLights Side_(Car v, Vector3 to) => (to - v.Pos).Dot(new Vector3(-v.Dir.Z, 0, v.Dir.X)) > 0 ? CarLights.Right : CarLights.Left;
+
+    /// <summary>Backs out of a bay and drives to the street. The car joins the road only once it gets there.</summary>
+    bool DriveOut(Car v, Bay from)
+    {
+        if (from.Lane == null || _lotBusy.TryGetValue(from.LotId, out var o) && !o.Gone && o.Parking != 0) return false; var a = PointOn(from.Lane, from.LaneAt, out var deep); v.Spot = from; v.Pos = from.P; v.Dir = from.D; v.V = 0; v.Off = true; var home = WayTo(from.Lane, from.LaneAt); home.Reverse();
+        if ((a - from.P).Dot(from.D) > 0) { home.Insert(0, from.P); v.Track = new LotTrack(home, 4.2f); v.Parking = 5; } // it stands with its nose to the way out
+        else { v.Track = new LotTrack(new List<Vector3> { from.P, a, a + deep * 3.2f }, 4); v.Parking = 4; } v.U = 0; v.L = v.Track.Length; from.Taken = false; from.Since = _clock; _lotBusy[from.LotId] = v; Cars.Add(v); _manoeuvre.Add(v); return true;
+    }
+
+    /// <summary>One step along a driveway, in or out.</summary>
+    void StepLot(Car v, float dt)
+    {
+        if (!_c.Net.Edges.TryGetValue(v.Edge, out var e)) { v.Gone = true; return; } var t = v.Track; bool back = v.Parking == 4; float left = v.L - v.U - (v.Parking == 5 ? v.Len * 0.5f + 0.4f : 0), bend = 1 - Math.Clamp(t.Heading(v.U).Dot(t.Heading(v.U + 3)), -1, 1), top = back ? 1.7f : Mathf.Lerp(4.6f, 1.9f, Math.Clamp(bend * 5, 0, 1));
+        // People on the pavement go first.
+        bool hold = false; if (!back) foreach (var w in Walkers) { var r = w.Pos - v.Pos; float f = r.Dot(v.Dir); if (f > 0 && f < v.Len * 0.5f + 2.6f && MathF.Abs(r.Dot(new Vector3(-v.Dir.Z, 0, v.Dir.X))) < 1.5f) { hold = true; break; } }
+        v.V = hold ? Mathf.MoveToward(v.V, 0, dt * 6) : Mathf.MoveToward(v.V, Math.Min(top, 0.35f + Math.Max(0, left) * 0.8f), dt * 2.2f); float ds = Math.Min(v.V * dt, Math.Max(0, left)); v.U += ds; v.Odo += back ? -ds : ds; var was = v.Dir; v.Pos = t.Spot(v.U); var h = t.Heading(v.U); if (h != Vector3.Zero) { if (back) h = -h; v.Dir = v.Dir.Lerp(h, Math.Min(1, dt * 7)).Normalized(); if (v.Dir.LengthSquared() < 0.5f) v.Dir = h; } SteerFrom(v, was, back ? -ds : ds, dt); v.Lights = back ? CarLights.Brake : v.V < 0.4f ? CarLights.Brake : CarLights.None;
+        if (v.Parking == 2)
+        {
+            // The lane is free again as soon as the back of the car is off it.
+            if (v.Hold == 0) { v.Lights |= Side_(v, v.Spot.P); e.C.Closest(Flat(v.Pos), out float d); if (d > e.T.Asphalt + v.Len * 0.5f + 0.3f || v.U > 24) { v.Hold = 1; Quit(v); v.Off = true; } } if (left > 0.12f) return; if (v.Hold == 0) Quit(v); v.Spot.D = v.Dir; v.Spot.P = new Vector3(v.Pos.X, v.Spot.P.Y, v.Pos.Z); v.Spot.Kind = v.Kind; v.Spot.Paint = v.Paint; v.Spot.Taken = true; v.Spot.Since = _clock; v.Gone = true; Free(v); return;
+        }
+        if (v.Parking == 4) { if (left > 0.1f) return; var home = WayTo(v.Spot.Lane, v.Spot.LaneAt); home.Reverse(); home.Insert(0, v.Pos); v.Track = new LotTrack(home, 3.5f); v.U = 0; v.L = v.Track.Length; v.Parking = 5; v.V = 0; return; }
+        // At the pavement: into the lane when there is room, or somebody lets us in.
+        if (left > 0.3f) return; v.Wait += dt; float mouth = e.C.Closest(Flat(v.Spot.Lane[0]), out _), s = (v.Way == 0 ? mouth : e.Length - mouth) + 6.5f; s = Math.Clamp(s, CutIn(e, v.Way) + v.Len * 0.5f + 0.5f, Math.Max(CutIn(e, v.Way) + v.Len * 0.5f + 0.6f, e.Length - CutOut(e, v.Way) - v.Len * 0.5f - 0.5f)); v.Want = PickLane(v, e); int lane = Math.Max(0, e.CarLanes(v.Way) - 1); bool pushy = v.Wait > 9; var at = Place(e, v.Way, s, Side(e, v.Way, lane, s), out var dd); v.Lights = Side_(v, at) | CarLights.Brake;
+        foreach (var o in Queue(e.Id, v.Way, lane)) if (o.S < s && s - o.S < (pushy && o.V < 2 ? 6.8f : 8.5f + o.V * 2.6f) || o.S >= s && o.Tail - s < v.Len * 0.5f + (pushy ? 0.8f : 2)) { if (pushy && o.S < s) o.V = Math.Min(o.V, Math.Max(0, (s - o.Nose - 6) * 0.6f)); return; }
+        if (!AcrossFree(e, v.Way, s, at, dd, v.Pos) || !Join(v, e, v.Way, lane, s)) return; v.Off = false; v.Lat = Side(e, v.Way, lane, s); Bend(v, v.Pos, v.Dir, at, dd); v.Parking = 1; v.Track = null; v.Wait = 0; Free(v);
+        void Free(Car c) { if (c.Spot != null && _lotBusy.TryGetValue(c.Spot.LotId, out var x) && x == c) _lotBusy.Remove(c.Spot.LotId); }
+    }
+}

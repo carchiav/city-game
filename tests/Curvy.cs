@@ -10,7 +10,7 @@ namespace CityGame;
 public partial class Curvy : Node3D
 {
     Game _g; City _c; const float X = 4096, Z = 4096; SignalAwaiter Frame() => ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-    static City Make()
+    internal static City Make()
     {
         var c = City.Founded(Difficulty.Relaxed, 4); c.Name = "Curvy"; c.CivicSize = BuildingFactory.CivicSize; c.NameMaker = Names.Make; c.Free = true; c.Boost = true; c.ChapterDay = 1; for (int z = 0; z < W.HN; z++) for (int x = 0; x < W.HN; x++) c.Hf.H[z * W.HN + x] = 16 + 2.5f * MathF.Sin(x * 0.013f) * MathF.Cos(z * 0.011f); c.Prepare();
         Vector2 P(float x, float z) => new(X + x, Z + z); void Lay(RoadKind k, List<Curve2> path) { var q = c.Planner.Plan(path, RoadType.Of(k), 0, 0); if (c.BuildRoad(q) == null) GD.Print($"BAD  {k}: {q.Error}"); } void Line(RoadKind k, float x0, float z0, float x1, float z1) => Lay(k, new() { Curve2.Line(P(x0, z0), P(x1, z1)) });

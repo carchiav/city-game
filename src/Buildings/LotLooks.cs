@@ -23,6 +23,7 @@ sealed partial class Lot
             case Look.CottageCourt: CottageCourt(); break;
             case Look.CourtyardApartment: CourtyardApartment(); break;
             case Look.LiveWork: LiveWork(); break;
+            case Look.GardenApartment: GardenApartment(); break;
             case Look.ShopSmall: ShopSmall(); break;
             case Look.Diner: Diner(); break;
             case Look.StripMall: StripMall(); break;
@@ -36,6 +37,7 @@ sealed partial class Lot
             case Look.TechCampus: TechCampus(); break;
             case Look.OfficeSmall: OfficeSmall(); break;
             case Look.OfficePark: OfficePark(); break;
+            case Look.OfficeWarehouse: OfficeWarehouse(); break;
             case Look.LightFactory or Look.Factory: LightFactory(); break;
             case Look.FlexIndustrial: FlexIndustrial(); break;
             case Look.Distribution or Look.Refinery: Distribution(); break;
@@ -76,6 +78,7 @@ sealed partial class Lot
             case Look.ParkingSolar: ParkingSolar(); break;
             case Look.ParkingGarage: ParkingGarage(); break;
             case Look.TrainStation: TrainStation(); break;
+            case Look.TrainTransfer: TrainTransfer(); break;
             case Look.MonorailStation: MonorailStation(); break;
             case Look.TramDepot: TramDepot(); break;
             case Look.GasStation: GasStation(); break;

@@ -15,7 +15,10 @@ namespace CityGame;
 public partial class BuildingView : Node3D
 {
     /// <summary>One building as drawn. X, Front, Back and Open describe how its lot lies.</summary>
-    sealed class View { public Building B; public FarShape Shape; public Block In; public int Row, Hash = -1; public Transform3D X; public Vector4 Front, Back; public Vector2 Open; public Aabb Box; public Vector3 Mid; public float Extra; public Rid Near; public ArrayMesh Own; public bool Asked, Shown; /* never merged: has turning blades, or the block is full */ public bool Single => Row < 0; public Vector2 Size => new(B.Spec.WidthCells * W.Cell, B.Spec.DepthCells * W.Cell); }
+    sealed class View { public Building B; public FarShape Shape; public Block In; public int Row, Hash = -1; public Transform3D X; public Vector4 Front, Back; public Outline Line; public Vector2 Open; public Aabb Box; public Vector3 Mid; public float Extra; public Rid Near; public ArrayMesh Own; public bool Asked, Shown; /* never merged: has turning blades, or the block is full */ public bool Single => Row < 0; public Vector2 Size => new(B.Spec.WidthCells * W.Cell, B.Spec.DepthCells * W.Cell);
+        /// <summary>Gets a detailed mesh of its own: always on integrated graphics, elsewhere when it has bays or drives and the lot is too bent for the shared one.</summary>
+        public bool Alone => !Single && B.State != BuildState.Construction && (OwnMesh || Relaid); public bool Relaid => Line.Bent && Shape.Pieces.Length > 0;
+    }
 
     /// <summary>One 256 m square of the map. Version goes up with every building that comes or goes; Is says which version each mesh shows. Want is the level that suits the distance.</summary>
     sealed class Block
@@ -24,7 +27,7 @@ public partial class BuildingView : Node3D
         public int Version, Want = Levels - 1; public readonly int[] Is = { -1, -1, -1 }; public readonly ArrayMesh[] Mesh = new ArrayMesh[Levels]; public ArrayMesh On; public Rid Inst; public bool Busy, Soon, Off;
         public bool Old(int level) => Is[level] != Version && (level == Want || level == Levels - 1);
     }
-    /// <summary>On integrated graphics every finished building near the camera gets a mesh bent for its lot. Elsewhere they share one per look and the graphics card bends it.</summary>
+    /// <summary>On integrated graphics every finished building near the camera gets a mesh bent for its lot. Elsewhere most share one per look and the graphics card bends it.</summary>
     static bool OwnMesh => Gfx.Preset <= GfxPreset.Medium;
     readonly record struct Baked(Block Block, int Version, bool[] Did, ArrayMesh[] Mesh, View[] Views); readonly record struct Fitted(View View, ArrayMesh Mesh);
 
@@ -77,7 +80,7 @@ public partial class BuildingView : Node3D
     {
         if (b.View is View old) Forget(old); var (wf, wb) = b.Warp(); int i = Math.Clamp((int)(b.Center.Y / Side), 0, N - 1) * N + Math.Clamp((int)(b.Center.X / Side), 0, N - 1); var k = _blocks[i] ??= new Block { Origin = new Vector3((i % N + 0.5f) * Side, 0, (i / N + 0.5f) * Side) };
         var v = new View { B = b, Shape = s, In = k, X = b.Xform(), Front = wf, Back = wb, Box = BuildingFactory.WarpBounds(b.Shape, s.Bounds, wf, wb), Extra = s.Height * 1.5f, Row = s.Turns ? -1 : k.Rows.Take() }; if (s.Blind) v.Open = new Vector2(OpenSide(b, true), OpenSide(b, false));
-        v.Mid = v.X * v.Box.GetCenter(); b.View = v; k.Views.Add(v); k.Lo = Math.Min(k.Lo, b.Y); k.Hi = Math.Max(k.Hi, b.Y + s.Height); k.Extra = Math.Max(k.Extra, v.Extra); _unseen++;
+        v.Line = new Outline(v.Size, wf, wb); v.Mid = v.X * v.Box.GetCenter(); b.View = v; k.Views.Add(v); k.Lo = Math.Min(k.Lo, b.Y); k.Hi = Math.Max(k.Hi, b.Y + s.Height); k.Extra = Math.Max(k.Extra, v.Extra); _unseen++;
         if (!v.Single) { k.Rows.Place(v.Row, v.X.Basis.X, b.Y); k.Version++; _stale.Add(k); } _again = true; Refresh(b);
     }
     static float TintSeed(Building b) => (b.Id * 0.6180339f + b.Spec.Seed * 0.113f) % 1f;
@@ -90,13 +93,15 @@ public partial class BuildingView : Node3D
 
     void Refresh(Building b)
     {
-        if (b.View is not View v) return; float grow = b.State == BuildState.Construction ? Math.Clamp(b.Progress, 0.02f, 0.99f) : 1; bool power = b.Powered && b.State != BuildState.Abandoned, lit = _lit == b; int worn = b.State == BuildState.Abandoned ? 2 : b.Burnt > 0.04f ? 3 : b.Wealth == 1 && !b.IsJob ? 1 : 0; float decay = worn == 2 ? 1 : worn == 3 ? 0.25f + 0.7f * b.Burnt : worn == 1 ? 0.12f : 0;
+        if (b.View is not View v) return; if (v.Near.IsValid && v.Own == null && v.Relaid && v.Alone) { _near.Remove(v); Unnear(v); v.In.Soon = _again = true; } // finished: from here on with bays that fit the lot
+        float grow = b.State == BuildState.Construction ? Math.Clamp(b.Progress, 0.02f, 0.99f) : 1; bool power = b.Powered && b.State != BuildState.Abandoned, lit = _lit == b; int worn = b.State == BuildState.Abandoned ? 2 : b.Burnt > 0.04f ? 3 : b.Wealth == 1 && !b.IsJob ? 1 : 0; float decay = worn == 2 ? 1 : worn == 3 ? 0.25f + 0.7f * b.Burnt : worn == 1 ? 0.12f : 0;
         int h = HashCode.Combine((int)(grow * 50), power, (int)(decay * 40), lit, v.Near.IsValid); if (h == v.Hash) return; v.Hash = h;
         if (!v.Single) { v.In.Rows.State(v.Row, grow, power, v.Near.IsValid, lit, worn, Sign(b)); _fresh.Add(v.In); }
         if (v.Near.IsValid) { Set(v, PConstruct, grow); Set(v, PPowered, power ? 1f : 0f); Set(v, PDecay, decay); Set(v, PHighlight, lit ? 1f : 0f); }
         if (!b.Planted && b.State != BuildState.Construction)
         {
-            b.Planted = true; _c.PlantYard(b); foreach (var t in v.Shape.Trees) { var q = v.X * BuildingFactory.WarpPoint(b.Shape, v.Front, v.Back, new Vector3(t.X, 0, t.Z)); _c.Trees.Add(_c.Local(new TreeInst { X = q.X, Z = q.Z, Height = t.Height, Rot = t.Rot, Kind = t.Kind })); }
+            b.Planted = true; _c.PlantYard(b); void Plant(TreeInst t, Vector2 at) { var q = v.X * new Vector3(at.X, 0, at.Y); _c.Trees.Add(_c.Local(new TreeInst { X = q.X, Z = q.Z, Height = t.Height, Rot = t.Rot, Kind = t.Kind })); }
+            for (int i = 0; i < v.Shape.Trees.Length; i++) { var t = v.Shape.Trees[i]; Plant(t, v.Line.Map(t.X, t.Z, v.Shape.Snug[i])); } if (b.Civic == null) foreach (var t in v.Line.SpareTrees(b.Id * 31 + 5)) Plant(t, new Vector2(t.X, t.Z));
         }
     }
 
@@ -169,7 +174,7 @@ public partial class BuildingView : Node3D
             foreach (var v in k.Views)
             {
                 if (v.Near.IsValid || single && !v.Single) continue; float r = v.Single ? 1e6f : reach + v.Extra * NearScale, e = v.Mid.DistanceSquaredTo(p); if (e > r * r) continue;
-                if (sw.Elapsed.TotalMilliseconds > room) { _again = true; continue; } if (v.Asked) continue; bool own = OwnMesh && !v.Single && v.B.State != BuildState.Construction; var m = own ? null : BuildingFactory.Take(v.B.Shape); if (m == null) _ask.Add((e, v)); else Detail(v, m, false);
+                if (sw.Elapsed.TotalMilliseconds > room) { _again = true; continue; } if (v.Asked) continue; var m = v.Alone ? null : BuildingFactory.Take(v.B.Shape); if (m == null) _ask.Add((e, v)); else Detail(v, m, false);
             }
         }
         // Order the missing models a few at a time, nearest first, so a fast flight never waits for places it has left. Each one
@@ -177,7 +182,7 @@ public partial class BuildingView : Node3D
         if (_ask.Count == 0) return; _again = true; int free = Math.Min(Crew.Hands * 3 - Crew.Waiting, room > 2 ? 99 : Gfx.Preset >= GfxPreset.High ? 16 : 5); if (free <= 0) return; if (_ask.Count > free) _ask.Sort((a, b) => a.d.CompareTo(b.d));
         for (int i = 0; i < Math.Min(free, _ask.Count); i++)
         {
-            var v = _ask[i].v; if (!OwnMesh || v.Single || v.B.State == BuildState.Construction) { BuildingFactory.Order(v.B.Shape); continue; }
+            var v = _ask[i].v; if (!v.Alone) { BuildingFactory.Order(v.B.Shape); continue; }
             v.Asked = true; _fitting++; var lot = Lot(v); var spec = v.B.Shape; Crew.Do(() => _fitted.Enqueue(new Fitted(v, BuildingFactory.Fitted(spec, lot))), true);
         }
     }

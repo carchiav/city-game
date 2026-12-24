@@ -144,7 +144,7 @@ public partial class BuildingsTest : Node3D
         var near = new MeshBuf(); var far = new MeshBuf(); var sw = new Stopwatch(); int total = 0;
         foreach (Look l in Enum.GetValues<Look>())
         {
-            if (l == Look.Count || l >= Look.CoalPlant && l <= Look.BusDepot || l >= Look.DogPark) continue;
+            if (l == Look.Count || l >= Look.CoalPlant && l <= Look.BusDepot || l >= Look.DogPark && l < Look.GardenApartment) continue;
             var (a, b, c, d) = BuildingFactory.SizeRange(l); int n = 0, bad = 0, maxN = 0, maxF = 0, inN = 0, inF = 0, trees = 0, spots = 0; double ms = 0; float front = 0, side = 0, back = 0, q0 = 0.12f; string where = "", worst = "", wn = "", first = "";
             for (int w = a; w <= b + 2; w++) for (int dep = c; dep <= d + 2; dep++) for (int st = 1; st <= 8; st += 3) for (int v = 0; v < BuildingFactory.Variants(l); v++)
                         {

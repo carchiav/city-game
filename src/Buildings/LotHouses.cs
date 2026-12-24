@@ -10,7 +10,7 @@ sealed partial class Lot
     struct Vol
     {
         public float X0, X1, Z0, Z1, Pitch; public int Floors; public char Roof; // G gable, H hip, F flat, S none
-        public bool RidgeX; public Mat? Wall; public float DoorX, DoorX2; public bool HasDoor, GarageFront, NoFrontWindows; public float Fh;
+        public bool RidgeX; public Mat? Wall; public float DoorX, DoorX2; public bool HasDoor, GarageFront, NoFrontWindows, /* no blank places in the side walls */ Sides; public float Fh;
         public Vol(float x0, float x1, float z0, float z1, int floors, char roof, bool ridgeX, float pitch) { this = default; X0 = MathF.Min(x0, x1); X1 = MathF.Max(x0, x1); Z0 = z0; Z1 = z1; Floors = floors; Roof = roof; RidgeX = ridgeX; Pitch = pitch; Fh = 2.85f; DoorX2 = 999; }
         public readonly float Eaves(float y0) => y0 + Floors * Fh;
     }
@@ -75,7 +75,7 @@ sealed partial class Lot
                         if (f == 0 && front && v.HasDoor && (MathF.Abs(p.X - v.DoorX) < 1.25f || MathF.Abs(p.X - v.DoorX2) < 1.25f)) continue;
                         if (front && v.NoFrontWindows) continue;
                         if (f == 0 && front && v.GarageFront) continue;
-                        if (!front && !back && R.Chance(0.3f)) continue;
+                        if (!front && !back && !v.Sides && R.Chance(0.3f)) continue;
                         bool big = f == 0 && (front || back) && bw > 2.7f && R.Chance(0.35f);
                         float w = Math.Clamp(bw * 0.4f, 0.85f, 1.35f);
                         if (big) Window(u, y - 0.2f, MathF.Min(bw * 0.68f, 2.1f), 1.6f, Fac.WinPicture, h.Frame, h.Casing); else Window(u, y, w, 1.4f, h.Win, h.Frame, h.Casing, h.Shutters && front && bw > 2.2f, h.ShutterCol);
@@ -159,7 +159,7 @@ sealed partial class Lot
                 }
             default: // ranch
                 {
-                    float bw = MathF.Min(maxW, wide ? 18f : 13.4f), gw = bw > 14 ? 6f : 4.4f; bool hip = R.Chance(0.5f); if (cottage) { bw = MathF.Min(bw, 11.5f); gw = 0; }
+                    float bw = MathF.Min(maxW, wide ? 18f : 13.4f), gw = bw > 14 ? 6f : 4.4f; bool hip = R.Chance(0.5f); if (cottage) { bw = MathF.Min(W - 5.6f, 11.5f); gw = 0; }
                     vols.Add(new Vol(S_(-bw / 2), S_(bw / 2), zB + 0.8f, zF, 1, hip ? 'H' : 'G', true, 0.42f));
                     if (gw > 0) { vols.Add(new Vol(S_(bw / 2 - gw), S_(bw / 2), zF - 3, zF + 1.6f, 1, hip ? 'H' : 'G', false, 0.42f) { GarageFront = true }); driveX = S_(bw / 2 - gw / 2); driveW = gw > 5 ? 5f : 3f; driveZ = zF + 1.6f; }
                     else { driveX = S_(hw - 1.7f); driveW = 2.4f; driveZ = zF - 2; }
@@ -206,7 +206,7 @@ sealed partial class Lot
         if (wealth > 1 && Var % 4 == 1 && main.Roof != 'F' && main.RidgeX) RoofSolar(pivot.X, zF - half * 0.55f, ye + half * 0.45f * main.Pitch + 0.24f, main.Pitch, 4, 2);
 
         // foundation planting
-        Rigid(pivot.X, pivot.Y); foreach (var v in vols) if (!v.GarageFront) PlantBed(v.X0, v.X1, v.Z1, doorX, porchD > 0 && v.Z1 <= zF + 0.01f ? porchD : 0, wealth);
+        Rigid(pivot.X, pivot.Y); foreach (var v in vols) if (!v.GarageFront) PlantBed(v.X0, v.X1, v.Z1, doorX, porchD > 0 && v.Z1 <= zF + 0.01f ? porchD : 0, wealth, driveX, driveW);
         Box2Ground(vols);
         Warped();
 
@@ -221,7 +221,7 @@ sealed partial class Lot
                 Rigid(driveX, gz - 2); float gx0 = driveX - 1.7f, gx1 = driveX + 1.7f, g1 = MathF.Max(gz, -hd + 7f); var gv = new List<Vol> { new(gx0, gx1, g1 - 5.6f, g1, 1, 'G', false, 0.6f) { GarageFront = true, Fh = 2.4f } }; var h2 = h; h2.Y0 = 0.1f; h2.Eave = 0.3f; HouseVol(gv, 0, h2); GarageFront(gv[0], h2); Warped();
             }
             else Path(driveX - driveW / 2, driveX + driveW / 2, hd, driveX - driveW / 2, driveX + driveW / 2, driveZ, pivot, drive);
-            Spots.Add(new ParkingSpot(new Vector3(driveX, 0.08f, MathF.Min(hd - 2.6f, driveZ + 2.8f)), Vector3.Back));
+            if (detachedGarage || hd - driveZ > 5f) Park(driveX, MathF.Min(hd - 2.6f, driveZ + 2.8f), 1, detachedGarage ? new(driveX, zB - 1.5f) : pivot, detachedGarage ? MathF.Max(zB - 1.5f, -hd + 7f) : driveZ);
         }
         float pz = main.Z1 + (porchD > 0 ? porchD : t == 2 ? 1.5f : 1.1f) + 0.3f; var walk = wealth == 3 ? Setts : R.Chance(0.5f) ? Slabs : M(Tex.Concrete, 0xA3A097);
         Path(doorX - 0.6f, doorX + 0.6f, hd, doorX - 0.6f, doorX + 0.6f, pz, pivot, walk, 0.085f);
@@ -241,12 +241,13 @@ sealed partial class Lot
         Load(s);
     }
 
-    void PlantBed(float x0, float x1, float z, float doorX, float porch, int wealth)
+    /// <summary>Shrubs along a front wall, with gaps at the door and at a drive (or one on either side of the middle).</summary>
+    void PlantBed(float x0, float x1, float z, float doorX, float porch, int wealth, float driveX = 1e6f, float driveW = 0, bool both = false)
     {
         z += porch + 0.45f; int n = (int)((x1 - x0) / 1.1f);
         for (int i = 0; i < n; i++)
         {
-            float x = x0 + (i + 0.5f) * (x1 - x0) / n; if (MathF.Abs(x - doorX) < 1.3f || R.Chance(wealth == 1 ? 0.6f : 0.25f)) continue;
+            float x = x0 + (i + 0.5f) * (x1 - x0) / n; if (MathF.Abs(x - doorX) < 1.3f || MathF.Abs((both ? MathF.Abs(x) : x) - driveX) < driveW / 2 + 0.7f || R.Chance(wealth == 1 ? 0.6f : 0.25f)) continue;
             var s = Save(); Shrub(x, z + R.F(-0.1f, 0.15f), R.F(0.35f, 0.6f), R.F(0.45f, 0.95f), R.Pick<uint>(0x4C6130, 0x3F5530, 0x5A6E34, 0x6B7340, 0x7A4F4A, 0x4C6130)); Load(s);
         }
     }
@@ -298,7 +299,7 @@ sealed partial class Lot
             else if (R.Chance(0.35f)) VegPatch(-S1(bx) * hw * 0.45f, -hd + 2.6f);
             if (R.Chance(wealth == 1 ? 0.8f : 0.5f) && !(clearL || clearR)) Shed(bx, -hd + 2.2f, bx > 0 ? -90 : 90, 2.2f, 2.6f, R.Pick<uint>(0x7A6248, 0x5F6F5A, 0x8E4B3D, 0x6B7883));
         }
-        Bin(clearL ? hw - 0.8f : -hw + 0.8f, zMid + 0.9f); Bin(clearL ? hw - 1.5f : -hw + 1.5f, zMid + 0.9f, 0x2F4A66);
+        float bs = driveX < 0 ? 1 : -1; Bin(bs * (hw - 0.8f), zMid + 0.9f); Bin(bs * (hw - 1.5f), zMid + 0.9f, 0x2F4A66); // away from the drive
         if (R.Chance(0.6f)) Mailbox(doorX + 1.2f, hd - 0.7f);
         // trees: one or two in front, more behind
         float fx = MathF.Abs(driveX - doorX) > 1 ? -MathF.Sign(driveX) * hw * R.F(0.45f, 0.7f) : hw * 0.6f; if (R.Chance(0.75f)) Tree(fx, hd - R.F(2f, 3f), 5.5f, wealth == 3 ? 10f : 8.5f);
@@ -339,21 +340,26 @@ sealed partial class Lot
 
         // sweep of gravel with a fountain, gate piers, clipped hedges
         var grav = Pebbles; float cz = (hd + zF + pd) / 2 + 0.5f, rad = MathF.Min(5.8f, (hd - zF - pd) / 2 - 0.6f); Rigid(0, cz);
-        if (rad > 2.6f) { Disc(0, cz, 0.078f, rad, 28, grav); Disc(0, cz, 0.09f, rad * 0.42f, 16, Lawn); Prop(0, cz, 0, () => { Fountain(rad * 0.3f); }); }
+        bool round = rad > 4.6f; float lap = rad * 0.655f; if (rad > 2.6f) Disc(0, cz, 0.078f, rad, 28, grav); if (round) { Disc(0, cz, 0.09f, rad * 0.4f, 16, Lawn); Prop(0, cz, 0, () => { Fountain(rad * 0.3f); }); } // room to drive round a fountain, or just a forecourt
         Warped(); Path(-2.1f, 2.1f, hd, -2.1f, 2.1f, zF + pd + 1.8f, new(0, pz), grav, 0.074f);
-        if (side) { float dx = gs * (bw / 2 + 3.3f); Path(dx - 2.5f, dx + 2.5f, zF + 1.5f, dx - 2.5f, dx + 2.5f, zF - 2f, new(0, pz), grav, 0.074f); Pave(MathF.Min(0, dx + gs * 2.5f), cz - 1.6f, MathF.Max(0, dx + gs * 2.5f), cz + 1.6f, grav, 0.072f); Pave(dx - 2.5f, zF + 1f, dx + 2.5f, cz + 1.6f, grav, 0.071f); Spots.Add(new(new(dx, 0.08f, zF + 2), Vector3.Forward)); }
-        Spots.Add(new(new(-rad * 0.72f, 0.08f, cz), Vector3.Back));
+        if (side) { float dx = gs * (bw / 2 + 3.3f); Path(dx - 2.5f, dx + 2.5f, zF + 1.5f, dx - 2.5f, dx + 2.5f, zF - 2f, new(0, pz), grav, 0.074f); Pave(MathF.Min(0, dx + gs * 2.5f), cz - 1.6f, MathF.Max(0, dx + gs * 2.5f), cz + 1.6f, grav, 0.072f); Pave(dx - 2.5f, zF + 1f, dx + 2.5f, cz + 1.6f, grav, 0.071f); if (rad > 2.6f) { Put(new(new(dx, 0.08f, zF + 2), Vector3.Forward)); Round(gs, (gs * (rad + 1f), cz), (dx, cz), (dx, zF + 1.5f)); } }
+        if (rad > 2.6f) { float at = -gs * (round ? lap : rad * 0.5f); Put(new(new(at, 0.08f, cz), Vector3.Back)); Round(-gs, (at, cz)); }
+        void Round(float s, params (float x, float z)[] on) { var p = new List<(float x, float z)> { (0, hd) }; if (!round) p.Add((0, cz)); else for (int i = 0; i < 5; i++) { float a = i * 0.36f; p.Add((s * MathF.Sin(a) * lap, cz + MathF.Cos(a) * lap)); } p.AddRange(on); Route(p.ToArray()); } // in and round the fountain on one side
         var wallM = stone ? h.Wall : M(Tex.Brick, 0x8E5140);
         for (int k = -1; k <= 1; k += 2) { Prop(k * 2.7f, hd - 0.5f, 0, () => { BoxC(0, 0, 0, 0.75f, 2.1f, 0.75f, wallM); BoxC(0, 2.1f, 0, 0.95f, 0.18f, 0.95f, Conc, Side.All); Dome(0, 2.28f, 0, 0.3f, 1, 8, 3, LampGlow, -0.5f); }); GardenWall(k > 0 ? 3.1f : -hw + 0.2f, hd - 0.5f, k > 0 ? hw - 0.2f : -3.1f, hd - 0.5f, 0.75f, wallM, Conc); FenceSteel(k > 0 ? 3.1f : -hw + 0.2f, hd - 0.5f, k > 0 ? hw - 0.2f : -3.1f, hd - 0.5f, 1.8f, 0x25282A, 0.3f); }
         Hedge(-hw + 0.5f, hd - 1.2f, -hw + 0.5f, -hd + 0.5f, 0.9f, 2.2f); Hedge(-hw + 0.5f, -hd + 0.5f, hw - 0.5f, -hd + 0.5f, 0.9f, 2.2f); Hedge(hw - 0.5f, -hd + 0.5f, hw - 0.5f, hd - 1.2f, 0.9f, 2.2f);
-        for (int k = -1; k <= 1; k += 2) { Hedge(k * (rad + 1.4f), zF + pd + 1f, k * (rad + 1.4f), hd - 2f, 0.7f, 0.8f); Shrub(k * 2.9f, hd - 2f, 0.6f, 1.3f); for (int i = 0; i < 3; i++) Tree(k * R.F(MathF.Min(hw - 2, rad + 3f), hw - 1.6f), R.F(zF, hd - 2.5f), 8, 14); }
+        for (int k = -1; k <= 1; k += 2)
+        {
+            bool way = side && k * gs > 0; float hx = k * (rad + 1.4f); if (way) Hedge(hx, cz + 2f, hx, hd - 2f, 0.7f, 0.8f); else Hedge(hx, zF + pd + 1f, hx, hd - 2f, 0.7f, 0.8f); Shrub(k * 4.5f, hd - 1.1f, 0.5f, 1.2f); // the hedge lets the way to the garage through
+            for (int i = 0; i < 3; i++) Tree(k * R.F(MathF.Min(hw - 2, rad + 3f), hw - 1.6f), R.F(way ? MathF.Min(cz + 2.8f, hd - 2.6f) : zF, hd - 2.5f), 8, 14);
+        }
         // back terrace, pool, lawn
         float yd = zB + hd; if (yd > 6)
         {
             Rigid(0, pz); Pave(-mw / 2, zB - 4f, mw / 2, zB, M(Tex.Ashlar, 0xB4AD9D), 0.09f); Warped(); TableSet(-2.4f, zB - 2.2f, true, 0xC9BFA8); TableSet(2.4f, zB - 2.2f, true, 0xC9BFA8);
             if (yd > 11) Pool(0, -hd + (yd - 4) * 0.45f, MathF.Min(12f, W * 0.4f), 4.6f); for (int i = 0; i < 6; i++) Tree(R.Sign() * R.F(hw * 0.55f, hw - 1.6f), R.F(-hd + 1.6f, zB - 2), 8, 15);
         }
-        for (int i = 0; i < 4; i++) LampPost((i % 2 * 2 - 1) * 2.6f, Mathf.Lerp(zF + pd + 2.5f, hd - 2f, i / 2), 2.6f);
+        for (int i = 0; i < 4; i++) LampPost((i % 2 * 2 - 1) * 4.6f, i < 2 ? zF + pd + 0.7f : hd - 1.5f, 2.6f);
     }
 
     /// <summary>Two-tier fountain centred on the current frame.</summary>

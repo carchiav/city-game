@@ -7,26 +7,11 @@ namespace CityGame;
 // Shops, restaurants, offices and hotels.
 sealed partial class Lot
 {
-
-    /// <summary>Asphalt with rows of bays along x, aisles, tree islands and lamps.</summary>
-    void ParkingLot(float x0, float z0, float x1, float z1, bool trees = true)
-    {
-        Pave(x0, z0, x1, z1, Tarmac, 0.072f); float z = z1 - 0.3f, a = x0 + 0.4f, b = x1 - 0.4f; if (b - a < 5) return;
-        bool island = trees && b - a > 16; float ia = island ? 1.6f : 0;
-        for (int row = 0; z - 5f >= z0; row++)
-        {
-            // even rows are followed by an aisle, odd rows stand back to back with the next one
-            Bays(a + ia, z - 5f, b - ia, z, false, row % 2 == 0 ? 1 : -1);
-            if (island) for (int k = 0; k < 2; k++) { float ix = k == 0 ? a : b - ia; Pave(ix, z - 5f, ix + ia, z, Bark, 0.09f); Tree(ix + ia / 2, z - 2.5f, 4.5f, 7f); }
-            z -= 5f; if (row % 2 == 0) z -= 6f; else if (trees && z - 5 > z0) LampPost((a + b) / 2, z, 6f, true, 0x5A5F62);
-        }
-    }
-
     // ------------------------------------------------------------ small shops
 
     void ShopSmall()
     {
-        int floors = BuildingFactory.Floors(S.Look, S.Stage), v = Var, shop = 0; const float gh = 4.2f; float zF = hd - 0.6f, zB = MathF.Max(-hd + 1.2f, zF - Math.Clamp(D * 0.58f, 9f, 16f)); Base(M(Tex.Concrete, 0x8D8A83), 0x86827A); Forecourt(zF, Slabs, 0.8f); var at = Divide(W, v); var lod = To;
+        int floors = BuildingFactory.Floors(S.Look, S.Stage), v = Var, shop = 0; const float gh = 4.2f; float zF = hd - 0.6f, zB = MathF.Max(-hd + 1.2f, zF - Math.Clamp(D * 0.58f, 9f, 16f)); Base(M(Tex.Concrete, 0x8D8A83), 0x86827A); MakeLane(zB, 1); Forecourt(zF, Slabs, 0.8f); var at = Divide(W, v); var lod = To;
         for (int i = 0; i < at.Length - 1; i++)
         {
             float x0 = -hw + W * at[i], x1 = -hw + W * at[i + 1], w = x1 - x0; var f = PickFront((Idiom)((v + i * 3) % 7)); int up = floors - 1 + (floors > 1 && (v + i) % 4 == 1 ? 1 : 0), slot = shop; shop += Storefronts(f, x0, x1, zB, zF, gh, up > 0, shop);
@@ -60,8 +45,8 @@ sealed partial class Lot
         if (ell) { Push(OnWall(new(hw - 1 - wing, 0, zF + 12), new(hw - 1, 0, zF + 12))); Shopwindow(0.4f, wing - 0.4f, 3.4f, wall, true); BrandSign(n + 1, wing / 2, 4.3f, 5.2f, 1.3f, 0.1f); Pop(); }
         for (int i = 0; i < n; i++) AcUnit(x0 + (i + 0.5f) * u, h, (zB + zF) / 2 + R.F(-2, 2), 2.4f, 1.3f, 1.7f); for (int i = 0; i < 4; i++) Vent(R.F(x0 + 2, x1 - 2), h, zB + R.F(1.5f, 4f));
         // parking, entrance, pylon
-        float pz1 = hd - 2.6f, px1 = ell ? hw - 1 - wing : hw - 1; ParkingLot(-hw + 1, zF + 3.6f, px1, pz1); if (ell) Pave(px1, zF + 12.2f, hw - 1, pz1, Tarmac, 0.072f); Pave(-4f, pz1, 4f, hd, Tarmac, 0.074f); Pave(-hw, -hd, hw, zB, Tarmac, 0.07f); for (int i = 0; i < 3; i++) Dumpster(-hw + 5 + i * W * 0.33f, zB - 1.1f, 180);
-        for (int k = -1; k <= 1; k += 2) { Hedge(k < 0 ? -hw + 0.6f : 5f, hd - 1.3f, k < 0 ? -5f : hw - 0.6f, hd - 1.3f, 0.9f, 0.8f); for (float x = 8; x < hw - 2; x += 8) Tree(k * x, hd - 1.4f, 5, 7.5f); } TenantSign(6.4f, hd - 2.4f, n + 1);
+        float pz1 = hd - 2.6f, px1 = ell ? hw - 1 - wing : hw - 1; CarPark(-hw + 1, zF + 3.6f, px1, pz1, 0, 6.8f); if (ell) Pave(px1, zF + 12.2f, hw - 1, pz1, Tarmac, 0.072f); Pave(-4f, pz1, 4f, hd, Tarmac, 0.074f); Pave(-hw, -hd, hw, zB, Tarmac, 0.07f); for (int i = 0; i < 3; i++) Dumpster(-hw + 5 + i * W * 0.33f, zB - 1.1f, 180);
+        for (int k = -1; k <= 1; k += 2) { Hedge(k < 0 ? -hw + 0.6f : 5f, hd - 1.3f, k < 0 ? -5f : hw - 0.6f, hd - 1.3f, 0.9f, 0.8f); for (float x = 8; x < hw - 2; x += 8) Tree(k * x, hd - 1.4f, 5, 7.5f); } TenantSign(6.8f, hd - 1.3f, n + 1);
     }
 
     /// <summary>Glazed shop front without its own sign, in a wall frame.</summary>
@@ -76,7 +61,7 @@ sealed partial class Lot
     {
         int v = Var % 3; Base(Lawn, 0x86827A); bool side = Var >= 3; float k = side ? -1 : 1;
         if (v == 1) { FuelStation(k); return; }
-        float bw = MathF.Min(W * 0.62f, 19f), bd = Math.Clamp(D * 0.34f, 8.5f, 11f), zB = -hd + 5f, zF = zB + bd, cx = -k * (hw - bw / 2 - 1.5f), x0 = cx - bw / 2, x1 = cx + bw / 2, h = 4.2f; var lod = To; Pave(-hw + 0.5f, -hd + 0.5f, hw - 0.5f, hd - 2.2f, Tarmac, 0.07f); Pave(x0 - 1.6f, zB - 0.6f, x1 + 1.6f, zF + 2.4f, Slabs, 0.1f); Glow(0.7f, 0.7f); Rigid(cx, (zB + zF) / 2);
+        float bw = MathF.Min(W * 0.62f, 19f), bd = Math.Clamp(D * 0.34f, 8.5f, 11f), zB = -hd + (D < 30 ? 1.4f : 5f), zF = zB + bd, cx = -k * (hw - bw / 2 - 1.5f), x0 = cx - bw / 2, x1 = cx + bw / 2, h = 4.2f; var lod = To; Pave(-hw + 0.5f, -hd + 0.5f, hw - 0.5f, hd - 2.2f, Tarmac, 0.07f); Pave(x0 - 1.6f, zB - 0.6f, x1 + 1.6f, zF + 2.4f, Slabs, 0.1f); Glow(0.7f, 0.7f); Rigid(cx, (zB + zF) / 2);
         if (v == 0)
         {
             // railcar diner: steel skin, red bands, rounded ends, long window band
@@ -90,9 +75,10 @@ sealed partial class Lot
             Push(OnWall(new(x1, 0, zF), new(x1, 0, zB))); Window(bd * 0.6f, 1f, 1.5f, 1.3f, Fac.WinSmall, Trim.DarkGrey, DarkSteel); Pop(); Box(cx - 1.6f, 0, zF - 3f, cx + 1.6f, h + 2.6f, zF - 0.6f, M(Tex.Stone, 0x9C9384), Side.Ring | Side.Top); Top = h + 2.6f;
         }
         AcUnit(cx - 3, h, (zB + zF) / 2, 2.2f, 1.2f, 1.6f); AcUnit(cx + 3.4f, h, (zB + zF) / 2 - 1, 1.8f, 1.1f, 1.4f); Vent(cx, h, zB + 1.5f, 1.3f); Warped();
-        for (int i = 0; i < 3; i++) TableSet(x0 + 2 + i * 2.6f, zF + 3.9f, true, 0xA8342A); Pave(x0, zF + 2.4f, x0 + 9, zF + 5.4f, Slabs, 0.095f);
-        // bays along the free side and the front
-        float fx = k > 0 ? x1 + 2.2f : -hw + 1, fw = k > 0 ? hw - 1 : x0 - 2.2f; if (fw - fx > 5) Bays(k > 0 ? hw - 6f : -hw + 1f, -hd + 2, k > 0 ? hw - 1f : -hw + 6f, zF + 2, true, (int)k); Bays(-hw + 6f, hd - 7.4f, hw - 6f, hd - 2.4f, false, -1); Pave(k * (hw - 4.5f) - 2.6f, hd - 2.4f, k * (hw - 4.5f) + 2.6f, hd, Tarmac, 0.073f); StreetSign(-k * (hw - 3f), hd - 2.2f, v == 0 ? 0 : 1, 6.8f); Hedge(-hw + 1, hd - 1.2f, hw - 8, hd - 1.2f, 0.7f, 0.7f); Dumpster(-k * (hw - 2.2f), -hd + 2f, 0); LampPost(k * hw * 0.3f, hd - 8.2f, 5.5f, true, 0x5A5F62); Tree(-k * (hw - 1.4f), hd - 4f, 5, 7); Tree(k * (hw - 1f), hd - 9f, 5, 7);
+        for (int i = 0; i < 2; i++) TableSet(x0 + 1.4f + i * 2.8f, zF + 1.5f, true, 0xA8342A);
+        // bays along the free side and the front, an aisle past the door
+        float gx = k * (hw - 4.5f), za = MathF.Max((zF + 2.4f + hd - 7.4f) / 2, hd - 10.4f), r0 = k > 0 ? -hw + 1.4f : -hw + 7.4f, free = hw - 6f - (k > 0 ? x1 : -x0) - 1.6f; Bays(r0, hd - 7.4f, r0 + W - 8.8f, hd - 2.4f, false, 1); Route((gx, hd), (gx, za), (-k * (hw - 2.8f), za)); Pave(gx - 2.6f, hd - 2.4f, gx + 2.6f, hd, Tarmac, 0.073f);
+        if (free > 3.2f) { float lx = k * (hw - 6f - MathF.Min(free / 2, 3f)); Bays(k > 0 ? hw - 6f : -hw + 1f, -hd + 2, k > 0 ? hw - 1f : -hw + 6f, zF + 2, true, (int)k); Route((gx, hd), (gx, za), (lx, za), (lx, -hd + 3.4f)); } StreetSign(-k * (hw - 3f), hd - 2.2f, v == 0 ? 0 : 1, 6.8f); Hedge(k > 0 ? -hw + 1 : -hw + 8, hd - 1.2f, k > 0 ? hw - 8 : hw - 1, hd - 1.2f, 0.7f, 0.7f); if (D < 30) Dumpster(k * (hw - 1.8f), -hd + 1.4f, 0); else Dumpster(-k * (hw - 2.2f), -hd + 2f, 0); LampPost(k * hw * 0.3f, hd - 2.2f, 5.5f, true, 0x5A5F62); Tree(-k * (hw - 1.4f), hd - 4f, 5, 7); Tree(k * (hw - 1f), hd - 9f, 5, 7);
     }
     /// <summary>Metal awning roof along a front parapet.</summary>
     void PentRoofFront(float x0, float x1, float z, float y, Mat m) { ShedRoof(x0 - 0.4f, x1 + 0.4f, z, z + 1.5f, y - 0.95f, y - 0.1f, m, DarkSteel, 0.1f); }
@@ -105,8 +91,8 @@ sealed partial class Lot
         float cz = (zF + 3 + hd - 3) / 2, cw = MathF.Min(W - 7, 18f), cd = MathF.Min(hd - zF - 6.5f, 9f), cy = 5.0f; Rigid(0, cz); Box(-cw / 2, cy, cz - cd / 2, cw / 2, cy + 0.95f, cz + cd / 2, M(Tex.Plain, 0xD0D0CB), Side.All, RoofLight); To = lod; Box(-cw / 2 - 0.03f, cy + 0.3f, cz - cd / 2 - 0.03f, cw / 2 + 0.03f, cy + 0.68f, cz + cd / 2 + 0.03f, accent.Lit(0.8f), Side.Ring); To = lod & Lod.Near;
         int np = cw > 14 ? 3 : 2; for (int i = 0; i < np; i++) { float x = (i - (np - 1) / 2f) * cw / np; BoxC(x, 0, cz, 0.4f, cy, 0.4f, Steel, Side.Ring); BoxC(x, 0.07f, cz, 1.3f, 0.16f, cd * 0.72f, Conc); for (int q = -1; q <= 1; q += 2) { BoxC(x, 0.22f, cz + q * cd * 0.22f, 0.55f, 1.75f, 0.9f, M(Tex.Plain, 0xC9CAC6)); BoxC(x, 1.35f, cz + q * cd * 0.22f, 0.58f, 0.45f, 0.6f, M(Tex.Plain, 0x1C1F22), Side.Left | Side.Right); BoxC(x, 1.97f, cz + q * cd * 0.22f, 0.6f, 0.3f, 0.95f, accent); BoxC(x, cy - 0.05f, cz + q * cd * 0.28f, 1f, 0.06f, 1f, LampCold, Side.All); } }
         To = lod; Quad(new(-cw / 2, 0.076f, cz + cd / 2), new(cw / 2, 0.076f, cz + cd / 2), new(cw / 2, 0.076f, cz - cd / 2), new(-cw / 2, 0.076f, cz - cd / 2), M(Tex.Concrete, 0x9A978F)); Glow(1f, 1f); Warped(); Top = 6.2f;
-        PriceSign(k * (hw - 3f), hd - 1.6f, 6.4f); for (int i = 0; i < 2; i++) { float x = (i * 2 - 1) * hw * 0.62f; Pave(x - 3f, hd - 1.8f, x + 3f, hd, M(Tex.Concrete, 0x8A8780), 0.073f); } Hedge(-hw * 0.62f + 3.6f, hd - 1f, hw * 0.62f - 3.6f, hd - 1f, 0.8f, 0.6f);
-        float bx = k > 0 ? cx + sw / 2 + 1 : -hw + 1, ex = k > 0 ? hw - 1 : cx - sw / 2 - 1; if (ex - bx > 5) Bays(bx, zB, ex, zB + 5, false, 1); Dumpster(-k * (hw - 1.6f), -hd + 1.4f, 0); Tree(k * (hw - 1.2f), -hd + 9f, 5, 7);
+        PriceSign(k * 1.2f, hd - 1.6f, 6.4f); for (int i = 0; i < 2; i++) { float x = (i * 2 - 1) * hw * 0.62f; Pave(x - 3f, hd - 1.8f, x + 3f, hd, M(Tex.Concrete, 0x8A8780), 0.073f); } Hedge(-hw * 0.62f + 3.6f, hd - 1f, hw * 0.62f - 3.6f, hd - 1f, 0.8f, 0.6f);
+        float bx = k > 0 ? cx + sw / 2 + 1 : -hw + 1, ex = k > 0 ? hw - 1 : cx - sw / 2 - 1; if (ex - bx > 5) { float gx = k * (hw * 0.62f + 0.8f), za = zB + 8f; Bays(bx, zB, ex, zB + 5, false, 1); Route((gx, hd), (gx, za), (k * (cx * k + sw / 2 + 2.6f), za)); Route((gx, hd), (gx, za), (k * (hw - 2.4f), za)); } Dumpster(-k * (hw - 1.6f), -hd + 1.4f, 0); Tree(k * (hw - 1.2f), -hd + 9f, 5, 7);
     }
 
     // ------------------------------------------------------------ offices
@@ -124,9 +110,6 @@ sealed partial class Lot
     {
         a = X * a; b = X * b; c = X * c; var n = (b - a).Cross(c - a).Normalized(); for (int l = 0; l < 2; l++) { if ((To & (Lod)(1 << l)) == 0) continue; var buf = l == 0 ? Near : Far; int i = Vert(buf, a, n, AutoUv(a, n), new(0, 0), m, 1, 0); Vert(buf, b, n, AutoUv(b, n), new(bays, 0), m, 1, 0); Vert(buf, c, n, AutoUv(c, n), new(peakAtB ? bays : 0, floors), m, 1, 0); buf.Tri(i, i + 1, i + 2); }
     }
-    /// <summary>Entrance to underground parking at the back of a tower.</summary>
-    void RampDown(float x, float z) { Push(x, 0, z, 180); Box(-3.4f, 0, 0, 3.4f, 3.2f, 0.3f, Conc, Side.Front | Side.Top | Side.Left | Side.Right); RollDoor(-2.7f, 2.7f, 0.08f, 2.7f, 0x3E4345, 0.33f); Push(0, 0, 0.3f); Sign("PARKING", 0, 2.98f, 2.2f, 0.36f, 0.05f, 0x2B4F86, Trim.White, true, false); Pop(); Pop(); }
-
     // ------------------------------------------------------------ small and suburban offices
 
     void OfficeSmall()
@@ -136,21 +119,22 @@ sealed partial class Lot
         Rigid(cx, (zF + zB) / 2); for (int i = 0; i < vols.Count; i++) HouseVol(vols, i, h); var lod = To; if (flat) { var fp = Rect(cx - bw / 2, zB, cx + bw / 2, zF); FlatRoof(fp, ye, 0.8f, Roofing, h.Wall, h.Trim, 0.25f); Cornice(fp, ye + 0.7f, 0.5f, h.Trim, false); } if (flat || modern) AcUnit(cx, ye + (modern ? 0.1f : 0), zB + 3f, 1.8f, 1f, 1.3f);
         float dz = zF + (!flat && !modern ? 1.4f : 0), dx = modern ? cx - side * bw * 0.15f : cx; Push(0, 0, dz); Door(dx, h.Y0, 1.7f, 2.3f, 0, h.Trim, true, true); Box(dx - 1.3f, 0, 0, dx + 1.3f, h.Y0 - 0.02f, 1.3f, Conc, Side.Front | Side.Left | Side.Right | Side.Top); Steps(dx, 1.3f, 2.2f, h.Y0 - 0.02f, Conc); To &= Lod.Near; Box(dx - 1.5f, h.Y0 + 2.6f, 0, dx + 1.5f, h.Y0 + 2.8f, 1.5f, h.Trim, Side.All); To = lod; Pop(); Push(0, 0, zF); if (flat) BrandSign(0, cx, h.Y0 + 3f + (floors - 1) * 0.1f, 2.8f, 0.7f, 0.08f); Pop();
         PlantBed(cx - bw / 2, cx + bw / 2, zF, dx, 0, 3); Box2Ground(vols); Warped(); Path(dx - 0.9f, dx + 0.9f, hd, dx - 0.9f, dx + 0.9f, dz + 2f, new(cx, (zF + zB) / 2), Slabs, 0.086f); Prop(dx - side * 3f, hd - 1.4f, 0, () => { var br = M(Tex.Brick, 0x8E5140); BoxC(0, 0, 0, 2.6f, 0.5f, 0.45f, br); for (int k = 0; k < 2; k++) { Push(0, 0, k == 0 ? 0.12f : -0.12f, k * 180); BrandSign(0, 0, 0.98f, 2.5f, 0.85f, 0.07f); Pop(); } }); Shrub(dx - side * 1.4f, hd - 1.4f, 0.45f, 0.7f); Shrub(dx - side * 4.6f, hd - 1.4f, 0.45f, 0.7f);
-        float x0 = side > 0 ? hw - 5.4f : -hw + 0.4f; Pave(x0, -hd + 0.4f, x0 + 5f, hd, Tarmac, 0.075f); if (zB + hd > 6.5f) { Pave(-hw + 0.6f, -hd + 0.4f, hw - 0.6f, -hd + 6f, Tarmac, 0.075f); Bays(side > 0 ? -hw + 1 : -hw + 6, -hd + 0.5f, side > 0 ? hw - 6 : hw - 1, -hd + 5.5f, false, 1); } Bays(x0 + (side > 0 ? 0 : 0), zB, x0 + 5f, zF + 1, true, (int)side); Hedge(-side * (hw - 0.5f), hd - 1f, -side * (hw - 0.5f), -hd + 6.6f, 0.6f, 1.3f); Tree(-side * (hw - 1.8f), hd - 2.2f, 5, 8); Tree(-side * (hw - 2.4f), zB - 2f, 6, 9); LampPost(x0 + (side > 0 ? -0.5f : 5.5f), hd - 2f, 3.6f);
+        float x0 = side > 0 ? hw - 5.4f : -hw + 0.4f; Pave(x0, -hd + 0.4f, x0 + 5f, hd, Tarmac, 0.075f); float aisle = MathF.Min(zB + hd - 6f, 5.8f), za = -hd + 5.5f + aisle / 2; if (aisle > 3f) { Pave(-hw + 0.6f, -hd + 0.4f, hw - 0.6f, -hd + 5.5f + aisle, Tarmac, 0.075f); Bays(-hw + 1, -hd + 0.5f, hw - 1, -hd + 5.5f, false, 1); Route((x0 + 2.5f, hd), (x0 + 2.5f, za), (-side * (hw - 2.4f), za)); } Hedge(-side * (hw - 0.5f), hd - 1f, -side * (hw - 0.5f), -hd + 6f + aisle, 0.6f, 1.3f); Tree(-side * (hw - 1.8f), hd - 2.2f, 5, 8); if (zB + hd > 14f) Tree(-side * (hw - 2.4f), zB - 1.4f, 6, 9); LampPost(x0 + (side > 0 ? -0.5f : 5.5f), hd - 2f, 3.6f);
     }
 
     void OfficePark()
     {
-        int v = Var, floors = S.Stage < 3 ? 2 : S.Stage < 6 ? 3 : 4; const float gh = 4.2f, fh = 3.8f; Base(Lawn, 0x86827A); var lod = To; float ye = gh + (floors - 1) * fh; bool front = v % 2 == 0; // building at the back with parking in front, or the other way round
-        float bd = Math.Clamp(D * 0.36f, 14f, 18f), zB = front ? hd - 8f - bd : -hd + 4.2f, zF = zB + bd, bw = MathF.Min(W - 10f, 44f), x0 = -bw / 2, x1 = bw / 2; Mat wall = v switch { 0 => M(Tex.Brick, 0x8A6656), 1 => M(Tex.Concrete, 0xB0ABA0), 2 => M(Tex.Panel, 0xBFC1BE), 3 => M(Tex.Brick, 0xAE9478), 4 => M(Tex.Plaster, 0xC4B499), _ => M(Tex.Panel, 0x6E777B) }; Fac st = v is 2 or 5 ? Fac.TechGlass : Fac.OfficeRibbon; Trim tt = v is 2 or 5 ? Trim.SpandrelGrey : Trim.DarkGrey;
+        int v = Var, floors = S.Stage < 3 ? 2 : S.Stage < 6 ? 3 : 4; const float gh = 4.2f, fh = 3.8f; Base(Lawn, 0x86827A); var lod = To; float ye = gh + (floors - 1) * fh; bool front = v % 2 == 0, tight = D < 36; // building at the street with a drive beside it to the parking behind, or the other way round
+        if (front) { _lane = 1; Squeeze(6.6f); } float bd = Math.Clamp(D * 0.36f, 12f, 18f), zB = front ? hd - (tight ? 5f : 8f) - bd : -hd + (tight ? 2.2f : 4.2f), zF = zB + bd, bw = MathF.Min(W - (front ? 6f : 10f), 44f), x0 = -bw / 2, x1 = bw / 2; Mat wall = v switch { 0 => M(Tex.Brick, 0x8A6656), 1 => M(Tex.Concrete, 0xB0ABA0), 2 => M(Tex.Panel, 0xBFC1BE), 3 => M(Tex.Brick, 0xAE9478), 4 => M(Tex.Plaster, 0xC4B499), _ => M(Tex.Panel, 0x6E777B) }; Fac st = v is 2 or 5 ? Fac.TechGlass : Fac.OfficeRibbon; Trim tt = v is 2 or 5 ? Trim.SpandrelGrey : Trim.DarkGrey;
         Vector2[] fp = v % 3 == 2 ? new Vector2[] { new(x0, zF), new(-4f, zF), new(-4f, zF - 2.5f), new(4f, zF - 2.5f), new(4f, zF), new(x1, zF), new(x1, zB), new(x0, zB) } : Chamfer(x0, zB, x1, zF, 2.5f); Rigid(0, (zB + zF) / 2); Walls(fp, 0, gh, wall.Facade(st, tt), 3f, 1); Walls(fp, gh, ye, wall.Facade(st, tt), 3f, floors - 1); SlabEdges(fp, gh - fh, fh, floors + 1, 1, 0.12f, 0.35f, wall.Mul(1.05f)); FlatRoof(fp, ye, 1.1f, RoofLight, wall, Steel); PlantRoom(-bw * 0.2f, zB + 3, bw * 0.16f, zF - 4, ye); AcUnit(bw * 0.3f, ye, zB + bd / 2, 2.4f, 1.3f, 1.7f); AcUnit(-bw * 0.34f, ye, zB + bd / 2, 2.4f, 1.3f, 1.7f);
         // glazed entrance bay with canopy, both sides
         for (int k = 0; k < 2; k++) { Push(0, 0, (zB + zF) / 2, k * 180); float zz = bd / 2 - (v % 3 == 2 && k == 0 ? 2.5f : 0); var gm = M(Tex.Panel, 0x8F9498).Facade(Fac.OfficeGlass, Trim.SpandrelGrey); var bay = Rect(-3.9f, zz - 1, 3.9f, zz + 0.9f); Walls(bay, 0, ye + 1.6f, gm, 2.6f, floors, false, 2); Cap(bay, ye + 1.6f, Steel); Push(0, 0, zz + 0.9f); To = lod & Lod.Near; Box(-3.6f, 3.2f, 0, 3.6f, 3.5f, 3f, Steel, Side.All); for (int q = -1; q <= 1; q += 2) BoxC(q * 3.2f, 0, 2.7f, 0.2f, 3.2f, 0.2f, Steel, Side.Ring); BoxC(0, 3.15f, 1.6f, 5f, 0.05f, 0.4f, LampCold, Side.All); Door(0, 0.08f, 2.8f, 2.6f, 0, DarkSteel, false, true); To = lod; Pop(); Pop(); } Top = MathF.Max(Top, ye + 1.6f); Warped();
-        float py0 = front ? -hd + 1.5f : zF + 6f, py1 = front ? zB - 4f : hd - 6f; ParkingLot(-hw + 1.5f, py0, hw - 1.5f, py1); float dx = hw - 5f; Pave(dx - 3f, MathF.Min(py1, hd - 6f) - 1, dx + 3f, hd, Tarmac, 0.077f); Pave(-hw + 3, front ? zB - 3.4f : zF + 0.6f, hw - 3, front ? zB - 1.2f : zF + 2.8f, Slabs, 0.08f); Quad(new(-2f, 0.084f, hd), new(2f, 0.084f, hd), new(2f, 0.084f, front ? zF : py1), new(-2f, 0.084f, front ? zF : py1), Slabs); Glow(0.1f, 0.5f); if (!front) Pave(-2, zF, 2, py0, Slabs, 0.084f);
+        float py0 = front ? -hd + 0.8f : zF + (tight ? 4f : 6f), py1 = front ? zB - 3.6f : hd - (tight ? 3.6f : 6f); Pave(-hw + 3, front ? zB - 3.4f : zF + 0.6f, hw - 3, front ? zB - 1.2f : zF + 2.8f, Slabs, 0.08f); Quad(new(-2f, 0.084f, hd), new(2f, 0.084f, hd), new(2f, 0.084f, front ? zF : py1), new(-2f, 0.084f, front ? zF : py1), Slabs); Glow(0.1f, 0.5f); if (!front) Pave(-2, zF, 2, py0, Slabs, 0.084f); if (front) Unsqueeze();
+        float dx = hw - (front ? 3.4f : 5f); CarPark(-hw + 1.5f, py0, hw - 1f, py1, dx, 6.4f); Pave(dx - 2.8f, py1 - 0.4f, dx + 2.8f, hd, Tarmac, 0.077f); if (front) Squeeze(6.6f);
         // landscape
-        for (int k = -1; k <= 1; k += 2) { for (int i = 0; i < 3; i++) Tree(k * (hw * (0.3f + 0.24f * i)) - (k > 0 && i == 2 ? 4 : 0), hd - R.F(2f, 4f), 6, 10); Tree(k * (bw / 2 + 2.6f), (zB + zF) / 2 + 4, 6, 10); Tree(k * (bw / 2 + 2.6f), (zB + zF) / 2 - 4, 6, 10); PlantBedRow(k < 0 ? x0 : 4.5f, k < 0 ? -4.5f : x1, zF + 0.9f); PlantBedRow(k < 0 ? x0 : 4.5f, k < 0 ? -4.5f : x1, zB - 0.8f); LampPost(k * 2.8f, hd - 3f, 3.4f); }
+        for (int k = -1; k <= 1; k += 2) { for (int i = 0; i < 3; i++) Tree(k * (hw * (0.3f + 0.24f * i)) - (k > 0 && i == 2 ? 5 : 0), hd - R.F(1.6f, tight ? 2.8f : 4f), 6, 10); Tree(k * (bw / 2 + 2.6f), (zB + zF) / 2 + 4, 6, 10); Tree(k * (bw / 2 + 2.6f), (zB + zF) / 2 - 4, 6, 10); PlantBedRow(k < 0 ? x0 : 4.5f, k < 0 ? -4.5f : x1, zF + 0.9f); PlantBedRow(k < 0 ? x0 : 4.5f, k < 0 ? -4.5f : x1, zB - 0.8f); LampPost(k * 2.8f, hd - 3f, 3.4f); }
         if (front && W > 44) { Rigid(-hw * 0.5f, hd - 4.2f); Disc(-hw * 0.5f, hd - 4.2f, 0.09f, 3.1f, 18, Pebbles); Disc(-hw * 0.5f, hd - 4.2f, 0.1f, 2.6f, 18, Pond); Warped(); }
-        Prop(5.5f, hd - 1.6f, 0, () => { BoxC(0, 0, 0, 4.4f, 0.35f, 0.7f, M(Tex.Stone, 0x9C9384)); BoxC(0, 0.35f, 0, 4f, 1.3f, 0.35f, wall); for (int k = 0; k < 2; k++) { Push(0, 0, 0, k * 180); BrandSign(0, 0, 1f, 3.7f, 0.92f, 0.2f, false); Pop(); } }); Dumpster(-hw + 2.5f, front ? -hd + 2f : zB, 90); BikeRack(8f, front ? zB - 2.2f : zF + 2f, 0, 6);
+        Prop(5.5f, hd - 1.6f, 0, () => { BoxC(0, 0, 0, 4.4f, 0.35f, 0.7f, M(Tex.Stone, 0x9C9384)); BoxC(0, 0.35f, 0, 4f, 1.3f, 0.35f, wall); for (int k = 0; k < 2; k++) { Push(0, 0, 0, k * 180); BrandSign(0, 0, 1f, 3.7f, 0.92f, 0.2f, false); Pop(); } }); Dumpster(-hw + 2.5f, front ? zB + 1f : zB, 90); BikeRack(8f, front ? zB - 2.2f : zF + 2f, 0, 6); if (front) Unsqueeze();
     }
     void PlantBedRow(float x0, float x1, float z) { for (float x = x0 + 0.8f; x < x1; x += 1.9f) Shrub(x, z, R.F(0.45f, 0.65f), R.F(0.5f, 0.9f), R.Pick<uint>(0x4C6130, 0x3F5530, 0x6B7340)); }
 }

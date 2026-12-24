@@ -3,6 +3,7 @@
 //   UV      metres along / up the surface            UV2     facade grid (bays, floors), parking grid or sign atlas uv
 //   CUSTOM0 tint rgb (sRGB), texture layer           CUSTOM1 kind, style, bay width * 16, floor height * 32
 //   CUSTOM2 trim index, ao, height code, night glow  CUSTOM3 pivot x, pivot z (0..1 of the lot), flags, bay count (0 = keep grid)
+//   flags: 1 and 2 how it bends (Fit), 4 loose prop, 8 painted, 16 rotor, 32 and 64 blind walls, 128 keeps to the snug outline
 // BuildingFactory compiles this file four times. With FAR defined it draws the merged blocks of far buildings (FarMesh.cs): corners
 // are already bent, turned to the world and tinted, and what differs per building comes from a small table per block (FarRows).
 //   CUSTOM1 kind, style, bay width in whole metres, floor height * 32     CUSTOM2 trim index, ao, height code, night glow
@@ -88,6 +89,16 @@ void raise(float built, bool prop, bool level, float height, float floor_h, inou
 	}
 }
 
+#if !defined(FAR) && !defined(FIT)
+// Courts, drives and free-standing shops keep to a calmer outline that never gets much wider than the front: the same sums as Outline in LotBend.cs.
+void snug(vec2 fl, vec2 fr, inout vec2 bl, inout vec2 br) {
+	float most = 1.15 * max(distance(fl, fr), 0.9 * lot_size.x), w = distance(bl, br);
+	if (w <= most) return;
+	vec2 e = (br - bl) / w;
+	bl += e * (clamp(((fl.x + fr.x) * 0.5 - bl.x) / max(e.x, 0.2), most * 0.5, w - most * 0.5) - most * 0.5); br = bl + e * most;
+}
+#endif
+
 #ifdef FAR
 void vertex() {
 	vec3 p = VERTEX; vec2 uv = UV, g = UV2;
@@ -125,6 +136,7 @@ void vertex() {
 	if (dot(abs(warp_front) + abs(warp_back), vec4(1.0)) > 0.001) {
 		vec2 h = lot_size * 0.5;
 		vec2 fl = vec2(-h.x, h.y) + warp_front.xy, fr = h + warp_front.zw, bl = -h + warp_back.xy, br = vec2(h.x, -h.y) + warp_back.zw;
+		if (flags >= 128) snug(fl, fr, bl, br);
 		vec2 pivot = (CUSTOM3.xy - 0.5) * lot_size;
 		vec2 q = (mode == 0 ? p.xz : pivot) / lot_size + 0.5;
 		vec2 pos = mix(mix(bl, br, q.x), mix(fl, fr, q.x), q.y);

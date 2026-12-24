@@ -9,7 +9,8 @@ public sealed class Car : Actor
 {
     public VehicleKind Kind; public byte Paint; public int I, Lane, Want; public float S, V, Lat, Odo, Steer, Len, Wait, Hold, End = -1; public bool Crossing, Stopped, Urgent; public CarLights Lights; public float Turn; public City.Blaze Fire; /// <summary>Waiting in the middle of a junction for a gap to turn left, and how far in.</summary>
     public bool Creep; public float HoldU; /// <summary>Still between two lanes, so it stands in the way of both.</summary>
-    public bool Between;
+    public bool Between; /// <summary>On a lot or its driveway, not on the road.</summary>
+    public bool Off; internal Life.LotTrack Track;
     // Curve through the junction, or into a parking place
     public Vector3 A, B, C, D; public float L, U; public RoadNode Node; public int NextLane, From, To; /// <summary>1 pulling out, 2 pulling in, 0 driving.</summary>
     public int Parking, Moved; public Bay Spot; public TransitLine Line; public int Unit, Call; public float Doors; public readonly List<(Vector3 p, Vector3 d, float at)> Trail = new();
@@ -27,7 +28,8 @@ public sealed class Car : Actor
 }
 
 /// <summary>One marked place where a car can stand: at a kerb, on a driveway or in a car park.</summary>
-public sealed class Bay { public long Id; public Vector3 P, D; public RoadEdge E; public float S; public int Way; public bool Taken; public VehicleKind Kind; public byte Paint; public double Since; }
+public sealed class Bay { public long Id; public Vector3 P, D; public RoadEdge E; public float S; public int Way; public bool Taken; public VehicleKind Kind; public byte Paint; public double Since; /// <summary>For a place on a lot: the driveway from the street, how far along it the place is, and whose lot it is.</summary>
+    public Vector3[] Lane; public float LaneAt; public int LotId; }
 
 /// <summary>
 /// The cars close to the camera. Each lane is a line of cars in the order they drive; the first one moves first, and nobody ever
@@ -54,7 +56,7 @@ public partial class Life
     {
         if (v.Crossing && v.Node != null) { if (_inside.TryGetValue(v.Node.Id, out var x)) x.Remove(v); return; } if (!_on.TryGetValue(v.Edge, out var r)) return; if (r.Lane[v.Way * 8 + v.Lane + 1] is { } l && l.Remove(v)) { r.Count--; return; } foreach (var q in r.Lane) if (q != null && q.Remove(v)) { r.Count--; return; }
     }
-    void Recount() { _on.Clear(); _inside.Clear(); foreach (var v in Cars) { if (v.Gone || !_c.Net.Edges.TryGetValue(v.Edge, out var e)) continue; if (v.Crossing) { if (!_inside.TryGetValue(v.Node.Id, out var l)) _inside[v.Node.Id] = l = new(); l.Add(v); } else Join(v, e, v.Way, v.Lane, v.S, true); } }
+    void Recount() { _on.Clear(); _inside.Clear(); foreach (var v in Cars) { if (v.Gone || v.Off || !_c.Net.Edges.TryGetValue(v.Edge, out var e)) continue; if (v.Crossing) { if (!_inside.TryGetValue(v.Node.Id, out var l)) _inside[v.Node.Id] = l = new(); l.Add(v); } else Join(v, e, v.Way, v.Lane, v.S, true); } }
 
     // ------------------------------------------------------------ geometry
 

@@ -23,8 +23,13 @@ struct Rng
 [Flags] enum Lod { None = 0, Near = 1, Far = 2, Both = 3 }
 [Flags] enum Side { Left = 1, Right = 2, Bottom = 4, Top = 8, Back = 16, Front = 32, All = 63, NoBottom = 59, Ring = 51, Open = 43 }
 
-/// <summary>A place where a parked car fits, in lot space.</summary>
-public readonly record struct ParkingSpot(Vector3 Pos, Vector3 Dir);
+/// <summary>
+/// A place where a parked car fits, in lot space. Drive: which of the lot's drives leads to it (BuildingFactory.Parking), or -1.
+/// Along: metres from the street along that drive to the point in front of the bay.
+/// </summary>
+public readonly record struct ParkingSpot(Vector3 Pos, Vector3 Dir, int Drive = -1, float Along = 0);
+/// <summary>Where cars stand on a lot and how they get there. Each drive is a line of points in lot space from the front edge of the lot to the end of an aisle, wide enough for a car all along.</summary>
+public sealed record LotParking(ParkingSpot[] Spots, Vector3[][] Drives) { public static readonly LotParking None = new(Array.Empty<ParkingSpot>(), Array.Empty<Vector3[]>()); }
 
 /// <summary>
 /// Builds one lot into a near and a far mesh. This part holds the drawing primitives; the other parts hold
@@ -36,7 +41,7 @@ sealed partial class Lot
     public readonly BuildingSpec S;
     public Rng R;
     /// <summary>Lot size and half size in metres.</summary>
-    public readonly float W, D, hw, hd;
+    public readonly float D, hd; public float W, hw; /* these two shrink while a building makes room for a drive: see MakeLane */ readonly float _lotW;
     public readonly MeshBuf Near, Far;
     public readonly List<TreeInst> Trees = new();
     public readonly List<ParkingSpot> Spots = new();
@@ -51,8 +56,8 @@ sealed partial class Lot
 
     public Lot(BuildingSpec s, int variant, MeshBuf near, MeshBuf far)
     {
-        S = s; Near = near; Far = far; near.Clear(); far.Clear();
-        W = s.WidthCells * 8f; D = s.DepthCells * 8f; hw = W / 2; hd = D / 2;
+        S = s; Near = near; Far = far; near.Clear(); far.Clear(); _snug = Loose(s.Look);
+        W = _lotW = s.WidthCells * 8f; D = s.DepthCells * 8f; hw = W / 2; hd = D / 2;
         R = new Rng(variant * 7919 + (int)s.Look * 104729 + s.WidthCells * 31 + s.DepthCells * 131 + s.Stage * 1009 + s.Wealth * 5003);
     }
 
@@ -72,8 +77,8 @@ sealed partial class Lot
     /// <summary>What follows keeps its shape and hangs on this local point when the lot is bent.</summary>
     void Rigid(float x, float z, Fit fit = Fit.Rigid)
     {
-        var p = X * new Vector3(x, 0, z); _fit = fit;
-        _px = (byte)Math.Clamp((p.X / W + 0.5f) * 255 + 0.5f, 0, 255); _pz = (byte)Math.Clamp((p.Z / D + 0.5f) * 255 + 0.5f, 0, 255);
+        var p = X * new Vector3(x, 0, z); _fit = fit; _pivot = new Vector2(p.X, p.Z);
+        _px = (byte)Math.Clamp((p.X / _lotW + 0.5f) * 255 + 0.5f, 0, 255); _pz = (byte)Math.Clamp((p.Z / D + 0.5f) * 255 + 0.5f, 0, 255);
     }
     (Fit, byte, byte, bool, Lod) Save() => (_fit, _px, _pz, _prop, To);
     void Load((Fit, byte, byte, bool, Lod) s) => (_fit, _px, _pz, _prop, To) = s;
@@ -81,7 +86,7 @@ sealed partial class Lot
     // ------------------------------------------------------------ polygons
 
     int Vert(MeshBuf b, Vector3 lotPos, Vector3 n, Vector2 uv, Vector2 g, in Mat m, float ao, byte bays)
-        => b.Add(lotPos, n, uv, g, m, ao, _px, _pz, (byte)((int)_fit | (_prop ? 4 : 0) | (_rotor ? 16 : 0) | _blind), bays);
+        => b.Add(lotPos, n, uv, g, m, ao, _px, _pz, (byte)((int)_fit | (_prop ? 4 : 0) | (_rotor ? 16 : 0) | _blind | (_snug ? 128 : 0)), bays);
 
     static Vector2 AutoUv(Vector3 p, Vector3 n)
     {
@@ -295,7 +300,8 @@ sealed partial class Lot
     /// <summary>Wall on a lot line: plain, but the shader gives it windows when that side of the lot faces a street. Elsewhere simply plain.</summary>
     void Blind(Vector3 a, Vector3 b, float y1, Mat m, Fac style, Trim frame, float bay, int floors)
     {
-        float x = (X * ((a + b) / 2)).X; if (MathF.Abs(x) < hw - 0.4f) { Wall(a, b, y1, m); return; }
+        float x = (X * ((a + b) / 2)).X; if (_lane != 0 && MathF.Abs(x - _lane * (_lotW / 2 - _laneW)) < 0.3f) { Wall(a, b, y1, m.Facade(style, frame), bay, Math.Max(1, floors), true); return; } // looks onto the drive
+        if (MathF.Abs(x) < _lotW / 2 - 0.4f) { Wall(a, b, y1, m); return; }
         _blind = x < 0 ? 32 : 64; Wall(a, b, y1, m.Facade(style, frame), bay, Math.Max(1, floors), true); _blind = 0;
     }
 

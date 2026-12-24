@@ -62,15 +62,15 @@ sealed partial class Lot
     /// </summary>
     void StreetSign(float x, float z, int kind, float h = 6, float yaw = 90, int slot = 0)
     {
-        if (yaw == 0) x = Math.Clamp(x, -hw + 2.45f, hw - 2.45f); else if (yaw == 90) z = MathF.Min(z, hd - (kind switch { 0 or 1 => 2f, 2 => 1.75f, 3 => 1.25f, _ => 2.4f })); // stays inside the lot
+        if (kind == 4) yaw = 0; if (yaw == 0) x = Math.Clamp(x, -hw + 2.45f, hw - 2.45f); else if (yaw == 90) z = MathF.Min(z, hd - (kind switch { 0 or 1 => 2f, 2 => 1.75f, _ => 1.25f })); // stays inside the lot, with its foot out of the bays behind
         var s = Save(); _prop = true; Rigid(x, z); Push(x, Ground, z, yaw); var near = To & Lod.Near; var all = To; var board = Fill(Hue.Board, slot);
-        Trees.RemoveAll(t => MathF.Abs(t.X - x) < 3.2f && MathF.Abs(t.Z - z) < 4.5f); // keep it in view
+        for (int i = Trees.Count - 1; i >= 0; i--) if (MathF.Abs(Trees[i].X - _shift - x) < 3.2f && MathF.Abs(Trees[i].Z - z) < 4.5f) { Trees.RemoveAt(i); Hugs.RemoveAt(i); } // keep it in view
         void Faces(Action a) { for (int k = 0; k < 2; k++) { Push(0, 0, 0, k * 180); a(); Pop(); } }
         switch (kind)
         {
             case 0:
                 {
-                    float w = 3.6f, sh = 1.1f, y = h - 2.6f; for (int k = -1; k <= 1; k += 2) BoxC(k * 1.2f, 0, 0, 0.22f, k < 0 ? h : y + 0.5f, 0.22f, Fill(Hue.Accent, slot), Side.Ring | Side.Top); Box(-w / 2, y, -0.2f, w / 2, y + sh, 0.2f, board, Side.All); Box(-1.9f, y + sh, -0.17f, -0.1f, y + sh + 1.8f, 0.17f, board, Side.All);
+                    float w = 3.6f, sh = 1.1f, y = h - 2.6f; for (int k = -1; k <= 1; k += 2) BoxC(k * 0.6f, 0, 0, 0.22f, k < 0 ? h : y + 0.5f, 0.22f, Fill(Hue.Accent, slot), Side.Ring | Side.Top); Box(-w / 2, y, -0.2f, w / 2, y + sh, 0.2f, board, Side.All); Box(-1.9f, y + sh, -0.17f, -0.1f, y + sh + 1.8f, 0.17f, board, Side.All);
                     Faces(() => BrandSign(slot, 0, y + sh / 2, w - 0.1f, sh - 0.1f, 0.215f, false)); for (int k = 0; k < 2; k++) { Push(-1f, 0, 0, k * 180); BrandSign(slot, 0, y + sh + 0.9f, 1.66f, 1.66f, 0.185f, false, Logo.Icon); Pop(); }
                     To = near; for (int i = 0; i < 9; i++) for (int k = -1; k <= 1; k += 2) BoxC(-w / 2 + 0.2f + i * 0.4f, y - 0.12f, k * 0.16f, 0.12f, 0.12f, 0.12f, LampGlow, Side.All); Box(-1.4f, y - 1.2f, -0.1f, 1.4f, y - 0.35f, 0.1f, White, Side.All); for (int k = 0; k < 2; k++) { Push(0, 0, 0, k * 180); for (int i = 0; i < 3; i++) Box(-1.2f, y - 0.62f - i * 0.22f, 0.1f, 1.2f - i * 0.45f, y - 0.5f - i * 0.22f, 0.112f, Black, Side.Front); Pop(); } break;
                 }
@@ -81,7 +81,7 @@ sealed partial class Lot
                 }
             case 2:
                 {
-                    float w = 3.2f; var stone = M(Tier == 3 ? Tex.Ashlar : Tex.Brick, Tier == 3 ? 0x9C9384u : 0x8E5F4Cu); Box(-w / 2 + 0.2f, 0, -0.3f, w / 2 - 0.2f, h - 1.7f, 0.3f, stone, Side.Ring | Side.Top); Box(-w / 2, h - 1.6f, -0.24f, w / 2, h, 0.24f, board, Side.All); Faces(() => BrandSign(slot, 0, h - 0.8f, w - 0.12f, 1.44f, 0.255f, false)); To = near; Box(-w / 2 - 0.08f, h, -0.32f, w / 2 + 0.08f, h + 0.12f, 0.32f, DarkSteel, Side.All); break;
+                    float w = 3.2f; var stone = M(Tier == 3 ? Tex.Ashlar : Tex.Brick, Tier == 3 ? 0x9C9384u : 0x8E5F4Cu); Box(-0.65f, 0, -0.3f, 0.65f, h - 1.6f, 0.3f, stone, Side.Ring | Side.Top); Box(-w / 2, h - 1.6f, -0.24f, w / 2, h, 0.24f, board, Side.All); Faces(() => BrandSign(slot, 0, h - 0.8f, w - 0.12f, 1.44f, 0.255f, false)); To = near; Box(-w / 2 - 0.08f, h, -0.32f, w / 2 + 0.08f, h + 0.12f, 0.32f, DarkSteel, Side.All); break;
                 }
             case 3:
                 {
@@ -95,10 +95,10 @@ sealed partial class Lot
         To = all; Pop(); Load(s);
     }
 
-    /// <summary>Stack of name plates for a row of shops.</summary>
-    void TenantSign(float x, float z, int slots, float yaw = 90)
+    /// <summary>Stack of name plates for a row of shops, along the street.</summary>
+    void TenantSign(float x, float z, int slots)
     {
-        if (yaw == 90) z = MathF.Min(z, hd - 2.4f); var s = Save(); _prop = true; Rigid(x, z); Push(x, Ground, z, yaw); int rows = Math.Min(slots, 5); float w = 3.6f, y0 = 1.1f, rh = 0.8f, h = y0 + rows * (rh + 0.08f) + 0.7f; var frame = Tier == 3 ? M(Tex.Ashlar, 0x9C9384) : Tier == 2 ? M(Tex.Brick, 0x8E5F4C) : M(Tex.Plain, 0x5A6468);
+        x = Math.Clamp(x, -hw + 2.5f, hw - 2.5f); for (int i = Trees.Count - 1; i >= 0; i--) if (MathF.Abs(Trees[i].X - _shift - x) < 4f && MathF.Abs(Trees[i].Z - z) < 2.5f) { Trees.RemoveAt(i); Hugs.RemoveAt(i); } var s = Save(); _prop = true; Rigid(x, z); Push(x, Ground, z); int rows = Math.Min(slots, 5); float w = 3.6f, y0 = 1.1f, rh = 0.8f, h = y0 + rows * (rh + 0.08f) + 0.7f; var frame = Tier == 3 ? M(Tex.Ashlar, 0x9C9384) : Tier == 2 ? M(Tex.Brick, 0x8E5F4C) : M(Tex.Plain, 0x5A6468);
         for (int k = -1; k <= 1; k += 2) BoxC(k * (w / 2 + 0.22f), 0, 0, 0.44f, h, 0.5f, frame, Side.Ring | Side.Top); Box(-w / 2, y0 - 0.1f, -0.13f, w / 2, h - 0.35f, 0.13f, DarkSteel, Side.All);
         for (int k = 0; k < 2; k++) { Push(0, 0, 0, k * 180); for (int i = 0; i < rows; i++) BrandSign(i, 0, h - 0.8f - i * (rh + 0.08f), w - 0.1f, rh, 0.145f, false); Pop(); } To &= Lod.Near; Box(-w / 2 - 0.55f, h - 0.1f, -0.36f, w / 2 + 0.55f, h + 0.12f, 0.36f, Conc, Side.All); Pop(); Load(s);
     }

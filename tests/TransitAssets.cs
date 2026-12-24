@@ -56,6 +56,8 @@ public partial class TransitAssets : Node3D
     {
         Slab(x0, 0, z - 1.7f, x1, 0.2f, z + 1.7f, new Color(0.30f, 0.28f, 0.26f), 1); for (float x = x0 + 0.4f; x < x1; x += 0.7f) Slab(x, 0.1f, z - 1.25f, x + 0.24f, 0.24f, z + 1.25f, new Color(0.42f, 0.41f, 0.39f)); foreach (float r in new[] { -0.755f, 0.755f }) Slab(x0, 0.2f, z + r - 0.035f, x1, RailSizes.RailTop, z + r + 0.035f, new Color(0.42f, 0.38f, 0.35f), 0.35f, 0.8f);
     }
+    /// <summary>The same along z at a height.</summary>
+    void TrackZ(float z0, float z1, float x, float y) { Slab(x - 1.7f, y, z0, x + 1.7f, y + 0.2f, z1, new Color(0.30f, 0.28f, 0.26f), 1); for (float z = z0 + 0.4f; z < z1; z += 0.7f) Slab(x - 1.25f, y + 0.1f, z, x + 1.25f, y + 0.24f, z + 0.24f, new Color(0.42f, 0.41f, 0.39f)); foreach (float r in new[] { -0.755f, 0.755f }) Slab(x + r - 0.035f, y + 0.2f, z0, x + r + 0.035f, y + RailSizes.RailTop, z1, new Color(0.42f, 0.38f, 0.35f), 0.35f, 0.8f); }
     void Beam(float x0, float x1, float z) { Slab(x0, 6.2f, z - 0.4f, x1, 7.5f, z + 0.4f, new Color(0.60f, 0.59f, 0.56f)); for (float x = x0 + 8; x < x1; x += 22) Slab(x - 0.45f, 0, z - 0.45f, x + 0.45f, 6.2f, z + 0.45f, new Color(0.56f, 0.55f, 0.52f)); }
 
     /// <summary>Cars coupled in a row with the front of the first one at x, running along dir (+1 or -1 on x).</summary>
@@ -101,6 +103,14 @@ public partial class TransitAssets : Node3D
             case "train":
                 for (int i = 0; i < 3; i++) { float z = -i * 90; Road(-90, 90, z + 6.4f); Place(Look.TrainStation, i, 0, z); Track(-90, 90, z - 16 - 7.5f - 2.2f); Track(-90, 90, z - 16 - 7.5f + 2.2f); if (i < 2) { Train(35, z - 16 - 7.5f + 2.2f, 1, i, 1, 1, 1); if (i == 0) Train(-32, z - 16 - 7.5f - 2.2f, -1, 1, 0, 0, 1, 0.3f); } }
                 Both("train_all", new(-46, 34, 46), new(-2, 2, -14), 48); Both("train_front", new(16, 5, 14), new(-6, 4, -10), 58); Both("train_plat", new(39, 3.0f, -14.3f), new(14, 2.0f, -19), 58); Both("train_door", new(12.5f, 2.7f, -14.4f), new(6.5f, 1.7f, -21), 60); Both("train_tail", new(-39, 3.4f, -16), new(-24, 2.4f, -21.5f), 50); Shot("train_back", new(-54, 16, -52), new(-10, 3, -18), 50); Both("train_bridge", new(-6, 8, -40), new(-24, 5, -20), 55); Both("train_right", new(52, 11, 12), new(24, 1, -12), 52); Shot("train_v1", new(-28, 12, -58), new(2, 3, -108), 52); Shot("train_v2", new(-30, 14, -146), new(2, 3, -196), 50); Shot("train_v2eye", new(-14, 2, -172), new(4, 5, -190), 62); break;
+            case "transfer":
+                for (int i = 0; i < 3; i++)
+                {
+                    float z = -i * 170, mid = z - 40, low = mid + Lot.LowTrackZ, y = Lot.HighBed; Road(-120, 120, z + 6.4f); Place(Look.TrainTransfer, i, 0, z); Track(-120, 120, low - 2.2f); Track(-120, 120, low + 2.2f); foreach (float x in new[] { -2.2f, 2.2f }) TrackZ(mid - 40, mid + 40 + 24, Lot.HighTrackX + x, y); Slab(Lot.HighTrackX - 6.35f, y - 1.5f, mid + 40, Lot.HighTrackX + 6.35f, y - 0.1f, mid + 64, new Color(0.60f, 0.59f, 0.56f)); if (i == 2) continue;
+                    Train(35, low + 2.2f, 1, i, 1, 1, 1); if (i == 0) Train(-32, low - 2.2f, -1, 1, 0, 0, 1, 0.3f); float zt = mid + 34; foreach (var k in new[] { RailKind.TrainEngine, RailKind.TrainCoach, RailKind.TrainTail }) { float l = RailSizes.Length[(int)k]; _rail.Add(new RailCar { Pos = _o + new Vector3(Lot.HighTrackX + 2.2f, y + RailSizes.RailTop, zt - l / 2), Dir = new Vector3(0, 0, 1), Kind = k, Paint = 3, Doors = 1, DoorSide = -1, Full = 0.6f }); zt -= l; }
+                }
+                Both("tt_all", new(-62, 48, 62), new(0, 3, -34), 48); Both("tt_front", new(-34, 9, 17), new(6, 5, -30), 60); Shot("tt_right", new(66, 22, 20), new(14, 6, -46), 52); Both("tt_upper", new(8.6f, 11, -16), new(13, 10.2f, -52), 64); Both("tt_lower", new(-30, 3.0f, -46.4f), new(4, 4f, -54), 62); Shot("tt_flights", new(-22, 7, -34), new(6, 4.6f, -50), 58); Shot("tt_back", new(-52, 24, -112), new(4, 5, -50), 52); Shot("tt_plaza", new(-24, 1.7f, -6), new(12, 5, -28), 64); Shot("tt_under", new(6, 1.7f, 4), new(15, 4, -30), 66); Shot("tt_top", new(0, 120, -39.9f), new(0, 0, -40), 45); Shot("tt_v1", new(-62, 48, -108), new(0, 3, -204), 48); Shot("tt_v2", new(-62, 48, -278), new(0, 3, -374), 48); Shot("tt_v1e", new(-34, 9, -153), new(6, 5, -200), 60); Shot("tt_v2e", new(-34, 9, -323), new(6, 5, -370), 60); break;
+            case "stops": Stops(); break;
             case "mono":
                 for (int i = 0; i < 3; i++) { float z = -i * 90; Road(-90, 90, z + 6.4f); Place(Look.MonorailStation, i, 0, z); Beam(-90, 90, z - 12 - 5.3f); Beam(-90, 90, z - 12 - 0.7f); if (i == 0) { Mono(25, z - 12 - 0.7f, 1, 0, 1, 1); Mono(-40, z - 12 - 5.3f, -1, 2); } }
                 Both("mono_all", new(-36, 24, 34), new(-2, 6, -10), 50); Both("mono_front", new(-18, 3, 13), new(6, 7, -10), 62); Both("mono_plat", new(21, 9.4f, -8.4f), new(-4, 8.7f, -12.5f), 62); Shot("mono_back", new(38, 14, -48), new(2, 6, -14), 50); Both("mono_side", new(44, 10, 10), new(14, 8, -12), 52); Shot("mono_v1", new(-32, 18, -58), new(0, 6, -102), 50); Shot("mono_v2", new(-32, 18, -148), new(0, 6, -192), 50); break;
@@ -114,6 +124,22 @@ public partial class TransitAssets : Node3D
             case "street": StreetScene(); break;
             case "crowd": Crowd(); break;
         }
+    }
+
+    /// <summary>Bus and streetcar stops on straight, sloping and curved streets, with and without shelter. --many 1 puts 600 of them on a grid for timing.</summary>
+    void Stops()
+    {
+        var l = new List<StopInst>(); var r = new StopRenderer(); AddChild(r); var asphalt = new Color(0.17f, 0.17f, 0.18f); var walk = new Color(0.46f, 0.45f, 0.43f);
+        void Street(float z, float x0, float x1, float w, float pave) { Slab(x0, -0.2f, z - w / 2, x1, 0, z + w / 2, asphalt); foreach (int s in new[] { -1, 1 }) Slab(x0, -0.2f, s > 0 ? z + w / 2 : z - w / 2 - pave, x1, 0.14f, s > 0 ? z + w / 2 + pave : z - w / 2, walk); }
+        Street(0, -90, 90, 13, 4.6f); l.Add(new(_o + new Vector3(-20, 0, 6.5f), Vector3.Right, StreetStop.Bus, 1, true)); l.Add(new(_o + new Vector3(-20, 0, -6.5f), Vector3.Left, StreetStop.Bus, 3, true)); l.Add(new(_o + new Vector3(24, 0, 6.5f), Vector3.Right, StreetStop.Streetcar, 2, true)); l.Add(new(_o + new Vector3(24, 0, -6.5f), Vector3.Left, StreetStop.Streetcar, 0, true));
+        Street(-50, -90, 90, 9, 2.4f); l.Add(new(_o + new Vector3(-20, 0, -45.5f), Vector3.Right, StreetStop.Bus, 6, false)); l.Add(new(_o + new Vector3(24, 0, -45.5f), Vector3.Right, StreetStop.Streetcar, 5, false));
+        // a curve of 60 m radius around (0, -160), stops on the outside and the inside
+        for (int i = 0; i < 40; i++) { float a = i * 0.04f, b = a + 0.045f; foreach (var (r0, r1, y, c) in new[] { (55.5f, 64.5f, 0f, asphalt), (64.5f, 69, 0.14f, walk), (51, 55.5f, 0.14f, walk) }) { var m = Slab(0, y - 0.2f, 0, (b - a) * r1, y, r1 - r0, c); m.Transform = new Transform3D(new Basis(Vector3.Up, -(a + b) / 2 + MathF.PI / 2), _o + new Vector3(MathF.Cos((a + b) / 2) * (r0 + r1) / 2, y - 0.1f, -160 + MathF.Sin((a + b) / 2) * (r0 + r1) / 2)); } }
+        void OnArc(float a, float q, bool outer, StreetStop k, int p) { var at = new Vector3(MathF.Cos(a) * q, 0, -160 + MathF.Sin(a) * q); var d = new Vector3(-MathF.Sin(a), 0, MathF.Cos(a)) * (outer ? -1 : 1); l.Add(new(_o + at, d, k, (byte)p, true, (outer ? -1 : 1) / q)); } OnArc(0.45f, 64.5f, true, StreetStop.Streetcar, 4); OnArc(1.0f, 64.5f, true, StreetStop.Bus, 7); OnArc(0.7f, 55.5f, false, StreetStop.Streetcar, 1);
+        // a street that climbs 8 %
+        var up = new Vector3(1, 0.08f, 0).Normalized(); foreach (var (z, w, y, c) in new[] { (-260f, 13f, 0f, asphalt), (-251.2f, 4.6f, 0.14f, walk) }) { var m = Slab(0, y - 0.2f, 0, 120, y, w, c); m.Transform = new Transform3D(new Basis(Vector3.Back, MathF.Atan(0.08f)), _o + new Vector3(0, y + 4.9f, z)); } l.Add(new(_o + new Vector3(-20, 3.4f, -253.5f), up, StreetStop.Bus, 2, true)); l.Add(new(_o + new Vector3(16, 6.28f, -253.5f), up, StreetStop.Streetcar, 3, true));
+        if (ShotRig.Arg("many") != "") for (int i = 0; i < 600; i++) l.Add(new(_o + new Vector3(i % 30 * 40 - 600, 0, 60 + i / 30 * 40), Vector3.Right, i % 3 == 0 ? StreetStop.Streetcar : StreetStop.Bus, (byte)i, true)); r.SetStops(l.ToArray()); GD.Print($"triangles: bus {r.Triangles(StreetStop.Bus)}, streetcar {r.Triangles(StreetStop.Streetcar)}");
+        Tram(33, -1.8f, 1, 2, 1, 1); Both("s_all", new(-14, 17, 30), new(4, 0, 2), 50); Both("s_bus", new(-29, 2.4f, 1.5f), new(-18.5f, 1.5f, 8), 58); Shot("s_busback", new(-26, 2.6f, 12), new(-17, 1.2f, 6), 58); Both("s_tram", new(5, 3.2f, 1), new(24, 1, 8.4f), 58); Shot("s_trambk", new(12, 3.4f, 13), new(26, 1, 7), 58); Shot("s_sign", new(-19, 2.2f, 4.6f), new(-15.5f, 2.2f, 7), 40); Shot("s_sign2", new(9, 3.2f, 5.6f), new(13.6f, 2.8f, 7.9f), 40); Shot("s_narrow", new(-34, 4, -36), new(4, 0, -47), 58); Shot("s_curve", new(52, 24, -128), new(46, 0, -122), 60); Shot("s_curve2", new(78, 9, -112), new(56, 0, -130), 58); Shot("s_slope", new(-34, 10, -240), new(0, 4, -254), 58); Both("s_far", new(-60, 110, 150), new(0, 0, 0), 40); if (ShotRig.Arg("many") != "") Both("s_many", new(0, 160, -60), new(0, 0, 260), 50);
     }
 
     void Models()

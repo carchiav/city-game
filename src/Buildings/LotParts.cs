@@ -164,8 +164,8 @@ sealed partial class Lot
             Tri(new(hx, ye + th, r), new(hx, ye + th, -r), new(MathF.Max(rx, 0), yr, 0), roof);
             var lod = To; To &= Lod.Near;
             Quad(new(-hx, ye, r), new(hx, ye, r), new(hx, ye + th, r), new(-hx, ye + th, r), trim); Quad(new(hx, ye, r), new(hx, ye, -r), new(hx, ye + th, -r), new(hx, ye + th, r), trim);
-            Quad(new(hx, ye, r - eave - 0.05f), new(-hx, ye, r - eave - 0.05f), new(-hx, ye, r), new(hx, ye, r), trim, 0.5f, 0.5f);
-            Quad(new(hx - eave - 0.05f, ye, -r), new(hx - eave - 0.05f, ye, r), new(hx, ye, r), new(hx, ye, -r), trim, 0.5f, 0.5f);
+            Quad(new(-hx, ye, r - eave - 0.05f), new(hx, ye, r - eave - 0.05f), new(hx, ye, r), new(-hx, ye, r), trim, 0.5f, 0.5f);
+            Quad(new(hx - eave - 0.05f, ye, r), new(hx - eave - 0.05f, ye, -r), new(hx, ye, -r), new(hx, ye, r), trim, 0.5f, 0.5f);
             if (gutters)
             {
                 Box(-hx, ye + 0.05f, r, hx, ye + 0.17f, r + 0.11f, trim, Side.Front | Side.Top | Side.Bottom); Box(hx, ye + 0.05f, -r, hx + 0.11f, ye + 0.17f, r, trim, Side.Right | Side.Top | Side.Bottom);
@@ -407,8 +407,8 @@ sealed partial class Lot
     /// <summary>The whole lot surface plus a skirt that hides uneven ground at the edges.</summary>
     void Base(Mat ground, uint skirt = 0x8F8B82)
     {
-        Warped(); Flat(-hw, -hd, hw, hd, Ground, ground); var m = M(Tex.Concrete, skirt);
-        Box(-hw, -4, -hd, hw, Ground, hd, m, Side.Ring);
+        bool snug = _snug; _snug = false; Warped(); Flat(-hw, -hd, hw, hd, Ground, ground); var m = M(Tex.Concrete, skirt);
+        Box(-hw, -4, -hd, hw, Ground, hd, m, Side.Ring); _snug = snug; _lawn = ground.Kind == Kind.Lawn; if (snug && !_lawn) SideLawns(-hd, hd);
     }
     void Pave(float x0, float z0, float x1, float z1, Mat m, float y = 0.075f, float ao = 1) => Flat(x0, z0, x1, z1, y, m, ao);
 
@@ -430,20 +430,21 @@ sealed partial class Lot
     void Bays(float x0, float z0, float x1, float z1, bool alongX, int dir, float bayW = 2.6f, bool lines = true, Mat? ground = null)
     {
         float len = alongX ? z1 - z0 : x1 - x0, dep = alongX ? x1 - x0 : z1 - z0; int n = Math.Max(1, (int)(len / bayW));
-        var m = (ground ?? Tarmac).As(Kind.Parking, 0).WithTrim(Trim.PaintWhite); m.Bay = len / n; m.Floor = dep;
+        var m = (ground ?? Tarmac).As(Kind.Parking, 0).WithTrim(Trim.PaintWhite); m.Bay = len / n; m.Floor = dep; int near = Near.Verts, far = Far.Verts;
         if (alongX) Quad(new(x1, 0.085f, z1), new(x1, 0.085f, z0), new(x0, 0.085f, z0), new(x0, 0.085f, z1), m, new(0, 0), new(n, 1), n);
         else Quad(new(x0, 0.085f, z1), new(x1, 0.085f, z1), new(x1, 0.085f, z0), new(x0, 0.085f, z0), m, new(0, 0), new(n, 1), n);
+        Note(Stay.Bays, near, far, x0, z0, x1, z1, alongX, dir, bayW, n); bool row = Level(out _);
         for (int i = 0; i < n; i++)
         {
             float t = (i + 0.5f) / n; var p = alongX ? new Vector3((x0 + x1) / 2, 0.085f, Mathf.Lerp(z1, z0, t)) : new Vector3(Mathf.Lerp(x0, x1, t), 0.085f, (z0 + z1) / 2);
-            Spots.Add(new ParkingSpot(X * p, X.Basis * (alongX ? new Vector3(dir, 0, 0) : new Vector3(0, 0, dir))));
+            var s = new ParkingSpot(X * p, X.Basis * (alongX ? new Vector3(dir, 0, 0) : new Vector3(0, 0, dir))); if (row) Spots.Add(s); else Put(s);
         }
     }
 
     /// <summary>Clipped hedge with a slightly uneven outline.</summary>
     void Hedge(float ax, float az, float bx, float bz, float w, float h, uint col = 0x47592C)
     {
-        var s = Save(); To &= Lod.Near; _prop = true; var a = new Vector3(ax, 0, az); var b = new Vector3(bx, 0, bz); float len = (b - a).Length(); if (len < 0.3f) { Load(s); return; }
+        var s = Save(); To &= Lod.Near; _prop = true; int from = Near.Verts; var a = new Vector3(ax, 0, az); var b = new Vector3(bx, 0, bz); float len = (b - a).Length(); if (len < 0.3f) { Load(s); return; }
         int n = Math.Max(1, (int)(len / 1.4f)); var f = (b - a) / len; var r = f.Cross(Vector3.Up); var m = M(Tex.Leaves, col);
         Span<Vector2> prof = stackalloc Vector2[] { new(-0.5f, 0.02f), new(-0.52f, 0.72f), new(-0.3f, 1f), new(0.3f, 1f), new(0.52f, 0.72f), new(0.5f, 0.02f) };
         Span<Vector3> prev = stackalloc Vector3[6], cur = stackalloc Vector3[6], e = stackalloc Vector3[6];
@@ -456,7 +457,7 @@ sealed partial class Lot
             if (i == n) Poly(cur, m);
             cur.CopyTo(prev);
         }
-        Load(s);
+        Note(Stay.Line, from, 0, ax, az, bx, bz); Load(s);
     }
 
     /// <summary>Low leafy mound, optionally with a flower tint.</summary>
@@ -467,11 +468,11 @@ sealed partial class Lot
 
     void FenceWood(float ax, float az, float bx, float bz, float h, uint col, float baseY = 0)
     {
-        var s = Save(); To &= Lod.Near; _prop = true; var a = new Vector3(ax, 0, az); var b = new Vector3(bx, 0, bz); float len = (b - a).Length(); if (len < 0.3f) { Load(s); return; }
+        var s = Save(); To &= Lod.Near; _prop = true; int from = Near.Verts; var a = new Vector3(ax, 0, az); var b = new Vector3(bx, 0, bz); float len = (b - a).Length(); if (len < 0.3f) { Load(s); return; }
         Push(OnWall(a, b)); var m = M(Tex.Plank, col, true); int n = Math.Max(1, (int)MathF.Round(len / 2.4f));
         Box(0, 0.06f, -0.03f, len, h, 0.03f, m, Side.Front | Side.Back | Side.Top, m, 0.7f);
         for (int i = 0; i <= n; i++) BoxC(len * i / n, 0, 0, 0.12f, h + 0.08f, 0.12f, m.Mul(0.9f), Side.Open);
-        Pop(); Load(s);
+        Pop(); Note(Stay.Line, from, 0, ax, az, bx, bz); Load(s);
     }
     void FencePicket(float ax, float az, float bx, float bz, uint col = 0xD8D5CC)
     {
@@ -494,8 +495,8 @@ sealed partial class Lot
     /// <summary>Low masonry wall with a coping.</summary>
     void GardenWall(float ax, float az, float bx, float bz, float h, Mat m, Mat coping, float t = 0.24f)
     {
-        var s = Save(); To &= Lod.Near; _prop = true; var a = new Vector3(ax, 0, az); var b = new Vector3(bx, 0, bz); float len = (b - a).Length(); if (len < 0.3f) { Load(s); return; }
-        Push(OnWall(a, b)); Box(0, 0, -t / 2, len, h, t / 2, m, Side.Ring); Box(-0.04f, h, -t / 2 - 0.04f, len + 0.04f, h + 0.07f, t / 2 + 0.04f, coping, Side.All); Pop(); Load(s);
+        var s = Save(); To &= Lod.Near; _prop = true; int from = Near.Verts; var a = new Vector3(ax, 0, az); var b = new Vector3(bx, 0, bz); float len = (b - a).Length(); if (len < 0.3f) { Load(s); return; }
+        Push(OnWall(a, b)); Box(0, 0, -t / 2, len, h, t / 2, m, Side.Ring); Box(-0.04f, h, -t / 2 - 0.04f, len + 0.04f, h + 0.07f, t / 2 + 0.04f, coping, Side.All); Pop(); Note(Stay.Line, from, 0, ax, az, bx, bz); Load(s);
     }
 
     void Prop(float x, float z, float yaw, Action build)
@@ -546,7 +547,7 @@ sealed partial class Lot
 
     // ------------------------------------------------------------ trees
 
-    void TreeOf(float x, float z, float h, int kind) { if (MathF.Abs(x) < hw - 0.4f && MathF.Abs(z) < hd - 0.4f) Trees.Add(new TreeInst { X = x, Z = z, Height = h, Rot = R.F(0, MathF.Tau), Kind = (byte)kind }); }
+    void TreeOf(float x, float z, float h, int kind) { x += _shift; if (MathF.Abs(x) < _lotW / 2 - 0.4f && MathF.Abs(z) < hd - 0.4f) { Trees.Add(new TreeInst { X = x, Z = z, Height = h, Rot = R.F(0, MathF.Tau), Kind = (byte)kind }); Hugs.Add(_snug); } }
     /// <summary>A garden or street tree with a species that suits its size.</summary>
     void Tree(float x, float z, float hMin, float hMax) => TreeOf(x, z, R.F(hMin, hMax), R.Chance(0.12f) ? 3 : R.I(3));
 }

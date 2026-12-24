@@ -17,7 +17,8 @@ sealed class FarShape
     public readonly record struct Part(int V0, int V1, int I0, int I1, float Wide, float Area);
 
     public Corner[] V; public ushort[] I; public Part[] Parts;
-    public float Height; public Aabb Bounds; public TreeInst[] Trees; public byte[] Front;
+    public float Height; public Aabb Bounds; public TreeInst[] Trees; public byte[] Front; /// <summary>Bays and drives, which are laid out anew on a bent lot, and for each tree whether it keeps to the snug outline.</summary>
+    public Piece[] Pieces = Array.Empty<Piece>(); public bool[] Snug = Array.Empty<bool>();
     /// <summary>Has turning blades, so it can't be merged. Has a wall that gets windows when it faces a street.</summary>
     public bool Turns, Blind;
 
@@ -47,6 +48,7 @@ sealed class FarShape
             if (v1 < v0) return; Vector3 a = m.P[v0], b = a; for (int i = v0 + 1; i <= v1; i++) { a = a.Min(m.P[i]); b = b.Max(m.P[i]); }
             float area = 0; for (int i = i0; i < i1; i += 3) area += (m.P[m.I[i + 1]] - m.P[m.I[i]]).Cross(m.P[m.I[i + 2]] - m.P[m.I[i]]).Length() * 0.5f;
             var d = b - a; float big = Math.Max(d.X, Math.Max(d.Y, d.Z)), small = Math.Min(d.X, Math.Min(d.Y, d.Z)), mid = d.X + d.Y + d.Z - big - small, wide = small < 0.02f ? mid : Math.Max(mid * 0.5f, small);
+            for (int i = v0 + 1; i <= v1; i++) if (((m.C3[i * 4 + 2] ^ m.C3[v0 * 4 + 2]) & 128) != 0) { wide = 8; area = 200; break; } // no size on a straight lot, a lawn on a bent one
             bool shines = (Kind)m.C1[v0 * 4] is Kind.Sign or Kind.Lamp or Kind.Beacon or Kind.Brand; parts.Add(new Part(v0, v1 + 1, i0, i1, shines ? wide * 2.5f : wide, shines ? area * 6 : area)); // lights show at night when their size no longer does
         }
         for (int i = 0; i < m.Indices; i += 3)
@@ -73,7 +75,7 @@ sealed class FarShape
     }
 }
 /// <summary>One lot of a block that is about to be merged.</summary>
-readonly record struct FarLot(FarShape Shape, Transform3D X, Vector4 Front, Vector4 Back, Vector2 Size, Vector2 Open, float TintSeed, int Row);
+readonly record struct FarLot(FarShape Shape, Transform3D X, Vector4 Front, Vector4 Back, Vector2 Size, Vector2 Open, float TintSeed, int Row) { public readonly Outline Line = new(Size, Front, Back); }
 
 /// <summary>Merges the simple models of a block into one mesh. Runs on any thread.</summary>
 static class FarBaker
@@ -86,12 +88,12 @@ static class FarBaker
         var o = _out ??= new MeshBuf(); o.Clear(); bool all = small == 0; var thin = all ? new[] { new List<int>(), new List<int>() } : null;
         foreach (var l in lots)
         {
-            var s = l.Shape; uint luck = Luck(l.TintSeed);
+            var s = l.Shape; uint luck = Luck(l.TintSeed); int next = 0;
             foreach (var p in s.Parts)
             {
-                if (!Seen(p, small)) continue;
+                if (!Seen(p, small)) continue; while (next < s.Pieces.Length && s.Pieces[next].Far < p.V0) next++; Piece? piece = l.Line.Bent && next < s.Pieces.Length && s.Pieces[next].Far == p.V0 ? s.Pieces[next] : null;
                 o.Room(p.V1 - p.V0, p.I1 - p.I0); int at = o.Verts - p.V0;
-                for (int i = p.V0; i < p.V1; i++) Corner(o, l, s.V[i], luck, origin);
+                for (int i = p.V0; i < p.V1; i++) Corner(o, l, s.V[i], luck, origin, piece, i - p.V0);
                 for (int i = p.I0; i < p.I1; i++) o.I[o.Indices++] = at + s.I[i];
                 if (all) for (int k = 0; k < 2; k++) if (Seen(p, Fine[k])) for (int i = p.I0; i < p.I1; i++) thin[k].Add(at + s.I[i]);
             }
@@ -121,9 +123,8 @@ static class FarBaker
     /// <summary>Fits a corner to the real shape of the lot: the same steps as the near version of vertex() in bld_uber.gdshader.</summary>
     internal static void Bend(in FarLot l, uint c3, ref Vector3 p, ref Vector3 n, ref Vector2 uv, ref Vector2 g, ref float bay, ref uint c2)
     {
-        var f = l.Front; var b = l.Back; int mode = (int)(c3 >> 16) & 3; if (MathF.Abs(f.X) + MathF.Abs(f.Y) + MathF.Abs(f.Z) + MathF.Abs(f.W) + MathF.Abs(b.X) + MathF.Abs(b.Y) + MathF.Abs(b.Z) + MathF.Abs(b.W) <= 0.001f) return;
-        var h = l.Size * 0.5f; Vector2 fl = new(f.X - h.X, f.Y + h.Y), fr = new(h.X + f.Z, h.Y + f.W), bl = new(b.X - h.X, b.Y - h.Y), br = new(h.X + b.Z, b.W - h.Y), pivot = new(((c3 & 255) / 255f - 0.5f) * l.Size.X, ((c3 >> 8 & 255) / 255f - 0.5f) * l.Size.Y);
-        float qx = (mode == 0 ? p.X : pivot.X) / l.Size.X + 0.5f, qy = (mode == 0 ? p.Z : pivot.Y) / l.Size.Y + 0.5f; var pos = bl.Lerp(br, qx).Lerp(fl.Lerp(fr, qx), qy); Vector2 jx = (br - bl).Lerp(fr - fl, qy) / l.Size.X, jz = (fl - bl).Lerp(fr - br, qx) / l.Size.Y;
+        int mode = (int)(c3 >> 16) & 3; if (l.Line.Plain) return; var pivot = new Vector2(((c3 & 255) / 255f - 0.5f) * l.Size.X, ((c3 >> 8 & 255) / 255f - 0.5f) * l.Size.Y);
+        var pos = l.Line.Map(mode == 0 ? p.X : pivot.X, mode == 0 ? p.Z : pivot.Y, (c3 >> 16 & 128) != 0, out var jx, out var jz);
         float det = Math.Max(jx.X * jz.Y - jx.Y * jz.X, 0.02f), lx = Math.Max(jx.Length(), 0.05f); var tdir = jx / lx;
         if (mode == 0)
         {
@@ -144,19 +145,21 @@ static class FarBaker
     static uint Blinded(in FarLot l, uint c1, uint c3) => (c3 >> 16 & 32) != 0 && l.Open.X < 0.5f || (c3 >> 16 & 64) != 0 && l.Open.Y < 0.5f ? c1 & 0xffffff00 | (uint)Kind.Surface : c1;
 
     /// <summary>Bends a detailed mesh for good, for one lot.</summary>
-    public static void Fit(MeshBuf m, in FarLot l)
+    public static void Fit(MeshBuf m, in FarLot l, List<Piece> pieces)
     {
-        for (int i = 0; i < m.Verts; i++)
+        int next = 0; for (int i = 0; i < m.Verts; i++)
         {
-            int k = i * 4; uint c1 = BitConverter.ToUInt32(m.C1, k), c2 = BitConverter.ToUInt32(m.C2, k), c3 = BitConverter.ToUInt32(m.C3, k); float bay = (c1 >> 16 & 255) / 16f; Bend(l, c3, ref m.P[i], ref m.N[i], ref m.U[i], ref m.G[i], ref bay, ref c2);
+            int k = i * 4; uint c1 = BitConverter.ToUInt32(m.C1, k), c2 = BitConverter.ToUInt32(m.C2, k), c3 = BitConverter.ToUInt32(m.C3, k); float bay = (c1 >> 16 & 255) / 16f; while (next < pieces.Count && pieces[next].End <= i) next++;
+            if (!l.Line.Bent || next == pieces.Count || i < pieces[next].Near) Bend(l, c3, ref m.P[i], ref m.N[i], ref m.U[i], ref m.G[i], ref bay, ref c2);
+            else if (pieces[next].What == Stay.Line) pieces[next].Beside(l.Line, ref m.P[i], ref m.N[i], ref m.U[i]); else pieces[next].Corner(l.Line, i - pieces[next].Near, ref m.P[i], ref m.N[i], ref m.U[i], ref m.G[i], ref bay);
             c1 = Blinded(l, c1, c3) & 0xff00ffff | (uint)Math.Clamp(bay * 16 + 0.5f, 0, 255) << 16; BitConverter.TryWriteBytes(m.C1.AsSpan(k, 4), c1); BitConverter.TryWriteBytes(m.C2.AsSpan(k, 4), c2);
         }
     }
 
     /// <summary>One corner of a merged mesh: bent, turned to the world, with its colour and window pattern worked out.</summary>
-    static void Corner(MeshBuf o, in FarLot l, in FarShape.Corner c, uint luck, Vector3 origin)
+    static void Corner(MeshBuf o, in FarLot l, in FarShape.Corner c, uint luck, Vector3 origin, in Piece? piece, int at)
     {
-        var p = c.P; var n = FarShape.Normal(c.N); var uv = FarShape.Pair(c.Uv); var g = FarShape.Pair(c.Uv2); uint c1 = Blinded(l, c.C1, c.C3), c2 = c.C2, c3 = c.C3; int flags = (int)(c3 >> 16) & 255; float bay = (c1 >> 16 & 255) / 16f; Bend(l, c3, ref p, ref n, ref uv, ref g, ref bay, ref c2);
+        var p = c.P; var n = FarShape.Normal(c.N); var uv = FarShape.Pair(c.Uv); var g = FarShape.Pair(c.Uv2); uint c1 = Blinded(l, c.C1, c.C3), c2 = c.C2, c3 = c.C3; int flags = (int)(c3 >> 16) & 255; float bay = (c1 >> 16 & 255) / 16f; if (piece is { } own) own.Corner(l.Line, at, ref p, ref n, ref uv, ref g, ref bay); else Bend(l, c3, ref p, ref n, ref uv, ref g, ref bay, ref c2);
         // One byte from the colour, the way the wall looks within the lot and the building: it picks the lit windows.
         static uint Half(float v) => (uint)((int)MathF.Round(v * 2, MidpointRounding.AwayFromZero) + 2); uint seed = ((c.C0 & 255) * 79 + (c.C0 >> 8 & 255) * 197 + (c.C0 >> 16 & 255) * 49 + Half(n.X) * 95 + Half(n.Z) * 182 + (luck >> 24)) & 255;
         int wide = Math.Clamp((int)(bay * 256 + 0.5f), 0, 65535); c1 = c1 & 0xff00ffff | (uint)(wide >> 8) << 16; c3 = (uint)l.Row | seed << 16 | (uint)(wide & 255) << 24;

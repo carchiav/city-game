@@ -38,7 +38,7 @@ public partial class Life : Node3D
 
     public YardView Yards;
     public void Init(City c, PedRenderer p, VehicleRenderer v, RailRenderer r = null) { _c = c; _pr = p; _vr = v; _rr = r; }
-    public void Clear() { Walkers.Clear(); Cars.Clear(); _on.Clear(); _inside.Clear(); _manoeuvre.Clear(); _bays.Clear(); _standing.Clear(); Select(null); _warm = 2; _roads = -1; }
+    public void Clear() { Walkers.Clear(); Cars.Clear(); _on.Clear(); _inside.Clear(); _manoeuvre.Clear(); _lots.Clear(); _lotBusy.Clear(); _bays.Clear(); _standing.Clear(); Select(null); _warm = 2; _roads = -1; }
     static (int cars, int peds, float reach, float feet) Limits => Gfx.Preset switch { GfxPreset.Low => (110, 90, 420, 170), GfxPreset.Medium => (210, 180, 620, 240), GfxPreset.High => (420, 420, 950, 340), _ => (2800, 3200, 2600, 900) }; public static double StepMs, StepWorst;
 
     // ------------------------------------------------------------ frame
@@ -94,7 +94,7 @@ public partial class Life : Node3D
     void Scan(Vector2 at, float reach, float feet)
     {
         _near.Clear(); _count.Clear(); float h = _c.Hour, foot = (Junctions.At(Junctions.Out, h) + Junctions.At(Junctions.Home, h)) * 0.4f + Junctions.At(Junctions.Other, h) * 0.6f;
-        foreach (var v in Cars) { if (v.Line != null || v.Crossing && v.I + 1 >= v.T.Edges.Length) continue; int id = v.Crossing ? v.T.Edges[v.I + 1] : v.Edge; var q = _count.GetValueOrDefault(id); if (v.Kind == VehicleKind.Bus) q.b++; else if ((v.Crossing ? v.T.Dirs[v.I + 1] : v.Way) == 0) q.c0++; else q.c1++; _count[id] = q; }
+        foreach (var v in Cars) { if (v.Line != null || v.Off || v.Crossing && v.I + 1 >= v.T.Edges.Length) continue; int id = v.Crossing ? v.T.Edges[v.I + 1] : v.Edge; var q = _count.GetValueOrDefault(id); if (v.Kind == VehicleKind.Bus) q.b++; else if ((v.Crossing ? v.T.Dirs[v.I + 1] : v.Way) == 0) q.c0++; else q.c1++; _count[id] = q; }
         foreach (var w in Walkers) { if (w.Seg < 0) continue; var e = _c.Net.Nearest(Flat(w.Pos), 20, out _); if (e == null) continue; var q = _count.GetValueOrDefault(e.Id); q.w++; _count[e.Id] = q; }
         foreach (var e in _c.Net.EdgesIn(new Rect2(at, Vector2.Zero).Grow(reach)))
         {

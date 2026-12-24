@@ -51,6 +51,16 @@ public partial class YardView : Node3D
         float Road(Vector2 q) { float y = b.Y, bd = 1e9f; foreach (var e in near) { float s = e.C.Closest(q, out float d); if (d - e.T.Half < bd) { bd = d - e.T.Half; y = e.HeightAt(s) + 0.13f; } } return y; }
     }
 
+    /// <summary>The way over the pavement at every driveway: level with the walk, a little wider towards the street, and a short ramp down at the kerb.</summary>
+    void Crossing(Building b, List<Vector3> v, List<Vector2> uv, List<Color> col, List<int> idx)
+    {
+        if (b.Edge == null || !b.Edge.T.HasWalk || b.State != BuildState.Active) return; var (wf, wb) = b.Warp(); var lot = BuildingFactory.Parking(b.Shape, wf, wb); if (lot.Spots.Length == 0) { if (BuildingFactory.Front(b.Shape) == null) _late = true; return; } var x = b.Xform(); var e = b.Edge; var done = new List<float>(); foreach (var w in lot.Drives)
+        {
+            var m3 = x * w[0]; var m = new Vector2(m3.X, m3.Z); float s = e.C.Closest(m, out float far); if (far > e.T.Half + 9 || e.BridgeAt(s) || done.Any(q => MathF.Abs(q - s) < 2.4f)) continue; done.Add(s); var o = (m - e.C.At(s)).Normalized(); if (o.LengthSquared() < 0.5f) continue; var along = e.C.Dir(s); float half = b.IsHome && b.Homes <= 4 ? 1.75f : 2.6f, y = e.HeightAt(s) + 0.162f, walk = e.T.Half - e.T.Asphalt; int first = v.Count; var rows = new[] { (d: e.T.Half + 0.25f, h: half, y), (d: e.T.Asphalt + Math.Min(0.9f, walk * 0.5f), h: half, y), (d: e.T.Asphalt - 0.02f, h: half + 0.55f, y), (d: e.T.Asphalt - 0.42f, h: half + 0.6f, y: y - 0.15f) };
+            foreach (var (d, h, yy) in rows) foreach (int k in new[] { -1, 1 }) { var q = e.C.At(s) + o * d + along * h * k; v.Add(new Vector3(q.X, yy + e.Grade(s) * h * k, q.Y)); uv.Add(q); col.Add(new Color(0.35f, 0.5f, 0, 1)); } for (int r = 0; r + 1 < rows.Length; r++) { int a = first + r * 2; idx.Add(a); idx.Add(a + 1); idx.Add(a + 2); idx.Add(a + 1); idx.Add(a + 3); idx.Add(a + 2); }
+        }
+    }
+
     const int Fine = 4, Edge_ = 14, Side_ = (int)Size / Fine + 2 * Edge_; readonly byte[] _on = new byte[Side_ * Side_]; static readonly (int x, int y)[] Eight = { (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1) };
     /// <summary>
     /// Ground that belongs to nobody but is shut in by lots and streets on all sides: the middle of a block, a wedge on the inside
@@ -96,7 +106,7 @@ public partial class YardView : Node3D
             }
             if (park && c.Row == first && c.Fullness > 0.9f) for (int k = 0; k < 3; k++) { var q = at + dir * (k * 2.6f - 2.6f) + outw * (first * W.Cell + 2.9f); if (Poly.Contains(c.P, q)) spots.Add((new Vector3(q.X, _c.Hf.Sample(q.X, q.Y) + 0.06f, q.Y), new Vector3(outw.X, 0, outw.Y))); }
         }
-        foreach (var b in _c.BuildingsIn(area)) if (area.HasPoint(b.Center) && b.Edge != null) Apron(b, v, uv, col, idx); Enclosed(area, v, uv, col, idx);
+        foreach (var b in _c.BuildingsIn(area)) if (area.HasPoint(b.Center) && b.Edge != null) { Apron(b, v, uv, col, idx); Crossing(b, v, uv, col, idx); } Enclosed(area, v, uv, col, idx);
         if (spots.Count > 0) _spots[tile] = spots; if (idx.Count == 0) return; using var arr = new Godot.Collections.Array(); arr.Resize((int)Mesh.ArrayType.Max); arr[(int)Mesh.ArrayType.Vertex] = v.ToArray(); arr[(int)Mesh.ArrayType.TexUV] = uv.ToArray(); arr[(int)Mesh.ArrayType.Color] = col.ToArray(); var nrm = new Vector3[v.Count]; for (int i = 0; i < nrm.Length; i++) nrm[i] = _c.Hf.Normal(v[i].X, v[i].Z); arr[(int)Mesh.ArrayType.Normal] = nrm; arr[(int)Mesh.ArrayType.Index] = idx.ToArray();
         var mesh = new ArrayMesh(); mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arr, null, null, Mesh.ArrayFormat.FlagCompressAttributes); mesh.SurfaceSetMaterial(0, _mat); var inst = new MeshInstance3D { Mesh = mesh, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = 1500 * Math.Max(1, Gfx.Reach) }; AddChild(inst); _tiles[tile] = inst;
     }

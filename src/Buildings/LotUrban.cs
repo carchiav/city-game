@@ -126,8 +126,8 @@ sealed partial class Lot
     void RowHouse()
     {
         int n = Math.Max(1, (int)MathF.Round(W / 8f)), floors = Math.Clamp(BuildingFactory.Floors(S.Look, S.Stage) + StepUp[(Var * 2 + 1) % 7], 2, 4), v = Var; const float fh = 3.05f;
-        float uw = W / n, fs = Math.Min(2.6f + (D > 26 ? 0.8f : 0), D * 0.14f), zF = hd - fs, bd = Math.Clamp(D * 0.42f, 9f, 12f), zB = zF - bd;
-        var kind = v switch { 0 or 6 => Terrace.Brownstone, 1 or 5 => Terrace.Georgian, 2 or 7 => Terrace.Painted, 3 => Terrace.Mansard, _ => Terrace.Modern };
+        var kind = v switch { 0 or 6 => Terrace.Brownstone, 1 or 5 => Terrace.Georgian, 2 or 7 => Terrace.Painted, 3 => Terrace.Mansard, _ => Terrace.Modern }; bool drive = kind == Terrace.Modern && D > 30; // room for a car in front of the garage
+        float uw = W / n, fs = drive ? 5.6f : Math.Min(2.6f + (D > 26 ? 0.8f : 0), D * 0.14f), zF = hd - fs, bd = Math.Clamp(D * 0.42f, 9f, 12f), zB = zF - bd;
         Base(Lawn, 0x86827A); uint rowBrick = R.Pick(Bricks); var roof = M(Tex.Shingle, R.Pick(Shingles)); float y0 = kind switch { Terrace.Brownstone => 1.15f, Terrace.Modern => 0.12f, _ => 0.55f }, ye = y0 + floors * fh;
         for (int i = 0; i < n; i++)
         {
@@ -172,7 +172,7 @@ sealed partial class Lot
             bool ell = zB + hd > 8 && kind != Terrace.Modern; float ex0 = flip ? x0 + 0.05f : x1 - uw * 0.5f, ex1 = flip ? x0 + uw * 0.5f : x1 - 0.05f; if (ell) { var fp = Rect(ex0, zB - 3.4f, ex1, zB + 0.02f); float h = y0 + (floors - 1) * fh; Walls(fp, 0, h, wall.Mul(0.94f).Facade(Fac.BrickSash, ft), 2.9f, floors - 1); FlatRoof(fp, h, 0.35f, Roofing, wall, Conc, 0.2f); }
             TerraceRoof(kind, x0, x1, zB, zF, ye, wall, roof, trim, ft, flip, last, floors > 2 || v == 1);
             // front garden
-            if (kind == Terrace.Modern) { Pave(x0, zF, x1, hd, Setts, 0.075f); Spots.Add(new(new(x0 + (flip ? uw * 0.36f : uw * 0.64f), 0.08f, hd - 0.4f), Vector3.Back)); }
+            if (kind == Terrace.Modern) { Pave(x0, zF, x1, hd, Setts, 0.075f); float gx = x0 + (flip ? uw * 0.36f : uw * 0.64f); if (drive) Put(new(new(gx, 0.08f, zF + 2.7f), Vector3.Back), gx); }
             else FrontPlot(x0, x1, zF, x0 + doorX, flip, kind == Terrace.Brownstone ? 0 : kind == Terrace.Georgian ? 1 : 2, wall);
             BackPlot(x0, x1, zB, last, ell ? (flip ? x1 - uw * 0.25f : x0 + uw * 0.25f) : cx); Bin(flip ? x0 + 0.5f : x1 - 0.5f, zF + 0.6f);
         }
