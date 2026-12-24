@@ -71,13 +71,23 @@ public partial class Life : Node3D
             _pi[n++] = new PedInst { Pos = w.Pos, Dir = w.Dir, Avatar = w.P.Avatar, Anim = anim, Phase = w.Phase, Tint = w.P.Tint, Scale = w.P.Scale, Highlight = w == Selected && !Following };
         }
         foreach (var q in _c.Props) if (q.What == PropKind.Person && q.Pos.DistanceSquaredTo(cam) < 250000) { if (n >= _pi.Length) Array.Resize(ref _pi, n * 2 + 64); _pi[n++] = new PedInst { Pos = q.Pos, Dir = new Vector3(MathF.Cos(q.Turn), 0, MathF.Sin(q.Turn)), Avatar = (byte)(q.Type % PedRenderer.Avatars.Length), Anim = q.Tint % 4 == 0 ? PedAnim.Phone : PedAnim.Idle, Phase = q.Pos.X + _clock, Tint = q.Tint, Scale = 1 }; }
+        // People at the stops: more of them on busy lines and at rush hour, fewer right after a vehicle has called.
+        if (_waitFor != _c.LinesDrawn) { _waitFor = _c.LinesDrawn; _waiters.Clear(); foreach (var (id, l) in _c.KerbStops) foreach (var (s, way, _) in l) _waiters.Add((s, way)); } float busy = (Junctions.At(Junctions.Out, _c.Hour) + Junctions.At(Junctions.Home, _c.Hour)) * 0.45f + Junctions.At(Junctions.Other, _c.Hour) * 0.2f; foreach (var (s, way) in _waiters)
+        {
+            if (s.P.DistanceSquaredTo(new Vector2(cam.X, cam.Z)) > 90000 || !_c.Net.Edges.ContainsKey(s.Track.Id) || s.Line >= _c.Lines.Count) continue; var line = _c.Lines[s.Line]; if (line.Vehicles == 0) continue; float full = Math.Clamp(s.On * busy * Junctions.Real * line.Headway / 3600 * 0.5f * (0.4f + _c.CrowdAt(s)), 0, 22); foreach (var v in Cars) if (v.Line == line && v.Doors > 0.3f && Flat(v.Pos).DistanceSquaredTo(s.P) < 1600) full *= 0.25f; int here = (int)(full + (Mix(s.Id) % 100) / 100f); float along = way == 0 ? s.S : s.Track.Length - s.S;
+            for (int i = 0; i < here; i++) { int h = Mix(s.Id * 31L + i + way * 977); if (n >= _pi.Length) Array.Resize(ref _pi, n * 2 + 64); var p = Place(s.Track, way, Math.Clamp(along - 5 + h % 97 / 97f * 10, 1, s.Track.Length - 1), s.Track.T.Asphalt + 0.9f + h % 53 / 53f * 1.5f, out var d); var look = d.Rotated(Vector3.Up, 1.2f + h % 11 * 0.07f); _pi[n++] = new PedInst { Pos = p + Vector3.Up * 0.14f, Dir = look, Avatar = (byte)(h % PedRenderer.Avatars.Length), Anim = h % 3 == 0 ? PedAnim.Phone : PedAnim.Idle, Phase = h % 50 + _clock, Tint = (byte)(h % 251), Scale = 0.95f + h % 9 * 0.012f }; }
+        }
         _pr.SetFrame(_pi.AsSpan(0, n), cam);
         int m = Cars.Count + _standing.Count + _c.Props.Count; if (_vi.Length < m) _vi = new VehicleInst[m * 2]; n = 0; var dark = Gfx.Night > 0.35f ? CarLights.Head : CarLights.None;
         foreach (var v in Cars) if (v.Line is not { Kind: TransitKind.Streetcar }) _vi[n++] = new VehicleInst { Pos = v.Pos, Dir = v.Dir, Kind = v.Kind, Paint = v.Paint, Steer = v.Steer, Odometer = v.Odo, Lights = v.Lights | dark, Highlight = v == Selected && !Following };
         foreach (var b in _standing) if (b.Taken && b.Since < 1e8) _vi[n++] = new VehicleInst { Pos = b.P, Dir = b.D, Kind = b.Kind, Paint = b.Paint };
         foreach (var q in _c.Props) if (q.What == PropKind.Car) _vi[n++] = new VehicleInst { Pos = q.Pos, Dir = new Vector3(MathF.Cos(q.Turn), 0, MathF.Sin(q.Turn)), Kind = (VehicleKind)q.Type, Paint = q.Tint };
+        // Where two cars ran into each other: both at the kerb, a patrol car behind them with its lights on.
+        foreach (var e in _c.CrashedNow) { var mid = e.Pos(e.Length / 2); if (mid.DistanceSquaredTo(cam) > 1e6f || e.T.IsPath) continue; if (n + 3 > _vi.Length) Array.Resize(ref _vi, n * 2 + 16); int w = e.Id % 2 == 0 || e.T.OneWay ? 0 : 1; float s0 = e.Length / 2, lat = e.T.Asphalt - 1.2f; for (int k = 0; k < 3; k++) { var p = Place(e, w, s0 + (k == 0 ? 3.1f : k == 1 ? -1.9f : -10.5f), lat - (k == 1 ? 0.5f : 0), out var d); if (k < 2) d = d.Rotated(Vector3.Up, k == 0 ? 0.22f : -0.34f); _vi[n++] = new VehicleInst { Pos = p, Dir = d, Kind = k == 2 ? VehicleKind.Police : (e.Id + k) % 3 == 0 ? VehicleKind.Suv : VehicleKind.Sedan, Paint = (byte)((e.Id * 7 + k * 3) % VehicleRenderer.PaintCount), Lights = k == 2 ? CarLights.Beacon : ((int)(_clock * 1.6f) & 1) == 0 ? CarLights.Left | CarLights.Right : CarLights.None }; } }
         _vr.SetFrame(_vi.AsSpan(0, n), cam);
     }
+
+    readonly List<(Stop s, byte way)> _waiters = new(); int _waitFor = -1;
 
     // ------------------------------------------------------------ how many belong here
 

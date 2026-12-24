@@ -13,7 +13,7 @@ public partial class Game : Node3D
 {
     public static Game I { get; private set; }
     public City City; public CameraRig Rig; public SkyRig Sky; public Life Life; public RoadView Roads, Tracks; public ZoneView Zones; public BuildingView Blds; public YardView Yards; public Hud Hud; public Overlay Ov; public FireView Fires; public MapMode Map; // MAP
-    public ITool Tool { get; private set; } public RoadTool RoadT; public ZoneTool ZoneT; public CivicTool CivicT; public BulldozeTool DozeT; public AssetTool AssetT; public CenterTool CenterT; public MoveTool MoveT;
+    public ITool Tool { get; private set; } public RoadTool RoadT; public ZoneTool ZoneT; public CivicTool CivicT; public BulldozeTool DozeT; public AssetTool AssetT; public CenterTool CenterT; public MoveTool MoveT; public LineTool LineT;
     TerrainView _terrain; Node3D _world; CanvasLayer _ui; Vector2 _hover; bool _hasHover; double _autosave, _push, _dataT; ImageTexture _dataTex; readonly byte[] _dataPx = new byte[W.SimN * W.SimN * 4];
     public DataView View { get; private set; } public Building SelB { get; private set; } public RoadEdge SelE { get; private set; } public RoadEdge SelT { get; private set; } public bool ShowRoutes = true; public event Action SelectionChanged, CityChanged;
     public bool Playing, Busy; public bool DayCycle = true; public float Hour = 10; /// <summary>Dev mode and pictures can stop the sun; the city's own clock runs on.</summary>
@@ -51,7 +51,7 @@ public partial class Game : Node3D
         City = c; BuildingFactory.Style = c.Here.Climate; EnvShared.SetRegion((MapKind)c.MapKindId); RenderingServer.GlobalShaderParameterSet("dry_land", (float)c.Here.Climate); c.Here.Apply(); c.CivicSize = BuildingFactory.CivicSize; c.NameMaker = Names.Make; foreach (var b in c.Buildings.Values) if (b.Civic == null && Brands.Has(b.Look) && b.Look != Look.ApartmentTower) b.Name = Names.Make(b.Spec); /* older cities learn the names on their signs */ if (c.Population == 0) c.Prepare();
         _world = new Node3D { Name = "World" }; AddChild(_world); _terrain = new TerrainView(); _world.AddChild(_terrain); _terrain.Init(c.Hf); var water = new WaterView(); _world.AddChild(water); water.Init(c.Hf); var trees = new TreeView(); _world.AddChild(trees); trees.Init(c.Hf, c.Trees);
         Roads = new RoadView(); _world.AddChild(Roads); Roads.Init(c.Net, c.Hf); c.SignalsRetimed += Roads.Refresh; Tracks = new RoadView(); _world.AddChild(Tracks); Tracks.Init(c.Rail, c.Hf); Zones = new ZoneView(); _world.AddChild(Zones); Zones.Init(c.Zones, c.Hf); Blds = new BuildingView(); _world.AddChild(Blds); Blds.Init(c); Yards = new YardView(); _world.AddChild(Yards); Yards.Init(c); var pr = new PedRenderer(); _world.AddChild(pr); var vr = new VehicleRenderer(); _world.AddChild(vr); Life = new Life(); _world.AddChild(Life); var rr = new RailRenderer(); _world.AddChild(rr); Life.Init(c, pr, vr, rr); Life.Yards = Yards; Fires = new FireView(); _world.AddChild(Fires); Fires.Init(c);
-        RoadT = new RoadTool(c, Roads, _world, Hud.Toast); ZoneT = new ZoneTool(c, Zones, Hud.Toast) { Yaw = () => Rig.Yaw }; CivicT = new CivicTool(c, Blds, Hud.Toast); DozeT = new BulldozeTool(c, Blds, Roads); AssetT = new AssetTool(c, Blds); CenterT = new CenterTool(c, Hud.Toast); MoveT = new MoveTool(c, Blds, Hud.Toast); RoadT.Changed += Hud.RefreshTool;
+        RoadT = new RoadTool(c, Roads, _world, Hud.Toast); ZoneT = new ZoneTool(c, Zones, Hud.Toast) { Yaw = () => Rig.Yaw }; CivicT = new CivicTool(c, Blds, Hud.Toast); DozeT = new BulldozeTool(c, Blds, Roads); AssetT = new AssetTool(c, Blds); CenterT = new CenterTool(c, Hud.Toast); MoveT = new MoveTool(c, Blds, Hud.Toast); LineT = new LineTool(c, Hud.Toast); RoadT.Changed += Hud.RefreshTool;
         c.Newsflash += Hud.News; c.DeskChanged += Hud.ShowDesk; c.GameOver += Hud.ShowDesk; bool warm = false; c.TrafficUpdated += () => { _push = 0; if (!warm) { warm = true; c.WarmUp(); } }; Life.SelectionChanged += () => { if (Life.Who != null) { DropHood(); SelB = null; SelE = null; SelT = null; Blds.Highlight(null); } SelectionChanged?.Invoke(); }; c.BuildingRemoved += b => { if (SelB == b) Select(null, null); };
         Rig.Hf = c.Hf; Rig.Follow = null; Rig.Focus = Centre(c); Rig.Dist = play ? 750 : 1500; Rig.Pitch = play ? 0.75f : 0.35f; Rig.Jump(); SetView(DataView.None); Playing = play; c.Paused = !play; _autosave = 0; Busy = false; Hud.Loading(null); Hud.ShowTitle(!play); CityChanged?.Invoke(); if (play && c.ChapterDay == 0 && c.ChapterNo == 0 && c.Desk.Count == 0) c.OpenBooks(); if (play) Hud.ShowDesk(); if (c.Net.Edges.Count > 0) c.StartTraffic();
         Ov.Cam = Rig.Cam;
@@ -218,7 +218,7 @@ public partial class Game : Node3D
         else if (Life.Inside != null && Life.WhereNow is { } w) o.Label(w + Vector3.Up * 3, Life.Who.Name, Colors.White, new Vector2(0, -16), 14);
         if (SelE != null && ShowRoutes && City.Net.Edges.ContainsKey(SelE.Id)) Routes(o);
         if (SelT != null) { _line.Clear(); int q = SelT.C.IsArc ? 16 : 2; for (int i = 0; i <= q; i++) _line.Add(SelT.Pos(SelT.Length * i / q) + Vector3.Up * 0.8f); o.Poly3(_line, new Color(0.45f, 0.80f, 1f), 4); }
-        if (View == DataView.Traffic || Tool is RoadTool { Mode: RoadMode.Junction }) Jams(o); if (View == DataView.Transit || Tool is RoadTool { Kind: RoadKind.Rail or RoadKind.Monorail } || Tool is CivicTool { Def: { Stop: not null } or { Look: Look.TramDepot } }) LinesMap(o);
+        if (View == DataView.Traffic || Tool is RoadTool { Mode: RoadMode.Junction }) Jams(o); if (View == DataView.Transit || Tool is LineTool || Tool is RoadTool { Kind: RoadKind.Rail or RoadKind.Monorail } || Tool is CivicTool { Def: { Stop: not null } or { Look: Look.TramDepot or Look.BusDepot } }) LinesMap(o);
         if (View == DataView.Flows) Flows(o); PaintHoods(o); PaintDev(o); if (Tool == null && Rig.Shown < 1400 && !Map.On /* MAP */) Troubles(o);
     }
 
@@ -260,8 +260,9 @@ public partial class Game : Node3D
     {
         foreach (var l in City.Lines)
         {
+            if (Tool is LineTool lt && l.Kind != lt.Kind && View != DataView.Transit) continue;
             var col = RailRenderer.LineColor(l.Paint).Lightened(0.15f); var seen = new HashSet<RoadEdge>(); foreach (var w in l.Way) { if (!seen.Add(w.e)) continue; _line.Clear(); int q = w.e.C.IsArc ? 8 : 1; for (int i = 0; i <= q; i++) _line.Add(w.e.Pos(w.e.Length * i / q) + Vector3.Up); o.Poly3(_line, col, 4); }
-            foreach (var s in l.Stops) { var p = new Vector3(s.P.X, s.Track.HeightAt(s.S) + 2, s.P.Y); o.Ring(p, 9, col, 3); if (Rig.Shown < 2600) o.Label(p + Vector3.Up * 6, $"{s.Name}    {s.On:N0} a day", Colors.White, new Vector2(0, -10), 12); }
+            foreach (var s in l.Stops) { var p = new Vector3(s.P.X, s.Track.HeightAt(s.S) + 2, s.P.Y); o.Ring(p, 9, col, 3); if (Rig.Shown < 2600 && Tool is not LineTool) o.Tag(p + Vector3.Up * 6, $"{s.Name}    {s.On:N0} a day{(City.CrowdAt(s) > 0.85f ? $", {City.CrowdAt(s) * 100:0}% full" : "")}", City.CrowdAt(s) > 1 ? new Color(1, 0.7f, 0.6f) : Colors.White, 12); }
         }
     }
     void Troubles(Overlay o)

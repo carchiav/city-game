@@ -36,14 +36,14 @@ public partial class Life
         if (Yards != null) foreach (var (q, d) in Yards.Spots(new Rect2(at, Vector2.Zero).Grow(reach))) if (Flat(q).DistanceTo(at) < reach) Put(YardBay | (long)(q.X * 4) << 20 | (long)(q.Z * 4), Settle(q, d, out var tilt), tilt, null, 0, 0, 0.15f + 0.4f * day, 2, null);
         foreach (var e in _c.Net.EdgesIn(new Rect2(at, Vector2.Zero).Grow(reach)))
         {
-            if (e.T.Parking <= 0 || e.Has(RoadOpt.NoParking)) continue; e.C.Closest(at, out float dd); if (dd > reach) continue; float fill = _c.KerbUse(e); int seed = e.Id * 97;
+            if (e.T.Parking <= 0 || e.Has(RoadOpt.NoParking)) continue; e.C.Closest(at, out float dd); if (dd > reach) continue; float fill = _c.KerbUse(e); int seed = e.Id * 97; _c.KerbStops.TryGetValue(e.Id, out var stops);
             for (int side = -1; side <= 1; side += 2)
             {
                 // Clear of corners, and of the lane that replaces parking before a junction.
                 int way = e.T.OneWay || side > 0 ? 0 : 1; float a = e.CutA + 11, z = e.Length - e.CutB - 11; if (Lanes.Pocket(e, 0)) { if (side > 0 || e.T.OneWay || !e.T.Divided) z -= Lanes.PocketLength + Lanes.Taper - 8; } if (Lanes.Pocket(e, 1)) { if (side < 0 || !e.T.Divided) a += Lanes.PocketLength + Lanes.Taper - 8; }
                 float step = e.T.Stall, lean = e.T.Slant ? (way == 0 ? 1.53f : -1.53f) : 0, first = e.T.Slant ? 0 : 3.2f; for (int i = (int)MathF.Ceiling((a + step / 2 - first) / step); ; i++)
                 {
-                    float s = first + i * step; if (s + step / 2 > z) break; if (e.BridgeAt(s)) continue; float lat = e.T.Slant ? e.T.Asphalt - 2.75f : e.T.Asphalt - 1.05f, along = s + lean; if (_c.Rail.Edges.Count > 0 && _c.Crossings.Any(x => x.Road == e && MathF.Abs(x.S - along) < 12)) continue;
+                    float s = first + i * step; if (s + step / 2 > z) break; if (e.BridgeAt(s)) continue; float lat = e.T.Slant ? e.T.Asphalt - 2.75f : e.T.Asphalt - 1.05f, along = s + lean; if (_c.Rail.Edges.Count > 0 && _c.Crossings.Any(x => x.Road == e && MathF.Abs(x.S - along) < 12)) continue; if (stops != null) { bool at_ = false; foreach (var (st, sw, half) in stops) at_ |= MathF.Abs(st.S - along) < half + 2.5f && (sw == way || e.T.OneWay); if (at_) continue; } if (e.Crash > 0 && MathF.Abs(along - e.Length / 2) < 16) continue;
                     var p = Place(e, way, way == 0 ? along : e.Length - along, e.T.OneWay ? side * lat : lat, out var d); if (e.T.Slant) { var r = new Vector3(-d.Z, 0, d.X) * (e.T.OneWay ? side : 1); d = (d * 0.5f + r * 0.866f).Normalized(); } Put((long)e.Id << 13 | (side > 0 ? 4096L : 0) | (uint)(i & 4095), p, d, e, along, way, fill, 1 + (seed + i) % 3, null);
                 }
             }

@@ -456,7 +456,7 @@ public sealed class RoadTool : ITool
     void DrawJunction(Overlay o)
     {
         if (_node is not { } n) return; var c = new Vector3(n.P.X, n.Y + 0.6f, n.P.Y); o.Ring(c, n.Legs.Max(l => l.Cut) + 3, Heat(n.Factor), 3); string now = n.Control switch { NodeControl.Signals => "Traffic lights", NodeControl.Stop => "Stop signs", NodeControl.AllStop => "All-way stop", NodeControl.RightOnly => "Right turns only", _ => "Right of way" };
-        o.Label(c + Vector3.Up * 5, $"{now}{(n.Set == 0 ? " (automatic)" : "")}    {n.Factor:0.00} full", White, new Vector2(18, -34));
+        o.Label(c + Vector3.Up * 5, $"{now}{(n.Set is 0 or RoadNetwork.AutoLights ? " (automatic)" : "")}    {n.Factor:0.00} full", White, new Vector2(18, -34));
         foreach (var l in n.Legs) { if (!l.CanArrive) continue; int w = l.Way; var p = l.At(l.Cut + 10); o.Label(new Vector3(p.X, l.Y(l.Cut + 10) + 1.5f, p.Y), $"{l.E.Fill[w]:0.00}{(l.E.Queue[w] > 1 ? $"    {l.E.Queue[w]:0} waiting" : "")}", Heat(l.E.Fill[w]), Vector2.Zero, 13); }
         if (Control == 9) o.Label(c + Vector3.Up * 5, HasPockets(n) ? "Click to remove the turn lanes" : $"Add left-turn lanes    {City.Usd(_c.PocketCost(n))}", White, new Vector2(18, -8), 13); else if (Control != n.Set) o.Label(c + Vector3.Up * 5, $"Change it    {City.Usd(_c.ControlCost(Control))}", White, new Vector2(18, -8), 13);
     }

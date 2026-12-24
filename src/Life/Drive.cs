@@ -84,7 +84,7 @@ public partial class Life
     }
     readonly List<(int id, Road r)> _lanesNow = new(); int _tick = 1; readonly List<Car> _manoeuvre = new();
 
-    static float TopSpeed(Car v, RoadEdge e) { float s = e.T.SpeedKmh / 3.6f * (0.86f + 0.2f * (v.P.Seed % 97) / 97f); if (v.Line != null) s = Math.Min(s, 11); if (e.C.IsArc) s = Math.Min(s, MathF.Sqrt(2.6f * e.C.R)); if (v.Kind is VehicleKind.SemiTruck or VehicleKind.Bus or VehicleKind.BoxTruck or VehicleKind.GarbageTruck) s *= 0.85f; return v.Urgent ? s * 1.35f : s; }
+    static float TopSpeed(Car v, RoadEdge e) { float s = e.T.SpeedKmh / 3.6f * (0.86f + 0.2f * (v.P.Seed % 97) / 97f); if (v.Line != null) s = Math.Min(s, 11); if (e.C.IsArc) s = Math.Min(s, MathF.Sqrt(2.6f * e.C.R)); if (e.Crash > 0) s *= 0.45f; else if (e.Wear > 0.5f) s *= 1.25f - 0.5f * e.Wear; /* past a crash, and over potholes, everybody slows down */ if (v.Kind is VehicleKind.SemiTruck or VehicleKind.Bus or VehicleKind.BoxTruck or VehicleKind.GarbageTruck) s *= 0.85f; return v.Urgent ? s * 1.35f : s; }
 
     void StepCar(Car v, RoadEdge e, Car lead, float dt)
     {

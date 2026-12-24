@@ -133,7 +133,8 @@ public sealed class RoadNode
     /// <summary>Seconds in a full round of the lights, seconds of left arrow before each of the two greens, and when the round starts.</summary>
     public float Cycle = 40, Left0, Left1, Offset;
     /// <summary>Share of the green time that goes to the main road. Follows the traffic.</summary>
-    public float Green = 0.5f, GreenWant = 0.5f;
+    public float Green = 0.5f, GreenWant = 0.5f; /// <summary>How long the signs here have been overwhelmed.</summary>
+    public int Hot;
     /// <summary>How full the junction is: 1 is all it can take, above that queues grow. Worst arm, updated through the day.</summary>
     public float Factor;
     /// <summary>Vehicles a day from each arm (row) to each arm (column).</summary>
@@ -410,6 +411,8 @@ public sealed class RoadNetwork
         if (!t.HasWalk || t.IsPath) return o & RoadOpt.NoTrucks; if (t.Parking <= 0) o &= ~RoadOpt.NoParking; if (Math.Max(t.Fwd, t.Back) < 2) o &= ~RoadOpt.BusLane; if (!t.CanPocket) o &= ~(RoadOpt.TurnA | RoadOpt.TurnB); return o;
     }
     public void SetOpt(RoadEdge e, RoadOpt o) { e.Opt = Allowed(e.T, o); Touch(e); }
+    /// <summary>Lights the city put up by itself, because the signs there could no longer cope.</summary>
+    public const byte AutoLights = 10;
     public void SetControl(RoadNode n, byte set) { n.Set = set; _dirtyN.Add(n); foreach (var e in n.Edges) Touch(e); }
 
     /// <summary>
@@ -612,7 +615,7 @@ public sealed class RoadNetwork
             int big = 0, med = 0;
             foreach (var l in L) { if (l.E.T.Rank >= 3) big++; else if (l.E.T.Rank == 2) med++; }
             bool ring = L.Count(l => l.E.T.OneWay && l.E.C.IsArc) >= 2;
-            if (!L.Any(l => l.E.T.Merges) && !ring) n.Control = n.Set is > 0 and <= 1 + (int)NodeControl.AllStop ? (NodeControl)(n.Set - 1) : big > 0 && !(L.Any(l => l.E.T.Kind == RoadKind.Highway1) && big <= 2) || med >= 3 ? NodeControl.Signals : NodeControl.Stop;
+            if (!L.Any(l => l.E.T.Merges) && !ring) n.Control = n.Set == AutoLights ? NodeControl.Signals : n.Set is > 0 and <= 1 + (int)NodeControl.AllStop ? (NodeControl)(n.Set - 1) : big > 0 && !(L.Any(l => l.E.T.Kind == RoadKind.Highway1) && big <= 2) || med >= 3 ? NodeControl.Signals : NodeControl.Stop;
         }
         SetCrossings(n, L);
     }

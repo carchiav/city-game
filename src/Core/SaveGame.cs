@@ -135,12 +135,23 @@ public sealed partial class City
     internal void WriteNew(BinaryWriter w)
     {
         foreach (var b in Buildings.Values) { w.Write(b.Level); w.Write(b.Stage0); w.Write(b.Growth); w.Write(b.Burnt); } Put(w, Cohort); w.Write(Born); w.Write(Died); w.Write(Centers.Count); foreach (var (c, cr) in Centers) { w.Write(c.X); w.Write(c.Y); w.Write(cr); }
-        w.Write(Net.Edges.Count); foreach (var e in Net.Edges.Values) { w.Write(e.Id); Put(w, e.Queue); Put(w, e.Fill); Put(w, e.Inflow); Put(w, e.Blocked); w.Write(e.ParkDay); w.Write(e.ParkNight); w.Write(e.ParkSearch); } w.Write(Net.Nodes.Count); foreach (var n in Net.Nodes.Values) { w.Write(n.Id); w.Write(n.Green); w.Write(n.Turn.Length); Put(w, n.Turn); } w.Write(_beat); WriteLines(w);
+        w.Write(Net.Edges.Count); foreach (var e in Net.Edges.Values) { w.Write(e.Id); Put(w, e.Queue); Put(w, e.Fill); Put(w, e.Inflow); Put(w, e.Blocked); w.Write(e.ParkDay); w.Write(e.ParkNight); w.Write(e.ParkSearch); } w.Write(Net.Nodes.Count); foreach (var n in Net.Nodes.Values) { w.Write(n.Id); w.Write(n.Green); w.Write(n.Turn.Length); Put(w, n.Turn); } w.Write(_beat); WriteLines(w); WriteState(w);
+    }
+    /// <summary>Everything that moves slowly and would otherwise start over: needs, habits, crowding, signal timing, crashes.</summary>
+    void WriteState(BinaryWriter w)
+    {
+        w.Write(_shapedAt); w.Write(CrashesYear); w.Write(Hoods.Count); foreach (var h in Hoods) { w.Write(h.Id); w.Write(h.Need.Length); Put(w, h.Need); Put(w, h.Seen); foreach (float x in new[] { h.Rides, h.OnFoot, h.Riding, h.Driving, h.CarsAHome, h.WithoutCar, h.RideMin, h.DriveMin, h.SearchMin }) w.Write(x); w.Write(h.Born); }
+        w.Write(Net.Nodes.Count); foreach (var n in Net.Nodes.Values) { w.Write(n.Id); w.Write(n.Cycle); w.Write(n.Left0); w.Write(n.Left1); w.Write(n.Offset); w.Write(n.Hot); } w.Write(_crashed.Count); foreach (var e in _crashed) { w.Write(e.Id); w.Write(e.Crash); } w.Write(_crowd.Count); foreach (var (k, v) in _crowd) { w.Write(k); w.Write(v); }
+    }
+    void ReadState(BinaryReader r)
+    {
+        _shapedAt = r.ReadDouble(); CrashesYear = r.ReadSingle(); for (int n = r.ReadInt32(); n > 0; n--) { var h = HoodById(r.ReadInt32()) ?? new Hood(); int k = r.ReadInt32(); for (int i = 0; i < k * 2; i++) { float x = r.ReadSingle(); if (i % k < h.Need.Length) (i < k ? h.Need : h.Seen)[i % k] = x; } h.Rides = r.ReadSingle(); h.OnFoot = r.ReadSingle(); h.Riding = r.ReadSingle(); h.Driving = r.ReadSingle(); h.CarsAHome = r.ReadSingle(); h.WithoutCar = r.ReadSingle(); h.RideMin = r.ReadSingle(); h.DriveMin = r.ReadSingle(); h.SearchMin = r.ReadSingle(); h.Born = r.ReadDouble(); }
+        for (int n = r.ReadInt32(); n > 0; n--) { var x = Net.Nodes.GetValueOrDefault(r.ReadInt32()) ?? new RoadNode(); x.Cycle = r.ReadSingle(); x.Left0 = r.ReadSingle(); x.Left1 = r.ReadSingle(); x.Offset = r.ReadSingle(); x.Hot = r.ReadInt32(); } for (int n = r.ReadInt32(); n > 0; n--) { int id = r.ReadInt32(); float t = r.ReadSingle(); if (Net.Edges.TryGetValue(id, out var e)) { e.Crash = t; _crashed.Add(e); } } for (int n = r.ReadInt32(); n > 0; n--) { int id = r.ReadInt32(); _crowd[id] = r.ReadSingle(); }
     }
     internal void ReadNew(BinaryReader r, List<Building> blds)
     {
         foreach (var b in blds) { b.Level = r.ReadByte(); b.Stage0 = r.ReadByte(); b.Growth = r.ReadSingle(); b.Burnt = r.ReadSingle(); } Get(r, Cohort); Born = r.ReadSingle(); Died = r.ReadSingle(); for (int n = r.ReadInt32(); n > 0; n--) Centers.Add((new Vector2(r.ReadSingle(), r.ReadSingle()), r.ReadSingle()));
-        var skip = new RoadEdge(); for (int n = r.ReadInt32(); n > 0; n--) { var e = Net.Edges.GetValueOrDefault(r.ReadInt32()) ?? skip; Get(r, e.Queue); Get(r, e.Fill); Get(r, e.Inflow); Get(r, e.Blocked); e.ParkDay = r.ReadSingle(); e.ParkNight = r.ReadSingle(); e.ParkSearch = r.ReadSingle(); } for (int n = r.ReadInt32(); n > 0; n--) { var x = Net.Nodes.GetValueOrDefault(r.ReadInt32()); float g = r.ReadSingle(); var t = new float[r.ReadInt32()]; Get(r, t); if (x != null) { x.Green = x.GreenWant = g; if (t.Length == x.Legs.Length * x.Legs.Length) x.Turn = t; } } _beat = r.ReadInt32(); ReadLines(r); ReadAges();
+        var skip = new RoadEdge(); for (int n = r.ReadInt32(); n > 0; n--) { var e = Net.Edges.GetValueOrDefault(r.ReadInt32()) ?? skip; Get(r, e.Queue); Get(r, e.Fill); Get(r, e.Inflow); Get(r, e.Blocked); e.ParkDay = r.ReadSingle(); e.ParkNight = r.ReadSingle(); e.ParkSearch = r.ReadSingle(); } for (int n = r.ReadInt32(); n > 0; n--) { var x = Net.Nodes.GetValueOrDefault(r.ReadInt32()); float g = r.ReadSingle(); var t = new float[r.ReadInt32()]; Get(r, t); if (x != null) { x.Green = x.GreenWant = g; if (t.Length == x.Legs.Length * x.Legs.Length) x.Turn = t; } } _beat = r.ReadInt32(); ReadLines(r); ReadState(r); ReadAges();
     }
     /// <summary>A city from the first version: people keep their ages, and what has stood for a while counts as well kept.</summary>
     internal void ReadOld(List<Building> blds) { foreach (var h in Hoods) h.Name = null; /* named again by what they have become */ Spread5(Ages).CopyTo(Cohort, 0); foreach (var b in blds) { b.Stage0 = b.Spec.Stage; b.Level = (byte)(b.Age > 200 && b.Desirability > 0.55f ? 3 : b.Age > 60 && b.Desirability > 0.45f ? 2 : 1); } NextEvent = Math.Min(NextEvent, Day + 90); }
@@ -151,6 +162,6 @@ public sealed partial class City
     internal void Resume(List<Building> blds, List<(Vector2 c, Zone z)> zones)
     {
         foreach (var b in blds) { Attach(b); bool planted = b.Planted; Register(b); b.Planted = planted; } foreach (var (p, z) in zones) if (Zones.CellAt(p) is { } cell) cell.Zone = z; Zones.Touch(new Rect2(0, 0, W.Size, W.Size)); ForgetTraffic(); if (_was != null) Traffic = _was; _was = null; GarbageLoad = _wasGarbage; var bars = Hoods.ToDictionary(h => h, h => (float[])h.Bar.Clone()); UpdateHoods(); Prepare(); Utilities(); for (int i = 0; i < 16; i++) { UpdateLand(); UpdateCrime(); } while (_mile < Milestones.Length && Population >= Milestones[_mile]) _mile++;
-        Here.Apply(); Census(); Labour(); Enroll(); ComputeDemand(); foreach (var (h, b) in bars) b.CopyTo(h.Bar, 0); _wasBar.CopyTo(DemandBar, 0); GarbageLoad = _wasGarbage; foreach (string id in _open) Send(id); _open.Clear(); ClearUndo(); ServicesDirty = true;
+        Here.Apply(); Census(); HoodCensus(); Labour(); Enroll(); ComputeDemand(); foreach (var (h, b) in bars) b.CopyTo(h.Bar, 0); _wasBar.CopyTo(DemandBar, 0); GarbageLoad = _wasGarbage; foreach (string id in _open) Send(id); _open.Clear(); ClearUndo(); ServicesDirty = true;
     }
 }

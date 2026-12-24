@@ -12,7 +12,7 @@ public partial class LineTest : Node
     public override void _Ready() { try { All(); } catch (Exception e) { _bad++; GD.Print("BAD  stopped: " + e); } GD.Print(_bad == 0 ? "LINES GOOD" : $"{_bad} PROBLEMS"); GetTree().Quit(); }
     const float X = 4096, Z = 4096; static Vector2 At(float x, float z) => new(X + x, Z + z);
     /// <summary>Homes in the west, jobs in the east, two and a half kilometres apart, and a road, a tramway, a monorail and a railway between them.</summary>
-    static City Make(int wealth, float people, Zone homes = Zone.ResHigh)
+    public static City Make(int wealth, float people, Zone homes = Zone.ResHigh)
     {
         var c = City.Founded(Difficulty.Relaxed, 4); c.CivicSize = BuildingFactory.CivicSize; c.NameMaker = Names.Make; c.Free = true; c.ChapterDay = 1; for (int i = 0; i < c.Hf.H.Length; i++) c.Hf.H[i] = 14; c.Prepare(); void R(RoadKind k, float x0, float z0, float x1, float z1) => SimTest.Road(c, k, At(x0, z0), At(x1, z1));
         for (int i = 0; i <= 4; i++) { R(RoadKind.Road, -1500 + i * 120, -240, -1500 + i * 120, 240); R(RoadKind.Road, 1000 + i * 120, -240, 1000 + i * 120, 240); } for (int j = -2; j <= 2; j++) { R(RoadKind.Road, -1500, j * 120, -1020, j * 120); R(RoadKind.Road, 1000, j * 120, 1480, j * 120); } R(RoadKind.Avenue, -1020, 0, 1000, 0); R(RoadKind.Road, 1480, 0, X, 0); int n = 0;

@@ -23,7 +23,7 @@ public sealed partial class City
     /// <summary>The state has taken over. The player lost, but may look around.</summary>
     public bool Over; public int RedMonths; public event Action GameOver;
     public int RedLimit => Level switch { Difficulty.Relaxed => 14, Difficulty.Hard => 6, _ => 4 };
-    float CostScale => Level switch { Difficulty.Relaxed => 0.80f, Difficulty.Hard => 1f, _ => 1.14f }; float TroubleScale => Level switch { Difficulty.Relaxed => 0.5f, Difficulty.Hard => 1f, _ => 1.5f };
+    public float CostScale => Level switch { Difficulty.Relaxed => 0.80f, Difficulty.Hard => 1f, _ => 1.14f }; float TroubleScale => Level switch { Difficulty.Relaxed => 0.5f, Difficulty.Hard => 1f, _ => 1.5f };
 
     public static City Founded(Difficulty d, int map = 4)
     {

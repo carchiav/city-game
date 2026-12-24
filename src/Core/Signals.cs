@@ -55,6 +55,18 @@ public sealed partial class City
     /// <summary>New rounds for the traffic of this hour, and the waves that join them up. Only what really changed is touched, so lights near the camera don't jump about.</summary>
     void Retime()
     {
+        // Two or three a day at most, the busiest first.
+        void Warrants()
+        {
+            var due = new List<RoadNode>(); foreach (var n in Net.Nodes.Values)
+            {
+                if (n.Control is not (NodeControl.Stop or NodeControl.AllStop) || n.Set != 0 || n.Legs.Length < 3) continue; float major = 0, minor = 0; foreach (var l in n.Legs) if (l.CanArrive) { float f = Math.Max(Junctions.Flow(l.E, l.Way, Junctions.Am + 0.5f), Junctions.Flow(l.E, l.Way, Junctions.Pm + 0.5f)) * Junctions.Real; if (l.Stop && n.Control == NodeControl.Stop) minor = Math.Max(minor, f); else { major += f; minor = Math.Max(minor, f * 0.5f); } }
+                // The usual yardstick for new lights: enough traffic on both roads for hours, and the signs can't cope with it.
+                bool now = n.Factor > 1.08f && major > 420 && minor > 90 || n.Factor > 1.6f && major + minor > 700; n.Hot = now ? n.Hot + 1 : Math.Max(0, n.Hot - 1); if (n.Hot >= 7) due.Add(n);
+            }
+            if (due.Count == 0) return; foreach (var n in due.OrderByDescending(n => n.Factor * n.Legs.Sum(l => l.E.TotalCars)).Take(3)) { n.Hot = 0; Net.SetControl(n, RoadNetwork.AutoLights); } Net.Commit();
+        }
+
         var late = new List<RoadNode>(); float h = Hour; var plan = new Dictionary<RoadNode, (float cycle, float green, float left0, float left1)>();
         foreach (var n in Net.Nodes.Values)
         {
@@ -74,7 +86,7 @@ public sealed partial class City
             }
             float round = chain.Max(c => plan[c.n].cycle), sign = flow >= 0 ? -1 : 1; foreach (var (n, at) in chain) { var q = plan[n]; Apply(n, chain.Count > 1 ? round : q.cycle, q.green, q.left0, q.left1, chain.Count > 1 ? Mathf.PosMod(sign * at + first.Id * 7.31f, round) : n.Id * 7.31f % q.cycle); }
         }
-        if (late.Count > 0) SignalsRetimed?.Invoke(late);
+        if (late.Count > 0) SignalsRetimed?.Invoke(late); Warrants();
         void Apply(RoadNode n, float cycle, float green, float l0, float l1, float offset)
         {
             float off = MathF.Abs(Mathf.PosMod(n.Offset - offset + cycle / 2, cycle) - cycle / 2); if (MathF.Abs(n.Cycle - cycle) < 5 && MathF.Abs(n.Green - green) < 0.06f && MathF.Abs(n.Left0 - l0) < 3 && MathF.Abs(n.Left1 - l1) < 3 && off < 4 && n.GreenWant != 0) return;

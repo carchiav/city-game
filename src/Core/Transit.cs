@@ -98,10 +98,12 @@ public sealed partial class City
             if (!seen.Add(s)) continue; var l = new TransitLine { Id = Lines.Count, Kind = s.Kind }; var st = new Stack<Stop>(); st.Push(s); while (st.Count > 0) { var x = st.Pop(); x.Line = l.Id; l.Stops.Add(x); foreach (var (to, _, _) in x.Next) if (seen.Add(to)) st.Push(to); }
             l.Paint = (byte)((l.Stops.Min(x => x.Id) / 4 + (int)l.Kind * 3) % 8); l.Name = l.Kind == TransitKind.Streetcar ? $"Streetcar {l.Id + 1}" : l.Stops[0].Track.Name; Lines.Add(l); Tour(l, s); l.Fold();
         }
-        foreach (var m in MyLines) BuildLine(m); if (!OwnLines(TransitKind.Bus)) foreach (var m in _autoBus) BuildLine(m); foreach (var s in Stops) if (old.TryGetValue(s.Id, out var o)) { s.On = o.On; s.Off = o.Off; } RunLines();
+        foreach (var m in MyLines) BuildLine(m); if (!OwnLines(TransitKind.Bus)) foreach (var m in _autoBus) BuildLine(m); foreach (var s in Stops) if (old.TryGetValue(s.Id, out var o)) { s.On = o.On; s.Off = o.Off; } RunLines(); KerbStops.Clear(); foreach (var (s, way) in StreetStops()) { if (!KerbStops.TryGetValue(s.Track.Id, out var ks)) KerbStops[s.Track.Id] = ks = new(); ks.Add((s, way, s.Kind == TransitKind.Bus ? 8.5f : 16)); } LinesDrawn++;
         foreach (var l in Lines.Where(l => l.Kind == TransitKind.Train && l.Mine == null)) l.Outside = ReachesOut(l.Stops[0]);
     }
 
+    /// <summary>Stops in the street by road: which side, and how much of the kerb they keep clear. LinesDrawn goes up whenever they changed.</summary>
+    public readonly Dictionary<int, List<(Stop s, byte way, float half)>> KerbStops = new(); public int LinesDrawn;
     IEnumerable<RoadEdge> TracksAt(RoadNode n, TransitKind k) => k == TransitKind.Streetcar ? n.Edges.Where(e => e.Has(RoadOpt.Tram)) : n.Edges.Where(e => KindOf(e.T.Kind) == k);
     static float RideTime(RoadEdge e, byte d, float len, TransitKind k) => k == TransitKind.Train ? len / 21 : k == TransitKind.Monorail ? len / 15 : k == TransitKind.Bus ? e.Has(RoadOpt.BusLane) ? len / 11 : Math.Max(len / Math.Min(11, e.T.SpeedKmh / 3.6f * 0.85f), e.Time[d] * len / Math.Max(1, e.Length) * 1.05f) : e.Has(RoadOpt.BusLane) ? len / 9.5f : Math.Max(len / 9.5f, e.Time[d] * len / Math.Max(1, e.Length) * 1.1f);
 
