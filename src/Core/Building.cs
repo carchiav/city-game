@@ -88,7 +88,8 @@ public sealed class CivicDef
     public float CapR, CapC, CapI;                // demand cap relief
     public int Students;
     /// <summary>For stations: the track that runs through the lot, and how far behind the middle of the lot it lies.</summary>
-    public RoadKind? Stop; public float TrackZ;
+    public RoadKind? Stop; public float TrackZ; /// <summary>For transfer stations: a second track crosses the first at a right angle, this far to the right of the middle as seen from the road.</summary>
+    public float? CrossX;
     /// <summary>Parking places open to everyone.</summary>
     public int Bays;
 
@@ -130,9 +131,10 @@ public sealed class CivicDef
         new() { Look = Look.ParkingSolar, Group = "Parking", Name = "Solar parking lot", Blurb = "Rows of cars under solar roofs, with chargers. Makes a little power.", Cost = 6800000, Monthly = 9000, Bays = 94, Power = 5, Radius = 320 },
         new() { Look = Look.ParkingGarage, Group = "Parking", Name = "Parking garage", Blurb = "Five decks and a roof. What a dense center needs, because apartments and towers come without parking.", Cost = 21000000, Monthly = 38000, Jobs = 3, Bays = 290, Radius = 340, Value = -0.04f },
         new() { Look = Look.TrainStation, Group = "Transit", Name = "Train station", Blurb = "Comes with its own piece of track at the back: join it to other stations, or to the map edge. Trains run by themselves.", Cost = 34000000, Monthly = 85000, Jobs = 24, Stop = RoadKind.Rail, TrackZ = -7.5f, Radius = 1100, Noise = 0.25f, Value = 0.10f, CapC = 600 },
+        new() { Look = Look.TrainTransfer, Group = "Transit", Name = "Transfer station", Blurb = "Two tracks that cross at a right angle, one above the other, with stairs between the platforms. Riders change lines here in under a minute. Join each track to other stations.", Cost = 72000000, Monthly = 170000, Jobs = 46, Stop = RoadKind.Rail, TrackZ = -7.5f, CrossX = 0, Radius = 1500, Noise = 0.3f, Value = 0.12f, CapC = 1200 },
         new() { Look = Look.MonorailStation, Group = "Transit", Name = "Monorail station", Blurb = "Comes with its own piece of beam above it: join it to the next station.", Cost = 26000000, Monthly = 52000, Jobs = 10, Stop = RoadKind.Monorail, TrackZ = -3, Radius = 850, Value = 0.14f, CapC = 400 },
-        new() { Look = Look.TramDepot, Group = "Transit", Name = "Streetcar depot", Blurb = "Streetcars serve all rails joined to its street. Lay rails with the Roads tool, under Extras.", Cost = 29000000, Monthly = 95000, Jobs = 38, Radius = 200, Noise = 0.2f, Value = -0.05f },
-        new() { Look = Look.BusDepot, Group = "Transit", Name = "Bus depot", Blurb = "Buses serve roads within 1.6 km and take cars off the street.", Cost = 38000000, Monthly = 420000, Each = 0f, Radius = 1600, Jobs = 60, Noise = 0.25f, Value = -0.05f },
+        new() { Look = Look.TramDepot, Group = "Transit", Name = "Streetcar depot", Blurb = "Room for 30 streetcars. They run on every rail joined to its street, or on the lines you draw. Lay rails in the street with the card next to it.", Cost = 29000000, Monthly = 95000, Jobs = 38, Radius = 200, Noise = 0.2f, Value = -0.05f },
+        new() { Look = Look.BusDepot, Group = "Transit", Name = "Bus depot", Blurb = "Room for 45 buses. It starts a few lines by itself; draw your own under Transit whenever you like.", Cost = 38000000, Monthly = 120000, Each = 0f, Radius = 200, Jobs = 60, Noise = 0.25f, Value = -0.05f },
     };
     public static CivicDef Of(Look l) => All.FirstOrDefault(d => d.Look == l);
 }

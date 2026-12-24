@@ -63,8 +63,13 @@ public sealed partial class City
     {
         if (e.T.Parking <= 0 || e.Has(RoadOpt.NoParking) || e.AnyBridge) return 0; float len = e.Length - e.CutA - e.CutB - 20, off = (Lanes.Pocket(e, 0) ? Lanes.PocketLength : 0) + (Lanes.Pocket(e, 1) ? Lanes.PocketLength : 0); return Math.Max(0, MathF.Floor(Math.Max(0, len) / e.T.Stall) * 2 - off / e.T.Stall * (e.T.OneWay ? 1 : 1.4f));
     }
-    /// <summary>Cars a household owns, by what it earns and how it lives.</summary>
-    public static float CarsPerHome(Building b) => (b.Wealth == 1 ? 1.0f : b.Wealth == 2 ? 1.6f : 2.0f) * (b.Zone switch { Zone.ResLow => 1.05f, Zone.ResMed => 0.80f, _ => 0.55f });
+    /// <summary>
+    /// Cars a household owns: more with more money, fewer in denser homes, and fewer still where a stop is within a walk or where
+    /// there is never a place to park. People sell a car once they can do without it, so this follows the neighborhood slowly.
+    /// </summary>
+    public float CarsPerHome(Building b) { var h = HoodOf(b); return (b.Wealth == 1 ? 1.0f : b.Wealth == 2 ? 1.6f : 2.0f) * (b.Zone switch { Zone.ResLow => 1.05f, Zone.ResMed => 0.80f, _ => 0.55f }) * (h == null ? 1 : 1 - (0.28f * h.Rides + 0.18f * h.Need[(int)NeedKind.Parking]) * (b.Wealth == 1 ? 1.1f : b.Wealth == 2 ? 0.9f : 0.6f)); }
+    /// <summary>Homes that own no car at all, and trips that find one free, from cars and workers per home.</summary>
+    public static float NoCar(float carsPerHome) => MathF.Exp(-1.4f * Math.Max(0, carsPerHome)); public static float CarFree(float cars, float workers) => workers < 0.01f ? 1 : 1 - MathF.Exp(-1.6f * cars / workers);
     /// <summary>Places on the lot itself. Houses have a garage and a driveway, the middle sizes one place for every other home, apartment blocks and towers none at all.</summary>
     public static float OwnBays(Building b)
     {

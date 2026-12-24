@@ -17,7 +17,7 @@ public partial class Life
         _rails += move; int n = 0; Trains.Clear(); foreach (var x in _gates) x.Train = false;
         foreach (var l in _c.Lines)
         {
-            if (l.Kind == TransitKind.Streetcar || l.Vehicles == 0 || l.Way.Count == 0) continue; var set = l.Kind == TransitKind.Train ? Consist : Mono; float gap = (l.Kind == TransitKind.Train ? RailSizes.TrainGap : RailSizes.MonoGap) / 2, up = l.Kind == TransitKind.Train ? RailSizes.RailTop : 0, len = set.Sum(k => RailSizes.Length[(int)k]);
+            if (l.Kind is TransitKind.Streetcar or TransitKind.Bus || l.Vehicles == 0 || l.Way.Count == 0) continue; var set = l.Kind == TransitKind.Train ? Consist : Mono; float gap = (l.Kind == TransitKind.Train ? RailSizes.TrainGap : RailSizes.MonoGap) / 2, up = l.Kind == TransitKind.Train ? RailSizes.RailTop : 0, len = set.Sum(k => RailSizes.Length[(int)k]);
             for (int u = 0; u < l.Vehicles; u++)
             {
                 var (where, v, doors, stop) = l.Place((float)((_rails + u * (double)l.Headway) % l.Trip)); if (!Spot(l, where, 0, gap, up, out var mid, out _)) continue; if (Flat(mid).DistanceTo(at) > reach * 4 + 900) continue; Trains.Add((l, u, mid)); float off = len / 2, load = Math.Clamp(l.Riders / Math.Max(1, l.Vehicles * 900f), 0.06f, 0.95f);
@@ -25,7 +25,7 @@ public partial class Life
                 for (int i = 0; i < set.Length; i++) { float L = RailSizes.Length[(int)set[i]]; off -= L / 2; if (Spot(l, where, off, gap, up, out var p, out var d)) { if (n >= _ri.Length) Array.Resize(ref _ri, n * 2); _ri[n++] = new RailCar { Pos = p, Dir = d, Kind = set[i], Paint = l.Paint, Doors = doors, DoorSide = 1, Full = load }; } off -= L / 2; }
             }
         }
-        foreach (var v in Cars) if (v.Line != null) { float back = 0; for (int i = 0; i < 3; i++) { var k = (RailKind)((int)RailKind.TramHead + i); float L = RailSizes.Length[(int)k]; var (p, d) = Behind(v, back + L / 2 - v.Len / 2); if (n >= _ri.Length) Array.Resize(ref _ri, n * 2); _ri[n++] = new RailCar { Pos = p + Vector3.Up * 0.02f, Dir = d, Kind = k, Paint = v.Line.Paint, Doors = v.Doors, DoorSide = 1, Full = Math.Clamp(v.Line.Riders / Math.Max(1, v.Line.Vehicles * 700f), 0.08f, 0.95f) }; back += L; } }
+        foreach (var v in Cars) if (v.Line is { Kind: TransitKind.Streetcar }) { float back = 0; for (int i = 0; i < 3; i++) { var k = (RailKind)((int)RailKind.TramHead + i); float L = RailSizes.Length[(int)k]; var (p, d) = Behind(v, back + L / 2 - v.Len / 2); if (n >= _ri.Length) Array.Resize(ref _ri, n * 2); _ri[n++] = new RailCar { Pos = p + Vector3.Up * 0.02f, Dir = d, Kind = k, Paint = v.Line.Paint, Doors = v.Doors, DoorSide = 1, Full = Math.Clamp(v.Line.Riders / Math.Max(1, v.Line.Vehicles * 700f), 0.08f, 0.95f) }; back += L; } }
         _rr?.SetFrame(_ri.AsSpan(0, n), cam);
     }
 
@@ -64,15 +64,17 @@ public partial class Life
 
     // ------------------------------------------------------------ streetcars near the camera
 
+    /// <summary>Lines changed: whoever drives an old one turns off at the next chance nobody is looking.</summary>
+    void DropOldLines() { foreach (var v in Cars) if (v.Line != null && !_c.Lines.Contains(v.Line)) { var now = _c.Lines.FirstOrDefault(l => l.Kind == v.Line.Kind && l.Mine != null && l.Mine == v.Line.Mine && l.Road.SequenceEqual(v.Line.Road)); if (now != null) v.Line = now; else { Quit(v); v.Gone = true; } } foreach (var l in _tour.Keys.Where(l => !_c.Lines.Contains(l)).ToList()) _tour.Remove(l); }
     void SpawnTrams(Vector2 at, float reach)
     {
         foreach (var l in _c.Lines)
         {
-            if (l.Kind != TransitKind.Streetcar || l.Vehicles == 0 || l.Way.Count == 0) continue; for (int u = 0; u < l.Vehicles; u++)
+            if (l.Kind is not (TransitKind.Streetcar or TransitKind.Bus) || l.Vehicles == 0 || l.Way.Count == 0 || l.Road.Count == 0) continue; bool bus = l.Kind == TransitKind.Bus; for (int u = 0; u < l.Vehicles; u++)
             {
                 if (Cars.Any(v => v.Line == l && v.Unit == u)) continue; float where = l.Place((float)((_rails + u * (double)l.Headway) % l.Trip)).at; if (!City.Along(l, where, out var e, out byte d, out float s) || !_c.Net.Edges.ContainsKey(e.Id)) continue; if (e.C.At(s).DistanceTo(at) > reach) continue;
-                if (!_tour.TryGetValue(l, out var t)) _tour[l] = t = new Trip { Mode = Mode.Bus, Purpose = Purpose.Work, Edges = l.Way.Select(w => w.e.Id).ToArray(), Dirs = l.Way.Select(w => w.d).ToArray(), Weight = 1 }; int i = l.At.FindLastIndex(a => a <= Mathf.PosMod(where, l.Length)); if (i < 0) continue; var driver = Anyone(l.Id * 31 + u); if (driver == null) return;
-                float ts = d == 0 ? s : e.Length - s; var v = new Car { P = driver, T = t, Kind = VehicleKind.Bus, Len = 30, Line = l, Unit = u, I = i, Odo = 100 }; ts = Math.Clamp(ts, CutIn(e, d) + 2, Math.Max(CutIn(e, d) + 2, e.Length - CutOut(e, d) - 16)); v.Turn = TurnAhead(v); if (!Join(v, e, d, 0, ts)) continue; v.Lat = Side(e, d, 0, ts); v.Pos = Place(e, d, ts, v.Lat, out v.Dir); Cars.Add(v);
+                if (!_tour.TryGetValue(l, out var t)) _tour[l] = t = new Trip { Mode = Mode.Bus, Purpose = Purpose.Work, Edges = l.Road.Select(w => w.e.Id).ToArray(), Dirs = l.Road.Select(w => w.d).ToArray(), Weight = 1 }; int i = l.At.FindLastIndex(a => a <= Mathf.PosMod(where, l.Length)); if (i < 0) continue; i = l.RoadOf[i]; var driver = Anyone(l.Id * 31 + u); if (driver == null) return;
+                float ts = d == 0 ? s : e.Length - s; var v = new Car { P = driver, T = t, Kind = VehicleKind.Bus, Len = bus ? VehicleRenderer.Info(VehicleKind.Bus).Length : 30, Paint = l.Paint, Line = l, Unit = u, I = i, Odo = 100 }; ts = Math.Clamp(ts, CutIn(e, d) + 2, Math.Max(CutIn(e, d) + 2, e.Length - CutOut(e, d) - 16)); v.Turn = TurnAhead(v); int ln = bus ? Math.Max(0, PickLane(v, e)) : 0; v.Want = ln; if (!Join(v, e, d, ln, ts)) continue; v.Lat = Side(e, d, ln, ts); v.Pos = Place(e, d, ts, v.Lat, out v.Dir); Cars.Add(v);
             }
         }
     }

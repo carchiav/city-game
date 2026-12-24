@@ -27,7 +27,7 @@ public partial class Life
         {
             if (b.State != BuildState.Active || b.Edge == null || b.Center.DistanceTo(at) > reach) continue; var spots = BuildingFactory.ParkingSpots(b.Shape); if (spots.Length == 0) continue; var x = b.Xform(); var (wf, wb) = b.Warp();
             // Public lots as full as the equations say, homes full at night, workplaces by day. Apartment blocks have no places of their own.
-            float fill = b.Civic?.Bays > 0 ? _c.LotUse.TryGetValue(b.Id, out var u) ? Mathf.Lerp(u.night, u.day, day) : 0.05f : b.IsHome ? City.OwnBays(b) <= 0 ? 0 : Math.Min(0.95f, City.CarsPerHome(b) * b.Homes / spots.Length) * (1 - 0.55f * day) : (0.10f + 0.75f * day * b.Occupancy);
+            float fill = b.Civic?.Bays > 0 ? _c.LotUse.TryGetValue(b.Id, out var u) ? Mathf.Lerp(u.night, u.day, day) : 0.05f : b.IsHome ? City.OwnBays(b) <= 0 ? 0 : Math.Min(0.95f, _c.CarsPerHome(b) * b.Homes / spots.Length) * (1 - 0.55f * day) : (0.10f + 0.75f * day * b.Occupancy);
             for (int i = 0; i < spots.Length; i++)
             {
                 var s = spots[i]; var o = x * BuildingFactory.WarpPoint(b.Shape, wf, wb, s.Pos); var d = (x * BuildingFactory.WarpPoint(b.Shape, wf, wb, s.Pos + s.Dir * 2) - o).Normalized(); int h = b.Id * 7919 + i * 6151; if ((h & 1) == 1 && !b.IsHome) d = -d; Put(LotBay | (long)b.Id << 16 | (uint)i, o, d, b.Edge, b.EdgeS, b.EdgeSide > 0 || b.Edge.T.OneWay ? 0 : 1, fill, b.Wealth, b);

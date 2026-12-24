@@ -50,7 +50,7 @@ public partial class Life : Node3D
         if (at.DistanceTo(_warmAt) > reach * 0.45f) { _warm = 1; _warmAt = at; _parkScan = 0; _scan = 0; } _warm -= dt;
         dt = Math.Min(dt, 0.1f); float move = _c.Paused ? 0 : dt * Pace[Math.Clamp(_c.Speed - 1, 0, 2)]; bool near = camDist < Math.Max(2600, reach * 1.8f); _clock += dt;
         if ((_parkScan -= dt) <= 0) { _parkScan = 1.5f; if (camDist < 900 * Math.Max(1, Gfx.Reach * 0.7f)) Park(at, Math.Min(reach, 420 * Math.Max(1, Gfx.Reach * 0.8f)), cam); else _standing.Clear(); }
-        if ((_scan -= dt) <= 0) { _scan = 0.4f; Scan(at, reach, feet); if (near) SpawnTrams(at, reach); if (_c.Blazes.Count > 0) StepEngines(at, reach); }
+        if ((_scan -= dt) <= 0) { _scan = 0.4f; Scan(at, reach, feet); DropOldLines(); if (near) SpawnTrams(at, reach); if (_c.Blazes.Count > 0) StepEngines(at, reach); }
         if (near) Spawn(at, maxCars, maxPeds, cam);
         StepGates(move, at, reach); _urgent.Clear(); foreach (var v in Cars) if (v.Urgent) _urgent.Add(v);
         // Small steps however fast the clock runs, so nobody drives through anybody at triple speed on a slow computer.
@@ -73,7 +73,7 @@ public partial class Life : Node3D
         foreach (var q in _c.Props) if (q.What == PropKind.Person && q.Pos.DistanceSquaredTo(cam) < 250000) { if (n >= _pi.Length) Array.Resize(ref _pi, n * 2 + 64); _pi[n++] = new PedInst { Pos = q.Pos, Dir = new Vector3(MathF.Cos(q.Turn), 0, MathF.Sin(q.Turn)), Avatar = (byte)(q.Type % PedRenderer.Avatars.Length), Anim = q.Tint % 4 == 0 ? PedAnim.Phone : PedAnim.Idle, Phase = q.Pos.X + _clock, Tint = q.Tint, Scale = 1 }; }
         _pr.SetFrame(_pi.AsSpan(0, n), cam);
         int m = Cars.Count + _standing.Count + _c.Props.Count; if (_vi.Length < m) _vi = new VehicleInst[m * 2]; n = 0; var dark = Gfx.Night > 0.35f ? CarLights.Head : CarLights.None;
-        foreach (var v in Cars) if (v.Line == null) _vi[n++] = new VehicleInst { Pos = v.Pos, Dir = v.Dir, Kind = v.Kind, Paint = v.Paint, Steer = v.Steer, Odometer = v.Odo, Lights = v.Lights | dark, Highlight = v == Selected && !Following };
+        foreach (var v in Cars) if (v.Line is not { Kind: TransitKind.Streetcar }) _vi[n++] = new VehicleInst { Pos = v.Pos, Dir = v.Dir, Kind = v.Kind, Paint = v.Paint, Steer = v.Steer, Odometer = v.Odo, Lights = v.Lights | dark, Highlight = v == Selected && !Following };
         foreach (var b in _standing) if (b.Taken && b.Since < 1e8) _vi[n++] = new VehicleInst { Pos = b.P, Dir = b.D, Kind = b.Kind, Paint = b.Paint };
         foreach (var q in _c.Props) if (q.What == PropKind.Car) _vi[n++] = new VehicleInst { Pos = q.Pos, Dir = new Vector3(MathF.Cos(q.Turn), 0, MathF.Sin(q.Turn)), Kind = (VehicleKind)q.Type, Paint = q.Tint };
         _vr.SetFrame(_vi.AsSpan(0, n), cam);
@@ -94,7 +94,7 @@ public partial class Life : Node3D
             {
                 // Vehicles an hour over speed gives how many are moving on this stretch at once; the queue at its end stands on top of that.
                 float flow = (e.Inflow[w] > 0 ? e.Inflow[w] : Junctions.Flow(e, w, h)) * Junctions.Real / 3600, moving = flow * L / (e.T.SpeedKmh / 3.6f * 0.75f), wait = e.Queue[w] * Junctions.Real, full = Math.Max(0, L - 6) * e.T.Lanes(w) / Junctions.Room;
-                _near.Add(new Need { E = e, Way = w, Queue = Math.Min(wait, full * 0.9f), Cars = Math.Min(moving + wait, full * 0.9f), Walk = w == 0 ? walk : 0, Bus = w == 0 && e.Bus ? Math.Min(e.BusRiders * foot / 3600 * 3 * L / 9 / 14, 1) : 0 });
+                _near.Add(new Need { E = e, Way = w, Queue = Math.Min(wait, full * 0.9f), Cars = Math.Min(moving + wait, full * 0.9f), Walk = w == 0 ? walk : 0, Bus = 0 });
             }
         }
     }

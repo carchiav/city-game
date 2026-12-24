@@ -68,8 +68,10 @@ public sealed partial class City
     void LayStationTrack(Building b, RoadKind kind)
     {
         var dir = (b.Ground[1] - b.Ground[0]).Normalized(); var mid = TrackPoint(b); float half = b.Ground[0].DistanceTo(b.Ground[1]) / 2; var c = Curve2.Line(mid - dir * half, mid + dir * half); float y = kind == RoadKind.Monorail ? b.Y + RailSizes.BeamTop : b.Y + 0.02f; int n = RoadNetwork.ProfileCount(c.Length); var ys = new float[n]; Array.Fill(ys, y);
-        Rail.AddEdge(Rail.AddNode(c.A, y), Rail.AddNode(c.B, y), RoadType.Of(kind), c, ys, new bool[n], System.Text.RegularExpressions.Regex.Replace(b.Name ?? "Harbor", @"\s*(train|monorail)?\s*station$", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase) + (kind == RoadKind.Rail ? " Line" : " Monorail")); Rail.Commit();
+        Rail.AddEdge(Rail.AddNode(c.A, y), Rail.AddNode(c.B, y), RoadType.Of(kind), c, ys, new bool[n], System.Text.RegularExpressions.Regex.Replace(b.Name ?? "Harbor", @"\s*(train|monorail)?\s*station$", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase) + (kind == RoadKind.Rail ? " Line" : " Monorail")); if (b.Civic.CrossX is { } cx) { var q = CrossPoint(b, cx); float deep = b.Ground[0].DistanceTo(b.Ground[3]) / 2, up = y + CrossRise; var c2 = Curve2.Line(q - b.Front * deep, q + b.Front * deep); int n2 = RoadNetwork.ProfileCount(c2.Length); var y2 = new float[n2]; Array.Fill(y2, up); var br = new bool[n2]; Array.Fill(br, true); Rail.AddEdge(Rail.AddNode(c2.A, up), Rail.AddNode(c2.B, up), RoadType.Of(kind), c2, y2, br, "Crosstown Line"); } Rail.Commit();
     }
+    /// <summary>How far the upper track of a transfer station lies above the lower one.</summary>
+    public const float CrossRise = 7.2f;
     public double TrackClearCost(RoadEdge e) => e.Length * 900 * Here.Build;
     public void BulldozeTrack(RoadEdge e) { var u = Begin("bulldoze", e.C.Bounds(60)); Spend(u, TrackClearCost(e)); Rail.Remove(e); Rail.Commit(); }
 

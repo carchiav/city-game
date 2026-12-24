@@ -19,10 +19,16 @@ public sealed class Stop
 /// <summary>Everything one connected set of tracks runs: its stops, the round trip through all of them, and the vehicles on it.</summary>
 public sealed class TransitLine
 {
-    public int Id; public TransitKind Kind; public string Name = ""; public byte Paint; public readonly List<Stop> Stops = new(); public bool Outside; public float Riders;
+    public int Id; public TransitKind Kind; public string Name = ""; public byte Paint; public readonly List<Stop> Stops = new(); public bool Outside; public float Riders; /// <summary>The player's line behind it, if somebody drew it.</summary>
+    public MyLine Mine; /// <summary>The roads of the round trip, each stretch once, and which of them every piece of Way lies on.</summary>
+    readonly HashSet<(Stop, byte)> _calls = new(); bool _callsDone;
+    /// <summary>Whether vehicles driving this way along the street stop there. On a loop only one side has a stop.</summary>
+    public bool CallsAt(Stop s, byte way) { if (!_callsDone) { _callsDone = true; for (int i = 0; i < Calls.Count; i++) { int j = At.FindIndex(a => a >= Calls[i].at - 0.01f); if (j >= 0 && Way[j].e == Calls[i].stop.Track) _calls.Add((Calls[i].stop, Way[j].d)); var w = Way[(j - 1 + Way.Count) % Way.Count]; if (w.e == Calls[i].stop.Track) _calls.Add((Calls[i].stop, w.d)); } } return _calls.Contains((s, way)); }
+    public readonly List<(RoadEdge e, byte d)> Road = new(); public readonly List<int> RoadOf = new();
+    public void Fold() { Road.Clear(); RoadOf.Clear(); foreach (var w in Way) { if (Road.Count == 0 || Road[^1] != (w.e, w.d)) Road.Add((w.e, w.d)); RoadOf.Add(Road.Count - 1); } if (Road.Count > 1 && Road[^1] == Road[0]) { int last = Road.Count - 1; Road.RemoveAt(last); for (int i = 0; i < RoadOf.Count; i++) if (RoadOf[i] == last) RoadOf[i] = 0; } }
     /// <summary>The round trip: road by road, with the distance and time at which each begins, and the stops along it.</summary>
     public readonly List<(RoadEdge e, byte d, float s0, float s1)> Way = new(); public readonly List<float> At = new(); public readonly List<(float at, Stop stop)> Calls = new(); public float Length, Trip; public int Vehicles; public float Headway = 200;
-    public float Speed => Kind == TransitKind.Train ? 24 : Kind == TransitKind.Monorail ? 17 : 10; public float Dwell => Kind == TransitKind.Train ? 16 : Kind == TransitKind.Monorail ? 12 : 9;
+    public float Speed => Kind == TransitKind.Train ? 24 : Kind == TransitKind.Monorail ? 17 : Kind == TransitKind.Streetcar ? 10 : 11; public float Dwell => Kind == TransitKind.Train ? 16 : Kind == TransitKind.Monorail ? 12 : Kind == TransitKind.Streetcar ? 9 : 8;
 
     /// <summary>Where a vehicle is after some seconds: metres along the round trip, how fast it goes, and how far its doors are open.</summary>
     public (float at, float v, float doors, Stop stop) Place(float t)
@@ -43,7 +49,8 @@ public sealed class TransitLine
 /// <summary>What the traffic equations need to know about rail: where people can board and how long it takes from each stop to every other.</summary>
 public sealed class TransitMap
 {
-    public int Count; public int[] Id = Array.Empty<int>(), Edge = Array.Empty<int>(); public Vector2[] At = Array.Empty<Vector2>(); public float[] Reach = Array.Empty<float>(), Wait = Array.Empty<float>(), Time = Array.Empty<float>(); public int[] Pred = Array.Empty<int>(); public List<(int to, float t)>[] Links = Array.Empty<List<(int, float)>>(); /// <summary>Share of freight that still goes by road.</summary>
+    public int Count; public bool[] IsBus = Array.Empty<bool>(); public int[] LineOf = Array.Empty<int>(); /// <summary>People an hour that vehicles of the line can carry away from this stop, one way.</summary>
+    public float[] Room = Array.Empty<float>(); public int[] Id = Array.Empty<int>(), Edge = Array.Empty<int>(); public Vector2[] At = Array.Empty<Vector2>(); public float[] Reach = Array.Empty<float>(), Wait = Array.Empty<float>(), Time = Array.Empty<float>(); public int[] Pred = Array.Empty<int>(); public List<(int to, float t)>[] Links = Array.Empty<List<(int, float)>>(); /// <summary>Share of freight that still goes by road.</summary>
     public float Lorries = 1;
     /// <summary>Quickest ride between all stops, changes included.</summary>
     public void Solve()
@@ -58,24 +65,27 @@ public sealed class TransitMap
 
 public sealed partial class City
 {
-    public readonly List<Stop> Stops = new(); public readonly List<TransitLine> Lines = new(); (int, int, int) _stopsFor = (-1, -1, -1); public float RailRiders;
+    public readonly List<Stop> Stops = new(); public readonly List<TransitLine> Lines = new(); (int, int, int, int, int) _stopsFor = (-1, -1, -1, -1, -1); public float RailRiders, BusRidersAll;
     /// <summary>Changes whenever a station or depot opens, closes, loses its power or is taken away.</summary>
-    int StationsNow() { int h = 17; foreach (var b in Buildings.Values) if (b.Civic is { } d && (d.Stop != null || d.Look == Look.TramDepot)) h = h * 31 + b.Id * 4 + (b.State == BuildState.Active ? 2 : 0) + (b.Powered ? 1 : 0); return h; }
+    int StationsNow() { int h = 17; foreach (var b in Buildings.Values) if (b.Civic is { } d && (d.Stop != null || d.Look is Look.TramDepot or Look.BusDepot)) h = h * 31 + b.Id * 4 + (b.State == BuildState.Active ? 2 : 0) + (b.Powered ? 1 : 0); return h; }
     public static TransitKind KindOf(RoadKind k) => k == RoadKind.Rail ? TransitKind.Train : k == RoadKind.Monorail ? TransitKind.Monorail : TransitKind.Streetcar;
     /// <summary>The middle of the track at a station.</summary>
     public static Vector2 TrackPoint(Building b) => b.Center + b.Front * b.Civic.TrackZ;
+    /// <summary>The same for every track of the station: a transfer station has a second one that crosses the first at a right angle.</summary>
+    public static IEnumerable<Vector2> TrackPoints(Building b) { yield return TrackPoint(b); if (b.Civic.CrossX is { } x) yield return CrossPoint(b, x); }
+    public static Vector2 CrossPoint(Building b, float x) => b.Center + new Vector2(-b.Front.Y, b.Front.X) * -x;
 
     /// <summary>Finds stations and streetcar stops, and strings lines through every connected set of tracks.</summary>
     public void UpdateLines()
     {
-        var key = (RoadsVersion, RailVersion, StationsNow()); if (key == _stopsFor) return; _stopsFor = key; var old = Stops.ToDictionary(s => s.Id); Stops.Clear(); Lines.Clear();
+        if (!OwnLines(TransitKind.Bus)) PlanBuses(); var key = (RoadsVersion, RailVersion, StationsNow(), LinesVersion, OwnLines(TransitKind.Bus) ? (int)(Day / 20) : (int)_autoAt); if (key == _stopsFor) return; _stopsFor = key; var old = Stops.ToDictionary(s => s.Id); Stops.Clear(); Lines.Clear();
         foreach (var b in Buildings.Values)
         {
-            if (b.Civic?.Stop is not { } kind || b.State != BuildState.Active || !b.Powered) continue; var p = TrackPoint(b); var t = Rail.Nearest(p, 7, out float s, e => e.T.Kind == kind); if (t == null) continue;
-            Stops.Add(new Stop { Id = b.Id * 4, Kind = KindOf(kind), P = b.Center, Track = t, S = s, Road = b.Edge, B = b, Name = b.Name ?? "Station" });
+            if (b.Civic?.Stop is not { } kind || b.State != BuildState.Active || !b.Powered || OwnLines(KindOf(kind))) continue; int side = 0; foreach (var (t, s) in TracksOf(b))
+            Stops.Add(new Stop { Id = b.Id * 4 + 2 * side++, Kind = KindOf(kind), P = b.Center, Track = t, S = s, Road = b.Edge, B = b, Name = b.Name ?? "Station" });
         }
         // Streetcars stop about every 230 m along their rails, wherever a depot is joined to them.
-        var tram = Net.Edges.Values.Where(e => e.Has(RoadOpt.Tram)).OrderBy(e => e.Id).ToList(); if (tram.Count > 0)
+        var tram = Net.Edges.Values.Where(e => e.Has(RoadOpt.Tram)).OrderBy(e => e.Id).ToList(); if (tram.Count > 0 && !OwnLines(TransitKind.Streetcar))
         {
             var live = new HashSet<RoadEdge>(); var open = new Stack<RoadEdge>(); foreach (var b in Buildings.Values) if (b.Look == Look.TramDepot && b.State == BuildState.Active && b.Powered && b.Edge != null) { if (b.Edge.Has(RoadOpt.Tram)) open.Push(b.Edge); foreach (var n in new[] { b.Edge.A, b.Edge.B }) foreach (var e in n.Edges) if (e.Has(RoadOpt.Tram)) open.Push(e); }
             while (open.Count > 0) { var e = open.Pop(); if (!live.Add(e)) continue; foreach (var n in new[] { e.A, e.B }) foreach (var x in n.Edges) if (x.Has(RoadOpt.Tram) && !live.Contains(x)) open.Push(x); }
@@ -86,13 +96,14 @@ public sealed partial class City
         var seen = new HashSet<Stop>(); foreach (var s in Stops.OrderBy(x => x.Next.Count).ThenBy(x => x.Id))
         {
             if (!seen.Add(s)) continue; var l = new TransitLine { Id = Lines.Count, Kind = s.Kind }; var st = new Stack<Stop>(); st.Push(s); while (st.Count > 0) { var x = st.Pop(); x.Line = l.Id; l.Stops.Add(x); foreach (var (to, _, _) in x.Next) if (seen.Add(to)) st.Push(to); }
-            l.Paint = (byte)((l.Stops.Min(x => x.Id) / 4 + (int)l.Kind * 3) % 8); l.Name = l.Kind == TransitKind.Streetcar ? $"Streetcar {l.Id + 1}" : l.Stops[0].Track.Name; Lines.Add(l); Tour(l, s);
+            l.Paint = (byte)((l.Stops.Min(x => x.Id) / 4 + (int)l.Kind * 3) % 8); l.Name = l.Kind == TransitKind.Streetcar ? $"Streetcar {l.Id + 1}" : l.Stops[0].Track.Name; Lines.Add(l); Tour(l, s); l.Fold();
         }
-        foreach (var l in Lines.Where(l => l.Kind == TransitKind.Train)) l.Outside = ReachesOut(l.Stops[0]);
+        foreach (var m in MyLines) BuildLine(m); if (!OwnLines(TransitKind.Bus)) foreach (var m in _autoBus) BuildLine(m); foreach (var s in Stops) if (old.TryGetValue(s.Id, out var o)) { s.On = o.On; s.Off = o.Off; } RunLines();
+        foreach (var l in Lines.Where(l => l.Kind == TransitKind.Train && l.Mine == null)) l.Outside = ReachesOut(l.Stops[0]);
     }
 
     IEnumerable<RoadEdge> TracksAt(RoadNode n, TransitKind k) => k == TransitKind.Streetcar ? n.Edges.Where(e => e.Has(RoadOpt.Tram)) : n.Edges.Where(e => KindOf(e.T.Kind) == k);
-    static float RideTime(RoadEdge e, byte d, float len, TransitKind k) => k == TransitKind.Train ? len / 21 : k == TransitKind.Monorail ? len / 15 : e.Has(RoadOpt.BusLane) ? len / 9.5f : Math.Max(len / 9.5f, e.Time[d] * len / Math.Max(1, e.Length) * 1.1f);
+    static float RideTime(RoadEdge e, byte d, float len, TransitKind k) => k == TransitKind.Train ? len / 21 : k == TransitKind.Monorail ? len / 15 : k == TransitKind.Bus ? e.Has(RoadOpt.BusLane) ? len / 11 : Math.Max(len / Math.Min(11, e.T.SpeedKmh / 3.6f * 0.85f), e.Time[d] * len / Math.Max(1, e.Length) * 1.05f) : e.Has(RoadOpt.BusLane) ? len / 9.5f : Math.Max(len / 9.5f, e.Time[d] * len / Math.Max(1, e.Length) * 1.1f);
 
     /// <summary>The nearest stops along the track each way, and the way there.</summary>
     void FindNext(Stop s)
@@ -143,30 +154,50 @@ public sealed partial class City
 
     TransitMap BuildStops(Dictionary<int, int> index)
     {
-        UpdateLines(); int S = Stops.Count; var m = new TransitMap { Count = S, Id = Stops.Select(x => x.Id).ToArray(), At = Stops.Select(x => x.P).ToArray(), Edge = Stops.Select(x => x.Road != null && index.TryGetValue(x.Road.Id, out int i) ? i : -1).ToArray(), Lorries = Lines.Any(l => l.Outside) ? 0.72f : 1 }; float fund = Math.Max(0.3f, Funding["Transit"]);
-        foreach (var l in Lines) { l.Headway = (l.Kind == TransitKind.Train ? 260 : l.Kind == TransitKind.Monorail ? 150 : 130) / fund; int room = Math.Max(1, (int)(l.Length / (l.Kind == TransitKind.Train ? 320 : l.Kind == TransitKind.Monorail ? 160 : 110))); l.Vehicles = l.Calls.Count == 0 ? 0 : Math.Clamp((int)MathF.Ceiling(l.Trip / l.Headway), 1, Math.Min(40, room)); if (l.Vehicles > 0) l.Headway = l.Trip / l.Vehicles; }
-        m.Wait = Stops.Select(x => Math.Min(420, Lines[x.Line].Headway * 0.5f)).ToArray(); m.Reach = Stops.Select(x => x.Kind == TransitKind.Train ? 1100f : x.Kind == TransitKind.Monorail ? 850 : 560).ToArray(); var at = new Dictionary<Stop, int>(); for (int i = 0; i < S; i++) at[Stops[i]] = i;
-        m.Links = Stops.Select(x => x.Next.Select(z => (at[z.to], z.time)).ToList()).ToArray(); for (int i = 0; i < S; i++) for (int j = 0; j < S; j++) if (i != j && Stops[i].Line != Stops[j].Line) { float d = Stops[i].P.DistanceTo(Stops[j].P); if (d < 260) m.Links[i].Add((j, d / 1.2f + m.Wait[j] + 40)); } return m;
+        UpdateLines(); int S = Stops.Count; var m = new TransitMap { Count = S, Id = Stops.Select(x => x.Id).ToArray(), At = Stops.Select(x => x.P).ToArray(), Edge = Stops.Select(x => x.Road != null && index.TryGetValue(x.Road.Id, out int i) ? i : -1).ToArray(), Lorries = Lines.Any(l => l.Outside) ? 0.72f : 1, IsBus = Stops.Select(x => x.Kind == TransitKind.Bus).ToArray(), Room = Stops.Select(x => 3600 / Math.Max(20, Lines[x.Line].Headway) * Holds(x.Kind) / Junctions.Real).ToArray(), LineOf = Stops.Select(x => x.Line).ToArray() }; RunLines();
+        m.Wait = Stops.Select(x => Math.Min(420, Lines[x.Line].Headway * 0.5f) + (x.Kind == TransitKind.Bus ? 80 : 0) + LeftBehind(x)).ToArray(); /* people count a bus ride as a little longer than it is */ m.Reach = Stops.Select(x => ReachOf(x.Kind)).ToArray(); var at = new Dictionary<Stop, int>(); for (int i = 0; i < S; i++) at[Stops[i]] = i;
+        m.Links = Stops.Select(x => x.Next.Select(z => (at[z.to], z.time * Squeezed(x))).ToList()).ToArray(); for (int i = 0; i < S; i++) for (int j = 0; j < S; j++) if (i != j && Stops[i].Line != Stops[j].Line) { float d = Stops[i].P.DistanceTo(Stops[j].P); if (d < 260) m.Links[i].Add((j, d / 1.2f + m.Wait[j] + 40)); } return m;
     }
 
+    /// <summary>Seconds more at the stop because full vehicles leave without you, and how much longer a ride feels when it is packed.</summary>
+    float LeftBehind(Stop s) { float c = CrowdAt(s); return c < 0.85f ? 0 : Lines[s.Line].Headway * Math.Min(4, (c - 0.85f) * 1.6f); } float Squeezed(Stop s) => 1 + 0.45f * Math.Clamp((CrowdAt(s) - 0.6f) / 0.6f, 0, 1);
     /// <summary>Counts who gets on and off where.</summary>
-    static void CountRiders(Snap s, TrafficResult r) { int S = s.Stops.Count; r.StopOn = new float[S]; r.StopOff = new float[S]; for (int a = 0; a < S; a++) for (int b = 0; b < S; b++) { float f = r.RailOD[a * S + b]; if (f <= 0) continue; r.StopOn[a] += f * 0.5f; r.StopOff[b] += f * 0.5f; r.StopOn[b] += f * 0.5f; r.StopOff[a] += f * 0.5f; } }
+    static void CountRiders(Snap s, TrafficResult r) { int S = s.Stops.Count; r.StopOn = new float[S]; r.StopOff = new float[S]; for (int a = 0; a < S; a++) for (int b = 0; b < S; b++) { float f = r.RailOD[a * S + b]; if (f <= 0) continue; r.StopOn[a] += f * 0.5f; r.StopOff[b] += f * 0.5f; r.StopOn[b] += f * 0.5f; r.StopOff[a] += f * 0.5f; } Crowds(s, r); }
+
+    /// <summary>People one vehicle holds, sitting and standing.</summary>
+    public static float Holds(TransitKind k) => k switch { TransitKind.Train => 640, TransitKind.Monorail => 300, TransitKind.Streetcar => 170, _ => 65 };
+    const float PeakShare = 0.17f; readonly Dictionary<int, float> _crowd = new();
+    /// <summary>How full vehicles are when they leave this stop in the busiest hour: 1 is every place taken, above that people are left behind.</summary>
+    public float CrowdAt(Stop s) => _crowd.GetValueOrDefault(s.Id);
+    public (float full, Stop where) CrowdOn(TransitLine l) { float m = 0; Stop at = null; foreach (var s in l.Stops) { float c = CrowdAt(s); if (c > m) { m = c; at = s; } } return (m, at); }
+    /// <summary>Follows every rider from stop to stop and adds up how many are on board between each two, against what the vehicles hold.</summary>
+    static void Crowds(Snap s, TrafficResult r)
+    {
+        int S = s.Stops.Count; r.StopFull = new float[S]; var on = new Dictionary<int, float>(); for (int a = 0; a < S; a++) for (int b = 0; b < S; b++) { float f = r.RailOD[a * S + b]; if (f <= 0) continue; int v = b; for (int g = 0; g < 400 && v != a; g++) { int u = s.Stops.Pred[a * S + v]; if (u < 0) break; on[u * S + v] = on.GetValueOrDefault(u * S + v) + f; v = u; } }
+        foreach (var (k, f) in on) { int u = k / S, v = k % S; if (s.Stops.LineOf[u] != s.Stops.LineOf[v]) continue; float x = f * PeakShare / Math.Max(1, s.Stops.Room[u]); r.StopFull[u] = Math.Max(r.StopFull[u], x); r.StopFull[v] = Math.Max(r.StopFull[v], x); } // out in the morning, back in the evening
+    }
     void LoadStops(TrafficResult r)
     {
-        RailRiders = 0; var on = new Dictionary<int, int>(); for (int i = 0; i < r.StopId.Length; i++) on[r.StopId[i]] = i; foreach (var l in Lines) l.Riders = 0; foreach (var x in Stops) { bool k = on.TryGetValue(x.Id, out int i) && r.StopOn != null; x.On = k ? r.StopOn[i] : 0; x.Off = k ? r.StopOff[i] : 0; RailRiders += x.On; if (x.Line >= 0 && x.Line < Lines.Count) Lines[x.Line].Riders += x.On; }
+        RailRiders = BusRidersAll = 0; var on = new Dictionary<int, int>(); for (int i = 0; i < r.StopId.Length; i++) on[r.StopId[i]] = i; foreach (var l in Lines) l.Riders = 0; foreach (var x in Stops) { bool k = on.TryGetValue(x.Id, out int i) && r.StopOn != null; x.On = k ? r.StopOn[i] : 0; x.Off = k ? r.StopOff[i] : 0; if (r.StopFull != null) { float now = k ? r.StopFull[i] : 0; _crowd[x.Id] = _crowd.TryGetValue(x.Id, out float c) ? c + (now - c) * 0.35f : now; } if (x.Kind == TransitKind.Bus) BusRidersAll += x.On; else RailRiders += x.On; if (x.Line >= 0 && x.Line < Lines.Count) Lines[x.Line].Riders += x.On; }
+        // How many people sit in the buses that pass on each street.
+        foreach (var e in Net.Edges.Values) { e.Bus = false; e.BusRiders = 0; } foreach (var l in Lines) if (l.Kind == TransitKind.Bus && l.Vehicles > 0) { var seen = new HashSet<RoadEdge>(); foreach (var (e, _) in l.Road) if (seen.Add(e)) { e.Bus = true; e.BusRiders += l.Riders * 0.5f; } }
     }
 
-    /// <summary>Neighborhoods joined by rail are closer than the road makes them, for the job market as well.</summary>
+    /// <summary>
+    /// Neighborhoods joined by a line are closer than the road makes them, for the job market as well. What counts is how many
+    /// people in each can walk to a stop, wherever it stands: a station just across the border serves this side too.
+    /// </summary>
     static void RideBetweenHoods(Snap s, TrafficResult r, int nh)
     {
-        int S = s.Stops.Count; var near = new List<(int j, float t)>[nh]; for (int i = 0; i < nh; i++) { near[i] = new(); for (int j = 0; j < S; j++) { float d = s.Stops.At[j].DistanceTo(s.HoodPos[i]) * 1.2f; if (d < 900) near[i].Add((j, d / 1.35f)); } near[i].Sort((a, b) => a.t.CompareTo(b.t)); if (near[i].Count > 3) near[i].RemoveRange(3, near[i].Count - 3); }
-        for (int i = 0; i < nh; i++) for (int j = 0; j < nh; j++) { if (i == j) continue; float best = r.HoodTime[i * nh + j]; foreach (var (a, ta) in near[i]) foreach (var (b, tb) in near[j]) if (a != b) best = Math.Min(best, (ta + s.Stops.Wait[a] + s.Stops.Time[a * S + b] + tb) * 0.8f + 60); r.HoodTime[i * nh + j] = best; }
+        int S = s.Stops.Count; var w = new float[nh * S]; var feet = new float[nh * S]; var all = new float[nh]; for (int i = 0; i < s.Edges; i++) { int h = s.Dist[i]; if (h < 0 || h >= nh) continue; float x = s.Res[i] + s.JobsW[1][i] + s.JobsW[2][i] + s.JobsW[3][i]; if (x <= 0) continue; all[h] += x; if (s.Near[i] == null) continue; for (int q = 0; q < s.Near[i].Length; q++) { int j = s.Near[i][q]; w[h * S + j] += x; feet[h * S + j] += x * s.NearFeet[i][q]; } }
+        var near = new List<(int j, float t, float share)>[nh]; for (int h = 0; h < nh; h++) { near[h] = new(); for (int j = 0; j < S; j++) { float x = w[h * S + j]; if (x > 0.04f * all[h] && x > 0) near[h].Add((j, feet[h * S + j] / x / 1.35f, x / all[h])); } near[h].Sort((a, b) => b.share.CompareTo(a.share)); if (near[h].Count > 5) near[h].RemoveRange(5, near[h].Count - 5); }
+        for (int i = 0; i < nh; i++) for (int j = 0; j < nh; j++) { if (i == j) continue; float road = r.HoodTime[i * nh + j], best = road; foreach (var (a, ta, sa) in near[i]) foreach (var (b, tb, sb) in near[j]) if (a != b) { float ride = (ta + s.Stops.Wait[a] + s.Stops.Time[a * S + b] + tb) * 0.8f + 60; if (ride >= road) continue; best = Math.Min(best, road < 1e8f ? Mathf.Lerp(road, ride, MathF.Sqrt(sa * sb)) : ride + 300 * (1 - sa * sb)); } r.HoodTime[i * nh + j] = best; }
     }
-
     /// <summary>What running it costs a month, vehicles and track, and what fares bring in.</summary>
+    public static double VehicleCost(TransitKind k) => k switch { TransitKind.Train => 190000, TransitKind.Monorail => 105000, TransitKind.Streetcar => 78000, _ => 42000 };
     public (double cost, double fares) TransitMoney()
     {
-        double c = 0; foreach (var l in Lines) c += l.Vehicles * (l.Kind == TransitKind.Train ? 190000 : l.Kind == TransitKind.Monorail ? 105000 : 78000); foreach (var e in Rail.Edges.Values) c += e.Length * e.T.UpkeepPerM; foreach (var e in Net.Edges.Values) if (e.Has(RoadOpt.Tram)) c += e.Length * 9; double riders = RailRiders; return (c * Here.Pay * CostScale * Prices, riders * 2.5 * 30 * Here.Pay * Prices);
+        double c = 0; foreach (var l in Lines) c += l.Vehicles * VehicleCost(l.Kind); foreach (var e in Rail.Edges.Values) c += e.Length * e.T.UpkeepPerM; foreach (var e in Net.Edges.Values) if (e.Has(RoadOpt.Tram)) c += e.Length * 9; double riders = RailRiders + BusRidersAll * 0.75; return (c * Here.Pay * CostScale * Prices, riders * 2.5 * 30 * Here.Pay * Prices);
     }
 
     /// <summary>How much of the time the gates of its level crossings leave a road open.</summary>

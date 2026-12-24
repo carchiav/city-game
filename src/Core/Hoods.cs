@@ -16,7 +16,10 @@ public sealed class Hood
     public readonly float[] Pop = new float[4], Workers = new float[3], Offered = new float[3], Filled = new float[3], Jobless = new float[3], Vacant = new float[3], Wage = { 1, 1, 1 }, Income = { 1, 1, 1 };
     public readonly float[] Supply = new float[(int)Dev.Count], Room = new float[(int)Dev.Count], Want = new float[(int)Dev.Count], Bar = new float[(int)Dev.Count], Staffed = Enumerable.Repeat(1f, (int)Dev.Count).ToArray();
     public readonly float[] JobsW = new float[4]; public float TownHomes, TownJobs, People, Jobs, Labour, Employed, Unemployed, Education = 40, Kids, InSchool, Land, Exit = 600, Span; public double Born = -1e6; /// <summary>How badly each thing is missing here, 0 to 1 (Needs.cs).</summary>
-    public readonly float[] Need = new float[(int)NeedKind.Count], Seen = new float[(int)NeedKind.Count]; public float Homes, Trips; public int Buildings;
+    public readonly float[] Need = new float[(int)NeedKind.Count], Seen = new float[(int)NeedKind.Count]; public float Homes, Trips; public int Buildings; /// <summary>How people here get around: shares of all trips on foot, by transit and by car.</summary>
+    public float OnFoot, Riding, Driving = 1; /* share of people near a stop, slowly */ public float Rides; /// <summary>Cars a home owns, homes without one, and minutes door to door by transit and by car, for trips both could make.</summary>
+    public float CarsAHome = 1.5f, WithoutCar, RideMin, DriveMin; /// <summary>Minutes people from here spend looking for a place to park where they are going.</summary>
+    public float SearchMin;
     public float JoblessOf(int wealth) => wealth == 1 ? .8f * Jobless[0] + .2f * Jobless[1] : wealth == 2 ? .7f * Jobless[1] + .3f * Jobless[2] : Jobless[2];
     public float IncomeOf(int wealth) => wealth == 1 ? .8f * Income[0] + .2f * Income[1] : wealth == 2 ? .7f * Income[1] + .3f * Income[2] : Income[2];
     /// <summary>What a resident of this class has to spend, against a normal year.</summary>

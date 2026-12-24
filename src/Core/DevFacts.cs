@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
@@ -15,7 +15,7 @@ public sealed partial class City
         for (int k = 0; k < 3; k++) yield return (SkillName[k], $"{h.Workers[k]:0} people, {h.Offered[k]:0} jobs, {h.Filled[k]:0} filled, {h.Jobless[k] * 100:0}% idle, wage {h.Wage[k]:0.00}, earns {h.Income[k]:0.00}");
         for (int d = 0; d < (int)Dev.Count; d++) if (h.Want[d] > 0.5f || h.Supply[d] > 0.5f || h.Room[d] > 0) yield return (Lots.DevShort[d], $"wants {h.Want[d]:0}, has {h.Supply[d]:0}, {h.Room[d]:0} plots free, bar {h.Bar[d]:+0.00;-0.00}, staff {h.Staffed[d] * 100:0}%");
         for (int i = 0; i < (int)NeedKind.Count; i++) if (h.Need[i] > 0.02f) yield return (NeedName[i], $"{h.Need[i]:0.00}{(h.Seen[i] > 0 ? "  shown" : "")}");
-        yield return ("Parking lack, places", $"{f.Lack:0.000}, {f.Bays:0}"); yield return ("Jam, wear", $"{f.Jam:0.000}, {f.Wear:0.000}"); yield return ("Fire, police, health, parks", $"{f.Fire:0.00}  {f.Police:0.00}  {f.Health:0.00}  {f.Parks:0.00}");
+        yield return ("Walk, ride, drive", $"{h.OnFoot:0.000}  {h.Riding:0.000}  {h.Driving:0.000}"); yield return ("Cars a home, without", $"{h.CarsAHome:0.00}, {h.WithoutCar:0.00}, near a stop {h.Rides:0.00}"); yield return ("Ride, drive, crowding", $"{h.RideMin:0.0} min, {h.DriveMin:0.0} min, {f.Crowd:0.00}"); yield return ("Parking lack, places", $"{f.Lack:0.000}, {f.Bays:0}"); yield return ("Jam, wear", $"{f.Jam:0.000}, {f.Wear:0.000}"); yield return ("Fire, police, health, parks", $"{f.Fire:0.00}  {f.Police:0.00}  {f.Health:0.00}  {f.Parks:0.00}");
     }
     public IEnumerable<(string k, string v)> DevOf(RoadEdge e)
     {

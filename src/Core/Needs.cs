@@ -5,7 +5,7 @@ using Godot;
 
 namespace CityGame;
 
-public enum NeedKind : byte { Fire, Police, Health, School, HighSchool, Parks, Parking, Transit, Traffic, Roads, Power, Water, Garbage, Jobs, Air, Count }
+public enum NeedKind : byte { Fire, Police, Health, School, HighSchool, Parks, Parking, Transit, Traffic, Roads, Power, Water, Garbage, Jobs, Air, Crowded, Count }
 
 /// <summary>
 /// What each neighborhood is missing, and what that costs it. Every need is measured where people live and work, shows as an icon
@@ -15,11 +15,11 @@ public enum NeedKind : byte { Fire, Police, Health, School, HighSchool, Parks, P
 public sealed partial class City
 {
     public const float ShowNeed = 0.36f, HideNeed = 0.22f;
-    public static readonly string[] NeedName = { "No fire cover", "Crime", "No doctor nearby", "No place at school", "No high school", "Few parks", "Nowhere to park", "No transit", "Jammed streets", "Worn-out streets", "Power cuts", "No running water", "Garbage piling up", "Out of work", "Dirty air" };
-    public static readonly string[] NeedIcon = { "fire", "shield", "heart", "school", "school", "tree", "parking", "bus", "signal", "road", "power", "water", "trash", "people", "factory" };
+    public static readonly string[] NeedName = { "No fire cover", "Crime", "No doctor nearby", "No place at school", "No high school", "Few parks", "Nowhere to park", "No transit", "Jammed streets", "Worn-out streets", "Power cuts", "No running water", "Garbage piling up", "Out of work", "Dirty air", "Packed transit" };
+    public static readonly string[] NeedIcon = { "fire", "shield", "heart", "school", "school", "tree", "parking", "bus", "signal", "road", "power", "water", "trash", "people", "factory", "train" };
 
     /// <summary>Everything about a neighborhood that gets measured, weighted by the people and jobs there.</summary>
-    public sealed class Facts { public float Weight, Fire, Police, Health, School, High, Parks, Air, Noise, Crime, Land, Commute, Walk, Bus, Lack, LackCars, CarsHere, Bays, Jam, Wear, Dark, Dry, Transit, Hectares, Kids0, Seated0, Kids1, Seated1, Value, Rent; public int Homes, Burnt, Empty; public RoadEdge WorstRoad, WorstPark, WorstJam; public float Dense => Hectares > 0.5f ? Weight / Hectares : 0; }
+    public sealed class Facts { public float Weight, Fire, Police, Health, School, High, Parks, Air, Noise, Crime, Land, Commute, Walk, Bus, Lack, LackCars, CarsHere, Bays, Jam, Wear, Dark, Dry, Transit, Hectares, Kids0, Seated0, Kids1, Seated1, Value, Rent, Crowd, Cars, CarHomes; public Stop WorstStop; public int Homes, Burnt, Empty; public RoadEdge WorstRoad, WorstPark, WorstJam; public float Dense => Hectares > 0.5f ? Weight / Hectares : 0; }
     readonly Dictionary<int, Facts> _facts = new(); double _factsAt = -99; int _factsFor = -1;
     public Facts FactsOf(Hood h) { if (_factsFor != HoodVersion || Math.Abs(Day - _factsAt) > 4) Measure(); return _facts.GetValueOrDefault(h.Id) ?? new Facts(); }
 
@@ -33,7 +33,7 @@ public sealed partial class City
         {
             var h = HoodOf(b); if (h == null || !_facts.TryGetValue(h.Id, out var f)) continue; if (b.State == BuildState.Abandoned) { f.Empty++; continue; } if (b.State != BuildState.Active) continue; h.Buildings++; if (b.Civic != null) { if (b.Civic.Group != "Parks") f.Hectares += Poly.Area(b.Ground) / 10000; continue; } int i = W.SimIndex(b.Center.X, b.Center.Y); float c = Math.Max(1, b.Count); f.Weight += c; f.Hectares += Poly.Area(b.Ground) / 10000 * 1.35f; if (b.Burnt > 0.02f) f.Burnt++;
             f.Fire += Math.Min(1, CovFire[i]) * c; f.Police += Math.Min(1, CovPolice[i]) * c; f.Health += Math.Min(1, CovHealth[i]) * c; f.Parks += Math.Min(1, CovPark[i]) * c; f.Air += Air[i] * c; f.Noise += Noise[i] * c; f.Crime += Crime[i] * c; f.Land += LandValue[i] * c; if (!b.Powered) f.Dark += c; if (!b.Watered && b.Spec.Stage > 1) f.Dry += c;
-            bool ride = b.Edge.Bus; foreach (var (p, r) in stops) if (!ride && p.DistanceSquaredTo(b.Center) < r * r) ride = true; if (ride) f.Transit += c; if (b.IsHome) { f.Homes += b.Homes; h.Homes += b.Homes; f.Commute += b.Commute * c; f.Value += (float)(Worth(b) / Math.Max(1, b.Homes)) * b.Homes; f.Rent += (float)RentOf(b) * b.Homes; float k0 = Pupils(b, 0), k1 = Pupils(b, 1); f.Kids0 += k0; f.Kids1 += k1; f.Seated0 += k0 * b.Schooled[0]; f.Seated1 += k1 * b.Schooled[1]; }
+            bool ride = b.Edge.Bus; foreach (var (p, r) in stops) if (!ride && p.DistanceSquaredTo(b.Center) < r * r) ride = true; if (ride) f.Transit += c; if (b.IsHome) { f.Homes += b.Homes; { float own = CarsPerHome(b); f.Cars += own * b.Homes; f.CarHomes += NoCar(own) * b.Homes; } h.Homes += b.Homes; f.Commute += b.Commute * c; f.Value += (float)(Worth(b) / Math.Max(1, b.Homes)) * b.Homes; f.Rent += (float)RentOf(b) * b.Homes; float k0 = Pupils(b, 0), k1 = Pupils(b, 1); f.Kids0 += k0; f.Kids1 += k1; f.Seated0 += k0 * b.Schooled[0]; f.Seated1 += k1 * b.Schooled[1]; }
         }
         foreach (var h in Hoods)
         {
@@ -42,7 +42,7 @@ public sealed partial class City
                 if (e.T.IsPath) continue; len += e.Length; f.Wear += e.Wear * e.Length; f.Bays += KerbBays(e); float act = _along.GetValueOrDefault(e.Id).Act, lack = ParkLack(e); f.Lack += lack * act; f.LackCars += act; if (lack > 0.05f && (f.WorstPark == null || lack * act > ParkLack(f.WorstPark) * _along.GetValueOrDefault(f.WorstPark.Id).Act)) f.WorstPark = e; if (f.WorstRoad == null || e.Wear * e.TotalCars > f.WorstRoad.Wear * f.WorstRoad.TotalCars) f.WorstRoad = e;
                 for (int w = 0; w < (e.T.OneWay ? 1 : 2); w++) { float full = Math.Max(e.Fill[w], e.Blocked[w] * 1.4f), cars = e.Cars[w] + 1; jam += Math.Clamp((full - 0.75f) / 0.6f, 0, 1) * cars; jw += cars; if (f.WorstJam == null || full * cars > Math.Max(f.WorstJam.Fill[0], f.WorstJam.Fill[1]) * (f.WorstJam.TotalCars + 1)) f.WorstJam = e; }
             }
-            f.Wear /= Math.Max(1, len); f.Jam = jw > 60 ? jam / jw : 0; f.Lack = f.LackCars > 20 ? f.Lack / f.LackCars : 0; float t = Math.Max(1, f.Weight), p = Math.Max(1, h.People); f.Fire /= t; f.Police /= t; f.Health /= t; f.Parks /= t; f.Air /= t; f.Noise /= t; f.Crime /= t; f.Land /= t; f.Dark /= t; f.Dry /= t; f.Transit /= t; f.Commute /= p; if (f.Homes > 0) { f.Value /= f.Homes; f.Rent /= f.Homes; }
+            f.Wear /= Math.Max(1, len); f.Jam = jw > 60 ? jam / jw : 0; f.Lack = f.LackCars > 20 ? f.Lack / f.LackCars : 0; float t = Math.Max(1, f.Weight), p = Math.Max(1, h.People); f.Fire /= t; f.Police /= t; f.Health /= t; f.Parks /= t; f.Air /= t; f.Noise /= t; f.Crime /= t; f.Land /= t; f.Dark /= t; f.Dry /= t; f.Transit /= t; f.Commute /= p; if (f.Homes > 0) { f.Value /= f.Homes; f.Rent /= f.Homes; h.CarsAHome = f.Cars / f.Homes; h.WithoutCar = f.CarHomes / f.Homes; } foreach (var st in Stops) if (st.Road?.Hood == h || st.P.DistanceTo(h.Center) < ReachOf(st.Kind) * 0.7f + h.Span * 0.3f) { float c = CrowdAt(st); if (c > f.Crowd) { f.Crowd = c; f.WorstStop = st; } }
         }
     }
     /// <summary>How far people walk to a stop of each kind: further the more it is worth it.</summary>
@@ -53,9 +53,9 @@ public sealed partial class City
     {
         Measure(); int pop = Population; foreach (var h in Hoods)
         {
-            var f = _facts[h.Id]; float size = Math.Clamp((f.Weight - 60) / 240, 0, 1), homes = Math.Clamp((h.People - 50) / 200, 0, 1); void Set(NeedKind k, float v) { v = Math.Clamp(v, 0, 1); int i = (int)k; h.Need[i] += (v - h.Need[i]) * 0.35f; h.Seen[i] = h.Seen[i] > 0 ? h.Need[i] > HideNeed ? 1 : 0 : h.Need[i] > ShowNeed ? 1 : 0; }
+            var f = _facts[h.Id]; h.Rides += (f.Transit - h.Rides) * 0.06f; float size = Math.Clamp((f.Weight - 60) / 240, 0, 1), homes = Math.Clamp((h.People - 50) / 200, 0, 1); void Set(NeedKind k, float v) { v = Math.Clamp(v, 0, 1); int i = (int)k; h.Need[i] += (v - h.Need[i]) * 0.35f; h.Seen[i] = h.Seen[i] > 0 ? h.Need[i] > HideNeed ? 1 : 0 : h.Need[i] > ShowNeed ? 1 : 0; }
             Set(NeedKind.Fire, pop < 400 ? 0 : size * (1 - f.Fire / 0.22f)); Set(NeedKind.Police, size * (f.Crime - 0.20f) / 0.35f); Set(NeedKind.Health, pop < 900 ? 0 : homes * (1 - f.Health / 0.25f) * 0.9f); Set(NeedKind.School, f.Kids0 < 12 ? 0 : (0.72f - f.Seated0 / f.Kids0) / 0.55f); Set(NeedKind.HighSchool, pop < 2500 || f.Kids1 < 12 ? 0 : (0.55f - f.Seated1 / f.Kids1) / 0.55f); Set(NeedKind.Parks, pop < 600 ? 0 : homes * (1 - f.Parks / 0.16f) * 0.7f);
-            Set(NeedKind.Parking, size * (f.Lack - 0.04f) / 0.32f * (1 - 0.5f * f.Transit)); /* where a stop is near, some leave the car at home */ Set(NeedKind.Transit, pop < 4000 ? 0 : Math.Clamp((f.Dense - 75) / 90, 0, 1) * (1 - f.Transit / 0.55f)); Set(NeedKind.Traffic, f.Jam * 1.15f); Set(NeedKind.Roads, (f.Wear - 0.38f) / 0.40f); Set(NeedKind.Power, f.Weight < 20 ? 0 : f.Dark * 2.2f); Set(NeedKind.Water, f.Weight < 60 ? 0 : f.Dry * 1.8f); Set(NeedKind.Garbage, GarbageLoad < 0.12f ? 0 : size * GarbageLoad * 2.2f); Set(NeedKind.Jobs, h.Labour < 60 ? 0 : (h.Unemployed / h.Labour - 0.09f) / 0.16f); Set(NeedKind.Air, homes * (f.Air - 0.40f) / 0.4f);
+            Set(NeedKind.Parking, size * (f.Lack - 0.04f) / 0.32f * (1 - 0.5f * f.Transit)); /* where a stop is near, some leave the car at home */ Set(NeedKind.Transit, pop < 4000 ? 0 : Math.Clamp((f.Dense - 75) / 90, 0, 1) * (1 - f.Transit / 0.55f)); Set(NeedKind.Traffic, f.Jam * 1.15f); Set(NeedKind.Roads, (f.Wear - 0.38f) / 0.40f); Set(NeedKind.Power, f.Weight < 20 ? 0 : f.Dark * 2.2f); Set(NeedKind.Water, f.Weight < 60 ? 0 : f.Dry * 1.8f); Set(NeedKind.Garbage, GarbageLoad < 0.12f ? 0 : size * GarbageLoad * 2.2f); Set(NeedKind.Jobs, h.Labour < 60 ? 0 : (h.Unemployed / h.Labour - 0.09f) / 0.16f); Set(NeedKind.Air, homes * (f.Air - 0.40f) / 0.4f); Set(NeedKind.Crowded, h.Riding < 0.02f ? 0 : (f.Crowd - 0.85f) / 0.55f);
         }
     }
     public IEnumerable<NeedKind> NeedsShown(Hood h) { for (int i = 0; i < (int)NeedKind.Count; i++) if (h.Seen[i] > 0) yield return (NeedKind)i; }
@@ -93,6 +93,7 @@ public sealed partial class City
             NeedKind.Water => ($"{P(f.Dry)} of it has no running water.", "Nothing bigger than a house can be built.", "Another pump or water tower."),
             NeedKind.Garbage => ($"{P(GarbageLoad)} of the garbage isn\u2019t picked up.", "It smells, drags land value down and makes everyone less content.", "Another landfill or a waste-to-energy plant."),
             NeedKind.Jobs => ($"{h.Unemployed:N0} of {h.Labour:N0} workers can\u2019t find a job they can reach.", "Crime goes up, rents and shops go down, and people leave.", h.Jobless[0] > h.Jobless[1] ? "Workplaces for people without a diploma close by: shops and light industry. Or a faster way to where the jobs are." : "Offices and high tech close by, or a faster way to where the jobs are."),
+            NeedKind.Crowded => ($"{(f.WorstStop != null && f.WorstStop.Line < Lines.Count ? Lines[f.WorstStop.Line].Name : "A line")} leaves {f.WorstStop?.Name ?? "here"} with {f.Crowd * 100:0}% of its places taken in the rush.{(f.Crowd > 1 ? " Some people can\u2019t get on and wait for the next one, or the one after." : "")}", "Waiting longer and standing all the way sends people back to their cars, if they have one. Those who don\u2019t have one lose time every day.", "More vehicles on the line, a second line, a bus lane so the same buses come round faster, or a streetcar or train that holds more."),
             _ => ($"The air is at {f.Air * 100:0} of 100 for pollution.", "People get sick, and homes lose value.", "Move trucks and heavy traffic away from homes, and keep industry and power plants downwind.")
         };
     }
