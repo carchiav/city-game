@@ -62,7 +62,8 @@ public partial class RoadView : Node3D
     public override void _Process(double delta)
     {
         if (_dirty.Count == 0) return;
-        foreach (int c in _dirty.Take(12).ToArray()) { Rebuild(c); _dirty.Remove(c); }
+        // A few after an edit, so building a road never makes the picture stumble; as many as fit when a city opens.
+        var sw = System.Diagnostics.Stopwatch.StartNew(); double room = _dirty.Count > 60 ? 20 : 4; foreach (int c in _dirty) { Rebuild(c); _dirty.Remove(c); if (sw.Elapsed.TotalMilliseconds > room) break; }
     }
 
     /// <summary>Redraws the lights of junctions whose timing changed.</summary>
@@ -81,7 +82,7 @@ public partial class RoadView : Node3D
 
     void Rebuild(int chunk)
     {
-        var buf = new RoadBuf(); var props = new List<Transform3D>[(int)Prop.Count]; var custom = new List<Color>();
+        var buf = new RoadBuf(); var far = new RoadBuf { Far = true }; bool shade = false; var props = new List<Transform3D>[(int)Prop.Count]; var custom = new List<Color>();
         for (int i = 0; i < props.Length; i++) props[i] = new();
         var area = new Rect2(chunk % N * Chunk, chunk / N * Chunk, Chunk, Chunk);
         var nodes = new HashSet<RoadNode>();
@@ -89,13 +90,13 @@ public partial class RoadView : Node3D
         {
             nodes.Add(e.A); nodes.Add(e.B);
             if (ChunkOf(e.C.At(e.Length / 2)) != chunk) continue;
-            RoadMesher.Edge(buf, e, RoadMesher.EdgeFlags(e));
+            int flags = RoadMesher.EdgeFlags(e); RoadMesher.Edge(buf, e, flags); RoadMesher.Edge(far, e, flags); shade |= e.AnyBridge || !e.T.HasWalk && !e.T.IsPath;
             EdgeProps(e, props);
         }
         foreach (var n in nodes)
         {
             if (ChunkOf(n.P) != chunk) continue;
-            RoadMesher.Node(buf, n);
+            RoadMesher.Node(buf, n); RoadMesher.Node(far, n);
             NodeProps(n, props, custom);
         }
         if (!_meshes.TryGetValue(chunk, out var mi))
@@ -104,8 +105,8 @@ public partial class RoadView : Node3D
             mi = new MeshInstance3D(); AddChild(mi); _meshes[chunk] = mi;
         }
         var origin = new Vector3(area.Position.X, 0, area.Position.Y);
-        for (int i = 0; i < buf.P.Count; i++) buf.P[i] -= origin;
-        mi.Position = origin; mi.Mesh = buf.Count > 0 ? buf.ToMesh(_mat) : null;
+        for (int i = 0; i < buf.P.Count; i++) buf.P[i] -= origin; for (int i = 0; i < far.P.Count; i++) far.P[i] -= origin;
+        mi.Position = origin; mi.Mesh = buf.Count > 0 ? buf.ToMesh(_mat, far) : null; mi.CastShadow = shade ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off; // a kerb casts no shadow worth drawing, a bridge or a barrier does
 
         for (int p = 0; p < props.Length; p++)
         {

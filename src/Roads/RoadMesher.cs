@@ -12,6 +12,8 @@ public sealed class RoadBuf
     public readonly List<float> C0 = new();
     public readonly List<int> I = new();
     public int Count => P.Count;
+    /// <summary>Asks the mesher for the version seen from far away: no kerb faces, fewer steps around corners.</summary>
+    public bool Far;
 
     public int Add(Vector3 p, Vector3 n, float u, float v, float surf, float slot, float type, float d0, float d1, float flags)
     {
@@ -34,19 +36,23 @@ public sealed class RoadBuf
         foreach (int i in o.I) I.Add(b + i);
     }
 
-    public ArrayMesh ToMesh(Material mat)
+    /// <summary>With a far version the engine switches to it once a detail of FarSize metres gets smaller than its limit in pixels.</summary>
+    public ArrayMesh ToMesh(Material mat, RoadBuf far = null)
     {
         var m = new ArrayMesh();
-        if (I.Count == 0) return m;
-        var a = new Godot.Collections.Array(); a.Resize((int)Mesh.ArrayType.Max);
+        if (I.Count == 0) return m; Godot.Collections.Dictionary lods = null; int[] near = I.ToArray();
+        // The far corners stand together at the end, not scattered among the near ones: that is much faster to read for the graphics chip.
+        if (far != null && far.I.Count > 0) { int n = P.Count; Append(far); var idx = new int[far.I.Count]; for (int i = 0; i < idx.Length; i++) idx[i] = n + far.I[i]; lods = new() { [FarSize] = idx }; }
+        using var a = new Godot.Collections.Array(); using var _ = lods; a.Resize((int)Mesh.ArrayType.Max); // "using" keeps them alive until the engine has read them
         a[(int)Mesh.ArrayType.Vertex] = P.ToArray(); a[(int)Mesh.ArrayType.Normal] = N.ToArray();
         a[(int)Mesh.ArrayType.TexUV] = Uv.ToArray(); a[(int)Mesh.ArrayType.TexUV2] = Uv2.ToArray();
-        a[(int)Mesh.ArrayType.Custom0] = C0.ToArray(); a[(int)Mesh.ArrayType.Index] = I.ToArray();
+        a[(int)Mesh.ArrayType.Custom0] = C0.ToArray(); a[(int)Mesh.ArrayType.Index] = near;
         var fmt = (Mesh.ArrayFormat)((long)Mesh.ArrayCustomFormat.RgbaFloat << (int)Mesh.ArrayFormat.FormatCustom0Shift);
-        m.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, a, null, null, fmt);
+        m.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, a, null, lods, fmt);
         m.SurfaceSetMaterial(0, mat);
         return m;
     }
+    const float FarSize = 0.9f;
 }
 
 /// <summary>Turns road edges and junctions into geometry. Pure functions, safe on any thread.</summary>
@@ -117,13 +123,26 @@ public static class RoadMesher
     }
 
     /// <summary>Distances along a stretch where vertices are needed.</summary>
-    static List<float> Steps(in Curve2 c, float s0, float s1, Func<float, bool> bridge)
+    static List<float> Steps(in Curve2 c, float s0, float s1, bool far)
     {
-        float len = s1 - s0; float step = c.IsArc ? Math.Clamp(c.R * 0.075f, 1.6f, 7f) : 7f;
+        float len = s1 - s0; float step = !c.IsArc ? 7f : far ? Math.Clamp(c.R * 0.22f, 5f, 25f) : Math.Clamp(c.R * 0.075f, 1.6f, 7f);
         int n = Math.Max(1, (int)MathF.Ceiling(len / step));
         var l = new List<float>(n + 1);
         for (int i = 0; i <= n; i++) l.Add(s0 + len * i / n);
         return l;
+    }
+
+    /// <summary>Leaves out the steps that a straight, evenly rising stretch does not need.</summary>
+    static List<float> Thin(List<float> st, Func<float, float> height, Func<float, bool> bridge, float slack)
+    {
+        int n = st.Count; if (n < 3) return st; var y = new float[n]; var br = new bool[n]; for (int i = 0; i < n; i++) { y[i] = height(st[i]); br[i] = bridge != null && bridge(st[i]); }
+        var keep = new List<float>(n) { st[0] };
+        for (int a = 0; a < n - 1;)
+        {
+            int b = a + 1; for (; b + 1 < n && br[b + 1] == br[a] && br[b] == br[a]; b++) { bool ok = true; for (int i = a + 1; i <= b && ok; i++) ok = MathF.Abs(y[a] + (y[b + 1] - y[a]) * (st[i] - st[a]) / (st[b + 1] - st[a]) - y[i]) < slack; if (!ok) break; }
+            keep.Add(st[b]); a = b;
+        }
+        return keep;
     }
 
     public static void Edge(RoadBuf m, RoadEdge e, int flags)
@@ -135,7 +154,7 @@ public static class RoadMesher
 
     public static void Sweep(RoadBuf m, in Curve2 c, RoadType t, float s0, float s1, Func<float, float> height, Func<float, bool> bridge, int slot, int flags, float sShift)
     {
-        var st = Steps(c, s0, s1, bridge); int n = st.Count;
+        var st = Steps(c, s0, s1, m.Far); if (!c.IsArc) st = Thin(st, height, bridge, m.Far ? 0.10f : 0.004f); int n = st.Count;
         var pos = new Vector2[n]; var right = new Vector2[n]; var y = new float[n]; var br = new bool[n]; var up = new Vector3[n];
         bool anyBridge = false;
         for (int i = 0; i < n; i++) { pos[i] = c.At(st[i]); right[i] = c.Right(st[i]); y[i] = height(st[i]); br[i] = bridge != null && bridge(st[i]); anyBridge |= br[i]; }
@@ -147,7 +166,7 @@ public static class RoadMesher
         }
         void Emit(Strip sp, Func<int, bool> on)
         {
-            float dx = sp.X1 - sp.X0, dh = sp.H1 - sp.H0; float len = MathF.Sqrt(dx * dx + dh * dh);
+            float dx = sp.X1 - sp.X0, dh = sp.H1 - sp.H0; if (m.Far && dx == 0 && MathF.Abs(dh) < 0.3f) return; float len = MathF.Sqrt(dx * dx + dh * dh);
             int b0 = -1; bool prevOn = false;
             for (int i = 0; i < n; i++)
             {
@@ -234,7 +253,7 @@ public static class RoadMesher
         {
             var li = L[i]; var lj = L[(i + 1) % k];
             var kerb = new List<(Vector2 p, float y)>(); var outer = new List<(Vector2 p, float y)>();
-            Corner(n, li, lj, kerb, outer, out bool square);
+            Corner(n, li, lj, kerb, outer, m.Far, out bool square);
             // Road surface: a fan from the middle of the junction.
             if (n.Shape != JunctionShape.Merge)
             {
@@ -250,11 +269,11 @@ public static class RoadMesher
             for (int q = 0; q < kerb.Count; q++)
             {
                 var (p, y) = kerb[q]; var (o, oy) = outer[q];
-                var side = V((p - o).Normalized(), 0);
+                var side = V((p - o).Normalized(), 0); if (m.Far && q > 0 && q < kerb.Count - 1 && p.DistanceTo(kerb[q - 1].p) < 0.05f) continue;
                 int a = m.Add(V(p, y), side, 0, 0, SKerb, -1, 0, 99, 99, F), b = m.Add(V(p, y + top), side, 0, top, SKerb, -1, 0, 99, 99, F);
                 int t0 = Flat(p, y + top, surf, Vector3.Up), t1 = Flat(o, oy + top, surf, Vector3.Up);
                 int s0 = m.Add(V(o, oy + top), -side, 0, 0, SKerb, -1, 0, 99, 99, F), s1 = m.Add(V(o, oy - 1.3f), -side, 0, 1.4f, SKerb, -1, 0, 99, 99, F);
-                if (q > 0) { m.Quad(pk, pk + 1, b, a); m.Quad(pt, pt + 1, t1, t0); m.Quad(po, po + 1, s1, s0); }
+                if (pk >= 0) { if (!m.Far) m.Quad(pk, pk + 1, b, a); m.Quad(pt, pt + 1, t1, t0); m.Quad(po, po + 1, s1, s0); }
                 pk = a; pt = t0; po = s0;
             }
         }
@@ -312,7 +331,7 @@ public static class RoadMesher
     }
 
     /// <summary>Kerb line and property line around the corner from leg i (its right side) to leg j (its left side).</summary>
-    static void Corner(RoadNode n, in Leg li, in Leg lj, List<(Vector2, float)> kerb, List<(Vector2, float)> outer, out bool square)
+    static void Corner(RoadNode n, in Leg li, in Leg lj, List<(Vector2, float)> kerb, List<(Vector2, float)> outer, bool far, out bool square)
     {
         float ai = li.E.T.Asphalt, aj = lj.E.T.Asphalt, hi = li.E.T.Half, hj = lj.E.T.Half;
         float yi = li.Y(li.Cut), yj = lj.Y(lj.Cut); square = false;
@@ -323,7 +342,7 @@ public static class RoadMesher
             float r = li.Radius; var c = li.Fillet;
             float a0 = MathF.Atan2(ti.Y - c.Y, ti.X - c.X), a1 = MathF.Atan2(tj.Y - c.Y, tj.X - c.X), sw = Mathf.Wrap(a1 - a0, -MathF.PI, MathF.PI);
             RoadNetwork.SolveCorner(li, lj, hi, hj, out float osi, out float osj, out var po);
-            const int N = 9; float y0 = li.Y(li.FilletSi), y1 = lj.Y(li.FilletSj);
+            int N = far ? 4 : 9; float y0 = li.Y(li.FilletSi), y1 = lj.Y(li.FilletSj);
             var oi = li.Off(li.FilletSi, hi); var oj = lj.Off(li.FilletSj, -hj);
             for (int q = 0; q <= N; q++)
             {
@@ -344,7 +363,7 @@ public static class RoadMesher
         }
         var p0 = li.Off(li.Cut, ai); var p3 = lj.Off(lj.Cut, -aj); var q0 = li.Off(li.Cut, hi); var q3 = lj.Off(lj.Cut, -hj);
         var d0 = -li.Dir(li.Cut); var d3 = -lj.Dir(lj.Cut);
-        const int M = 12; float hk = p0.DistanceTo(p3) * 0.38f, hq = q0.DistanceTo(q3) * 0.38f;
+        int M = far ? 4 : 12; float hk = p0.DistanceTo(p3) * 0.38f, hq = q0.DistanceTo(q3) * 0.38f;
         for (int q = 0; q <= M; q++)
         {
             float f = q / (float)M, y = Mathf.Lerp(yi, yj, f);
@@ -390,7 +409,7 @@ public static class RoadMesher
     static void Cap(RoadBuf m, RoadNode n)
     {
         var l = n.Legs[0]; var t = l.E.T; var outD = -l.Dir(0); var r = Curve2.RightOf(l.Dir(0));
-        const float F = FJunction; const int N = 14; float bulge = t.HasWalk ? Math.Min(4.2f, t.Asphalt * 0.7f) : 0.4f, y = n.Y;
+        const float F = FJunction; int N = m.Far ? 6 : 14; float bulge = t.HasWalk ? Math.Min(4.2f, t.Asphalt * 0.7f) : 0.4f, y = n.Y;
         int c = m.Add(V(n.P, y), Vector3.Up, 0, 0, SPlain, -1, (float)t.Kind, 99, 99, F); int pa = -1, pk = -1, pt = -1, po = -1;
         for (int i = 0; i <= N; i++)
         {

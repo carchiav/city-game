@@ -3,14 +3,24 @@
 //   UV      metres along / up the surface            UV2     facade grid (bays, floors), parking grid or sign atlas uv
 //   CUSTOM0 tint rgb (sRGB), texture layer           CUSTOM1 kind, style, bay width * 16, floor height * 32
 //   CUSTOM2 trim index, ao, height code, night glow  CUSTOM3 pivot x, pivot z (0..1 of the lot), flags, bay count (0 = keep grid)
+// BuildingFactory compiles this file four times. With FAR defined it draws the merged blocks of far buildings (FarMesh.cs): corners
+// are already bent, turned to the world and tinted, and what differs per building comes from a small table per block (FarRows).
+//   CUSTOM1 kind, style, bay width in whole metres, floor height * 32     CUSTOM2 trim index, ao, height code, night glow
+//   CUSTOM3 row in the table (low, high byte), pattern seed, rest of the bay width * 256; CUSTOM0.a layer + 128 for loose props
+// Integrated graphics spend most of their time fetching what corners carry, in every pass: depth, shadows and colour. FAR with STILL
+// never writes VERTEX, so the engine draws depth and shadows of a block from bare positions, at a third of the cost. It serves
+// every block without building sites or detailed models in it. FIT does the same for a detailed mesh that was bent for one lot.
 shader_type spatial;
 render_mode cull_back, diffuse_lambert, specular_schlick_ggx;
-#include "ground_common.gdshaderinc"
+#include "res://shaders/ground_common.gdshaderinc"
 
 global uniform float night;
 global uniform float data_view;
 global uniform float dry_land;
 
+#ifdef FAR
+uniform ivec4 lots[512]; // sign number, ground height, turn of the lot, state: see FarRows in FarMesh.cs
+#else
 instance uniform float construct = 1.0;
 instance uniform float powered = 1.0;
 instance uniform float decay = 0.0;
@@ -22,6 +32,8 @@ instance uniform vec4 warp_back = vec4(0.0);
 instance uniform vec2 lot_size = vec2(16.0);
 // 1 where the left (x) or right (y) side of the lot faces a street: blind walls on that side get windows.
 instance uniform vec2 open_sides = vec2(0.0);
+instance uniform int brand = 0; // Brands.For(look, wealth, seed).Id
+#endif
 
 uniform sampler2DArray tex_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray tex_normal : filter_linear_mipmap, repeat_enable;
@@ -35,7 +47,6 @@ const int K_SURFACE = 0, K_FACADE = 1, K_LAWN = 2, K_PARKING = 3, K_SIGN = 4, K_
 // ---- BRANDS begin: signs and painted parts that show the business in this building (kind 8, see Brands.cs and LotSigns.cs).
 // Style byte: bits 0-2 what (0 sign, 1 square logo, 2 and 3 the same as loose letters on the wall, 4-6 plain surface in a brand colour, 7 neon), bits 3-5 pool. Floor byte: number of the shop in the building.
 const int K_BRAND = 8;
-instance uniform int brand = 0; // Brands.For(look, wealth, seed).Id
 uniform sampler2D tex_brands : source_color, filter_linear_mipmap_anisotropic, repeat_disable; // rgb day look, a how much it shines at night
 uniform sampler2D brand_colors : filter_nearest, repeat_disable; // sRGB, one column per brand
 uniform ivec4 brand_pools[15];
@@ -51,45 +62,64 @@ int brand_at(int id, int slot, int pool) { // same as Brands.Slot
 }
 // ---- BRANDS end
 
-varying flat vec4 v_tint;   // rgb, layer
-varying flat vec4 v_mat;    // kind, style, bay width, floor height
-varying flat vec4 v_trim;   // rgb, metalness
-varying flat vec2 v_misc;   // seed, building height
+varying flat vec4 v_c0;     // CUSTOM0
+varying flat vec4 v_c1;     // CUSTOM1
+varying flat vec4 v_c2;     // CUSTOM2
+varying flat vec4 v_c3;     // far: CUSTOM3; near: bay width, direction across the lot, pattern seed
 varying vec4 v_uv;          // uv, uv2
 varying vec4 v_pos;         // world xz, lot y, ao
-varying float v_glow;
-varying vec3 v_tan;
 
 float hash1(float n) { return fract(sin(n * 12.9898) * 43758.547); }
 float hash2(vec2 p) { p = fract(p * vec2(0.1031, 0.1137)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x + p.y); }
 vec3 to_lin(vec3 c) { return c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878); }
+#ifndef FAR
+// Four random bytes of a building. FarBaker.Luck does the same sums, so a building keeps its colour and lit windows at any distance.
+uvec4 luck() { uint h = floatBitsToUint(tint_seed); h = (h ^ (h >> 15u)) * 2654435761u; h = (h ^ (h >> 13u)) * 3266489917u; h ^= h >> 16u; return uvec4(h & 255u, (h >> 8u) & 255u, (h >> 16u) & 255u, h >> 24u); }
+#endif
 
+// Construction: everything above the current level is squashed onto it, loose props wait below ground.
+void raise(float built, bool prop, bool level, float height, float floor_h, inout vec3 p, inout vec2 uv, inout vec2 g) {
+	if (prop) p.y = min(p.y, -1.5);
+	else if (p.y > 0.12) {
+		float top = max(0.4, (height + 0.5) * smoothstep(0.02, 0.62, built));
+		if (p.y > top) { if (!level) { uv.y -= p.y - top; g.y -= (p.y - top) * 32.0 / max(floor_h, 1.0); } p.y = top; }
+	}
+}
+
+#ifdef FAR
+void vertex() {
+	vec3 p = VERTEX; vec2 uv = UV, g = UV2;
+	ivec4 lot = lots[(int(CUSTOM3.x * 255.0 + 0.5) + int(CUSTOM3.y * 255.0 + 0.5) * 256) & 511];
+	float ground = intBitsToFloat(lot.y); int built = lot.w & 255; p.y -= ground;
+#ifndef STILL
+	if (built < 255) raise(float(built) / 255.0, CUSTOM0.a > 0.5, abs(NORMAL.y) > 0.9, CUSTOM2.z * CUSTOM2.z * 406.406, CUSTOM1.w * 255.0, p, uv, g);
+	p.y += ground;
+	VERTEX = (lot.w & 512) != 0 ? vec3(0.0) : p; // zero where the detailed model stands
+	p.y -= ground;
+#endif
+	v_c0 = CUSTOM0; v_c1 = CUSTOM1; v_c2 = CUSTOM2; v_c3 = CUSTOM3; v_uv = vec4(uv, g);
+	v_pos = vec4(p.xz + MODEL_MATRIX[3].xz, p.y, CUSTOM2.y);
+}
+#else
 void vertex() {
 	vec4 c1 = CUSTOM1 * 255.0, c2 = CUSTOM2 * 255.0, c3 = CUSTOM3 * 255.0;
 	int flags = int(c3.z + 0.5), mode = flags & 3;
-	bool prop = (flags & 4) != 0, paint = (flags & 8) != 0;
 	vec3 p = VERTEX, n = NORMAL;
 	vec2 uv = UV, g = UV2;
+#ifndef FIT
 	if ((flags & 16) != 0) { // wind turbine rotor turns about the hub, 90 m up
 		float a = TIME * 0.9 + tint_seed * 5.0, ca = cos(a), sa = sin(a); mat2 m = mat2(vec2(ca, sa), vec2(-sa, ca));
 		p.xy = m * (p.xy - vec2(0.0, 90.0)) + vec2(0.0, 90.0); n.xy = m * n.xy;
 	}
-	float height = c2.z * c2.z / 160.0;
 	bool level = abs(n.y) > 0.9;
-
-	// construction: everything above the current level is squashed onto it, loose props wait below ground
-	if (construct < 0.999) {
-		if (prop) p.y = min(p.y, -1.5);
-		else if (p.y > 0.12) {
-			float top = max(0.4, (height + 0.5) * smoothstep(0.02, 0.62, construct));
-			if (p.y > top) { if (!level) { uv.y -= p.y - top; g.y -= (p.y - top) * 32.0 / max(c1.w, 1.0); } p.y = top; }
-		}
-	}
+	if (construct < 0.999) raise(construct, (flags & 4) != 0, level, c2.z * c2.z / 160.0, c1.w, p, uv, g);
+#endif
 	float lot_y = p.y;
 
 	// fit the rectangular lot to the real one
 	float bay = c1.z / 16.0;
 	vec2 tdir = vec2(1.0, 0.0);
+#ifndef FIT
 	if (dot(abs(warp_front) + abs(warp_back), vec4(1.0)) > 0.001) {
 		vec2 h = lot_size * 0.5;
 		vec2 fl = vec2(-h.x, h.y) + warp_front.xy, fr = h + warp_front.zw, bl = -h + warp_back.xy, br = vec2(h.x, -h.y) + warp_back.zw;
@@ -120,33 +150,22 @@ void vertex() {
 	}
 	VERTEX = p;
 	NORMAL = n;
-	v_tan = MODELVIEW_NORMAL_MATRIX * (level ? vec3(tdir.x, 0.0, tdir.y) : normalize(vec3(n.z, 0.0, -n.x)));
+#endif
 
-	vec3 tint = to_lin(CUSTOM0.rgb);
 	// painted walls and roofs drift in hue and brightness from lot to lot
-	vec3 r = vec3(hash1(tint_seed + 1.3), hash1(tint_seed + 7.1), hash1(tint_seed + 13.7)) - 0.5;
-	tint *= paint ? 1.0 + r.x * 0.20 + (r - (r.x + r.y + r.z) / 3.0) * vec3(0.09, 0.06, 0.10) : vec3(1.0 + r.x * 0.05);
-	v_tint = vec4(tint, floor(CUSTOM0.a * 255.0 + 0.5));
-	float kind = floor(c1.x + 0.5);
-	if (((flags & 32) != 0 && open_sides.x < 0.5) || ((flags & 64) != 0 && open_sides.y < 0.5)) kind = float(K_SURFACE);
-	v_mat = vec4(kind, floor(c1.y + 0.5), max(bay, 0.05), max(c1.w / 32.0, 0.05));
-	v_trim = trims[int(c2.x + 0.5) & 63];
-	v_misc = vec2(fract(dot(CUSTOM0.rgb, vec3(3.1, 7.7, 1.9)) + dot(round(NORMAL.xz * 2.0), vec2(0.37, 0.71)) + hash1(tint_seed)), height);
+	uvec4 rnd = luck(); vec3 r = vec3(rnd.xyz) / 255.0 - 0.5;
+	v_c0 = vec4(to_lin(CUSTOM0.rgb) * ((flags & 8) != 0 ? 1.0 + r.x * 0.20 + (r - (r.x + r.y + r.z) / 3.0) * vec3(0.09, 0.06, 0.10) : vec3(1.0 + r.x * 0.05)), CUSTOM0.a);
+	v_c1 = CUSTOM1; v_c2 = CUSTOM2;
+#ifndef FIT
+	if (((flags & 32) != 0 && open_sides.x < 0.5) || ((flags & 64) != 0 && open_sides.y < 0.5)) v_c1.x = 0.0; // K_SURFACE
+#endif
+	uvec2 turn = uvec2(ivec2(round(n.xz * 2.0)) + 2); uvec3 rgb = uvec3(CUSTOM0.rgb * 255.0 + 0.5);
+	v_c3 = vec4(bay, tdir, float((rgb.x * 79u + rgb.y * 197u + rgb.z * 49u + turn.x * 95u + turn.y * 182u + rnd.w) & 255u) / 256.0);
 	v_uv = vec4(uv, g);
 	vec3 w = (MODEL_MATRIX * vec4(p, 1.0)).xyz;
 	v_pos = vec4(w.xz, lot_y, CUSTOM2.y);
-	v_glow = CUSTOM2.w;
-	// ---- BRANDS begin
-	if (int(v_mat.x + 0.5) == K_BRAND) {
-		int style = int(v_mat.y + 0.5), what = style & 7, id = brand_at(brand, int(c1.w + 0.5), style >> 3);
-		if (what > 3) { v_tint.rgb = to_lin(texelFetch(brand_colors, ivec2(id, what - 4), 0).rgb); v_mat.x = float(what == 7 ? K_LAMP : K_SURFACE); }
-		else v_uv.zw = ((what & 1) == 0 ? vec2(float(id % 8) * 256.0, float(id / 8) * 64.0) + 1.0 + g * vec2(254.0, 62.0) : vec2(float(id % 42) * 48.0, 3520.0 + float(id / 42) * 48.0) + 1.0 + g * 46.0) / vec2(2048.0, 4096.0);
-		if (what < 4) v_mat.z = textureLod(tex_brands, ((what & 1) == 0 ? vec2(float(id % 8) * 256.0 + 252.0, float(id / 8) * 64.0 + 32.0) : vec2(float(id % 42) * 48.0 + 2.0, 3522.0 + float(id / 42) * 48.0)) / vec2(2048.0, 4096.0), 0.0).a; if (what == 2 && abs(textureLod(tex_brands, vec2(float(id % 8) * 256.0 + 3.0, float(id / 8) * 64.0 + 32.0) / vec2(2048.0, 4096.0), 0.0).a - 0.52) < 0.05) v_mat.w = 0.56; else if (what < 4) v_mat.w = v_mat.z; // some logos stand on a field that glows a little
-		v_mat.y = what > 1 ? 1.0 : 0.0;
-	}
-	// ---- BRANDS end
 }
-
+#endif
 // Coverage of [a, b] in a repeating unit cell, box filtered over a pixel of width w (no aliasing at any distance).
 float pulse(float x, float w, float a, float b) {
 	vec2 f = vec2(x - 0.5 * w, x + 0.5 * w);
@@ -157,6 +176,38 @@ float pulse(float x, float w, float a, float b) {
 float line(float d, float half_w, float px) { return clamp((half_w - abs(d)) / px + 0.5, 0.0, 1.0) * min(1.0, 2.0 * half_w / px); }
 
 void fragment() {
+	// unpack what the corners carried
+	vec3 wn = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
+	vec4 v_mat = vec4(floor(v_c1.x * 255.0 + 0.5), floor(v_c1.y * 255.0 + 0.5), 0.0, max(v_c1.w * 7.96875, 0.05)); // kind, style, bay width, floor height
+	vec4 v_trim = trims[int(v_c2.x * 255.0 + 0.5) & 63]; float v_glow = v_c2.w; // rgb, metalness
+	vec2 v_misc = vec2(0.0, v_c2.z * v_c2.z * 406.406); // pattern seed, building height
+#ifdef FAR
+	ivec4 lot = lots[(int(v_c3.x * 255.0 + 0.5) + int(v_c3.y * 255.0 + 0.5) * 256) & 511]; int worn = (lot.w >> 11) & 3;
+	float construct = float(lot.w & 255) / 255.0, powered = float((lot.w >> 8) & 1), highlight = float((lot.w >> 10) & 1), decay = worn == 0 ? 0.0 : worn == 1 ? 0.12 : worn == 3 ? 0.55 : 1.0;
+	vec4 v_tint = vec4(to_lin(v_c0.rgb) * 1.25, float(int(v_c0.a * 255.0 + 0.5) & 127)); // rgb, layer
+	v_mat.z = max(v_c1.z * 255.0 + v_c3.w * 0.99609375, 0.05); v_misc.x = v_c3.z * 0.99609375;
+	vec3 v_tan = vec3(float((lot.z << 16) >> 16), 0.0, float(lot.z >> 16)) / 32767.0;
+	int brand = lot.x; // BRAND: the shop sign number of the building. The near versions get it as an instance uniform of the same name.
+#else
+	vec4 v_tint = vec4(v_c0.rgb, floor(v_c0.a * 255.0 + 0.5));
+	v_mat.z = max(v_c3.x, 0.05); v_misc.x = v_c3.w;
+	vec3 v_tan = mat3(MODEL_MATRIX) * vec3(v_c3.y, 0.0, v_c3.z);
+#endif
+	if (abs(wn.y) < 0.9) v_tan = normalize(vec3(wn.z, 0.0, -wn.x));
+	v_tan = mat3(VIEW_MATRIX) * v_tan;
+
+	vec2 sign_uv = vec2(0.0);
+	if (int(v_mat.x + 0.5) == K_BRAND) { // BRANDS: which business this sign belongs to, and where its logo is
+		int style = int(v_mat.y + 0.5), what = style & 7, id = brand_at(brand, int(v_c1.w * 255.0 + 0.5), style >> 3); vec2 g = v_uv.zw;
+		if (what > 3) { v_tint.rgb = to_lin(texelFetch(brand_colors, ivec2(id, what - 4), 0).rgb); v_mat.x = float(what == 7 ? K_LAMP : K_SURFACE); }
+		else {
+			bool wide = (what & 1) == 0; sign_uv = (wide ? vec2(float(id % 8) * 256.0, float(id / 8) * 64.0) + 1.0 + g * vec2(254.0, 62.0) : vec2(float(id % 42) * 48.0, 3520.0 + float(id / 42) * 48.0) + 1.0 + g * 46.0) / vec2(2048.0, 4096.0);
+			v_mat.z = textureLod(tex_brands, (wide ? vec2(float(id % 8) * 256.0 + 252.0, float(id / 8) * 64.0 + 32.0) : vec2(float(id % 42) * 48.0 + 2.0, 3522.0 + float(id / 42) * 48.0)) / vec2(2048.0, 4096.0), 0.0).a;
+			v_mat.w = what == 2 && abs(textureLod(tex_brands, vec2(float(id % 8) * 256.0 + 3.0, float(id / 8) * 64.0 + 32.0) / vec2(2048.0, 4096.0), 0.0).a - 0.52) < 0.05 ? 0.56 : v_mat.z; // some logos stand on a field that glows a little
+		}
+		v_mat.y = what > 1 ? 1.0 : 0.0;
+	}
+
 	int kind = int(v_mat.x + 0.5);
 	float layer = v_tint.a;
 	vec4 lp = layers[int(layer + 0.5)];
@@ -196,7 +247,11 @@ void fragment() {
 		if ((fl & 64) != 0) A.xy += (hash2(cell + v_misc.x * 13.0) - 0.5) * 0.36 * (1.0 - smoothstep(0.3, 0.9, fw.x)); // windows step sideways from floor to floor
 		vec2 mp = fw * cs;                       // metres per pixel
 		float px = max(mp.x, mp.y);
+#ifdef FAR
+		const float near = 0.0; // too far away to look into a room
+#else
 		float near = 1.0 - smoothstep(0.05, 0.14, px);
+#endif
 		float blur = smoothstep(0.3, 0.9, max(fw.x, fw.y)); // several windows per pixel: use averages
 		vec2 r0 = A.xz * cs, r1 = A.yw * cs, sz = r1 - r0;
 		float wx = pulse(g.x, fw.x, A.x, A.y), wy = pulse(g.y, fw.y, A.z, A.w), win = wx * wy;
@@ -340,8 +395,8 @@ void fragment() {
 		emit += (v_mat.y > 0.5 ? mix(v_tint.rgb * 0.8, v_trim.rgb * 2.2, t) : mix(vec3(0.0), v_trim.rgb * 2.4, t)) * lit;
 		alb *= 1.0 - 0.5 * decay;
 	} else if (kind == K_BRAND) { // BRANDS
-		vec4 t = texture(tex_brands, v_uv.zw); float lit = night * alive;
-		if (v_mat.y > 0.5) { float lo = fract(v_uv.z * 8.0) < 0.242 ? v_mat.w : v_mat.z, c = clamp((t.a - lo) / (0.84 - lo), 0.0, 1.0); alb = mix(alb, v_trim.rgb, c); nm *= 1.0 - c; rough = mix(rough, 0.35, c); metal = mix(metal, 0.0, c); emit += max(v_trim.rgb, vec3(0.30, 0.27, 0.22)) * c * 2.2 * lit; }
+		vec4 t = texture(tex_brands, sign_uv); float lit = night * alive;
+		if (v_mat.y > 0.5) { float lo = fract(sign_uv.x * 8.0) < 0.242 ? v_mat.w : v_mat.z, c = clamp((t.a - lo) / (0.84 - lo), 0.0, 1.0); alb = mix(alb, v_trim.rgb, c); nm *= 1.0 - c; rough = mix(rough, 0.35, c); metal = mix(metal, 0.0, c); emit += max(v_trim.rgb, vec3(0.30, 0.27, 0.22)) * c * 2.2 * lit; }
 		else { alb = t.rgb; nm *= 0.15; rough = 0.4; metal = 0.0; emit += t.rgb * t.a * 2.0 * lit; }
 		alb *= 1.0 - 0.5 * decay;
 	} else if (kind == K_LAMP) {

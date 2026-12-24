@@ -43,16 +43,15 @@ sealed class MeshBuf
     public int[] I = new int[12288];
     public int Verts, Indices;
 
-    public void Clear() { Verts = 0; Indices = 0; }
+    /// <summary>Only the size of what is added counts: corners go round and round in the first few thousand places. Set before Clear.</summary>
+    public bool Mute; Vector3 _lo, _hi; bool _any;
+
+    public void Clear() { Verts = Mute ? 64 : 0; Indices = 0; _any = false; }
 
     public int Add(Vector3 p, Vector3 n, Vector2 uv, Vector2 g, in Mat m, float ao, byte pivotX, byte pivotZ, byte flags, byte bays)
     {
-        if (Verts == P.Length)
-        {
-            int c = Verts * 2;
-            Array.Resize(ref P, c); Array.Resize(ref N, c); Array.Resize(ref U, c); Array.Resize(ref G, c);
-            Array.Resize(ref C0, c * 4); Array.Resize(ref C1, c * 4); Array.Resize(ref C2, c * 4); Array.Resize(ref C3, c * 4);
-        }
+        if (Mute) { if (!_any) { _lo = _hi = p; _any = true; } else { _lo = _lo.Min(p); _hi = _hi.Max(p); } if (Verts > 3000) Verts = 64; }
+        if (Verts == P.Length) Widen(Verts * 2);
         int i = Verts++, k = i * 4;
         P[i] = p; N[i] = n; U[i] = uv; G[i] = g;
         C0[k] = m.R; C0[k + 1] = m.G; C0[k + 2] = m.B; C0[k + 3] = (byte)m.Tex;
@@ -62,16 +61,31 @@ sealed class MeshBuf
         return i;
     }
 
+    void Widen(int c)
+    {
+        Array.Resize(ref P, c); Array.Resize(ref N, c); Array.Resize(ref U, c); Array.Resize(ref G, c);
+        Array.Resize(ref C0, c * 4); Array.Resize(ref C1, c * 4); Array.Resize(ref C2, c * 4); Array.Resize(ref C3, c * 4);
+    }
+    public void Room(int verts, int indices)
+    {
+        if (Verts + verts > P.Length) Widen(Math.Max(Verts + verts, P.Length * 2)); if (Indices + indices > I.Length) Array.Resize(ref I, Math.Max(Indices + indices, I.Length * 2));
+    }
+    /// <summary>Adds a finished corner with its four custom values. Make Room first.</summary>
+    public void Put(Vector3 p, Vector3 n, Vector2 uv, Vector2 g, uint c0, uint c1, uint c2, uint c3)
+    {
+        int i = Verts++, k = i * 4; P[i] = p; N[i] = n; U[i] = uv; G[i] = g; BitConverter.TryWriteBytes(C0.AsSpan(k, 4), c0); BitConverter.TryWriteBytes(C1.AsSpan(k, 4), c1); BitConverter.TryWriteBytes(C2.AsSpan(k, 4), c2); BitConverter.TryWriteBytes(C3.AsSpan(k, 4), c3);
+    }
+
     /// <summary>Counter-clockwise seen from outside; Godot wants clockwise front faces, so the order is flipped here.</summary>
     public void Tri(int a, int b, int c)
     {
-        if (Indices + 3 > I.Length) Array.Resize(ref I, I.Length * 2);
+        if (Mute) return; if (Indices + 3 > I.Length) Array.Resize(ref I, I.Length * 2);
         I[Indices++] = a; I[Indices++] = c; I[Indices++] = b;
     }
 
     public Aabb Bounds()
     {
-        if (Verts == 0) return default;
+        if (Mute) return _any ? new Aabb(_lo, _hi - _lo) : default; if (Verts == 0) return default;
         Vector3 a = P[0], b = P[0];
         for (int i = 1; i < Verts; i++) { a = a.Min(P[i]); b = b.Max(P[i]); }
         return new Aabb(a, b - a);
@@ -84,11 +98,14 @@ sealed class MeshBuf
         | (ulong)Mesh.ArrayCustomFormat.Rgba8Unorm << (int)Mesh.ArrayFormat.FormatCustom2Shift
         | (ulong)Mesh.ArrayCustomFormat.Rgba8Unorm << (int)Mesh.ArrayFormat.FormatCustom3Shift);
 
-    public ArrayMesh ToMesh(Material mat, float height)
+    /// <summary>Height of a building in one byte, finer for low ones.</summary>
+    static byte HeightCode(float height) => (byte)Math.Clamp(MathF.Sqrt(height * 160f) + 0.99f, 1, 255);
+    /// <summary>Tells every corner how tall the building is.</summary>
+    public void Tall(float height) { byte code = HeightCode(height); for (int i = 0; i < Verts; i++) C2[i * 4 + 2] = code; }
+
+    public ArrayMesh ToMesh(Material mat, Godot.Collections.Dictionary lods = null)
     {
-        byte code = (byte)Math.Clamp(MathF.Sqrt(height * 160f) + 0.99f, 1, 255);
-        for (int i = 0; i < Verts; i++) C2[i * 4 + 2] = code;
-        using var arr = new Godot.Collections.Array();
+        if (Indices == 0) return new ArrayMesh(); using var arr = new Godot.Collections.Array(); using var _ = lods; // both have to outlive the call below: the engine reads them without holding on to them
         arr.Resize((int)Mesh.ArrayType.Max);
         arr[(int)Mesh.ArrayType.Vertex] = P.AsSpan(0, Verts);
         arr[(int)Mesh.ArrayType.Normal] = N.AsSpan(0, Verts);
@@ -100,8 +117,8 @@ sealed class MeshBuf
         arr[(int)Mesh.ArrayType.Custom3] = C3.AsSpan(0, Verts * 4);
         arr[(int)Mesh.ArrayType.Index] = I.AsSpan(0, Indices);
         var mesh = new ArrayMesh();
-        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arr, null, null, Format);
-        mesh.SurfaceSetMaterial(0, mat);
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arr, null, lods, Format);
+        if (mat != null) mesh.SurfaceSetMaterial(0, mat);
         return mesh;
     }
 }

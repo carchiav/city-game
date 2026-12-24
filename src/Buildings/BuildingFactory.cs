@@ -12,82 +12,115 @@ namespace CityGame;
 /// </summary>
 public static partial class BuildingFactory
 {
-    sealed class Entry { public volatile BuildingModel Model; public ParkingSpot[] Spots = Array.Empty<ParkingSpot>(); public int Started; public readonly ManualResetEventSlim Done = new(false); }
+    /// <summary>What is known about one look. The simple shape stays; detailed meshes are made when a building comes near and dropped when memory runs short.</summary>
+    sealed class Entry { public volatile FarShape Shape; public volatile ArrayMesh Near; public volatile BuildingModel Model; public ParkingSpot[] Spots = Array.Empty<ParkingSpot>(); public int Asked, Users, Bytes; public ulong Used; }
 
     static readonly ConcurrentDictionary<BuildingSpec, Entry> Cache = new();
-    static readonly BlockingCollection<BuildingSpec> Queue = new(new ConcurrentQueue<BuildingSpec>());
     static volatile int _style;
     /// <summary>What local builders like: 0 = brick, siding and slate, 1 = San Diego stucco and clay tile. Changing it throws away finished models.</summary>
-    public static int Style { get => _style; set { if (_style == value) return; _style = value; Cache.Clear(); } }
-    static ShaderMaterial _mat;
-    static bool _stop;
+    public static int Style { get => _style; set { if (_style == value) return; _style = value; Cache.Clear(); Interlocked.Exchange(ref _nearBytes, 0); } }
+    static ShaderMaterial _mat, _fitMat; static Shader _farShader, _stillShader; static long _nearBytes;
     [ThreadStatic] static MeshBuf _near, _far;
 
-    /// <summary>The one opaque material for all near and far meshes.</summary>
+    /// <summary>The one opaque material for single buildings.</summary>
     public static Material Material => _mat;
+    /// <summary>Its twin for a merged block of far ones, with a table of buildings of its own.</summary>
+    internal static ShaderMaterial NewFarMaterial() => Dress(new ShaderMaterial { Shader = _stillShader });
+    internal static Shader FarShader(bool still) => still ? _stillShader : _farShader;
+    static readonly List<(StringName name, Variant v)> _looks = new();
+    static ShaderMaterial Dress(ShaderMaterial m) { foreach (var (n, v) in _looks) m.SetShaderParameter(n, v); return m; }
 
-    /// <summary>Number of finished models, and models waiting to be built.</summary>
-    public static int Ready { get { int n = 0; foreach (var e in Cache.Values) if (e.Model != null) n++; return n; } }
-    public static int Pending => Queue.Count;
+    /// <summary>Number of finished models, and jobs waiting for a builder.</summary>
+    public static int Ready { get { int n = 0; foreach (var e in Cache.Values) if (e.Shape != null) n++; return n; } }
+    public static int Pending => Crew.Waiting;
 
-    /// <summary>Main thread: load textures, set up the material, start the builder threads.</summary>
+    /// <summary>Main thread: load textures, set up the materials, start the builder threads.</summary>
     public static void Init()
     {
         if (_mat != null) return;
-        _mat = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/bld_uber.gdshader") };
-        _mat.SetShaderParameter("tex_albedo", GD.Load<Texture2DArray>("res://assets/buildings/bld_albedo.res"));
-        _mat.SetShaderParameter("tex_normal", GD.Load<Texture2DArray>("res://assets/buildings/bld_normal.res"));
-        _mat.SetShaderParameter("tex_signs", GD.Load<Texture2D>("res://assets/buildings/bld_signs.res"));
-        _mat.SetShaderParameter("tex_brands", GD.Load<Texture2D>("res://assets/buildings/bld_brands.res"));
-        _mat.SetShaderParameter("brand_colors", Brands.Colors()); _mat.SetShaderParameter("brand_pools", Brands.PoolTable()); _mat.SetShaderParameter("brand_tiers", Brands.Tiers);
-        _mat.SetShaderParameter("styles", FacadeStyles.Table());
-        _mat.SetShaderParameter("trims", FacadeStyles.Trims());
-        _mat.SetShaderParameter("layers", FacadeStyles.Layers());
-        _stop = false;
-        int threads = Math.Clamp(System.Environment.ProcessorCount / 4, 1, 3);
-        for (int i = 0; i < threads; i++) new Thread(Worker) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "buildings" + i }.Start();
+        void Set(string name, Variant v) => _looks.Add((name, v));
+        Set("tex_albedo", GD.Load<Texture2DArray>("res://assets/buildings/bld_albedo.res"));
+        Set("tex_normal", GD.Load<Texture2DArray>("res://assets/buildings/bld_normal.res"));
+        Set("tex_signs", GD.Load<Texture2D>("res://assets/buildings/bld_signs.res"));
+        Set("tex_brands", GD.Load<Texture2D>("res://assets/buildings/bld_brands.res")); Set("brand_colors", Brands.Colors()); Set("brand_pools", Brands.PoolTable()); Set("brand_tiers", Brands.Tiers);
+        Set("styles", FacadeStyles.Table());
+        Set("trims", FacadeStyles.Trims());
+        Set("layers", FacadeStyles.Layers());
+        var shader = GD.Load<Shader>("res://shaders/bld_uber.gdshader"); _mat = Dress(new ShaderMaterial { Shader = shader });
+        Shader With(string defines) => new() { Code = shader.Code.Replace("shader_type spatial;", "shader_type spatial;" + defines) };
+        _farShader = With("\n#define FAR"); _stillShader = With("\n#define FAR\n#define STILL"); _fitMat = Dress(new ShaderMaterial { Shader = With("\n#define FIT") });
+        Crew.Start();
     }
 
     /// <summary>Stop the builder threads before the game quits.</summary>
-    public static void Shutdown() { _stop = true; for (int i = 0; i < 4; i++) Queue.Add(default); }
+    public static void Shutdown() => Crew.Stop();
 
-    static void Worker()
-    {
-        foreach (var spec in Queue.GetConsumingEnumerable()) { if (_stop) return; Build(spec, Cache.GetOrAdd(spec, _ => new Entry())); }
-    }
+    static Entry Find(BuildingSpec spec) => Cache.GetOrAdd(spec, _ => new Entry());
 
-    /// <summary>The finished model, or null while it is being built in the background.</summary>
+    /// <summary>The finished model with both meshes, or null while it is being built in the background.</summary>
     public static BuildingModel Get(BuildingSpec spec)
     {
-        spec = Reduce(spec);
-        if (Cache.TryGetValue(spec, out var e)) return e.Model;
-        if (Cache.TryAdd(spec, new Entry())) Queue.Add(spec);
-        return null;
+        spec = Reduce(spec); var e = Find(spec); if (e.Model != null) return e.Model;
+        if ((Interlocked.Or(ref e.Asked, 4) & 4) == 0) Crew.Do(() => Whole(spec, e), true); return null;
     }
 
     /// <summary>The finished model; builds it on the calling thread if needed.</summary>
-    public static BuildingModel GetNow(BuildingSpec spec)
+    public static BuildingModel GetNow(BuildingSpec spec) { spec = Reduce(spec); return Whole(spec, Find(spec)); }
+
+    /// <summary>The simple shape for far away, or null while it is being built in the background.</summary>
+    internal static FarShape Shape(BuildingSpec spec)
     {
-        spec = Reduce(spec); var e = Cache.GetOrAdd(spec, _ => new Entry());
-        if (e.Model == null) { Build(spec, e); e.Done.Wait(); }
-        return e.Model;
+        spec = Reduce(spec); var e = Find(spec); if (e.Shape != null) return e.Shape;
+        if ((Interlocked.Or(ref e.Asked, 1) & 1) == 0) Crew.Do(() => { lock (e) if (e.Shape == null) Build(spec, e, false, true); }); return null;
+    }
+
+    /// <summary>Has the detailed mesh made in the background.</summary>
+    internal static void Order(BuildingSpec spec) { spec = Reduce(spec); var e = Find(spec); if ((Interlocked.Or(ref e.Asked, 2) & 2) == 0) Crew.Do(() => { lock (e) if (e.Near == null) Build(spec, e, true, false); }, true); }
+    /// <summary>The detailed mesh for one more building on screen, or null when there is none yet. Say Release when the building goes.</summary>
+    internal static ArrayMesh Take(BuildingSpec spec) { if (!Cache.TryGetValue(Reduce(spec), out var e) || e.Near == null) return null; e.Users++; e.Used = Engine.GetProcessFrames(); return e.Near; }
+    internal static void Release(BuildingSpec spec) { if (Cache.TryGetValue(Reduce(spec), out var e) && e.Users > 0) { e.Users--; e.Used = Engine.GetProcessFrames(); } }
+
+    /// <summary>A detailed mesh of its own for one building, already bent to its lot. Worth the memory on integrated graphics, which draw it a third faster. Any thread.</summary>
+    internal static ArrayMesh Fitted(BuildingSpec spec, in FarLot lot)
+    {
+        spec = Reduce(spec); var near = _near ??= new MeshBuf(); var far = _far ??= new MeshBuf(); near.Mute = false; far.Mute = true; var l = new Lot(spec, spec.Seed, near, far);
+        try { l.Build(); } catch (Exception ex) { GD.PushError($"building {spec}: {ex}"); }
+        near.Tall(lot.Shape.Height); var lods = FarShape.Lods(near); FarBaker.Fit(near, lot); return near.ToMesh(_fitMat, lods);
+    }
+
+    /// <summary>Megabytes of detailed meshes that may stay in memory after their buildings went out of sight.</summary>
+    static long Keep => (Gfx.Preset switch { GfxPreset.Low => 70L, GfxPreset.Medium => 130, GfxPreset.High => 600, _ => 2500 }) << 20;
+
+    /// <summary>Drops the detailed meshes that nobody has looked at for longest, a few at a time. Main thread.</summary>
+    internal static void Trim()
+    {
+        if (Interlocked.Read(ref _nearBytes) < Keep) return; var idle = new List<Entry>(); foreach (var e in Cache.Values) if (e.Near != null && e.Users == 0 && e.Model == null) idle.Add(e); idle.Sort((a, b) => a.Used.CompareTo(b.Used));
+        for (int i = 0; i < Math.Min(idle.Count, 8) && Interlocked.Read(ref _nearBytes) > Keep; i++) { var e = idle[i]; var m = e.Near; e.Near = null; Interlocked.And(ref e.Asked, ~2); Interlocked.Add(ref _nearBytes, -e.Bytes); m.Dispose(); }
     }
 
     /// <summary>Parked-car places on the lot (lot space), for a model that is ready.</summary>
     public static ParkingSpot[] ParkingSpots(BuildingSpec spec) => Cache.TryGetValue(Reduce(spec), out var e) ? e.Spots : Array.Empty<ParkingSpot>();
 
-    static void Build(BuildingSpec spec, Entry e)
+    static BuildingModel Whole(BuildingSpec spec, Entry e)
     {
-        if (Interlocked.Exchange(ref e.Started, 1) != 0) return;
-        var near = _near ??= new MeshBuf(); var far = _far ??= new MeshBuf();
+        lock (e)
+        {
+            if (e.Model != null) return e.Model; var far = Build(spec, e, e.Near == null, true);
+            return e.Model = new BuildingModel { Near = e.Near, Far = far.ToMesh(_mat), Height = e.Shape.Height, Bounds = e.Shape.Bounds, Trees = e.Shape.Trees };
+        }
+    }
+
+    /// <summary>Works out a lot and keeps what was asked for. The caller holds the lock on e.</summary>
+    static MeshBuf Build(BuildingSpec spec, Entry e, bool wantNear, bool wantFar)
+    {
+        var near = _near ??= new MeshBuf(); var far = _far ??= new MeshBuf(); near.Mute = !wantNear; far.Mute = !wantFar;
         var lot = new Lot(spec, spec.Seed, near, far);
         try { lot.Build(); }
         catch (Exception ex) { GD.PushError($"building {spec}: {ex}"); }
-        float height = MathF.Max(lot.Top, near.Bounds().End.Y);
-        e.Spots = lot.Spots.ToArray();
-        var bounds = near.Bounds();
-        e.Model = new BuildingModel { Near = near.ToMesh(_mat, height), Far = far.ToMesh(_mat, height), Height = height, Bounds = bounds, Trees = lot.Trees.ToArray(), Front = FrontOf(spec, near) };
-        e.Done.Set();
+        var bounds = near.Bounds(); float height = MathF.Max(lot.Top, bounds.End.Y); e.Spots = lot.Spots.ToArray();
+        if (wantFar) { far.Tall(height); if (e.Shape == null) { var s = FarShape.From(far, height, bounds, lot.Trees.ToArray()); s.Front = FrontOf(spec, far); e.Shape = s; } }
+        if (wantNear) { var lods = FarShape.Lods(near); int idx = near.Indices; if (lods != null) foreach (var v in lods.Values) idx += v.AsInt32Array().Length; e.Bytes = near.Verts * 36 + idx * (near.Verts < 65536 ? 2 : 4); near.Tall(height); e.Near = near.ToMesh(_mat, lods); Interlocked.Add(ref _nearBytes, e.Bytes); }
+        return far;
     }
 
     /// <summary>Reads off the finished mesh what meets the pavement, so the ground between a straight lot and a curved street can carry on the same way.</summary>
@@ -102,6 +135,8 @@ public static partial class BuildingFactory
         }
         return kind;
     }
+    /// <summary>What a lot has along its front edge, or null while its shape is still being worked out.</summary>
+    public static byte[] Front(BuildingSpec spec) => Shape(spec)?.Front;
 
     // ------------------------------------------------------------ variants
 
@@ -240,9 +275,10 @@ public static partial class BuildingFactory
     }
 
     /// <summary>Bounds of a model on a bent lot. Give this to the instance as its custom AABB, or it may be culled too early.</summary>
-    public static Aabb WarpBounds(BuildingSpec spec, BuildingModel model, Vector4 front, Vector4 back)
+    public static Aabb WarpBounds(BuildingSpec spec, BuildingModel model, Vector4 front, Vector4 back) => WarpBounds(spec, model.Bounds, front, back);
+    public static Aabb WarpBounds(BuildingSpec spec, Aabb b, Vector4 front, Vector4 back)
     {
-        var b = model.Bounds; var r = new Aabb(WarpPoint(spec, front, back, b.Position), Vector3.Zero);
+        var r = new Aabb(WarpPoint(spec, front, back, b.Position), Vector3.Zero);
         for (int i = 1; i < 8; i++) r = r.Expand(WarpPoint(spec, front, back, b.GetEndpoint(i)));
         return r.Grow(1f);
     }

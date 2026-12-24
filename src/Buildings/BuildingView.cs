@@ -1,47 +1,86 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Linq;
+using System.Diagnostics;
 using Godot;
 
 namespace CityGame;
 
-/// <summary>Puts every building on the ground: detailed mesh up close, simple one far away, bent to the shape of its lot.</summary>
+/// <summary>
+/// Puts every building on the ground, bent to the shape of its lot. Around the camera each building is an instance of its own
+/// with the detailed mesh. All others are part of one merged mesh per 256 m block (FarMesh.cs), in three versions: with every
+/// part, and twice without the parts that are too small to see from there. A detailed building only switches its merged twin
+/// off in the block's table, so there is never a gap: the simple one shows until the detailed one is ready.
+/// </summary>
 public partial class BuildingView : Node3D
 {
-    sealed class View { public MeshInstance3D Near, Far; public int Hash; }
-    City _c; readonly HashSet<Building> _todo = new(); Building _lit; MeshInstance3D _ghost; Look _ghostLook = Look.Count;
-    static float NearDist => Gfx.Preset switch { GfxPreset.Low => 160, GfxPreset.Medium => 260, GfxPreset.High => 600, _ => 1800 };
+    /// <summary>One building as drawn. X, Front, Back and Open describe how its lot lies.</summary>
+    sealed class View { public Building B; public FarShape Shape; public Block In; public int Row, Hash = -1; public Transform3D X; public Vector4 Front, Back; public Vector2 Open; public Aabb Box; public Vector3 Mid; public float Extra; public Rid Near; public ArrayMesh Own; public bool Asked, Shown; /* never merged: has turning blades, or the block is full */ public bool Single => Row < 0; public Vector2 Size => new(B.Spec.WidthCells * W.Cell, B.Spec.DepthCells * W.Cell); }
+
+    /// <summary>One 256 m square of the map. Version goes up with every building that comes or goes; Is says which version each mesh shows. Want is the level that suits the distance.</summary>
+    sealed class Block
+    {
+        public Vector3 Origin; public readonly FarRows Rows = new(); public readonly List<View> Views = new(); public readonly List<(int row, int version)> Gone = new(); public float Lo = 1e9f, Hi = -1e9f, Extra;
+        public int Version, Want = Levels - 1; public readonly int[] Is = { -1, -1, -1 }; public readonly ArrayMesh[] Mesh = new ArrayMesh[Levels]; public ArrayMesh On; public Rid Inst; public bool Busy, Soon, Off;
+        public bool Old(int level) => Is[level] != Version && (level == Want || level == Levels - 1);
+    }
+    /// <summary>On integrated graphics every finished building near the camera gets a mesh bent for its lot. Elsewhere they share one per look and the graphics card bends it.</summary>
+    static bool OwnMesh => Gfx.Preset <= GfxPreset.Medium;
+    readonly record struct Baked(Block Block, int Version, bool[] Did, ArrayMesh[] Mesh, View[] Views); readonly record struct Fitted(View View, ArrayMesh Mesh);
+
+    const float Side = 256; const int N = (int)(W.Size / Side), Levels = 3;
+    City _c; Rid _scenario; readonly Block[] _blocks = new Block[N * N]; readonly List<View> _near = new(); readonly HashSet<Building> _todo = new(); readonly Queue<Building> _line = new(); readonly HashSet<Block> _stale = new(), _fresh = new(); readonly ConcurrentQueue<Baked> _baked = new(); readonly ConcurrentQueue<Fitted> _fitted = new(); readonly List<(float d, View v)> _ask = new();
+    Building _lit; MeshInstance3D _ghost; Look _ghostLook = Look.Count; Vector3 _at = new(1e9f, 0, 0); bool _again = true, _left; int _jobs, _fitting, _unseen; double _trim;
+    /// <summary>Tests set this to 0 to see the merged version of everything.</summary>
+    internal static float NearScale = 1;
+    static float NearDist => NearScale * Gfx.Preset switch { GfxPreset.Low => 160, GfxPreset.Medium => 260, GfxPreset.High => 600, _ => 1800 };
+    /// <summary>From these distances the merged blocks leave out parts that are about as small as a pixel there: Small metres.</summary>
+    static (float mid, float far) Thin => Gfx.Preset switch { GfxPreset.Low => (600, 1700), GfxPreset.Medium => (900, 2400), GfxPreset.High => (1700, 4500), _ => (2800, 7500) };
+    static readonly float[] Small = { 0, 1.2f, 2.8f };
 
     public void Init(City c)
     {
-        _c = c; c.BuildingAdded += b => _todo.Add(b); c.BuildingRemoved += Drop; c.BuildingChanged += Refresh; Gfx.Changed += Ranges; foreach (var b in c.Buildings.Values) _todo.Add(b);
+        _c = c; _scenario = GetWorld3D().Scenario; c.BuildingAdded += Add; c.BuildingRemoved += Drop; c.BuildingChanged += Refresh; Gfx.Changed += Again; VisibilityChanged += OnVisibility; foreach (var b in c.Buildings.Values) Add(b);
     }
-    public override void _ExitTree() => Gfx.Changed -= Ranges;
-    /// <summary>False until the models of placed buildings are finished.</summary>
-    const bool Drawn = true;
-    public int Waiting => _todo.Count;
+    public override void _ExitTree()
+    {
+        if (_c == null || _left) return; _left = true; Gfx.Changed -= Again; _c.BuildingAdded -= Add; _c.BuildingRemoved -= Drop; _c.BuildingChanged -= Refresh;
+        foreach (var v in _near) Unnear(v); _near.Clear();
+        foreach (var k in _blocks) if (k != null) { foreach (var v in k.Views) if (v.B.View == v) v.B.View = null; if (k.Inst.IsValid) RenderingServer.FreeRid(k.Inst); foreach (var m in k.Mesh) m?.Dispose(); k.Rows.Mat.Dispose(); }
+    }
+    void Again() => _again = true;
+    void Add(Building b) { if (_todo.Add(b)) _line.Enqueue(b); }
+    /// <summary>Buildings that are not on screen yet: their models are still being made.</summary>
+    public int Waiting => _todo.Count + _unseen;
+
+    // ------------------------------------------------------------ every frame
 
     public override void _Process(double delta)
     {
-        if (_todo.Count == 0) return; int done = 0; var sw = System.Diagnostics.Stopwatch.StartNew(); double room = _todo.Count > 300 ? 26 : 3; // milliseconds: a loaded city fills in fast, a growing one never stutters
-        foreach (var b in _todo.ToArray())
+        if (_c == null || GetViewport().GetCamera3D() is not { } cam) return; var sw = Stopwatch.StartNew(); bool filling = _todo.Count > 300; var p = cam.GlobalPosition; bool jump = p.DistanceSquaredTo(_at) > 250 * 250;
+        for (int n = _line.Count; n > 0 && sw.Elapsed.TotalMilliseconds < (filling ? 22 : 1); n--)
         {
-            if (!_c.Buildings.ContainsKey(b.Id) || b.Civic != null && !Drawn) { _todo.Remove(b); continue; } var m = BuildingFactory.Get(b.Spec); if (m == null) continue;
-            Make(b, m); _todo.Remove(b); if (++done % 4 == 0 && sw.Elapsed.TotalMilliseconds > room) break;
+            var b = _line.Dequeue(); if (!_todo.Contains(b)) continue; if (!_c.Buildings.ContainsKey(b.Id)) { _todo.Remove(b); continue; }
+            var s = BuildingFactory.Shape(b.Shape); if (s == null) { _line.Enqueue(b); continue; } _todo.Remove(b); Make(b, s);
         }
+        while (_baked.TryDequeue(out var k)) Swap(k);
+        while (_fitted.TryDequeue(out var n)) { _fitting--; if (n.View.Asked && !n.View.Near.IsValid) Detail(n.View, n.Mesh, true); else n.Mesh.Dispose(); n.View.Asked = false; }
+        if (_again || p.DistanceSquaredTo(_at) > 9) { _at = p; _again = false; Choose(p, filling || jump ? 14 : 1.5); }
+        if (_stale.Count > 0) Bake(filling || _unseen > 300 ? Crew.Hands * 2 : 2);
+        Send(filling || jump ? 1000 : 16); if ((_trim += delta) > 0.1) { _trim = 0; BuildingFactory.Trim(); }
+        double ms = sw.Elapsed.TotalMilliseconds; Spent += ms; Worst = Math.Max(Worst, ms);
     }
+    /// <summary>Milliseconds spent here on the main thread, in all and in the slowest frame. For tests, which set them back to 0.</summary>
+    internal double Spent, Worst;
 
-    void Make(Building b, BuildingModel m)
+    void Make(Building b, FarShape s)
     {
-        if (b.View is View old) { old.Near?.QueueFree(); old.Far?.QueueFree(); } var v = new View(); b.View = v; var x = b.Xform(); var (wf, wb) = b.Warp(); var box = BuildingFactory.WarpBounds(b.Spec, m, wf, wb); float reach = NearDist + m.Height * 1.5f; var open = new Vector2(OpenSide(b, true), OpenSide(b, false));
-        MeshInstance3D New(ArrayMesh mesh, bool near)
-        {
-            var i = new MeshInstance3D { Mesh = mesh, Transform = x, CustomAabb = box, MaterialOverride = null, GIMode = GeometryInstance3D.GIModeEnum.Disabled }; if (near) i.VisibilityRangeEnd = reach; else i.VisibilityRangeBegin = reach;
-            i.SetInstanceShaderParameter("brand", Brands.For(b.Look, b.Wealth, b.Spec.Seed).Id); // BRANDS: the business in this building, for its signs
-            i.SetInstanceShaderParameter("lot_size", new Vector2(b.Spec.WidthCells * W.Cell, b.Spec.DepthCells * W.Cell)); i.SetInstanceShaderParameter("warp_front", wf); i.SetInstanceShaderParameter("warp_back", wb); i.SetInstanceShaderParameter("open_sides", open); i.SetInstanceShaderParameter("tint_seed", (b.Id * 0.6180339f + b.Spec.Seed * 0.113f) % 1f); AddChild(i); return i;
-        }
-        v.Near = New(m.Near, true); if (m.Far != null) v.Far = New(m.Far, false); else v.Near.VisibilityRangeEnd = 0; v.Hash = -1; Refresh(b);
+        if (b.View is View old) Forget(old); var (wf, wb) = b.Warp(); int i = Math.Clamp((int)(b.Center.Y / Side), 0, N - 1) * N + Math.Clamp((int)(b.Center.X / Side), 0, N - 1); var k = _blocks[i] ??= new Block { Origin = new Vector3((i % N + 0.5f) * Side, 0, (i / N + 0.5f) * Side) };
+        var v = new View { B = b, Shape = s, In = k, X = b.Xform(), Front = wf, Back = wb, Box = BuildingFactory.WarpBounds(b.Shape, s.Bounds, wf, wb), Extra = s.Height * 1.5f, Row = s.Turns ? -1 : k.Rows.Take() }; if (s.Blind) v.Open = new Vector2(OpenSide(b, true), OpenSide(b, false));
+        v.Mid = v.X * v.Box.GetCenter(); b.View = v; k.Views.Add(v); k.Lo = Math.Min(k.Lo, b.Y); k.Hi = Math.Max(k.Hi, b.Y + s.Height); k.Extra = Math.Max(k.Extra, v.Extra); _unseen++;
+        if (!v.Single) { k.Rows.Place(v.Row, v.X.Basis.X, b.Y); k.Version++; _stale.Add(k); } _again = true; Refresh(b);
     }
+    static float TintSeed(Building b) => (b.Id * 0.6180339f + b.Spec.Seed * 0.113f) % 1f;
 
     /// <summary>1 when that side of the lot runs along another street, so its wall gets windows. The first side is on the left of someone facing the lot.</summary>
     float OpenSide(Building b, bool left)
@@ -51,19 +90,117 @@ public partial class BuildingView : Node3D
 
     void Refresh(Building b)
     {
-        if (b.View is not View v) return; float grow = b.State == BuildState.Construction ? Math.Clamp(b.Progress, 0.02f, 0.99f) : 1, power = b.Powered && b.State != BuildState.Abandoned ? 1 : 0, decay = b.State == BuildState.Abandoned ? 1 : Math.Max(b.Burnt > 0.02f ? 0.25f + 0.7f * b.Burnt : 0, b.Wealth == 1 && !b.IsJob ? 0.12f : 0);
-        int h = HashCode.Combine((int)(grow * 50), power, (int)(decay * 40), _lit == b); if (h == v.Hash) return; v.Hash = h;
-        foreach (var i in new[] { v.Near, v.Far }) { if (i == null) continue; i.SetInstanceShaderParameter("construct", grow); i.SetInstanceShaderParameter("powered", power); i.SetInstanceShaderParameter("decay", decay); i.SetInstanceShaderParameter("highlight", _lit == b ? 1f : 0f); }
+        if (b.View is not View v) return; float grow = b.State == BuildState.Construction ? Math.Clamp(b.Progress, 0.02f, 0.99f) : 1; bool power = b.Powered && b.State != BuildState.Abandoned, lit = _lit == b; int worn = b.State == BuildState.Abandoned ? 2 : b.Burnt > 0.04f ? 3 : b.Wealth == 1 && !b.IsJob ? 1 : 0; float decay = worn == 2 ? 1 : worn == 3 ? 0.25f + 0.7f * b.Burnt : worn == 1 ? 0.12f : 0;
+        int h = HashCode.Combine((int)(grow * 50), power, (int)(decay * 40), lit, v.Near.IsValid); if (h == v.Hash) return; v.Hash = h;
+        if (!v.Single) { v.In.Rows.State(v.Row, grow, power, v.Near.IsValid, lit, worn, Sign(b)); _fresh.Add(v.In); }
+        if (v.Near.IsValid) { Set(v, PConstruct, grow); Set(v, PPowered, power ? 1f : 0f); Set(v, PDecay, decay); Set(v, PHighlight, lit ? 1f : 0f); }
         if (!b.Planted && b.State != BuildState.Construction)
         {
-            b.Planted = true; var m = BuildingFactory.Get(b.Spec); if (m == null) return; var x = b.Xform(); var (wf, wb) = b.Warp();
-            _c.PlantYard(b); foreach (var t in m.Trees) { var q = x * BuildingFactory.WarpPoint(b.Spec, wf, wb, new Vector3(t.X, 0, t.Z)); _c.Trees.Add(_c.Local(new TreeInst { X = q.X, Z = q.Z, Height = t.Height, Rot = t.Rot, Kind = t.Kind })); }
+            b.Planted = true; _c.PlantYard(b); foreach (var t in v.Shape.Trees) { var q = v.X * BuildingFactory.WarpPoint(b.Shape, v.Front, v.Back, new Vector3(t.X, 0, t.Z)); _c.Trees.Add(_c.Local(new TreeInst { X = q.X, Z = q.Z, Height = t.Height, Rot = t.Rot, Kind = t.Kind })); }
         }
     }
 
-    void Drop(Building b) { _todo.Remove(b); if (b.View is View v) { v.Near?.QueueFree(); v.Far?.QueueFree(); b.View = null; } if (_lit == b) _lit = null; }
-    void Ranges() { foreach (var b in _c.Buildings.Values) if (b.View is View { Far: not null } v) { float r = NearDist + (BuildingFactory.Get(b.Spec)?.Height ?? 10) * 1.5f; v.Near.VisibilityRangeEnd = r; v.Far.VisibilityRangeBegin = r; } }
+    void Drop(Building b) { _todo.Remove(b); if (b.View is View v) { Forget(v); b.View = null; } if (_lit == b) _lit = null; }
+    void Forget(View v)
+    {
+        v.Asked = false; if (v.Near.IsValid) { _near.Remove(v); Unnear(v); } if (!v.Shown) _unseen--;
+        // Off at once; the row is free again when no mesh on screen mentions it.
+        var k = v.In; k.Views.Remove(v); if (v.Single) return; k.Rows.State(v.Row, 0, false, true, false, 0); _fresh.Add(k); k.Soon = true; k.Version++; k.Gone.Add((v.Row, k.Version)); _stale.Add(k);
+    }
     public void Highlight(Building b) { if (_lit == b) return; var was = _lit; _lit = b; if (was != null) Refresh(was); if (b != null) Refresh(b); }
+
+    // ------------------------------------------------------------ merged blocks
+
+    void Bake(int most)
+    {
+        int started = 0; foreach (var k in _stale)
+        {
+            if (_jobs >= most * 2 || started >= most) break; if (k.Busy) continue; var did = new bool[Levels]; bool any = false; for (int l = 0; l < Levels; l++) any |= did[l] = k.Old(l); if (!any) { _stale.Remove(k); break; }
+            k.Busy = true; _jobs++; started++; int version = k.Version; var views = k.Views.FindAll(v => !v.Single).ToArray(); var lots = new FarLot[views.Length]; for (int i = 0; i < lots.Length; i++) { var v = views[i]; lots[i] = Lot(v); }
+            Crew.Do(() => { var m = new ArrayMesh[Levels]; for (int l = 0; l < Levels; l++) if (did[l]) m[l] = FarBaker.Bake(k.Origin, lots, Small[l]); _baked.Enqueue(new Baked(k, version, did, m, views)); }, true);
+        }
+    }
+
+    void Swap(Baked r)
+    {
+        var k = r.Block; k.Busy = false; _jobs--; if (_left) { foreach (var m in r.Mesh) m?.Dispose(); return; } var old = new List<ArrayMesh>();
+        // Versions that were not made again have to go: they still mention rows that are about to be free.
+        for (int l = 0; l < Levels; l++) if (r.Did[l] || k.Is[l] != r.Version) { if (k.Mesh[l] != null) old.Add(k.Mesh[l]); k.Mesh[l] = r.Mesh[l]; k.Is[l] = r.Did[l] ? r.Version : -1; }
+        foreach (var v in r.Views) if (!v.Shown) { v.Shown = true; if (v.B.View == v) _unseen--; }
+        Put(k); foreach (var m in old) m.Dispose(); for (int i = k.Gone.Count - 1; i >= 0; i--) if (k.Gone[i].version <= r.Version) { k.Rows.Give(k.Gone[i].row); k.Gone.RemoveAt(i); }
+        if (k.Old(Levels - 1) || k.Old(k.Want)) _stale.Add(k); else _stale.Remove(k);
+    }
+
+    /// <summary>Shows the version of a block that suits its distance, or the nearest one there is.</summary>
+    void Put(Block k)
+    {
+        ArrayMesh m = null; for (int l = k.Want; l < Levels && m == null; l++) m = k.Mesh[l]; for (int l = k.Want - 1; l >= 0 && m == null; l--) m = k.Mesh[l]; if (m == k.On && k.Inst.IsValid) return; k.On = m;
+        if (!k.Inst.IsValid) { k.Inst = RenderingServer.InstanceCreate(); RenderingServer.InstanceSetScenario(k.Inst, _scenario); RenderingServer.InstanceSetTransform(k.Inst, new Transform3D(Basis.Identity, k.Origin)); RenderingServer.InstanceGeometrySetMaterialOverride(k.Inst, k.Rows.Mat.GetRid()); RenderingServer.InstanceSetVisible(k.Inst, !k.Off && IsVisibleInTree()); }
+        RenderingServer.InstanceSetBase(k.Inst, m?.GetRid() ?? default);
+    }
+
+    /// <summary>Hands changed tables to the graphics card: all where a detailed building came or went, the rest a few a frame.</summary>
+    void Send(int most)
+    {
+        if (_fresh.Count == 0) return; foreach (var k in _fresh) if (k.Soon || most-- > 0) { k.Rows.Send(); bool off = k.Rows.AllHidden; if (off != k.Off) { k.Off = off; if (k.Inst.IsValid) RenderingServer.InstanceSetVisible(k.Inst, !off && IsVisibleInTree()); } k.Soon = false; _fresh.Remove(k); }
+    }
+
+    // ------------------------------------------------------------ what is near the camera
+
+    static readonly StringName PLot = "lot_size", PFront = "warp_front", PBack = "warp_back", POpen = "open_sides", PTint = "tint_seed", PConstruct = "construct", PPowered = "powered", PDecay = "decay", PHighlight = "highlight", PBrand = "brand";
+    /// <summary>The business whose signs this building carries.</summary>
+    static int Sign(Building b) => Brands.For(b.Look, b.Wealth, b.Spec.Seed).Id;
+    static void Set(View v, StringName what, Variant x) => RenderingServer.InstanceGeometrySetShaderParameter(v.Near, what, x);
+
+    /// <summary>Picks the version of every block and the buildings that get their detailed mesh, for at most so many milliseconds.</summary>
+    void Choose(Vector3 p, double room)
+    {
+        float reach = NearDist; var (mid, far) = Thin; var sw = Stopwatch.StartNew();
+        for (int i = _near.Count - 1; i >= 0; i--)
+        {
+            var v = _near[i]; if (v.Single) continue; float r = (reach + v.Extra * NearScale) * 1.03f + 4; if (v.Mid.DistanceSquaredTo(p) < r * r) continue;
+            Unnear(v); _near[i] = _near[^1]; _near.RemoveAt(_near.Count - 1); v.In.Soon = true; Refresh(v.B);
+        }
+        _ask.Clear(); foreach (var k in _blocks)
+        {
+            if (k == null) continue; float dx = Math.Max(MathF.Abs(p.X - k.Origin.X) - Side / 2, 0), dz = Math.Max(MathF.Abs(p.Z - k.Origin.Z) - Side / 2, 0), dy = Math.Max(Math.Max(k.Lo - p.Y, p.Y - k.Hi), 0), d = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
+            int want = d < mid * (k.Want == 0 ? 1.06f : 1) ? 0 : d < far * (k.Want == 1 ? 1.06f : 1) ? 1 : 2; if (want != k.Want) { k.Want = want; if (k.Old(want)) _stale.Add(k); Put(k); } if (d > mid * 1.5f) Lose(k, 0); if (d > far * 1.5f) Lose(k, 1);
+            bool single = false; if (d > reach + k.Extra + 60 && !(single = k.Views.Exists(v => v.Single && !v.Near.IsValid))) continue;
+            foreach (var v in k.Views)
+            {
+                if (v.Near.IsValid || single && !v.Single) continue; float r = v.Single ? 1e6f : reach + v.Extra * NearScale, e = v.Mid.DistanceSquaredTo(p); if (e > r * r) continue;
+                if (sw.Elapsed.TotalMilliseconds > room) { _again = true; continue; } if (v.Asked) continue; bool own = OwnMesh && !v.Single && v.B.State != BuildState.Construction; var m = own ? null : BuildingFactory.Take(v.B.Shape); if (m == null) _ask.Add((e, v)); else Detail(v, m, false);
+            }
+        }
+        // Order the missing models a few at a time, nearest first, so a fast flight never waits for places it has left. Each one
+        // that is finished also costs this thread a moment to hand it to the graphics card.
+        if (_ask.Count == 0) return; _again = true; int free = Math.Min(Crew.Hands * 3 - Crew.Waiting, room > 2 ? 99 : Gfx.Preset >= GfxPreset.High ? 16 : 5); if (free <= 0) return; if (_ask.Count > free) _ask.Sort((a, b) => a.d.CompareTo(b.d));
+        for (int i = 0; i < Math.Min(free, _ask.Count); i++)
+        {
+            var v = _ask[i].v; if (!OwnMesh || v.Single || v.B.State == BuildState.Construction) { BuildingFactory.Order(v.B.Shape); continue; }
+            v.Asked = true; _fitting++; var lot = Lot(v); var spec = v.B.Shape; Crew.Do(() => _fitted.Enqueue(new Fitted(v, BuildingFactory.Fitted(spec, lot))), true);
+        }
+    }
+
+    static void Lose(Block k, int level) { if (k.Mesh[level] is not { } m || k.On == m) return; k.Mesh[level] = null; k.Is[level] = -1; m.Dispose(); }
+
+    static FarLot Lot(View v) => new(v.Shape, v.X, v.Front, v.Back, v.Size, v.Open, TintSeed(v.B), v.Row);
+    static void Unnear(View v) { RenderingServer.FreeRid(v.Near); v.Near = default; if (v.Own != null) { v.Own.Dispose(); v.Own = null; } else BuildingFactory.Release(v.B.Shape); }
+
+    /// <summary>Gives a building its detailed mesh and switches its merged twin off in the same frame.</summary>
+    void Detail(View v, ArrayMesh mesh, bool own)
+    {
+        if (own) v.Own = mesh;
+        var i = v.Near = RenderingServer.InstanceCreate2(mesh.GetRid(), _scenario); RenderingServer.InstanceSetTransform(i, v.X); RenderingServer.InstanceSetCustomAabb(i, v.Box); if (!IsVisibleInTree()) RenderingServer.InstanceSetVisible(i, false); _near.Add(v);
+        Set(v, PLot, v.Size); Set(v, PFront, v.Front); Set(v, PBack, v.Back); Set(v, POpen, v.Open); Set(v, PTint, TintSeed(v.B)); Set(v, PBrand, Sign(v.B)); if (v.Single && !v.Shown) { v.Shown = true; _unseen--; } v.In.Soon = true; Refresh(v.B);
+    }
+
+    void OnVisibility()
+    {
+        bool on = IsVisibleInTree(); foreach (var v in _near) RenderingServer.InstanceSetVisible(v.Near, on); foreach (var k in _blocks) if (k != null && k.Inst.IsValid) RenderingServer.InstanceSetVisible(k.Inst, on && !k.Off);
+    }
+
+    // ------------------------------------------------------------ see-through previews
 
     BuildingSpec _anySpec; bool _any;
     /// <summary>See-through model of any asset in dev mode.</summary>

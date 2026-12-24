@@ -20,7 +20,10 @@ public partial class YardView : Node3D
     void Ranges() { foreach (var t in _tiles.Values) t.VisibilityRangeEnd = 1500 * Math.Max(1, Gfx.Reach); }
     public override void _ExitTree() => Gfx.Changed -= Ranges;
     void Mark(Rect2 r) { r = r.Grow(50); for (int z = Math.Max(0, (int)(r.Position.Y / Size)); z <= Math.Min(N - 1, (int)(r.End.Y / Size)); z++) for (int x = Math.Max(0, (int)(r.Position.X / Size)); x <= Math.Min(N - 1, (int)(r.End.X / Size)); x++) _dirty.Add(z * N + x); }
-    public override void _Process(double delta) { if (_dirty.Count == 0 || (_wait -= (float)delta) > 0) return; _wait = 0.12f; int i = _dirty.First(); _dirty.Remove(i); Build(i); if (_dirty.Count > 40) _wait = 0; }
+    public override void _Process(double delta) { for (int i = _again.Count - 1; i >= 0; i--) if (_again[i].when < Time.GetTicksMsec()) { _dirty.Add(_again[i].tile); _again.RemoveAt(i); } if (_dirty.Count == 0 || (_wait -= (float)delta) > 0) return; _wait = 0.12f; if (_dirty.Count <= 40) { Next(); return; } _wait = 0; var sw = System.Diagnostics.Stopwatch.StartNew(); while (_dirty.Count > 0 && sw.Elapsed.TotalMilliseconds < 6) Next(); }
+    /// <summary>Builds the waiting tile that is nearest to the camera.</summary>
+    void Next() { var p = GetViewport().GetCamera3D()?.GlobalPosition ?? Vector3.Zero; int best = -1; float bd = 1e18f; foreach (int i in _dirty) { float dx = (i % N + 0.5f) * Size - p.X, dz = (i / N + 0.5f) * Size - p.Z, d = dx * dx + dz * dz; if (d < bd) { bd = d; best = i; } } _dirty.Remove(best); Build(best); }
+    public int Waiting => _dirty.Count; public static int Shut;
     /// <summary>Parked cars in the courts of one area.</summary>
     public IEnumerable<(Vector3 p, Vector3 d)> Spots(Rect2 r) { foreach (var (i, l) in _spots) if (r.Intersects(new Rect2(i % N * Size, i / N * Size, Size, Size))) foreach (var s in l) yield return s; }
 
@@ -38,7 +41,7 @@ public partial class YardView : Node3D
             var p = fl.Lerp(fr, i / (float)n); float d = 0; bool hit = false; for (int k = 0; k < 14 && d < 20; k++) { float g = 1e9f; var q = p + outw * d; foreach (var e in near) { float s = e.C.Closest(q, out float x); bool end = s < 0.01f && e.A.Edges.Count == 1 || s > e.Length - 0.01f && e.B.Edges.Count == 1; g = Math.Min(g, x - e.T.Half + (end ? 3 : 0)); } if (g < 0.06f) { hit = true; break; } d += g; } if (hit && !face && (d > 14 || d > 0.3f && Taken(p + outw * (d * 0.5f)) || d > 3 && Taken(p + outw * (d - 1)))) hit = false; /* beside the lot only slivers that belong to nobody */ gap[i] = hit ? Math.Max(0, d) : -1; most = Math.Max(most, gap[i]);
         }
         bool Taken(Vector2 q) { var o = _c.BuildingAt(q); return o != null && o != b; }
-        if (most < 0.35f) return; var front = face ? BuildingFactory.Get(b.Spec)?.Front : null; bool paved = !b.IsHome && b.Civic == null && b.Dev <= Dev.CO3;
+        if (most < 0.35f) return; var front = face ? BuildingFactory.Front(b.Shape) : null; if (face && front == null) _late = true; bool paved = !b.IsHome && b.Civic == null && b.Dev <= Dev.CO3;
         for (int i = 0; i < n; i++)
         {
             float g0 = gap[i] >= 0 ? gap[i] : gap[i + 1], g1 = gap[i + 1] >= 0 ? gap[i + 1] : gap[i]; if (!face && (gap[i] < 0 || gap[i + 1] < 0)) continue; if (g0 < 0.05f && g1 < 0.05f || g0 < 0) continue; var a = fl.Lerp(fr, i / (float)n); var c = fl.Lerp(fr, (i + 1) / (float)n); int at = front is { Length: > 0 } ? Math.Clamp((int)((i + 0.5f) / n * front.Length), 0, front.Length - 1) : -1; byte k = at >= 0 ? front[at] : paved ? (byte)2 : (byte)0; float kind = k == 0 ? 0 : k == 1 ? 0.35f : 0.68f; int o = v.Count, m = Math.Max(1, (int)(Math.Max(g0, g1) / 4) + 1);
@@ -60,12 +63,18 @@ public partial class YardView : Node3D
         if (built < 3) return; foreach (var e in _c.Net.EdgesIn(box)) if (!e.T.IsPath) for (float s = 0; s <= e.Length; s += 2.5f) if (!e.BridgeAt(s)) for (float t = -e.T.Half; t <= e.T.Half; t += 2.5f) Put(e.C.Offset(s, t), 2); foreach (var e in _c.Rail.EdgesIn(box)) if (e.T.Kind == RoadKind.Rail) for (float s = 0; s <= e.Length; s += 2.5f) for (float t = -e.T.Half; t <= e.T.Half; t += 2.5f) Put(e.C.Offset(s, t), 3);
         for (int y = Edge_; y < Side_ - Edge_; y++) for (int x = Edge_; x < Side_ - Edge_; x++)
         {
-            if (_on[y * Side_ + x] != 0) continue; int shut = 0, lots = 0, road = 99; foreach (var (dx, dy) in Eight) { int far = dx != 0 && dy != 0 ? 10 : Edge_; for (int k = 1; k < far; k++) { byte q = _on[(y + dy * k) * Side_ + x + dx * k]; if (q == 0) continue; shut++; if (q == 1) lots++; else if (q == 2) road = Math.Min(road, k); break; } } if (shut < 8 || lots < 3) continue;
+            if (_on[y * Side_ + x] != 0) continue; int shut = 0, lots = 0, road = 99; foreach (var (dx, dy) in Eight) { int far = dx != 0 && dy != 0 ? 10 : Edge_; for (int k = 1; k < far; k++) { byte q = _on[(y + dy * k) * Side_ + x + dx * k]; if (q == 0) continue; shut++; if (q == 1) lots++; else if (q == 2) road = Math.Min(road, k); break; } } if (shut < 8 || lots < 3) continue; Shut++;
             float kind = road <= 2 ? 0 : 1; int a = v.Count; var p = o + new Vector2(x, y) * Fine; bool wet = false; for (int i = 0; i < 4; i++) { var q = p + new Vector2(i & 1, i >> 1) * Fine + new Vector2((i & 1) == 0 ? -1.5f : 1.5f, i < 2 ? -1.5f : 1.5f) * 1f; float h = _c.Hf.Sample(q.X, q.Y); wet |= h < W.Water + 0.3f; v.Add(new Vector3(q.X, h + 0.035f, q.Y)); uv.Add(q); col.Add(new Color(kind, 0.5f, 0, 1)); } if (wet) { v.RemoveRange(a, 4); uv.RemoveRange(a, 4); col.RemoveRange(a, 4); continue; } idx.Add(a); idx.Add(a + 1); idx.Add(a + 2); idx.Add(a + 1); idx.Add(a + 3); idx.Add(a + 2);
         }
     }
 
+    /// <summary>A lot on this tile was not finished yet: look again a little later.</summary>
+    bool _late; readonly List<(int tile, double when)> _again = new();
     void Build(int tile)
+    {
+        _late = false; Lay(tile); if (_late) _again.Add((tile, Time.GetTicksMsec() + 1500));
+    }
+    void Lay(int tile)
     {
         if (_tiles.Remove(tile, out var old)) old.QueueFree(); _spots.Remove(tile); var area = new Rect2(tile % N * Size, tile / N * Size, Size, Size); var v = new List<Vector3>(); var uv = new List<Vector2>(); var col = new List<Color>(); var idx = new List<int>(); var spots = new List<(Vector3, Vector3)>();
         foreach (var c in _c.Zones.CellsIn(area))
@@ -75,14 +84,21 @@ public partial class YardView : Node3D
             float kind = b == null ? 1 : park ? 0.5f : 0, tone = (b?.Id * 37 % 100 ?? 50) / 100f; int o = v.Count; var e = c.St.E; float mid = (c.St.S[c.Col] + c.St.S[c.Col + 1]) * 0.5f; var dir = e.C.Dir(mid); var outw = e.C.Right(mid) * c.St.Side; var at = e.C.At(mid) + outw * e.T.Half;
             // Fan from the middle, two rings, so the surface follows the ground.
             void V(Vector2 q) { float h = _c.Hf.Sample(q.X, q.Y) + 0.05f; var w = q - at; v.Add(new Vector3(q.X, h, q.Y)); uv.Add(new Vector2(w.Dot(dir) + c.Col * W.Cell, w.Dot(outw) - first * W.Cell)); col.Add(new Color(kind, tone, 0, 1)); }
-            V(c.C); int n = c.P.Length; for (int i = 0; i < n; i++) { V(c.C.Lerp(c.P[i], 0.5f)); V(c.P[i]); V(c.P[i].Lerp(c.P[(i + 1) % n], 0.5f)); } int m = n * 3; bool cw = Poly.SignedArea(c.P) > 0;
+            int n = c.P.Length; bool cw = Poly.SignedArea(c.P) > 0;
             void T(int a, int b2, int d) { idx.Add(o + a); if (cw) { idx.Add(o + b2); idx.Add(o + d); } else { idx.Add(o + d); idx.Add(o + b2); } }
-            for (int i = 0; i < n; i++) { int h = 1 + i * 3, p = h + 1, q = h + 2, h2 = 1 + (i + 1) % n * 3, p2 = h2 + 1; T(0, h, h2); T(h, p, q); T(h, q, h2); T(h2, q, p2); }
+            // Level ground needs no points in between: a fan over the corners stays within two centimetres of it.
+            float Up(Vector2 q) => _c.Hf.Sample(q.X, q.Y); float hc = Up(c.C); bool flat = true; for (int i = 0; i < n && flat; i++) { var a = c.P[i]; var b2 = c.P[(i + 1) % n]; float ha = Up(a); flat = MathF.Abs(Up(a.Lerp(b2, 0.5f)) - (ha + Up(b2)) / 2) < 0.02f && MathF.Abs(Up(c.C.Lerp(a, 0.5f)) - (hc + ha) / 2) < 0.02f; }
+            V(c.C); if (flat) { for (int i = 0; i < n; i++) V(c.P[i]); for (int i = 0; i < n; i++) T(0, 1 + i, 1 + (i + 1) % n); }
+            else
+            {
+                for (int i = 0; i < n; i++) { V(c.C.Lerp(c.P[i], 0.5f)); V(c.P[i]); V(c.P[i].Lerp(c.P[(i + 1) % n], 0.5f)); }
+                for (int i = 0; i < n; i++) { int h = 1 + i * 3, p = h + 1, q = h + 2, h2 = 1 + (i + 1) % n * 3, p2 = h2 + 1; T(0, h, h2); T(h, p, q); T(h, q, h2); T(h2, q, p2); }
+            }
             if (park && c.Row == first && c.Fullness > 0.9f) for (int k = 0; k < 3; k++) { var q = at + dir * (k * 2.6f - 2.6f) + outw * (first * W.Cell + 2.9f); if (Poly.Contains(c.P, q)) spots.Add((new Vector3(q.X, _c.Hf.Sample(q.X, q.Y) + 0.06f, q.Y), new Vector3(outw.X, 0, outw.Y))); }
         }
         foreach (var b in _c.BuildingsIn(area)) if (area.HasPoint(b.Center) && b.Edge != null) Apron(b, v, uv, col, idx); Enclosed(area, v, uv, col, idx);
-        if (spots.Count > 0) _spots[tile] = spots; if (idx.Count == 0) return; var arr = new Godot.Collections.Array(); arr.Resize((int)Mesh.ArrayType.Max); arr[(int)Mesh.ArrayType.Vertex] = v.ToArray(); arr[(int)Mesh.ArrayType.TexUV] = uv.ToArray(); arr[(int)Mesh.ArrayType.Color] = col.ToArray(); var nrm = new Vector3[v.Count]; for (int i = 0; i < nrm.Length; i++) nrm[i] = _c.Hf.Normal(v[i].X, v[i].Z); arr[(int)Mesh.ArrayType.Normal] = nrm; arr[(int)Mesh.ArrayType.Index] = idx.ToArray();
-        var mesh = new ArrayMesh(); mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arr); mesh.SurfaceSetMaterial(0, _mat); var inst = new MeshInstance3D { Mesh = mesh, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = 1500 * Math.Max(1, Gfx.Reach) }; AddChild(inst); _tiles[tile] = inst;
+        if (spots.Count > 0) _spots[tile] = spots; if (idx.Count == 0) return; using var arr = new Godot.Collections.Array(); arr.Resize((int)Mesh.ArrayType.Max); arr[(int)Mesh.ArrayType.Vertex] = v.ToArray(); arr[(int)Mesh.ArrayType.TexUV] = uv.ToArray(); arr[(int)Mesh.ArrayType.Color] = col.ToArray(); var nrm = new Vector3[v.Count]; for (int i = 0; i < nrm.Length; i++) nrm[i] = _c.Hf.Normal(v[i].X, v[i].Z); arr[(int)Mesh.ArrayType.Normal] = nrm; arr[(int)Mesh.ArrayType.Index] = idx.ToArray();
+        var mesh = new ArrayMesh(); mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arr, null, null, Mesh.ArrayFormat.FlagCompressAttributes); mesh.SurfaceSetMaterial(0, _mat); var inst = new MeshInstance3D { Mesh = mesh, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = 1500 * Math.Max(1, Gfx.Reach) }; AddChild(inst); _tiles[tile] = inst;
     }
 }
 

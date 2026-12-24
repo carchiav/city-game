@@ -22,13 +22,15 @@ public partial class TreeView : Node3D
     sealed class Lod { public readonly List<Batch> Batches = new(); }
     readonly Lod[,] _close = new Lod[2, CN * CN];
     readonly Batch[] _far = new Batch[BN * BN];
+    // Hedges and bushes come last in a far block, so the block can leave them out where they are smaller than a pixel.
+    const float Tall = 2.6f; readonly int[] _tall = new int[BN * BN]; readonly bool[] _lean = new bool[BN * BN];
     readonly float[] _lo = new float[CN * CN], _hi = new float[CN * CN];
     readonly HashSet<int> _dirty = new();
     readonly HashSet<int> _live0 = new(), _live1 = new();
     readonly List<int> _drop = new();
     /// <summary>Scales how far out the detailed tree models reach. Call Rebuild after changing it.</summary>
     public float DetailDistance = 1;
-    float _nearEnd = 70, _midEnd = 240;
+    float _nearEnd = 70, _midEnd = 240, _bushEnd = 1500;
     Vector3 _lastCam = new(1e9f, 0, 0);
     bool _reselect, _first = true;
 
@@ -78,6 +80,7 @@ public partial class TreeView : Node3D
     void ApplyPreset()
     {
         (_nearEnd, _midEnd) = Gfx.Preset switch { GfxPreset.Low => (28f, 75f), GfxPreset.Medium => (50f, 130f), GfxPreset.High => (130f, 420f), _ => (340f, 1200f) };
+        _bushEnd = Gfx.Preset switch { GfxPreset.Low => 1000, GfxPreset.Medium => 1500, GfxPreset.High => 2700, _ => 4500 };
         _nearEnd *= DetailDistance; _midEnd *= DetailDistance;
         for (int k = 0; k < TreeField.Species; k++)
         {
@@ -225,10 +228,18 @@ public partial class TreeView : Node3D
             {
                 int c = (bz + j) * CN + bx + i; if (_trees.Chunks[c].Count == 0) continue;
                 lo = MathF.Min(lo, _lo[c]); hi = MathF.Max(hi, _hi[c]);
-                foreach (var t in _trees.Chunks[c]) Write(_buf, n++, t, false);
+                foreach (var t in _trees.Chunks[c]) if (t.Height >= Tall) Write(_buf, n++, t, false);
             }
+        _tall[b] = n; for (int j = 0; j < BlockChunks; j++) for (int i = 0; i < BlockChunks; i++) foreach (var t in _trees.Chunks[(bz + j) * CN + bx + i]) if (t.Height < Tall) Write(_buf, n++, t, false);
         const float size = 128 * BlockChunks;
-        _far[b] = Make(_quad, _buf, n, new Aabb(new Vector3(bx * 128 - 9, lo - 1, bz * 128 - 9), new Vector3(size + 18, hi - lo + 28, size + 18)), true);
+        _far[b] = Make(_quad, _buf, n, new Aabb(new Vector3(bx * 128 - 9, lo - 1, bz * 128 - 9), new Vector3(size + 18, hi - lo + 28, size + 18)), true); _lean[b] = false; Lean(b, _lastCam);
+    }
+
+    /// <summary>Leaves the bushes of a block out when all of it is far away.</summary>
+    void Lean(int b, Vector3 p)
+    {
+        if (!_far[b].Multi.IsValid) return; const float size = 128 * BlockChunks; float dx = MathF.Max(MathF.Abs(p.X - (b % BN + 0.5f) * size) - size / 2, 0), dz = MathF.Max(MathF.Abs(p.Z - (b / BN + 0.5f) * size) - size / 2, 0), d = MathF.Sqrt(dx * dx + dz * dz + p.Y * p.Y * 0.8f);
+        bool lean = d > (_lean[b] ? _bushEnd * 0.95f : _bushEnd); if (lean == _lean[b]) return; _lean[b] = lean; RenderingServer.MultimeshSetVisibleInstances(_far[b].Multi, lean ? _tall[b] : -1);
     }
 
     static ArrayMesh Quad(Material mat)
@@ -254,7 +265,7 @@ public partial class TreeView : Node3D
         if (!_reselect && p.DistanceSquaredTo(_lastCam) < 4) return;
         // after a jump everything is built at once, otherwise a few chunks per frame
         int budget = _first || p.DistanceSquaredTo(_lastCam) > 200 * 200 ? int.MaxValue : 6;
-        _lastCam = p; _reselect = false; _first = false;
+        _lastCam = p; _reselect = false; _first = false; for (int b = 0; b < _far.Length; b++) Lean(b, p);
         Pick(0, _live0, p, 0, _nearEnd, ref budget);
         Pick(1, _live1, p, MeshShadow ? 0 : _nearEnd * 0.86f, _midEnd, ref budget); // may also cast the shadows of the near trees
     }
