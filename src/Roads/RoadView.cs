@@ -157,13 +157,13 @@ public partial class RoadView : Node3D
             var walls = RoadMesher.Openings(e); for (int k = 0; k * LampStep * 0.5f + 9f < len - e.CutB - 1.5f; k++)
             {
                 float s = 9f + k * LampStep * 0.5f; if (s < e.CutA + 1.5f) continue;
-                bool rightSide = (k & 1) == 0;
+                bool rightSide = (k & 1) == 0; float ground = e.HeightAt(s); if (_net.DeckOver(e.C.Offset(s, t.Divided ? 0 : (t.Asphalt + 0.5f) * (rightSide ? 1 : -1)), ground, 2.5f, e) < ground + 11.5f) continue; // it would stick up through the road above
                 if (t.Divided)
                 {
                     if (!rightSide || TramTurn.Open(e, s, 0.6f)) continue;
                     props[(int)Prop.LampDouble].Add(new Transform3D(Facing(e.C.Dir(s)), e.Pos(s) + Vector3.Up * 0.1f)); continue;
                 }
-                if (walls != null && walls.Any(w => w.side == (rightSide ? 1 : -1) && s > w.a - 1 && s < w.b + 1)) continue; float off = (t.HasWalk ? t.Asphalt + 0.55f : t.Asphalt + 0.5f) * (rightSide ? 1 : -1);
+                if (walls != null && walls.Any(w => w.side == (rightSide ? 1 : -1) && s > w.a - 1 && s < w.b + 1)) continue; float off = (t.HasWalk ? t.Asphalt + 0.55f : t.Asphalt + 0.5f + e.Extra(s, rightSide ? 1 : -1)) * (rightSide ? 1 : -1);
                 // The arm reaches over the road: local -Z looks from the pole towards the centre line.
                 var toward = e.C.Right(s) * (rightSide ? -1 : 1);
                 props[(int)Prop.Lamp].Add(new Transform3D(Facing(toward), e.Pos(s, off) + Vector3.Up * 0.1f));
@@ -201,7 +201,7 @@ public partial class RoadView : Node3D
         foreach (var e in _net.EdgesIn(new Rect2(p - Vector2.One * 4, Vector2.One * 8)))
         {
             if (e == self) continue; float s = e.C.Closest(p, out float d);
-            if (d < e.T.Half + 2 && e.HeightAt(s) < y - 3) return true;
+            if (d < e.Side + 2 && e.HeightAt(s) < y - 3) return true;
         }
         return false;
     }

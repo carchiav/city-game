@@ -123,17 +123,26 @@ bool shut(int slot, bool right, int i) {
 	return ((b >> (i % 8)) & 1) != 0;
 }
 
+// How far a merge lane is open, a metres after it begins and b before it ends (RoadEdge.MergeOpen).
+float merge_open(float a, float b, bool opens, bool closes) { float t = min(40.0, (a + b) * 0.45); return (opens ? smoothstep(0.0, t, a) : 1.0) * (closes ? smoothstep(0.0, t, b) : 1.0); }
+// The line along the outside of a highway, l metres from the middle: solid, broken past a ramp, and moved out by a merge lane behind a row of short thick dashes.
+float edge_line(float x, float l, float lw, float k, bool past, float s, float fx, float fs) {
+	if (k <= 0.0) return stripe(x, l, 0.08, fx) * (past ? dashes(s, 1.0, 4.0, fs) : 1.0);
+	return max(stripe(x, l + lw * k, 0.08, fx) * (past ? dashes(s, 1.0, 4.0, fs) : 1.0), stripe(x, l - 0.15, 0.1, fx) * dashes(s, 1.0, 4.0, fs) * step(0.3, k));
+}
+
 void paint(int t, float x, float s, float d0, float d1, int fl, int slot, out float white, out float yellow) {
 	white = 0.0; yellow = 0.0;
 	float fx = fwidth(x), fs = fwidth(s), ax = abs(x), as = ASPH[t], lw = LANEW[t], pk = (fl & F_NOPARK) != 0 ? 0.0 : PARK[t]; int n = LANES[t];
 	bool stopA = (fl & F_STOP_A) != 0, stopB = (fl & F_STOP_B) != 0, pocketA = (fl & F_TURN_A) != 0, pocketB = (fl & F_TURN_B) != 0;
+	float mergeR = 0.0, mergeL = 0.0; if (t == 4 || t == 10 || t >= 19) { if (pocketB) mergeR = merge_open(d0, d1, (fl & F_RIGHT_A) != 0, (fl & F_RIGHT_B) != 0); if (pocketA) mergeL = merge_open(d1, d0, (fl & F_GRASS) != 0, (fl & F_PAVED) != 0); }
 	if (t == 4 || t == 10) {
 		float e = 0.5 * float(n) * lw + 0.15;
 		for (int i = 1; i < n; i++) white = max(white, stripe(x, (float(i) - 0.5 * float(n)) * lw, 0.065, fx) * dashes(s, 3.5, 12.0, fs));
-		white = max(white, stripe(x, e, 0.08, fx)); yellow = stripe(x, -e, 0.08, fx); return;
+		white = max(white, edge_line(x, e, lw, mergeR, (fl & F_ON_A) != 0, s, fx, fs)); yellow = stripe(x, -e, 0.08, fx) * ((fl & F_ON_B) != 0 ? dashes(s, 1.0, 4.0, fs) : 1.0); return;
 	}
 	if (t >= 19) { // two-way highways: a solid line at the shoulder, yellow in the middle or beside the barrier
-		float m = MEDH[t]; for (int i = 1; i < n; i++) white = max(white, stripe(ax, m + float(i) * lw, 0.065, fx) * dashes(s, 3.5, 12.0, fs)); white = max(white, stripe(ax, m + float(n) * lw + 0.12, 0.08, fx));
+		float m = MEDH[t]; for (int i = 1; i < n; i++) white = max(white, stripe(ax, m + float(i) * lw, 0.065, fx) * dashes(s, 3.5, 12.0, fs)); white = max(white, edge_line(ax, m + float(n) * lw + 0.12, lw, x > 0.0 ? mergeR : mergeL, (fl & (x > 0.0 ? F_ON_A : F_ON_B)) != 0, s, fx, fs));
 		yellow = m > 0.0 ? stripe(ax, m - 0.14, 0.08, fx) : max(stripe(x, -0.13, 0.055, fx), stripe(x, 0.13, 0.055, fx)); if (stopB && x > m) white = max(white, span(d1, 0.5, 0.95, fs) * step(x, m + float(n) * lw)); if (stopA && x < -m) white = max(white, span(d0, 0.5, 0.95, fs) * step(-x, m + float(n) * lw)); return;
 	}
 	if (t == 5) { white = stripe(x, 2.05, 0.08, fx); yellow = stripe(x, -2.05, 0.08, fx); return; }

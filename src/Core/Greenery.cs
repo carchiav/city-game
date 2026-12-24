@@ -62,6 +62,12 @@ public sealed partial class City
         }
     }
 
+    /// <summary>A raised road came, went or moved: the streets below it look again at which trees fit under it.</summary>
+    void Shade(IEnumerable<RoadEdge> now, HashSet<int> gone, Rect2 rect)
+    {
+        var fresh = now.ToHashSet(); if (gone.Count == 0 && !fresh.Any(e => e.AnyBridge)) return; foreach (var e in Net.EdgesIn(rect)) if (e.T.HasWalk && !e.T.IsPath && !fresh.Contains(e)) _replant.TryAdd(e.Id, 0);
+    }
+
     /// <summary>Everything that grows along a street and in its median, except in driveways.</summary>
     List<TreeInst> Along(RoadEdge e)
     {
@@ -74,7 +80,11 @@ public sealed partial class City
         }
         // One kind of tree per street, the way cities plant them.
         byte kind = dry ? (look % 10) switch { < 4 => (byte)5, < 7 => (byte)1, < 9 => (byte)7, _ => (byte)6 } : (byte)(look % 3); float tall = kind switch { 5 => 13, 6 => 12, 7 => 7, 2 => 8, _ => 7.5f };
-        void Put(Vector2 q, float h, byte k) => l.Add(new TreeInst { X = q.X, Z = q.Y, Kind = k, Height = h * (0.85f + 0.3f * Hash01(q.X, q.Y, 3)), Rot = -20 - 6.28f * Hash01(q.X, q.Y, 4) });
+        void Put(Vector2 q, float h, byte k)
+        {
+            h *= 0.85f + 0.3f * Hash01(q.X, q.Y, 3); float y = e.HeightAt(e.C.Closest(q, out _)), room = k == 5 ? 2.2f : 3; if (Math.Min(Net.DeckOver(q, y, room, e), Rail.DeckOver(q, y, room)) < y + h + 2.5f) return; // no tree grows up through a raised road
+            l.Add(new TreeInst { X = q.X, Z = q.Y, Kind = k, Height = h, Rot = -20 - 6.28f * Hash01(q.X, q.Y, 4) });
+        }
         // Halfway between the lamps, clear of the corners.
         for (int k = 0; 18f + 18f * k < e.Length - e.CutB - 7; k++) { float s = 18f + 18f * k; if (s < e.CutA + 7 || e.BridgeAt(s)) continue; foreach (int side in new[] { -1, 1 }) if (!InMouth(e, s, side)) Put(e.C.At(s) + e.C.Right(s) * side * (e.T.Asphalt + (e.T.Divided ? 0.9f : 0.55f)), tall, kind); if (e.T.MedianHalf > 1 && !TramTurn.Open(e, s, 1.5f)) Put(e.C.At(s), dry ? 15 : 7, dry ? (byte)5 : (byte)1); } return l;
     }

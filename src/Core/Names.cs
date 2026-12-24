@@ -12,7 +12,7 @@ public static class Names
         return a + " " + l switch
         {
             Look.Farm => "Farm",
-            Look.ElementarySchool => "Elementary", Look.HighSchool => "High School", Look.College => "College", Look.SmallPark or Look.LargePark or Look.LinearPark or Look.WaterfrontPark => "Park", Look.Playground => "Playground", Look.CommunityGarden => "Community Garden", Look.DogPark => "Dog Park", Look.NatureReserve => "Nature Reserve", Look.Plaza => "Plaza",
+            Look.ElementarySchool or Look.CitySchool => "Elementary", Look.HighSchool or Look.CityHighSchool => "High School", Look.College or Look.CityCollege => "College", Look.SmallPark or Look.LargePark or Look.LinearPark or Look.WaterfrontPark => "Park", Look.Playground => "Playground", Look.CommunityGarden => "Community Garden", Look.DogPark => "Dog Park", Look.NatureReserve => "Nature Reserve", Look.Plaza => "Plaza",
             _ => CivicDef.Of(l)?.Name.ToLower() ?? People.Words(l).ToLower()
         };
     }

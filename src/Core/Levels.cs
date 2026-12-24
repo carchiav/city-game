@@ -27,7 +27,7 @@ public sealed partial class City
         // The nearest crew that isn't out already. Each station can answer three calls at once.
         float best = 1e9f; foreach (var s in Buildings.Values)
         {
-            if (s.Look != Look.FireStation || s.State != BuildState.Active || Blazes.Count(x => x.Station == s) >= 3) continue; float far = s.Center.DistanceTo(b.Center); if (far > 3600 || far > best * 14) continue; var way = Route(s, b, Mode.Car, Purpose.Work, false); if (way == null) continue;
+            if (s.Look is not (Look.FireStation or Look.FireHouse) || s.State != BuildState.Active || Blazes.Count(x => x.Station == s) >= 3) continue; float far = s.Center.DistanceTo(b.Center); if (far > 3600 || far > best * 14) continue; var way = Route(s, b, Mode.Car, Purpose.Work, false); if (way == null) continue;
             // Sirens and lights: cars pull over, red lights don't count for much, but a jammed street still slows them down.
             float t = 9 / Math.Max(0.4f, Fund(s.Civic)) + way.Meters / 17 + Math.Max(0, way.Seconds - way.Meters / 14) * 0.3f; if (t < best) { best = t; f.Station = s; f.Eta = t; }
         }
@@ -94,7 +94,7 @@ public sealed partial class City
     {
         Dev to = (b.Dev, way) switch { (Dev.R1, 1) => Dev.R2, (Dev.R2, 1) => Dev.R3, (Dev.CS1, 1) => Dev.CS2, (Dev.CS2, 1) => Dev.CS3, (Dev.CO2, 1) => Dev.CO3, (Dev.ID, 1) => Dev.IM, (Dev.IM, 1) => Dev.IHT, (Dev.R3, -1) => Dev.R2, (Dev.R2, -1) => Dev.R1, (Dev.CS3, -1) => Dev.CS2, (Dev.CS2, -1) => Dev.CS1, (Dev.CO3, -1) => Dev.CO2, (Dev.IHT, -1) => Dev.IM, (Dev.IM, -1) => Dev.ID, _ => Dev.Count }; if (to == Dev.Count || !Lots.ByZone[(int)b.Zone].Contains(to)) return;
         var h = HoodOf(b); float bar = 0.4f * DemandBar[(int)to] + 0.6f * (h?.Bar[(int)to] ?? 0); if (way > 0 && (Score(to, b.Center, b.Edge) < 0.50f || bar < 0.35f || Demand[(int)to] < b.Capacity || Capped[(int)to])) return;
-        int wealth = Lots.WealthOf(to); var look = b.Look; if (Lots.LookFits(b.Zone, to, b.Look) == false) look = Lots.Successor(b.Zone, to, b.Stage0, b.Spec.WidthCells, b.Spec.DepthCells, _rng) ?? b.Look; b.Stage0 = (byte)Lots.StageFor(look, b.Zone, b.Stage0);
+        int wealth = Lots.WealthOf(to); var look = b.Look; if (Lots.LookFits(b.Zone, to, b.Look) == false) look = Lots.Successor(b.Zone, to, b.Stage0, b.Spec.WidthCells, b.Spec.DepthCells, _rng, NearCenter(b.Center)) ?? b.Look; b.Stage0 = (byte)Lots.StageFor(look, b.Zone, b.Stage0);
         b.Dev = to; b.Level = (byte)(way > 0 ? 2 : 1); float area = Poly.Area(b.Ground); b.Homes = Lots.HomesOf(look, b.Stage0, area, wealth); b.Capacity = Lots.CapacityOf(look, to, b.Stage0, area); Rebuild(b, b.Spec with { Look = look, Wealth = (byte)wealth, Stage = b.Stage0 }); if (!b.IsHome) b.Name = NameMaker(b.Spec); Levelled?.Invoke(b, way * 5);
     }
     /// <summary>The same lot with another building on it. People and plots stay.</summary>
@@ -114,6 +114,15 @@ public sealed partial class City
     {
         if (Centers.Count == 0) return null; float top = Centers.Count switch { 1 => 8, 2 => 7, 3 => 6.4f, _ => 6 }, best = edge; foreach (var (c, r) in Centers) { float x = c.DistanceTo(p) / r; if (x < 1) best = Math.Max(best, edge + Math.Max(0, top - edge) * MathF.Pow(1 - x, 1.25f)); } return best;
     }
+    /// <summary>How far the ring around a center reaches, in radii. No high-rises there, but Apartments build taller towards the circle and middle density parks underground.</summary>
+    public const float Ring = 1.6f;
+    /// <summary>Distance from the nearest center in radii of its circle: below 1 inside, up to Ring in the ring around it. Large without centers.</summary>
+    public float FromCenter(Vector2 p) { float best = 99; foreach (var (c, r) in Centers) best = Math.Min(best, c.DistanceTo(p) / r); return best; }
+    public bool NearCenter(Vector2 p) => FromCenter(p) <= Ring;
+    /// <summary>Zones for apartments and towers: their cars go into a garage below.</summary>
+    public static bool Dense(Zone z) => z == Zone.ResHigh || HighRise(z);
+    /// <summary>After a center changed: which buildings now have their cars underground.</summary>
+    void Dig() { foreach (var b in Buildings.Values.ToList()) { bool on = NearCenter(b.Center); if (b.Cellar == on) continue; var was = b.Shape; b.Cellar = on; if (b.Shape == was) continue; b.Cellar = !on; Rebuild(b, b.Spec); } }
     /// <summary>The zones that follow the city centers.</summary>
     public static bool HighRise(Zone z) => z is Zone.ComHigh or Zone.ResTower or Zone.ComTower;
     /// <summary>Whether high-rises may be zoned here: anywhere without a center, otherwise only inside a circle.</summary>
@@ -122,7 +131,7 @@ public sealed partial class City
     public int SetCenters(List<(Vector2 P, float R)> was)
     {
         var u = Begin("center", new Rect2(0, 0, 1, 1), false); u.Centers = was; int n = 0; var r = new Rect2(); if (Centers.Count > 0) foreach (var ss in Zones.Strips.Values) foreach (var s in ss) foreach (var c in s.Cells) if (c is { B: null } && HighRise(c.Zone) && !TownAllowed(c.C)) { u.Zoned.Add((c.C, c.Zone)); c.Zone = Zone.None; r = n++ == 0 ? new Rect2(c.C, Vector2.Zero) : r.Expand(c.C); }
-        if (n > 0) { u.Area = r; Zones.Touch(r.Grow(12)); } return n;
+        if (n > 0) { u.Area = r; Zones.Touch(r.Grow(12)); } Dig(); return n;
     }
     public int CenterNear(Vector2 p, float reach) { int best = -1; float bd = reach; for (int i = 0; i < Centers.Count; i++) { float d = Centers[i].P.DistanceTo(p); if (d < bd) { bd = d; best = i; } } return best; }
 }

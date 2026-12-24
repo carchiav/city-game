@@ -46,9 +46,13 @@ public sealed class Building
     public readonly float[] Schooled = new float[3], Taught = new float[3]; public float Users, Places;
     /// <summary>Placed by hand in dev mode: always supplied, never replaced. Gift: costs the city nothing to run.</summary>
     public bool Fixed, Gift;
+    /// <summary>What to draw: the lot together with where its cars are.</summary>
+    public BuildingSpec Shape => Civic != null || Zone is not (Zone.ResMed or Zone.ComMed or Zone.OffMed) && !Garage ? Spec : Spec with { Park = Garage ? (byte)1 : (byte)2 };
+    /// <summary>Inside a city center or the ring around it: middle density puts its cars underground there. Set by the city.</summary>
+    public bool Cellar;
+    /// <summary>The cars are in a garage under the building, not on the lot.</summary>
+    public bool Garage => Civic == null && Lots.DigsDown(Look) && (City.Dense(Zone) || Cellar && Zone is Zone.ResMed or Zone.ComMed or Zone.OffMed);
     /// <summary>1 to 5: how well the building is kept and equipped. Growth runs from -1 to 1 between two levels. Stage0 is the size it was built at.</summary>
-    /// <summary>What to draw. Walk-ups on Apartments and Downtown plots have a garden where others have parking.</summary>
-    public BuildingSpec Shape => Spec.Look == Look.WalkUp && Zone is Zone.ResHigh or Zone.ComHigh && Spec.Look == Look.WalkUp && Spec.Stage < 6 ? Spec with { Stage = 6 } : Spec;
     public byte Level = 1, Stage0; public float Growth; /// <summary>Fire damage, 0 to 1, until it is repaired.</summary>
     public float Burnt;
     /// <summary>The trees that belong to the lot are in the ground.</summary>
@@ -97,6 +101,8 @@ public sealed class CivicDef
     /// <summary>For stations: the track that runs through the lot, and how far behind the middle of the lot it lies.</summary>
     public RoadKind? Stop; public float TrackZ; /// <summary>For transfer stations: a second track crosses the first at a right angle, this far to the right of the middle as seen from the road.</summary>
     public float? CrossX;
+    /// <summary>Takes the place of this one on a small city lot, and stands on the same card in the menu.</summary>
+    public Look? City;
     /// <summary>Parking places open to everyone.</summary>
     public int Bays;
 
@@ -118,6 +124,13 @@ public sealed class CivicDef
         new() { Look = Look.HighSchool, Group = "Education", Name = "High school", Blurb = "Opens the door to better-paid work.", Cost = 80000000, Monthly = 280000, Each = 1500f, HalfState = true, High = 1f, Students = 1400, Jobs = 85, Radius = 1500, Value = 0.10f },
         new() { Look = Look.College, Group = "Education", Name = "College", Blurb = "Draws offices and high tech.", Cost = 120000000, Monthly = 400000, Each = 1000f, HalfState = true, College = 1f, Students = 3000, Jobs = 240, Radius = 3200, Value = 0.15f, CapC = 3000, CapI = 1500 },
         new() { Look = Look.Library, Group = "Education", Name = "Library", Blurb = "Keeps adults learning.", Cost = 28040000, Monthly = 75000, Each = 3f, Culture = 0.7f, Jobs = 14, Radius = 900, Value = 0.10f },
+        new() { Look = Look.PolicePost, Group = "Safety", Name = "Police post", City = Look.PoliceStation, Blurb = "Three floors on a small lot. Covers less ground than a station, but fits between apartments.", Cost = 11000000, Monthly = 65000, Each = 28f, Police = 0.75f, Jobs = 26, Radius = 750, Value = 0.05f },
+        new() { Look = Look.FireHouse, Group = "Safety", Name = "City fire house", City = Look.FireStation, Blurb = "Two engines on a narrow lot, with the crew living above.", Cost = 15000000, Monthly = 100000, Each = 9f, Fire = 0.85f, Jobs = 22, Radius = 850, Value = 0.04f },
+        new() { Look = Look.HealthCenter, Group = "Health", Name = "Health center", City = Look.Clinic, Blurb = "Five floors of doctors and labs. Looks after three times as many people as a clinic on the same land.", Cost = 38000000, Monthly = 130000, Each = 10f, Health = 0.9f, Jobs = 85, Radius = 1100, Value = 0.08f },
+        new() { Look = Look.CitySchool, Group = "Education", Name = "City elementary school", City = Look.ElementarySchool, Blurb = "Four floors with the playground on the roof. A third of the land, but it costs more to build.", Cost = 32000000, Monthly = 125000, Each = 1350f, HalfState = true, School = 1f, Students = 650, Jobs = 38, Radius = 700, Value = 0.10f },
+        new() { Look = Look.CityHighSchool, Group = "Education", Name = "City high school", City = Look.HighSchool, Blurb = "Seven floors, with sports on the roof. A quarter of the land of a campus.", Cost = 98000000, Monthly = 290000, Each = 1500f, HalfState = true, High = 1f, Students = 1300, Jobs = 80, Radius = 1300, Value = 0.10f },
+        new() { Look = Look.CityCollege, Group = "Education", Name = "City college", City = Look.College, Blurb = "A teaching tower over a busy lobby. A fifth of the land of a campus.", Cost = 150000000, Monthly = 420000, Each = 1000f, HalfState = true, College = 1f, Students = 2800, Jobs = 230, Radius = 2800, Value = 0.15f, CapC = 3000, CapI = 1200 },
+        new() { Look = Look.BranchLibrary, Group = "Education", Name = "Branch library", City = Look.Library, Blurb = "Two bright floors on a corner lot.", Cost = 13000000, Monthly = 38000, Each = 3f, Culture = 0.5f, Jobs = 8, Radius = 600, Value = 0.09f },
         new() { Look = Look.SmallPark, Group = "Parks", Name = "Pocket park", Blurb = "A patch of green lifts the whole block.", Cost = 1400000, Monthly = 2500, Each = 0f, Park = 0.45f, Jobs = 0, Radius = 260, Value = 0.20f, CapR = 160 },
         new() { Look = Look.Playground, Group = "Parks", Name = "Playground", Blurb = "Families love it.", Cost = 1600000, Monthly = 3000, Each = 0f, Park = 0.5f, Radius = 300, Value = 0.20f, CapR = 220 },
         new() { Look = Look.Plaza, Group = "Parks", Name = "Plaza", Blurb = "Paving, trees and a fountain. Good near shops and offices.", Cost = 3200000, Monthly = 5000, Each = 0f, Park = 0.45f, Radius = 300, Value = 0.28f, CapC = 260, CapR = 60 },
@@ -136,7 +149,7 @@ public sealed class CivicDef
         new() { Look = Look.ParkingSmall, Group = "Parking", Name = "Pocket parking lot", Blurb = "A dozen places between buildings. Takes cars off the kerb around it.", Cost = 520000, Monthly = 1400, Bays = 12, Radius = 260, Value = -0.03f },
         new() { Look = Look.ParkingLot, Group = "Parking", Name = "Parking lot", Blurb = "A surface lot. Cheap for each car, but it takes land.", Cost = 2300000, Monthly = 4500, Bays = 51, Radius = 300, Value = -0.08f },
         new() { Look = Look.ParkingSolar, Group = "Parking", Name = "Solar parking lot", Blurb = "Rows of cars under solar roofs, with chargers. Makes a little power.", Cost = 6800000, Monthly = 9000, Bays = 94, Power = 5, Radius = 320 },
-        new() { Look = Look.ParkingGarage, Group = "Parking", Name = "Parking garage", Blurb = "Five decks and a roof. What a dense center needs, because apartments and towers come without parking.", Cost = 21000000, Monthly = 38000, Jobs = 3, Bays = 290, Radius = 340, Value = -0.04f },
+        new() { Look = Look.ParkingGarage, Group = "Parking", Name = "Parking garage", Blurb = "Five decks and a roof. What a dense center needs, because apartments and towers have a garage for only one in four.", Cost = 21000000, Monthly = 38000, Jobs = 3, Bays = 290, Radius = 340, Value = -0.04f },
         new() { Look = Look.TrainStation, Group = "Transit", Name = "Train station", Blurb = "Comes with its own piece of track at the back: join it to other stations, or to the map edge. Trains run by themselves.", Cost = 34000000, Monthly = 85000, Jobs = 24, Stop = RoadKind.Rail, TrackZ = -7.5f, Radius = 1100, Noise = 0.25f, Value = 0.10f, CapC = 600 },
         new() { Look = Look.TrainTransfer, Group = "Transit", Name = "Transfer station", Blurb = "Two tracks that cross at a right angle, one above the other, with stairs between the platforms. Riders change lines here in under a minute. Join each track to other stations.", Cost = 72000000, Monthly = 170000, Jobs = 46, Stop = RoadKind.Rail, TrackZ = Lot.LowTrackZ, CrossX = Lot.HighTrackX, Radius = 1500, Noise = 0.3f, Value = 0.12f, CapC = 1200 },
         new() { Look = Look.SubwayStation, Group = "Transit", Name = "Subway station", Blurb = "Stairs and a lift down to the platform, on a small lot. Comes with its own piece of tunnel along the street: join it to the next station.", Cost = 46000000, Monthly = 78000, Jobs = 14, Stop = RoadKind.Subway, TrackZ = 0, Radius = 900, Value = 0.14f, CapC = 450 },
@@ -171,18 +184,21 @@ public static class Lots
     /// <summary>Whether this look still suits the trade or class that moves in; null when either way is fine.</summary>
     public static bool? LookFits(Zone z, Dev d, Look l) => (d, l) switch { (Dev.R1, Look.CottageLow) => true, (_, Look.CottageLow) => false, (Dev.R3, Look.House) when z == Zone.ResLow => null, (Dev.R1, Look.Mansion) => false, _ => null };
     /// <summary>A look of the new kind that fits the lot as it is.</summary>
-    public static Look? Successor(Zone z, Dev d, int stage, int w, int depth, Random rng) { for (int k = 0; k < 14; k++) { var l = PickLook(z, d, stage, rng); var (w0, w1, d0, d1) = BuildingFactory.SizeRange(l); if (w >= w0 && w <= w1 && depth >= d0 && depth <= d1) return l; } return null; }
+    public static Look? Successor(Zone z, Dev d, int stage, int w, int depth, Random rng, bool core = false) { for (int k = 0; k < 14; k++) { var l = PickLook(z, d, stage, rng, core); var (w0, w1, d0, d1) = BuildingFactory.SizeRange(l); if (w >= w0 && w <= w1 && depth >= d0 && depth <= d1) return l; } return null; }
 
+    /// <summary>Big enough for a garage below. Smaller ones find room for a car or two more on the lot.</summary>
+    public static bool DigsDown(Look l) => l is Look.WalkUp or Look.ApartmentSlab or Look.CourtyardApartment or Look.MixedUse or Look.OfficeLow or Look.OfficeMid or Look.Hotel or Look.ApartmentMid or Look.MixedTall or Look.OfficeBlock or Look.OfficeHigh or Look.ApartmentTower or Look.OfficeTower;
     static Look Pick(Random rng, params Look[] l) => l[rng.Next(l.Length)];
 
-    public static Look PickLook(Zone z, Dev d, int stage, Random rng) => z switch
+    /// <summary>core: inside a city center or the ring around it, where Apartments may grow past an ordinary block.</summary>
+    public static Look PickLook(Zone z, Dev d, int stage, Random rng, bool core = false) => z switch
     {
         Zone.ResLow => d == Dev.R3 ? rng.Next(12) == 0 ? Look.CottageCourt : Look.Mansion : rng.Next(14) switch { 0 or 1 => Look.Duplex, 2 => Look.CottageCourt, 3 when stage >= 2 => Look.GardenApartment, _ => d == Dev.R1 ? Look.CottageLow : Look.House },
         Zone.ResMed => stage <= 2 ? Pick(rng, Look.Duplex, Look.RowHouse, Look.RowHouse, Look.Triplex, Look.CottageCourt)
             : stage == 3 ? Pick(rng, Look.Triplex, Look.Fourplex, Look.Fourplex, Look.RowHouse, Look.RowHouse, Look.CottageCourt, Look.LiveWork, Look.WalkUp)
             : stage == 4 ? Pick(rng, Look.CourtyardApartment, Look.CourtyardApartment, Look.WalkUp, Look.WalkUp, Look.Fourplex, Look.LiveWork, Look.RowHouse)
             : Pick(rng, Look.CourtyardApartment, Look.CourtyardApartment, Look.WalkUp, Look.WalkUp, Look.ApartmentSlab),
-        Zone.ResHigh => stage <= 3 ? Look.WalkUp : stage <= 6 ? Look.ApartmentSlab : Look.ApartmentTower,
+        Zone.ResHigh => stage <= 3 ? Look.WalkUp : core && (stage >= 6 || stage == 5 && rng.Next(3) == 0) ? Look.ApartmentMid : Look.ApartmentSlab,
         // What opens here follows who lives around: cheap and quick, everyday, or the finer sort.
         Zone.ComLow => d == Dev.CO2 ? (stage <= 2 ? Pick(rng, Look.OfficeSmall, Look.OfficeSmall, Look.OfficeSmall, Look.BankBranch, Look.MedicalPlaza) : Pick(rng, Look.OfficeSmall, Look.OfficePark, Look.OfficePark, Look.MedicalPlaza, Look.BankBranch))
             : d == Dev.CS1 ? Pick(rng, Look.ShopSmall, Look.ShopSmall, Look.ShopSmall, Look.ShopSmall, Look.ShopSmall, Look.Convenience, Look.Convenience, Look.GasStation, Look.FastFood, Look.FastFood, Look.StripMall, Look.StripMall, Look.Diner, Look.AutoRepair, Look.Motel, Look.BowlingAlley, Look.Pharmacy)
@@ -191,9 +207,9 @@ public static class Lots
         Zone.ComMed => d >= Dev.CO2 ? (stage <= 2 ? Pick(rng, Look.OfficeSmall, Look.OfficeSmall, Look.BankBranch, Look.MedicalPlaza) : stage <= 4 ? Pick(rng, Look.OfficeLow, Look.OfficeLow, Look.OfficePark, Look.MedicalPlaza) : Look.OfficeMid)
             : stage <= 2 ? d == Dev.CS1 ? Pick(rng, Look.ShopSmall, Look.ShopSmall, Look.ShopSmall, Look.Convenience, Look.StripMall, Look.Taproom, Look.Pharmacy) : d == Dev.CS2 ? Pick(rng, Look.ShopSmall, Look.ShopSmall, Look.ShopSmall, Look.BoutiqueRow, Look.Pharmacy, Look.PatioRestaurant, Look.Taproom, Look.Gym, Look.Grocery, Look.StripMall) : Pick(rng, Look.ShopSmall, Look.BoutiqueRow, Look.BoutiqueRow, Look.PatioRestaurant, Look.PatioRestaurant, Look.Showroom, Look.Gym)
             : rng.Next(6) == 0 && stage >= 4 ? Look.Hotel : rng.Next(7) switch { 0 => Pick(rng, Look.Cinema, Look.FoodHall, Look.Grocery), 1 => d == Dev.CS1 ? Look.Pharmacy : Look.BoutiqueRow, _ => Look.MixedUse },
-        Zone.ComHigh when d <= Dev.R3 => stage <= 3 ? Look.WalkUp : stage <= 5 ? Look.ApartmentSlab : Look.ApartmentTower,
-        Zone.ResTower => stage <= 5 && rng.Next(3) == 0 ? Look.ApartmentSlab : Look.ApartmentTower, Zone.ComTower => d >= Dev.CO2 ? (stage <= 5 ? Look.OfficeMid : Look.OfficeTower) : rng.Next(2) == 0 ? Look.Hotel : Look.OfficeMid,
-        Zone.ComHigh => d >= Dev.CO2 ? (stage <= 4 ? Look.OfficeLow : stage <= 6 ? Look.OfficeMid : Look.OfficeTower) : stage >= 6 && rng.Next(4) > 0 ? Pick(rng, Look.Hotel, Look.Hotel, Look.Hotel, Look.DepartmentStore) : stage >= 5 && rng.Next(3) == 0 ? Look.Hotel : rng.Next(6) == 0 ? d == Dev.CS1 ? Pick(rng, Look.Cinema, Look.FoodHall) : Pick(rng, Look.Flagship, Look.Flagship, Look.DepartmentStore, Look.Cinema, Look.FoodHall) : Look.MixedUse,
+        Zone.ComHigh when d <= Dev.R3 => stage <= 3 ? Look.WalkUp : stage == 4 ? Look.ApartmentSlab : stage == 5 ? Pick(rng, Look.ApartmentSlab, Look.ApartmentMid, Look.ApartmentMid) : stage == 6 ? Look.ApartmentMid : stage == 7 ? Pick(rng, Look.ApartmentMid, Look.ApartmentMid, Look.ApartmentTower) : Look.ApartmentTower,
+        Zone.ResTower => stage <= 5 ? Pick(rng, Look.ApartmentSlab, Look.ApartmentMid, Look.ApartmentMid) : stage == 6 ? Look.ApartmentMid : stage == 7 ? Pick(rng, Look.ApartmentMid, Look.ApartmentTower) : Look.ApartmentTower, Zone.ComTower => d >= Dev.CO2 ? (stage <= 5 ? Pick(rng, Look.OfficeBlock, Look.OfficeMid) : stage == 6 ? Pick(rng, Look.OfficeMid, Look.OfficeHigh) : stage == 7 ? Look.OfficeHigh : Look.OfficeTower) : rng.Next(2) == 0 ? Look.Hotel : stage <= 6 ? Look.OfficeMid : Look.OfficeHigh,
+        Zone.ComHigh => d >= Dev.CO2 ? (stage <= 3 ? Look.OfficeLow : stage == 4 ? Pick(rng, Look.OfficeLow, Look.OfficeBlock) : stage == 5 ? Look.OfficeBlock : stage == 6 ? Pick(rng, Look.OfficeMid, Look.OfficeMid, Look.OfficeHigh) : stage == 7 ? Look.OfficeHigh : Look.OfficeTower) : stage >= 6 && rng.Next(5) > 0 ? Pick(rng, Look.Hotel, Look.Hotel, Look.MixedTall, Look.MixedTall, Look.MixedTall, Look.DepartmentStore) : stage >= 5 && rng.Next(3) > 0 ? Pick(rng, Look.Hotel, Look.MixedTall) : rng.Next(6) == 0 ? d == Dev.CS1 ? Pick(rng, Look.Cinema, Look.FoodHall) : Pick(rng, Look.Flagship, Look.Flagship, Look.DepartmentStore, Look.Cinema, Look.FoodHall) : Look.MixedUse,
         Zone.IndAgri => Look.Farm,
         // Light industry only: nothing here has a smokestack.
         Zone.IndMed => d == Dev.IHT ? Pick(rng, Look.TechCampus, Look.OfficePark, Look.TechCampus) : d == Dev.IM ? Pick(rng, Look.FlexIndustrial, Look.FlexIndustrial, Look.Workshop, Look.Workshop, Look.LightFactory, Look.LightFactory, Look.Taproom, Look.AutoRepair) : Pick(rng, Look.Workshop, Look.Workshop, Look.Warehouse, Look.Warehouse, Look.FlexIndustrial, Look.FlexIndustrial, Look.SelfStorage, Look.AutoRepair),
@@ -215,7 +231,7 @@ public static class Lots
         {
             Look.CottageLow or Look.House or Look.Mansion or Look.RowHouse or Look.LiveWork => 1, Look.Duplex => 2, Look.Triplex => 3, Look.Fourplex => 4,
             Look.CottageCourt => stage <= 2 ? Math.Clamp((int)MathF.Round(area / 380f), 3, 8) : Math.Clamp((int)MathF.Round(area / 185f), 5, 14), Look.GardenApartment => PerAcre(11), Look.CourtyardApartment => PerAcre(18 + 10 * stage), Look.WalkUp => PerAcre(24 + 12 * stage),
-            Look.ApartmentSlab => PerAcre(27 * stage), Look.ApartmentTower => PerAcre(45 * stage), _ => 0
+            Look.ApartmentSlab => PerAcre(27 * stage), Look.ApartmentMid => PerAcre(36 * stage), Look.ApartmentTower => PerAcre(45 * stage), _ => 0
         };
     }
 
@@ -230,7 +246,7 @@ public static class Lots
     public static (float far, float per) Workspace(Look look, int stage) => look switch
     {
         Look.ShopSmall => (0.75f, 72), Look.Diner => (0.30f, 28), Look.StripMall => (0.30f, 95), Look.MixedUse => (0.7f + 0.40f * stage, 62), Look.Hotel => (0.8f * stage, 85),
-        Look.OfficeSmall => (0.55f, 24), Look.OfficePark => (0.15f + 0.15f * stage, 24), Look.OfficeLow => (0.7f + 0.4f * stage, 24), Look.OfficeMid => (1.25f * stage, 23), Look.OfficeTower => (2.2f * stage, 22),
+        Look.OfficeSmall => (0.55f, 24), Look.OfficePark => (0.15f + 0.15f * stage, 24), Look.OfficeLow => (0.7f + 0.4f * stage, 24), Look.OfficeMid => (1.25f * stage, 23), Look.OfficeTower => (2.2f * stage, 22), Look.OfficeBlock => (0.85f * stage, 24), Look.OfficeHigh => (1.65f * stage, 22), Look.MixedTall => (0.62f * stage, 58),
         Look.Workshop => (0.42f, 50), Look.FlexIndustrial => (0.42f, 48), Look.LightFactory => (0.45f, 52), Look.Warehouse => (0.50f, 110), Look.OfficeWarehouse => (0.55f, 58), Look.Distribution => (0.48f, 130), Look.TechCampus => (0.30f + 0.12f * stage, 32),
         Look.GasStation => (0.09f, 20), Look.Convenience => (0.25f, 35), Look.FastFood => (0.12f, 10), Look.CoffeeDrive => (0.10f, 10), Look.Grocery => (0.37f, 45), Look.BigBox => (0.38f, 75), Look.Pharmacy => (0.30f, 40), Look.BankBranch => (0.18f, 28), Look.AutoRepair => (0.27f, 55), Look.CarWash => (0.11f, 30), Look.CarDealer => (0.20f, 45), Look.Gym => (0.50f, 85),
         Look.Cinema => (0.42f, 90), Look.BowlingAlley => (0.37f, 90), Look.Taproom => (0.25f, 22), Look.PatioRestaurant => (0.36f, 14), Look.FoodHall => (0.55f, 22), Look.Showroom => (0.65f, 75), Look.BoutiqueRow => (0.50f, 40), Look.Flagship => (stage < 5 ? 1f : 1.5f, 45), Look.DepartmentStore => (stage < 5 ? 2.3f : 3f, 55), Look.Motel => (0.38f, 110), Look.SelfStorage => (0.45f, 350), Look.MedicalPlaza => (0.30f + 0.10f * stage, 30),
@@ -249,7 +265,7 @@ public static class Lots
     public static (int w0, int w1, int d0, int d1) SizeWish(Look l, int stage) => l switch
     {
         Look.CottageLow => (2, 2, 3, 6), Look.House => (2, 3, 3, 6), Look.Mansion => (4, 5, 4, 6), Look.RowHouse => (1, 1, 3, 6), Look.LiveWork => (1, 1, 2, 6), Look.Duplex => (2, 3, 3, 6), Look.Triplex => (2, 3, 3, 6), Look.Fourplex => (2, 3, 3, 6), Look.CottageCourt => (4, 6, 4, 6), Look.CourtyardApartment => (4, 6, 4, 6), Look.GardenApartment => (4, 7, 4, 6), Look.OfficeWarehouse => (6, 9, 5, 6), Look.WalkUp => (2, 4, 3, 6),
-        Look.ApartmentSlab => (3, 6, 3, 6), Look.ApartmentTower => (4, 6, 4, 6), Look.ShopSmall => (1, 3, 2, 6), Look.Diner => (3, 4, 3, 6), Look.StripMall => (5, 8, 4, 6),
+        Look.ApartmentSlab => (3, 6, 3, 6), Look.ApartmentTower => (4, 6, 4, 6), Look.ApartmentMid or Look.OfficeHigh => (4, 6, 4, 6), Look.MixedTall or Look.OfficeBlock => (3, 5, 3, 6), Look.ShopSmall => (1, 3, 2, 6), Look.Diner => (3, 4, 3, 6), Look.StripMall => (5, 8, 4, 6),
         Look.MixedUse => (2, 4, 2, 6), Look.OfficeSmall => (2, 3, 3, 6), Look.OfficePark => (5, 7, 4, 6), Look.OfficeLow => (3, 5, 3, 6), Look.OfficeMid => (3, 5, 3, 6), Look.OfficeTower => (4, 6, 4, 6), Look.Hotel => (3, 5, 3, 6),
         Look.Farm => (6, 12, 6, 6), Look.Workshop => (3, 5, 3, 6), Look.FlexIndustrial => (3, 6, 3, 6), Look.LightFactory => (4, 7, 4, 6), Look.Warehouse => (5, 8, 5, 6), Look.Distribution => (6, 9, 5, 6), Look.TechCampus => (5, 8, 5, 6),
         Look.GasStation or Look.FastFood or Look.Pharmacy or Look.CarWash => (4, 6, 4, 6), Look.Convenience => (2, 4, 3, 6), Look.CoffeeDrive => (3, 4, 4, 6), Look.Grocery => (6, 9, 5, 6), Look.BigBox => (7, 10, 5, 6), Look.BankBranch => (4, 5, 4, 6), Look.AutoRepair or Look.Gym => (3, 5, 4, 6), Look.CarDealer => (6, 10, 5, 6), Look.Cinema or Look.Motel or Look.SelfStorage or Look.DepartmentStore => (5, 8, 5, 6), Look.BowlingAlley => (5, 7, 5, 6),

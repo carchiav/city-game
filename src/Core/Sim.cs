@@ -338,7 +338,9 @@ public sealed partial class City
         if (zone is Zone.ResTower or Zone.ComTower) stage = Math.Max(stage, Math.Min(s1, s0 + (int)(bs * 3)));
         // With a center set, distance from it decides how tall every high-rise zone builds.
         if (HighRise(zone) && SkylineAt(best.C, Flats()) is { } sky) stage = Math.Clamp((int)MathF.Round(sky + (float)_rng.NextDouble() * 0.7f - 0.35f), s0, Math.Max(s0, Math.Min(s1, StageCap(Population) + 2)));
-        float Flats() { var (f0, f1) = Lots.Stages(Zone.ResHigh); return Math.Clamp(1 + (int)((bs - 0.38f) * 15f), f0, Math.Max(f0, Math.Min(f1, StageCap(Population)))); }
+        // Apartments step down with it: never taller than the high-rises beside them inside the circle, a little taller than elsewhere in the ring around it.
+        else if (zone == Zone.ResHigh && Centers.Count > 0 && FromCenter(best.C) is var away && away <= Ring) stage = away < 1 ? Math.Clamp(stage + 1, s0, Math.Max(s0, (int)MathF.Round(SkylineAt(best.C, 5) ?? 5))) : Math.Clamp(stage + (away < 1 + (Ring - 1) / 2 ? 1 : 0), s0, Math.Max(s0, 5));
+        float Flats() { var (f0, f1) = Lots.Stages(Zone.ResHigh); return Math.Clamp(1 + (int)((bs - 0.38f) * 15f), f0, Math.Max(f0, Math.Min(Math.Min(f1, 5), StageCap(Population)))); }
         // Without parking, transit or fire cover nobody lends money for anything tall. Zones that are only for towers stay empty.
         int roof = Ceiling(st.E.Hood, out _); if (roof < stage) { if (roof < s0 && zone is Zone.ResTower or Zone.ComTower) { if (roof < s0) return; } stage = Math.Max(Math.Min(stage, roof), s0); }
         if (dev <= Dev.R3 && !HasWater(st.E.Comp)) stage = Math.Min(stage, s0);
@@ -387,7 +389,7 @@ public sealed partial class City
 
     bool GrowAt(ZoneCell at, Dev dev, Zone zone, int stage, float score)
     {
-        var st = at.St; var look = Lots.PickLook(zone, dev, stage, _rng); for (int k = 0; k < 3 && look is >= Look.GasStation and <= Look.MedicalPlaza && BuildingsIn(new Rect2(at.C, Vector2.Zero).Grow(230)).Any(o => o.Look == look); k++) look = Lots.PickLook(zone, dev, stage, _rng); /* not two of the same next to each other */ stage = Lots.StageFor(look, zone, stage); var (w0, w1, d0, d1) = Lots.SizeWish(look, stage);
+        var st = at.St; bool core = NearCenter(at.C); var look = Lots.PickLook(zone, dev, stage, _rng, core); for (int k = 0; k < 3 && look is >= Look.GasStation and <= Look.MedicalPlaza && BuildingsIn(new Rect2(at.C, Vector2.Zero).Grow(230)).Any(o => o.Look == look); k++) look = Lots.PickLook(zone, dev, stage, _rng, core); /* not two of the same next to each other */ stage = Lots.StageFor(look, zone, stage); var (w0, w1, d0, d1) = Lots.SizeWish(look, stage);
         bool Usable(ZoneCell c) => c != null && c.Zone == zone && (c.B == null || (c.B.Civic == null && !c.B.Fixed && c.B.State != BuildState.Construction && (c.B.State == BuildState.Abandoned || (c.B.Age >= Settled && c.B.Spec.Stage <= stage && (c.B.Spec.Stage < stage || c.B.Wealth < Lots.WealthOf(dev))))));
         // Widen the run of usable front plots around the chosen one.
         int l = at.Col, r = at.Col; while (at.Col - l < w1 && Usable(st.At(l - 1, 0))) l--; while (r - at.Col < w1 && Usable(st.At(r + 1, 0))) r++;

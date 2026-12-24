@@ -578,7 +578,7 @@ public sealed class RoadPlanner
                 foreach (var (e, bb, my) in near)
                 {
                     if (!bb.HasPoint(p)) continue;
-                    float pad = e.T.Half + 4.4f;
+                    float pad = e.Side + 4.4f;
                     float s = e.C.Closest(p, out float d);
                     if (d > pad + Reach || e.BridgeAt(s)) continue;
                     float y = e.HeightAt(s) - 0.2f, outD = d - pad;

@@ -145,7 +145,7 @@ public sealed partial class City
     /// <summary>Plants a garden behind a finished building: a hedge along the back, a few trees and shrubs. Done once per lot.</summary>
     public void PlantYard(Building b)
     {
-        if (b.Edge == null || b.Civic != null || b.Dev == Dev.IR) return; var rng = new Random(b.Id * 131 + 7); bool home = b.IsHome && b.Look is not (Look.ApartmentSlab or Look.ApartmentTower);
+        if (b.Edge == null || b.Civic != null || b.Dev == Dev.IR) return; var rng = new Random(b.Id * 131 + 7); bool home = b.IsHome && b.Look is not (Look.ApartmentSlab or Look.ApartmentMid or Look.ApartmentTower);
         foreach (var c in Zones.CellsIn(b.Box.Grow(44)))
         {
             if (c.B != null || c.Row == 0 || c.Zone is Zone.None or Zone.Civic) continue; Building own = null; for (int r = c.Row - 1; r >= 0 && own == null; r--) own = c.St.At(c.Col, r)?.B; if (own != b) continue; bool last = c.St.At(c.Col, c.Row + 1) == null; int n = home ? rng.Next(3) : rng.Next(4) == 0 ? 1 : 0;

@@ -89,6 +89,11 @@ public enum Look : byte
     GardenApartment,    // two-storey flats in a big lawn with their own parking: the lightest kind of apartment
     OfficeWarehouse,    // half office, half warehouse: glass office front, truck docks at the side or back
     TrainTransfer,      // station where two railways cross at different heights
+    ApartmentMid,       // 13 to 33 storey apartments: between the block and the tower
+    MixedTall,          // shops at the street, 9 to 26 floors of flats and small firms above
+    OfficeBlock,        // 8 to 14 storey office that fills its street front
+    OfficeHigh,         // 21 to 42 storey office: between the mid-rise and the skyscraper
+    CitySchool, CityHighSchool, CityCollege, PolicePost, FireHouse, HealthCenter, BranchLibrary, // public services on small lots, several floors high
     Count
 }
 
@@ -98,8 +103,9 @@ public enum Look : byte
 /// The lot covers x in [-WidthCells*4, +WidthCells*4], z in [-DepthCells*4, +DepthCells*4] metres.
 /// The road kerb line/sidewalk edge touches z = +DepthCells*4.
 /// </summary>
-public readonly record struct BuildingSpec(Look Look, byte WidthCells, byte DepthCells, byte Stage, byte Wealth, int Seed)
+public readonly record struct BuildingSpec(Look Look, byte WidthCells, byte DepthCells, byte Stage, byte Wealth, int Seed, byte Park = 0)
 {
+    // Park: where the cars go. 0 on the lot, 1 in a garage under the building, 2 on the lot but only a few. Set by Building.Shape, never saved.
     // Stage 1..8 (size and height), Wealth 1..3 ($, $$, $$$). Seed picks the variation.
 }
 

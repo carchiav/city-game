@@ -157,7 +157,7 @@ public static partial class BuildingFactory
     {
         Look.CottageLow or Look.House or Look.RowHouse or Look.ShopSmall or Look.MixedUse or Look.WalkUp or Look.ApartmentSlab or Look.OfficeLow => 8,
         >= Look.Duplex and <= Look.LiveWork or Look.GardenApartment => 8,
-        >= Look.GasStation and <= Look.MedicalPlaza => 4, Look.OfficeWarehouse => 6,
+        >= Look.GasStation and <= Look.MedicalPlaza => 4, Look.OfficeWarehouse or >= Look.ApartmentMid and <= Look.OfficeHigh => 6,
         >= Look.CoalPlant and <= Look.BusDepot => 3,
         >= Look.DogPark => 3,
         _ => 6
@@ -176,6 +176,7 @@ public static partial class BuildingFactory
             case Look.CottageLow: stage = stage < 5 ? 2 : 5; wealth = 1; break;
             case Look.House: stage = stage < 4 ? 2 : 5; wealth = Math.Max(2, wealth); break;
             case Look.Mansion: stage = stage < 4 ? 2 : 5; wealth = 3; break;
+            case >= Look.ApartmentMid and <= Look.OfficeHigh: stage = Math.Max(stage, 4); break;
             case Look.CottageCourt: stage = stage <= 2 ? 2 : 3; break; // loose or tight
             case Look.GardenApartment: stage = Math.Min(stage, 3); break;
             case Look.OfficeWarehouse: stage = stage < 3 ? 2 : stage < 6 ? 4 : 7; wealth = 2; break;
@@ -187,7 +188,7 @@ public static partial class BuildingFactory
             case >= Look.Farm: stage = stage < 3 ? 2 : stage < 6 ? 5 : 8; wealth = 2; break;
             case Look.ShopSmall or Look.Diner or Look.StripMall: stage = stage < 5 ? 2 : 6; break;
         }
-        return new BuildingSpec(s.Look, s.WidthCells, s.DepthCells, (byte)stage, (byte)wealth, variant);
+        return new BuildingSpec(s.Look, s.WidthCells, s.DepthCells, (byte)stage, (byte)wealth, variant, s.Park);
     }
 
     // ------------------------------------------------------------ sizes
@@ -204,7 +205,7 @@ public static partial class BuildingFactory
         Look.RowHouse => (1, 1, 3, 6),
         Look.WalkUp => (2, 4, 3, 6),
         Look.ApartmentSlab => (3, 6, 3, 6),
-        Look.ApartmentTower => (3, 6, 4, 6),
+        Look.ApartmentTower or Look.ApartmentMid => (3, 6, 4, 6), Look.OfficeHigh => (4, 6, 4, 6), Look.MixedTall or Look.OfficeBlock => (3, 6, 3, 6),
         Look.ShopSmall => (1, 3, 2, 6),
         Look.Diner => (3, 5, 3, 6),
         Look.StripMall => (5, 9, 4, 6),
@@ -237,7 +238,7 @@ public static partial class BuildingFactory
         Look.SmallPark => (3, 3), Look.Playground => (3, 3), Look.LargePark => (12, 12), Look.Plaza => (5, 5), Look.SportsField => (10, 14),
         Look.CityHall => (9, 8), Look.Museum => (9, 7), Look.Stadium => (24, 24), Look.BusDepot => (10, 9),
         Look.DogPark => (4, 3), Look.CommunityGarden => (3, 3), Look.SportsCourts => (4, 4), Look.SkatePark => (4, 3), Look.LinearPark => (8, 2), Look.WaterfrontPark => (8, 4), Look.NatureReserve => (10, 8),
-        Look.ParkingSmall => (3, 3), Look.ParkingLot => (6, 5), Look.ParkingSolar => (8, 6), Look.ParkingGarage => (6, 5), Look.TrainStation => (12, 4), Look.SubwayStation => (3, 2), Look.TramDepot => (7, 6), Look.TrainTransfer => (12, 10),
+        Look.ParkingSmall => (3, 3), Look.ParkingLot => (6, 5), Look.ParkingSolar => (8, 6), Look.ParkingGarage => (6, 5), Look.TrainStation => (12, 4), Look.SubwayStation => (3, 2), Look.TramDepot => (7, 6), Look.TrainTransfer => (12, 10), Look.CitySchool => (5, 5), Look.CityHighSchool => (7, 6), Look.CityCollege => (8, 6), Look.PolicePost => (3, 4), Look.FireHouse => (3, 4), Look.HealthCenter => (4, 4), Look.BranchLibrary => (3, 3),
         _ => (4, 4)
     };
 
@@ -251,6 +252,7 @@ public static partial class BuildingFactory
             Look.WalkUp => L(3, 5), Look.ApartmentSlab => L(6, 14), Look.ApartmentTower => L(15, 45),
             Look.ShopSmall => stage < 5 ? 1 : 2, Look.MixedUse => L(3, 7),
             Look.OfficeLow => L(3, 8), Look.OfficeMid => L(9, 20), Look.OfficeTower => L(20, 60), Look.Hotel => L(6, 25),
+            Look.ApartmentMid => stage switch { <= 4 => 13, 5 => 17, 6 => 22, 7 => 28, _ => 33 }, Look.MixedTall => stage switch { <= 4 => 9, 5 => 12, 6 => 17, 7 => 22, _ => 26 }, Look.OfficeBlock => stage switch { <= 4 => 8, 5 => 10, 6 => 12, _ => 14 }, Look.OfficeHigh => stage switch { <= 5 => 21, 6 => 26, 7 => 35, _ => 42 },
             _ => 1
         };
     }
@@ -262,11 +264,11 @@ public static partial class BuildingFactory
         Look.RowHouse => Floors(look, stage) * 3.1f + 3f,
         Look.WalkUp => Floors(look, stage) * 3.1f + 2f, Look.ApartmentSlab => Floors(look, stage) * 3f + 5f, Look.ApartmentTower => Floors(look, stage) * 3.1f + 8f,
         Look.ShopSmall => Floors(look, stage) * 3.6f + 1.5f, Look.MixedUse => 4.2f + (Floors(look, stage) - 1) * 3.2f + 2f,
-        Look.OfficeLow or Look.OfficeMid => Floors(look, stage) * 3.8f + 5f, Look.OfficeTower => Floors(look, stage) * 3.9f + 14f, Look.Hotel => Floors(look, stage) * 3.2f + 7f,
+        Look.OfficeLow or Look.OfficeMid or Look.OfficeBlock or Look.OfficeHigh => Floors(look, stage) * 3.8f + 5f, Look.ApartmentMid or Look.MixedTall => Floors(look, stage) * 3.1f + 6f, Look.OfficeTower => Floors(look, stage) * 3.9f + 14f, Look.Hotel => Floors(look, stage) * 3.2f + 7f,
         Look.Diner => 7f, Look.StripMall => 7f, Look.Farm => 12f, Look.Workshop => 8f, Look.Factory => 24f, Look.Warehouse => 12f, Look.Refinery => 45f, Look.TechCampus => 14f,
         Look.CoalPlant => 120f, Look.GasPlant => 45f, Look.WindTurbine => 135f, Look.SolarFarm => 4f, Look.WaterPump => 8f, Look.WaterTower => 38f, Look.Landfill => 14f, Look.Incinerator => 70f,
         Look.PoliceStation => 32f, Look.FireStation => 17f, Look.Clinic => 8f, Look.Hospital => 42f, Look.ElementarySchool => 11f, Look.HighSchool => 16f, Look.College => 30f, Look.Library => 16f,
-        Look.CityHall => 45f, Look.Museum => 22f, Look.Stadium => 38f, Look.BusDepot => 10f,
+        Look.CitySchool => 20f, Look.CityHighSchool => 32f, Look.CityCollege => 52f, Look.PolicePost => 17f, Look.FireHouse => 16f, Look.HealthCenter => 26f, Look.BranchLibrary => 12f, Look.CityHall => 45f, Look.Museum => 22f, Look.Stadium => 38f, Look.BusDepot => 10f,
         Look.Duplex => stage < 3 ? 7f : 9.5f, Look.Triplex => 11f, Look.Fourplex => 9.5f, Look.CottageCourt => stage < 3 ? 6.5f : 9f, Look.GardenApartment => 9f, Look.CourtyardApartment => (stage <= 2 ? 3 : stage <= 4 ? 4 : 5) * 3.05f + 2.5f, Look.LiveWork => 14f,
         Look.OfficeSmall => 8f, Look.OfficePark => 15f, Look.LightFactory => 10f, Look.FlexIndustrial => 7f, Look.Distribution => 15f, Look.OfficeWarehouse => 11.5f,
         Look.ParkingSmall => 6f, Look.ParkingLot or Look.ParkingSolar => 8f, Look.ParkingGarage => 20f, Look.TrainStation => 19f, Look.SubwayStation => 6f, Look.TramDepot => 12f, Look.TrainTransfer => 19f,

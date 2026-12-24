@@ -17,7 +17,7 @@ sealed partial class Lot
     void SideDrive(float side, float zBack, Mat m, int most)
     {
         const float w = 3.1f; float x0 = side < 0 ? -hw + 0.2f : hw - 0.2f - w, yard = zBack + hd; bool was = _snug; _snug = true; Lane(x0, -hd + 0.4f, x0 + w, hd, m);
-        int n = Math.Min(most, (int)((yard - 1f) / BayW)); if (n > 0) { float a = side < 0 ? x0 + w + 0.05f : x0 - 5.05f, z1 = -hd + 0.5f + n * BayW; Pave(a, -hd + 0.4f, a + 5, z1 + 0.1f, m, 0.077f); Bays(a, -hd + 0.5f, a + 5, z1, true, -(int)side, BayW, true, m); Route((x0 + w / 2, hd), (x0 + w / 2, -hd + 1.8f)); } _snug = was;
+        int n = Math.Min(Math.Min(most, Want), (int)((yard - 1f) / BayW)); if (n > 0) { float a = side < 0 ? x0 + w + 0.05f : x0 - 5.05f, z1 = -hd + 0.5f + n * BayW; Pave(a, -hd + 0.4f, a + 5, z1 + 0.1f, m, 0.077f); Bays(a, -hd + 0.5f, a + 5, z1, true, -(int)side, BayW, true, m); Route((x0 + w / 2, hd), (x0 + w / 2, -hd + 1.8f)); } _snug = was;
     }
 
     // ------------------------------------------------------------ duplex

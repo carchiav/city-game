@@ -51,13 +51,13 @@ public static class Junctions
                 case NodeControl.RightOnly:
                 {
                     // The main road never stops. Everyone else needs a gap in the one stream they turn into.
-                    if (i == n.MainA || i == n.MainB) { cap[i] = Sat * (hand ? LaneRules.Usable(n, i, 1) : lanes); break; } float by = 0; for (int j = 0; j < k; j++) if ((j == n.MainA || j == n.MainB) && L[j].CanArrive && n.Half(j, false) == n.Half(i, false)) by += q[j]; by /= 0.42f * Math.Max(1, L[n.MainA].E.T.Fwd) * 0.8f; float v = by / 3600; bool ramp = e.T.Merges; float gap = ramp ? 3.6f : 5.2f, next = ramp ? 2.2f : 3.0f;
+                    if (e.T.Merges && MergeLane.Free(n, e)) { cap[i] = Sat * 0.95f; break; } /* a lane of its own to merge from */ if (i == n.MainA || i == n.MainB) { cap[i] = Sat * (hand ? LaneRules.Usable(n, i, 1) : lanes); break; } float by = 0; for (int j = 0; j < k; j++) if ((j == n.MainA || j == n.MainB) && L[j].CanArrive && n.Half(j, false) == n.Half(i, false)) by += q[j]; by /= 0.42f * Math.Max(1, L[n.MainA].E.T.Fwd) * 0.8f; float v = by / 3600; bool ramp = e.T.Merges; float gap = ramp ? 3.6f : 5.2f, next = ramp ? 2.2f : 3.0f;
                     cap[i] = 0.42f * (v < 1e-4f ? 3600 / next : 3600 * v * MathF.Exp(-v * gap) / (1 - MathF.Exp(-v * next))); break;
                 }
                 case NodeControl.AllStop: cap[i] = 0.42f * 520 * MathF.Pow(hand ? LaneRules.Usable(n, i, 1) : lanes, 0.6f) * (1 + 0.2f * (4 - k)); break;
                 default:
                 {
-                    bool gives = n.Control == NodeControl.Stop ? L[i].Stop : Yields(n, i); if (!gives) { cap[i] = hand ? Sat * LaneRules.Usable(n, i, 0.65f) : Sat * lanes * (pocket ? 1 : 1 - 0.35f * left); break; }
+                    bool gives = n.Control == NodeControl.Stop ? L[i].Stop : Yields(n, i); if (gives && e.T.Merges && MergeLane.Free(n, e)) { cap[i] = Sat * 0.95f; break; } if (!gives) { cap[i] = hand ? Sat * LaneRules.Usable(n, i, 0.65f) : Sat * lanes * (pocket ? 1 : 1 - 0.35f * left); break; }
                     float against = 0; for (int j = 0; j < k; j++) if (j != i && L[j].CanArrive && !(n.Control == NodeControl.Stop ? L[j].Stop : Yields(n, j))) against += q[j]; against /= 0.42f;
                     // Entering a stream takes a gap in it: about 6.4 seconds from a stop sign, 4.4 into a roundabout.
                     float gap = n.Control == NodeControl.Stop ? 6.4f : 4.4f, next = n.Control == NodeControl.Stop ? 3.3f : 2.7f, v = against / 3600; cap[i] = 0.42f * MathF.Pow(hand ? LaneRules.Usable(n, i, 1) : lanes, 0.8f) * (v < 1e-4f ? 3600 / next : 3600 * v * MathF.Exp(-v * gap) / (1 - MathF.Exp(-v * next))) * (pocket && !hand ? 1.25f : 1);

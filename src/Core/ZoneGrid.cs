@@ -265,9 +265,9 @@ public sealed class ZoneGrid
         {
             if (e == c.St.E || e.T.IsSubway) continue;
             float s = e.C.Closest(c.C, out float d);
-            if (e.BridgeAt(s) && e.HeightAt(s) - _hf.Sample(c.C.X, c.C.Y) > 7f) continue;
+            // Nothing is built under a raised road either: whatever grew there would sooner or later stick out through the deck.
             var on = e.C.At(s); bool end = s < 0.01f || s > e.Length - 0.01f;
-            float lim = end && (s < 1 ? e.A : e.B).Edges.Count == 1 ? (e.T.IsPath ? 2f : 7.6f) : e.T.Half;
+            float lim = end && (s < 1 ? e.A : e.B).Edges.Count == 1 ? (e.T.IsPath ? 2f : 7.6f) : e.Side;
             var n = end ? (c.C - on).Normalized() : e.C.Right(s) * MathF.Sign((c.C - on).Dot(e.C.Right(s)));
             bool hit = false;
             foreach (var p in c.P) { e.C.Closest(p, out float dp); if (dp < lim - 0.15f) { hit = true; break; } }

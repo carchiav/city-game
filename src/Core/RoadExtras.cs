@@ -107,6 +107,24 @@ public sealed partial class City
 
     // ------------------------------------------------------------ keeping lots level
 
+    /// <summary>
+    /// In cities built before this was put right some roads sank a little below the ground they were built on, and it showed as a bare strip across the asphalt.
+    /// Puts the ground back under them. Returns how many roads needed it.
+    /// </summary>
+    internal int FitGround()
+    {
+        var bad = new List<RoadEdge>(); foreach (var e in Net.Edges.Values) { if (e.T.IsSubway) continue; bool off = false; for (float s = 0; s <= e.Length && !off; s += 3) { if (e.BridgeAt(s) || Rail.Edges.Count > 0 && Rail.Nearest(e.C.At(s), 12, out _, x => !x.T.IsSubway) != null) continue; float y = e.HeightAt(s); foreach (float x in new[] { -e.T.Asphalt * 0.8f, 0, e.T.Asphalt * 0.8f }) { var p = e.C.Offset(s, x); if (Hf.Sample(p.X, p.Y) > y - 0.08f) off = true; } } if (off) bad.Add(e); }
+        foreach (var e in bad)
+        {
+            var g = e.C.Bounds(e.Side + 4); for (int z = Math.Max(0, (int)(g.Position.Y / 4)); z <= Math.Min(W.HN - 1, (int)(g.End.Y / 4) + 1); z++) for (int x = Math.Max(0, (int)(g.Position.X / 4)); x <= Math.Min(W.HN - 1, (int)(g.End.X / 4) + 1); x++)
+            {
+                var p = new Vector2(x * 4, z * 4); RoadEdge best = null; float bd = 2.9f, at = 0; foreach (var f in Net.EdgesIn(new Rect2(p, Vector2.Zero).Grow(3))) { if (f.T.IsSubway) continue; float s = f.C.Closest(p, out float d); if (f.BridgeAt(s)) continue; d -= f.Side; if (d < bd) { bd = d; best = f; at = s; } }
+                if (best != null && bad.Contains(best)) Hf.H[z * W.HN + x] = best.HeightAt(at) - 0.2f;
+            }
+        }
+        return bad.Count;
+    }
+
     /// <summary>New roads reshape the land around them. Whatever already stands there keeps its own level ground, or lawns and parked cars would sink into it.</summary>
     void HoldLots(Rect2I r, UndoStep u)
     {

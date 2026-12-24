@@ -49,7 +49,7 @@ public sealed class TransitLine
 /// <summary>What the traffic equations need to know about rail: where people can board and how long it takes from each stop to every other.</summary>
 public sealed class TransitMap
 {
-    public int Count; public bool[] IsBus = Array.Empty<bool>(); public int[] LineOf = Array.Empty<int>(); /// <summary>People an hour that vehicles of the line can carry away from this stop, one way.</summary>
+    public int Count; public bool[] IsBus = Array.Empty<bool>(); public int[] LineOf = Array.Empty<int>(), /* its station building, or 0 */ House = Array.Empty<int>(); /// <summary>People an hour that vehicles of the line can carry away from this stop, one way.</summary>
     public float[] Room = Array.Empty<float>(); public int[] Id = Array.Empty<int>(), Edge = Array.Empty<int>(); public Vector2[] At = Array.Empty<Vector2>(); public float[] Reach = Array.Empty<float>(), Wait = Array.Empty<float>(), Time = Array.Empty<float>(); public int[] Pred = Array.Empty<int>(); public List<(int to, float t)>[] Links = Array.Empty<List<(int, float)>>(); /// <summary>Share of freight that still goes by road.</summary>
     public float Lorries = 1;
     /// <summary>Quickest ride between all stops, changes included.</summary>
@@ -156,7 +156,7 @@ public sealed partial class City
 
     TransitMap BuildStops(Dictionary<int, int> index)
     {
-        UpdateLines(); int S = Stops.Count; var m = new TransitMap { Count = S, Id = Stops.Select(x => x.Id).ToArray(), At = Stops.Select(x => x.P).ToArray(), Edge = Stops.Select(x => x.Road != null && index.TryGetValue(x.Road.Id, out int i) ? i : -1).ToArray(), Lorries = Lines.Any(l => l.Outside) ? 0.72f : 1, IsBus = Stops.Select(x => x.Kind == TransitKind.Bus).ToArray(), Room = Stops.Select(x => 3600 / Math.Max(20, Lines[x.Line].Headway) * Holds(x.Kind) / Junctions.Real).ToArray(), LineOf = Stops.Select(x => x.Line).ToArray() }; RunLines();
+        UpdateLines(); int S = Stops.Count; var m = new TransitMap { Count = S, Id = Stops.Select(x => x.Id).ToArray(), At = Stops.Select(x => x.P).ToArray(), Edge = Stops.Select(x => x.Road != null && index.TryGetValue(x.Road.Id, out int i) ? i : -1).ToArray(), Lorries = Lines.Any(l => l.Outside) ? 0.72f : 1, IsBus = Stops.Select(x => x.Kind == TransitKind.Bus).ToArray(), Room = Stops.Select(x => 3600 / Math.Max(20, Lines[x.Line].Headway) * Holds(x.Kind) / Junctions.Real).ToArray(), LineOf = Stops.Select(x => x.Line).ToArray(), House = Stops.Select(x => x.B?.Id ?? 0).ToArray() }; RunLines();
         m.Wait = Stops.Select(x => Math.Min(420, Lines[x.Line].Headway * 0.5f) + (x.Kind == TransitKind.Bus ? 80 : 0) + LeftBehind(x)).ToArray(); /* people count a bus ride as a little longer than it is */ m.Reach = Stops.Select(x => ReachOf(x.Kind)).ToArray(); var at = new Dictionary<Stop, int>(); for (int i = 0; i < S; i++) at[Stops[i]] = i;
         m.Links = Stops.Select(x => x.Next.Select(z => (at[z.to], z.time * Squeezed(x))).ToList()).ToArray(); for (int i = 0; i < S; i++) for (int j = 0; j < S; j++) if (i != j && Stops[i].Line != Stops[j].Line) { float d = Stops[i].P.DistanceTo(Stops[j].P); if (d < 260) m.Links[i].Add((j, d / 1.2f + m.Wait[j] + 40)); } return m;
     }

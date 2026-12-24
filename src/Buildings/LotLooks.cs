@@ -109,6 +109,17 @@ sealed partial class Lot
             case Look.Motel: Motel(); break;
             case Look.SelfStorage: SelfStorage(); break;
             case Look.MedicalPlaza: MedicalPlaza(); break;
+            case Look.ApartmentMid: ApartmentMid(); break;
+            case Look.MixedTall: MixedTall(); break;
+            case Look.OfficeBlock: OfficeBlock(); break;
+            case Look.OfficeHigh: OfficeHigh(); break;
+            case Look.CitySchool: CitySchool(); break;
+            case Look.CityHighSchool: CityHighSchool(); break;
+            case Look.CityCollege: CityCollege(); break;
+            case Look.PolicePost: PolicePost(); break;
+            case Look.FireHouse: FireHouse(); break;
+            case Look.HealthCenter: HealthCenter(); break;
+            case Look.BranchLibrary: BranchLibrary(); break;
             default: throw new System.ArgumentOutOfRangeException(nameof(S), S.Look, "no model for this look");
         }
     }

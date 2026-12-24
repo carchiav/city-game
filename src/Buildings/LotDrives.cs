@@ -112,8 +112,32 @@ sealed partial class Lot
     /// </summary>
     void MakeLane(float zB, int kind)
     {
-        float d = zB + hd; if (kind == 2 || W < 15.9f || d < 6.2f) return; _lane = Var % 2 == 0 ? 1 : -1; _laneW = W > 39 && d > 11.7f ? 6.4f : 3.8f; _snug = true; if (!_lawn) SideLawns(-hd, hd); Squeeze(_laneW);
+        float d = zB + hd; bool below = S.Park == 1; if (W < 15.9f || !below && (kind == 2 || d < 6.2f)) return; _lane = Var % 2 == 0 ? 1 : -1; _laneW = below ? 4.2f : W > 39 && d > 11.7f && Want > 9 ? 6.4f : 3.8f; _snug = true; if (!_lawn) SideLawns(-hd, hd); Squeeze(_laneW);
     }
+    /// <summary>Front and height of the gateway over the drive, if there is one.</summary>
+    float _gate = float.NaN, _gateH;
+    /// <summary>Places the rules ask for on this lot: a car for every five residents in middle density, somewhat more at shops and offices. 99 where a lot takes what fits.</summary>
+    int Want { get { if (S.Park != 2) return 99; float area = _lotW * D; int homes = Lots.HomesOf(S.Look, S.Stage, area, S.Wealth); if (homes > 0) return Math.Max(1, (int)MathF.Round(homes * Lots.Household(S.Look, S.Wealth) * 0.20f)); var (far, per) = Lots.Workspace(S.Look, S.Stage); return Math.Max(2, (int)MathF.Round(area * far / per * (S.Look is Look.OfficeLow or Look.OfficeMid or Look.OfficeBlock or Look.OfficeSmall ? 0.30f : 0.22f))); } }
+
+    /// <summary>
+    /// The drive of a building with its garage below: it ends at a dark mouth under the building, or at a low ramp house with a green roof beside it.
+    /// Behind it the lot is all garden. One car can be on its way down, out of sight.
+    /// </summary>
+    void Mouth(float zB)
+    {
+        Unsqueeze(); float s = _lane, lw = _laneW, x0 = MathF.Min(s * (hw - 0.1f), s * (hw - lw + 0.1f)), x1 = MathF.Max(s * (hw - 0.1f), s * (hw - lw + 0.1f)), cx = (x0 + x1) / 2; bool gate = !float.IsNaN(_gate); float h = gate ? _gateH : 3.3f, zm = gate ? MathF.Min(_gate - 1.8f, zB + 9f) : zB + 7.4f; var lod = To;
+        var wall = M(Tex.Concrete, 0x8E8B84); var dark = M(Tex.Plain, 0x15171A); var yellow = M(Tex.Plain, 0xC9992E); Pave(x0, zm, x1, hd, Tarmac, 0.0705f);
+        // jambs and the beam over the mouth, then the dark behind them
+        const float top = 2.55f; if (!gate) { Wall(new(x1, 0, zm), new(x1, 0, zB), h, wall); Wall(new(x0, 0, zB), new(x0, 0, zm), h, wall); Flat(x0, zB, x1, zm, h, Sedum); }
+        Wall(new(x1, 0, zB), new(x0, 0, zB), h, wall); Quad(new(x0, 0.075f, zm - 1.5f), new(x1, 0.075f, zm - 1.5f), new(x1, top, zm - 1.5f), new(x0, top, zm - 1.5f), dark); Quad(new(x0, top, zm - 1.5f), new(x1, top, zm - 1.5f), new(x1, top, zm), new(x0, top, zm), dark); Quad(new(x0, 0.076f, zm), new(x1, 0.076f, zm), new(x1, 0.076f, zm - 1.5f), new(x0, 0.076f, zm - 1.5f), M(Tex.Plain, 0x2A2C2F));
+        Box(x0, 0, zm - 1.5f, x0 + 0.4f, top, zm, wall, Side.Front | Side.Right | Side.Left); Box(x1 - 0.4f, 0, zm - 1.5f, x1, top, zm, wall, Side.Front | Side.Left | Side.Right); Box(x0, top, zm - 0.4f, x1, h, zm + 0.02f, wall, Side.Front | Side.Bottom | Side.Top);
+        To = lod & Lod.Near; if (!gate) { Band(Rect(x0, zB, x1, zm), h - 0.25f, h + 0.12f, 0.06f, Conc); for (float z = zB + 0.9f; z < zm - 0.5f; z += 1.5f) Shrub2(cx, z); }
+        Push(0, 0, zm + 0.03f); if (h > 3.2f) Sign("PARKING", cx, MathF.Min(top + 0.36f, h - 0.32f), MathF.Min(lw - 1.2f, 2.6f), 0.5f, 0.05f, 0x2D5C94, Trim.White, true); Pop();
+        Bar(new(x0 + 0.4f, 2.28f, zm + 0.12f), new(x1 - 0.4f, 2.28f, zm + 0.12f), 0.09f, 0.09f, yellow); for (int k = 0; k < 2; k++) BoxC(k == 0 ? x0 + 0.46f : x1 - 0.46f, 0.08f, zm + 0.3f, 0.16f, 0.95f, 0.16f, yellow, Side.NoBottom); BoxC(cx, top - 0.05f, zm - 0.7f, 1.2f, 0.05f, 0.2f, LampCold, Side.All); To = lod;
+        Put(new(new(cx, 0.08f, zm - 4.2f), Vector3.Back)); Route((cx, hd), (cx, zm - 4.2f)); int lane = _lane; _lane = 0; Garden(zB, -hd); _lane = lane; Squeeze(lw);
+        void Shrub2(float x, float z) { Push(x, h, z); Dome(0, 0, 0, 0.55f, 0.9f, 6, 2, Hedging); Pop(); }
+    }
+
     /// <summary>What follows is drawn in the part of the lot that is left beside a strip of this width on the side of the drive.</summary>
     void Squeeze(float strip) { _shift = -_lane * strip / 2; W = _lotW - strip; hw = W / 2; Push(_shift, 0, 0); }
     void Unsqueeze() { Pop(); _shift = 0; W = _lotW; hw = W / 2; }
@@ -121,7 +145,7 @@ sealed partial class Lot
     /// <summary>The floors above the drive when a building closes the street all the same: a gateway with a wall on the lot line.</summary>
     void Gateway(in Front f, float zB, float zF, float gh, float fh, int floors)
     {
-        if (_lane == 0) return; var lod = To; float a = _lane > 0 ? hw : -hw - _laneW, b = a + _laneW, w0 = _lane > 0 ? b - 0.3f : a; Slice(f, a, b, zB, zF, gh, fh, floors, new Cut { Left = _lane < 0, Right = _lane > 0, Roof = -1 }); Quad(new(a, gh, zB), new(b, gh, zB), new(b, gh, zF), new(a, gh, zF), OffWhite.Lit(0.25f), 0.6f, 0.6f);
+        if (_lane == 0) return; _gate = zF; _gateH = gh; var lod = To; float a = _lane > 0 ? hw : -hw - _laneW, b = a + _laneW, w0 = _lane > 0 ? b - 0.3f : a; Slice(f, a, b, zB, zF, gh, fh, floors, new Cut { Left = _lane < 0, Right = _lane > 0, Roof = -1 }); Quad(new(a, gh, zB), new(b, gh, zB), new(b, gh, zF), new(a, gh, zF), OffWhite.Lit(0.25f), 0.6f, 0.6f);
         Box(w0, 0, zB, w0 + 0.3f, gh, zF, f.Base, Side.Ring); Box(a, gh - 0.4f, zF - 0.3f, b, gh, zF + 0.02f, f.Base, Side.Front | Side.Back | Side.Bottom); To = lod & Lod.Near; for (float z = zF - 2.5f; z > zB + 1; z -= 5) BoxC((a + b) / 2, gh - 0.06f, z, 0.9f, 0.06f, 0.2f, LampGlow, Side.Bottom | Side.Front | Side.Back); To = lod;
     }
 

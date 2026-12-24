@@ -166,13 +166,13 @@ public static class Brands
     {
         switch (look)
         {
-            case Look.ShopSmall or Look.MixedUse or Look.LiveWork or Look.ApartmentTower: return Street;
+            case Look.ShopSmall or Look.MixedUse or Look.LiveWork or Look.ApartmentTower or Look.ApartmentMid or Look.MixedTall: return Street;
             case Look.Diner: int v = BuildingFactory.VariantOf(look, seed) % 3; return v == 1 ? One(BrandKind.Fuel) : v == 0 ? One(BrandKind.Grill) : new[] { BrandKind.Burgers, BrandKind.Pizza, BrandKind.Tacos };
             case Look.StripMall: return new[] { BrandKind.Grocery, BrandKind.Department, BrandKind.Electronics, BrandKind.Furniture, BrandKind.Pets, BrandKind.Hardware, BrandKind.Gym };
             case Look.Hotel: return One(BrandKind.Hotel);
             case Look.OfficeSmall: return new[] { BrandKind.Law, BrandKind.Insurance, BrandKind.Architects, BrandKind.Design, BrandKind.Clinic };
             case Look.OfficeLow or Look.OfficePark: return Firms;
-            case Look.OfficeMid or Look.OfficeTower: return Towers;
+            case Look.OfficeMid or Look.OfficeTower or Look.OfficeHigh or Look.OfficeBlock: return Towers;
             case Look.TechCampus: return new[] { BrandKind.Software, BrandKind.Biotech };
             case Look.Workshop: return new[] { BrandKind.Industry, BrandKind.AutoRepair };
             case Look.LightFactory or Look.Factory: return One(BrandKind.Industry);

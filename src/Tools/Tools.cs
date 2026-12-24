@@ -70,7 +70,7 @@ public sealed class ZoneTool : ITool
 public sealed class CenterTool : ITool
 {
     readonly City _c; readonly Action<string, int> _toast; int _at = -1; bool _down, _fresh, _pulled; Vector2 _p, _from; List<(Vector2 P, float R)> _was; public CenterTool(City c, Action<string, int> toast) { _c = c; _toast = toast; }
-    public string Hint => _down ? "Drag out how far the high-rises reach" : _c.Centers.Count == 0 ? "Press where the skyline should peak, and drag out its circle.  Without a center high-rises grow anywhere" : "Press and drag for another center.  Pull a center to resize it, click it to remove it";
+    public string Hint => _down ? "Drag out how far the high-rises reach.  The dashed ring around it comes with it: taller Apartments, parking below, no high-rises" : _c.Centers.Count == 0 ? "Press where the skyline should peak, and drag out its circle.  Without a center high-rises grow anywhere" : "Press and drag for another center.  Pull a center to resize it, click it to remove it";
     public void Enter() { _down = false; } public void Exit() { Drop(); } public bool Cancel() { if (!_down) return false; Drop(); return true; }
     void Drop() { if (_down) { _c.Centers.Clear(); _c.Centers.AddRange(_was); } _down = false; _at = -1; }
     public void Hover(Vector2 p, bool overUi)
@@ -95,6 +95,8 @@ public sealed class CenterTool : ITool
         for (int i = 0; i < c.Centers.Count; i++)
         {
             var (q, r) = c.Centers[i]; var col = i == lit ? new Color(1f, 0.86f, 0.35f) : new Color(0.55f, 0.70f, 1f); foreach (float k in new[] { 1f, 0.66f, 0.33f }) { var l = new List<Vector3>(); for (int s = 0; s <= 72; s++) l.Add(Up(c, q + Curve2.Unit(s * MathF.Tau / 72) * r * k, 0.8f)); o.Poly3(l, new Color(col, k == 1 ? 0.95f : 0.35f), k == 1 ? 2.4f : 1.2f); }
+            for (int s = 0; s < 48; s++) { var l = new List<Vector3>(); for (int j = 0; j <= 2; j++) l.Add(Up(c, q + Curve2.Unit((s + j * 0.3f) * MathF.Tau / 48) * r * City.Ring, 0.8f)); o.Poly3(l, new Color(0.62f, 0.86f, 0.62f, 0.9f), 2f); } // the ring around it: no high-rises, taller apartments, garages below
+            if (i == lit || c.Centers.Count == 1) o.Label(Up(c, q + new Vector2(0, r * City.Ring), 3), "Ring: no high-rises, taller Apartments, parking below", Colors.White, Vector2.Zero, 12);
             o.Ring(Up(c, q, 1), 9, col, 3); o.Label(Up(c, q, 14), $"City center, {Units.Len(r)}", Colors.White, Vector2.Zero, 13);
         }
     }

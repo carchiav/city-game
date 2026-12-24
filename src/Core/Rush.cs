@@ -91,11 +91,11 @@ public sealed partial class City
     public float CarsPerHome(Building b) { var h = HoodOf(b); return (b.Wealth == 1 ? 1.0f : b.Wealth == 2 ? 1.6f : 2.0f) * (b.Zone switch { Zone.ResLow => 1.05f, Zone.ResMed => 0.80f, _ => 0.55f }) * (h == null ? 1 : 1 - (0.28f * h.Rides + 0.18f * h.Need[(int)NeedKind.Parking]) * (b.Wealth == 1 ? 1.1f : b.Wealth == 2 ? 0.9f : 0.6f)); }
     /// <summary>Homes that own no car at all, and trips that find one free, from cars and workers per home.</summary>
     public static float NoCar(float carsPerHome) => MathF.Exp(-1.4f * Math.Max(0, carsPerHome)); public static float CarFree(float cars, float workers) => workers < 0.01f ? 1 : 1 - MathF.Exp(-1.6f * cars / workers);
-    /// <summary>Places on the lot itself. Houses have a garage and a driveway, the middle sizes one place for every other home, apartment blocks and towers none at all.</summary>
+    /// <summary>Places on the lot itself. Houses have room for 80 cars for every 100 people. Middle density has 20 beside the building, or 40 in a garage below it in and around a city center. High density has a garage for 25.</summary>
     public static float OwnBays(Building b)
     {
-        if (b.Civic != null) return b.Civic.Stop != null || b.Civic.Bays > 0 ? 0 : b.Civic.Jobs * 0.4f; if (b.IsHome) return b.Zone switch { Zone.ResLow => (b.Homes > 2 ? 1.6f : 2.3f) * b.Homes, Zone.ResMed => 0.5f * b.Homes, _ => 0 };
-        return b.Capacity * (b.Zone switch { Zone.ComLow or Zone.OffLow => 0.8f, Zone.ComMed => 0.22f, Zone.OffMed => 0.30f, Zone.IndAgri or Zone.IndMed or Zone.IndHigh => 0.8f, _ => 0.03f });
+        if (b.Civic != null) return b.Civic.Stop != null || b.Civic.Bays > 0 || b.Civic.City != null ? 0 : b.Civic.Jobs * 0.4f; if (b.IsHome) return MathF.Max(b.Zone == Zone.ResLow ? 1 : 0, MathF.Round(b.Capacity * (b.Zone switch { Zone.ResLow => 0.80f, Zone.ResMed => b.Garage ? 0.40f : 0.20f, _ => 0.25f })));
+        return b.Capacity * (b.Zone switch { Zone.ComLow or Zone.OffLow => 0.8f, Zone.ComMed => 0.22f, Zone.OffMed => 0.30f, Zone.IndAgri or Zone.IndMed or Zone.IndHigh => 0.8f, _ => b.Garage ? 0.10f : 0.03f });
     }
     /// <summary>How full the public lots and garages are, by building.</summary>
     public readonly Dictionary<int, (float day, float night)> LotUse = new();

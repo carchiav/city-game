@@ -141,7 +141,7 @@ public sealed partial class City
     // ------------------------------------------------------------ crowding of other services
 
     /// <summary>How many people a police station, clinic and so on can look after before the service thins out.</summary>
-    static float Serves(CivicDef d) => d.Look switch { Look.PoliceStation => 9000, Look.FireStation => 11000, Look.Clinic => 3500, Look.Hospital => 26000, Look.Library => 9000, Look.Museum => 60000, _ => 0 };
+    static float Serves(CivicDef d) => d.Look switch { Look.PoliceStation => 9000, Look.FireStation => 11000, Look.Clinic => 3500, Look.PolicePost => 5500, Look.FireHouse => 7500, Look.HealthCenter => 11000, Look.BranchLibrary => 4500, Look.Hospital => 26000, Look.Library => 9000, Look.Museum => 60000, _ => 0 };
     float Load(Building b)
     {
         float cap = Serves(b.Civic); if (cap <= 0) return 1; float ppl = 0; foreach (var h in BuildingsIn(new Rect2(b.Center, Vector2.Zero).Grow(b.Civic.Radius * 0.75f))) if (h.IsHome && h.State == BuildState.Active && h.Center.DistanceTo(b.Center) < b.Civic.Radius * 0.75f) ppl += h.Count;

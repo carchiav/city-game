@@ -17,7 +17,8 @@ public sealed class Trip
     public float Weight;          // journeys a day this sample stands for
     public int[] Edges; public byte[] Dirs; // 0 = A to B
     public float Meters, Seconds; /// <summary>Only the walk to or from a stop is shown; the rest of the way is by rail.</summary>
-    public bool Ride; /// <summary>Its first and last road are on the right side of the median already, or there is no such way.</summary>
+    public bool Ride; /// <summary>The station building where this walk begins or ends (0 for a stop in the street), the station at the other end of the ride, and whether the walk ends at the station.</summary>
+    public int Station, Other; public bool Ends; /// <summary>Its first and last road are on the right side of the median already, or there is no such way.</summary>
     internal bool Sided, Stranded;
 }
 
@@ -381,7 +382,7 @@ public sealed partial class City
                         Split(d, Math.Max((int)wealth, 1), 1, why == Purpose.School ? 0.4f : s.HasCar[o * 4 + Math.Max((int)wealth, 1)], out float fw, out float fb, out float fr, out _); double q = rng.NextDouble();
                         var mode = q < fw ? Mode.Walk : q < fw + fb ? Mode.Bus : q < fw + fb + fr ? Mode.Rail : Mode.Car; bool ret = rng.Next(2) == 0; int stop = mode == Mode.Rail ? s.Stops.Edge[on[d]] : -1; if (mode == Mode.Rail && stop < 0) continue;
                         var t = mode == Mode.Walk ? FootPath(d, ret) : mode == Mode.Rail ? FootPath(stop, ret) : Path(ret ? back : go, o, d, ret); if (t == null) continue;
-                        t.From = ret ? to : from; t.To = ret ? from : to; t.Wealth = wealth; t.Mode = mode == Mode.Rail ? Mode.Walk : mode; t.Ride = mode == Mode.Rail; t.Purpose = why; t.Back = ret; t.Weight = ppl / count; t.Meters = mode == Mode.Walk ? wd[d] : dist[d]; t.Seconds = mode == Mode.Walk ? wd[d] / 1.35f : mode == Mode.Rail ? ride[d] : time[d];
+                        t.From = ret ? to : from; t.To = ret ? from : to; t.Wealth = wealth; t.Mode = mode == Mode.Rail ? Mode.Walk : mode; t.Ride = mode == Mode.Rail; if (t.Ride) { t.Station = s.Stops.House[on[d]]; t.Other = s.Stops.House[off[d]]; t.Ends = !ret; } t.Purpose = why; t.Back = ret; t.Weight = ppl / count; t.Meters = mode == Mode.Walk ? wd[d] : dist[d]; t.Seconds = mode == Mode.Walk ? wd[d] / 1.35f : mode == Mode.Rail ? ride[d] : time[d];
                         p.Trips.Add(t);
                     }
                 }

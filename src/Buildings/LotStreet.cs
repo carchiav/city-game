@@ -396,17 +396,17 @@ sealed partial class Lot
     /// </summary>
     void RearCourt(float zB, int kind)
     {
-        bool was = _snug; _snug = true; if (!was && !_lawn) SideLawns(-hd, zB); if (_lane == 0) { Garden(zB, -hd); _snug = was; return; }
+        bool was = _snug; _snug = true; if (!was && !_lawn) SideLawns(-hd, zB); if (_lane == 0) { Garden(zB, -hd); _snug = was; return; } if (S.Park == 1) { Mouth(zB); _snug = was; return; }
         Unsqueeze(); float s = _lane, lw = _laneW, d = zB + hd, lx = s * (hw - lw / 2), l0 = MathF.Min(s * (hw - 0.1f), s * (hw - lw + 0.12f)), l1 = MathF.Max(s * (hw - 0.1f), s * (hw - lw + 0.12f)), taken = lw, zp = -hd; float X0(float a, float b) => MathF.Min(s * a, s * b); float X1(float a, float b) => MathF.Max(s * a, s * b); _neck = zB; _least = 3.1f / (lw - 0.15f); // x below counts towards the drive
         if (d >= 11.7f && (kind == 1 || d >= 21))
         {
             // rows across the back, the aisle meets the drive
-            bool two = kind == 1 && d >= 17.6f; zp = -hd + (two ? 17f : 11.6f); float za = -hd + 8.5f, far = kind == 1 ? -hw + 0.5f : MathF.Max(-hw + 0.5f, hw - 0.5f - 6 * BayW); Pave(X0(far - 0.5f, hw), -hd, X1(far - 0.5f, hw), zp, Tarmac, 0.07f); Bays(X0(far, hw - 0.5f), -hd + 0.4f, X1(far, hw - 0.5f), -hd + 5.4f, false, 1); if (two) Bays(X0(far, hw - lw - 0.2f), zp - 5.2f, X1(far, hw - lw - 0.2f), zp - 0.2f, false, -1);
+            int want = Want, across = (int)((_lotW - 1f) / BayW); bool two = kind == 1 && d >= 17.6f && want > across; zp = -hd + (two ? 17f : 11.6f); float za = -hd + 8.5f, far = MathF.Max(-hw + 0.5f, hw - 0.5f - BayW * (kind == 1 ? two ? want - (int)(lw / BayW) : want : Math.Min(want, 6))); if (two) far = want >= 2 * across ? -hw + 0.5f : MathF.Max(-hw + 0.5f, hw - 0.5f - BayW * MathF.Ceiling((want + lw / BayW) / 2)); if (far + hw > 3.4f) { Pave(X0(-hw + 0.1f, far - 0.5f), -hd, X1(-hw + 0.1f, far - 0.5f), zp, Lawn, 0.0705f); for (float z = -hd + 3; z < zp - 1; z += 6) Tree(s * (far - hw - 0.5f) / 2, z, 5, 9); Hedge(s * (far - 0.8f), -hd + 0.4f, s * (far - 0.8f), zp - 0.4f, 0.6f, 1.1f); } Pave(X0(far - 0.5f, hw), -hd, X1(far - 0.5f, hw), zp, Tarmac, 0.07f); Bays(X0(far, hw - 0.5f), -hd + 0.4f, X1(far, hw - 0.5f), -hd + 5.4f, false, 1); if (two) Bays(X0(far, hw - lw - 0.2f), zp - 5.2f, X1(far, hw - lw - 0.2f), zp - 0.2f, false, -1);
             Route((lx, hd), (lx, za), (s * (far + 1.4f), za)); if (lw > 5) Route((lx, hd), (lx, za), (s * (hw - 1.6f), za)); if (!two) Dumpster(s * (far + 1.2f), zp - 0.8f, 180); LampPost(s * (far - 0.15f), -hd + 0.3f, 5); Pave(l0, zp - 0.2f, l1, hd, Tarmac, 0.0705f);
         }
         else
         {
-            int n = Math.Min(kind == 0 ? 4 : 5, (int)((d - 0.8f) / BayW)); float a = hw - lw - 5.1f; Pave(l0, -hd + 0.3f, l1, hd, Tarmac, 0.0705f); Pave(X0(a - 0.1f, hw - lw + 0.2f), -hd + 0.3f, X1(a - 0.1f, hw - lw + 0.2f), -hd + 0.5f + n * BayW, Tarmac, 0.07f); Bays(X0(a, a + 5), -hd + 0.4f, X1(a, a + 5), -hd + 0.4f + n * BayW, true, -_lane); Route((lx, hd), (lx, -hd + 1.7f)); taken = lw + 5.3f;
+            int n = Math.Min(Math.Min(Want, kind == 0 ? 4 : 5), (int)((d - 0.8f) / BayW)); float a = hw - lw - 5.1f; Pave(l0, -hd + 0.3f, l1, hd, Tarmac, 0.0705f); Pave(X0(a - 0.1f, hw - lw + 0.2f), -hd + 0.3f, X1(a - 0.1f, hw - lw + 0.2f), -hd + 0.5f + n * BayW, Tarmac, 0.07f); Bays(X0(a, a + 5), -hd + 0.4f, X1(a, a + 5), -hd + 0.4f + n * BayW, true, -_lane); Route((lx, hd), (lx, -hd + 1.7f)); taken = lw + 5.3f;
         }
         _least = 0; if (_lotW - taken > 2.6f) { Squeeze(taken); Garden(zB, zp); Unsqueeze(); } Squeeze(lw);
     }
@@ -490,7 +490,7 @@ sealed partial class Lot
 
     void ApartmentSlab()
     {
-        int floors = BuildingFactory.Floors(S.Look, S.Stage), v = Var; const float fh = 3.0f, gh = 4.1f; float zF = hd - Math.Clamp(D * 0.15f, 3.4f, 5.5f), bd = Math.Clamp(D * 0.4f, 12f, 15f), zB = zF - bd - 1.5f; Base(Lawn, 0x86827A); var lod = To;
+        int floors = BuildingFactory.Floors(S.Look, S.Stage), v = Var; const float fh = 3.0f, gh = 4.1f; float zF = hd - Math.Clamp(D * 0.15f, 3.4f, 5.5f), bd = Math.Clamp(D * 0.4f, 12f, 15f), zB = zF - bd - 1.5f; Base(Lawn, 0x86827A); if (S.Park == 1) MakeLane(zB - 1, 2); var lod = To;
         var f = PickFront(v switch { 0 or 5 => Idiom.Panel, 1 => Idiom.Chicago, 2 or 6 => Idiom.Frame, 3 => Idiom.Stucco, 4 => Idiom.Deco, _ => Idiom.Loft }); if (f.Id == Idiom.Stucco) { f.Mid = Fac.SlabPunched; f.Low = f.High = Fac.SlabPunched; f.Bay = 3.2f; }
         // base from lot line to lot line: lobby glass, garden flats, a terrace on top
         var pod = Rect(-hw, zB - 1, hw, zF + 0.8f); bool[] ends = { true, false, true, false }; Wall(new(-hw, 0, zF + 0.8f), new(hw, 0, zF + 0.8f), gh, f.Base.Facade(Fac.Lobby, Trim.DarkGrey), 3.6f); Blind(new(hw, 0, zF + 0.8f), new(hw, 0, zB - 1), gh, f.Party, Fac.Lobby, Trim.DarkGrey, 3.6f, 1); Blind(new(-hw, 0, zB - 1), new(-hw, 0, zF + 0.8f), gh, f.Party, Fac.Lobby, Trim.DarkGrey, 3.6f, 1); Wall(new(hw, 0, zB - 1), new(-hw, 0, zB - 1), gh, f.Party.Facade(Fac.SlabPunched, Trim.DarkGrey), 3.4f);

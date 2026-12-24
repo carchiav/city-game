@@ -184,12 +184,12 @@ sealed partial class Lot
         // cars
         if (side)
         {
-            bays = Math.Min(n + 1, (int)((D - 6f) / BayW)); float a = hw - 11.6f, zt = hd - 4.4f, zu = zt - bays * BayW, b0 = MathF.Min(X_(hw - 5.6f), X_(hw - 0.4f)); PaveX(a, zu - 0.3f, hw - 0.4f, zt, tar, 0.077f); PaveX(a, zt, a + 6, hd, tar, 0.0775f); Bays(b0, zu, b0 + 5.2f, zt, true, (int)ds, BayW, true, tar); Route((X_(a + 3f), hd), (X_(a + 3f), zu + 1.3f));
+            bays = Math.Min(Math.Min(n + 1, Want), (int)((D - 6f) / BayW)); float a = hw - 11.6f, zt = hd - 4.4f, zu = zt - bays * BayW, b0 = MathF.Min(X_(hw - 5.6f), X_(hw - 0.4f)); PaveX(a, zu - 0.3f, hw - 0.4f, zt, tar, 0.077f); PaveX(a, zt, a + 6, hd, tar, 0.0775f); Bays(b0, zu, b0 + 5.2f, zt, true, (int)ds, BayW, true, tar); Route((X_(a + 3f), hd), (X_(a + 3f), zu + 1.3f));
             Hedge(X_(a + 6.8f), hd - 1.2f, X_(hw - 0.5f), hd - 1.2f, 0.8f, 0.8f); Tree(X_(a + 8.6f), hd - 2.4f, 5, 7.5f); if (zu > -hd + 4.6f) BinYard(X_(a + 3f), zu - 1.7f, 0, M(Tex.Plank, 0x7A6248)); if (zu > -hd + 5f) Tree(X_(hw - 2.6f), zu - 2.4f, 5, 8); LampPost(X_(a - 0.4f), (zt + zu) / 2, 3.4f); g1 = a - 0.9f; z0 = -hd + 1.4f;
         }
         else
         {
-            float cz = -hd + 11.5f; bays = Math.Min(tight ? n : (int)MathF.Ceiling(n * 1.6f), (int)((W - 1f) / BayW)); float r0 = hw - 0.5f - bays * BayW, b0 = MathF.Min(X_(r0), X_(hw - 0.5f)); Lane(MathF.Min(X_(hw - dw - 0.3f), X_(hw - 0.3f)), cz - 1, MathF.Max(X_(hw - dw - 0.3f), X_(hw - 0.3f)), hd, tar); PaveX(r0 - 0.3f, -hd + 0.4f, hw - 0.3f, cz, tar, 0.077f); _neck = cz; _least = 0.8f; Bays(b0, -hd + 0.6f, b0 + bays * BayW, -hd + 5.8f, false, -1, BayW, true, tar); _least = 0; Route((X_(hw - 0.3f - dw / 2), hd), (X_(hw - 0.3f - dw / 2), -hd + 8.7f), (X_(r0 + 1.4f), -hd + 8.7f));
+            float cz = -hd + 11.5f; bays = Math.Min(tight ? Math.Min(n, Want) : (int)MathF.Ceiling(n * 1.6f), (int)((W - 1f) / BayW)); float r0 = hw - 0.5f - bays * BayW, b0 = MathF.Min(X_(r0), X_(hw - 0.5f)); Lane(MathF.Min(X_(hw - dw - 0.3f), X_(hw - 0.3f)), cz - 1, MathF.Max(X_(hw - dw - 0.3f), X_(hw - 0.3f)), hd, tar); PaveX(r0 - 0.3f, -hd + 0.4f, hw - 0.3f, cz, tar, 0.077f); _neck = cz; _least = 0.8f; Bays(b0, -hd + 0.6f, b0 + bays * BayW, -hd + 5.8f, false, -1, BayW, true, tar); _least = 0; Route((X_(hw - 0.3f - dw / 2), hd), (X_(hw - 0.3f - dw / 2), -hd + 8.7f), (X_(r0 + 1.4f), -hd + 8.7f));
             if (r0 + hw > 4.4f) { BinYard(X_(r0 - 2.2f), -hd + 2.4f, 0, M(Tex.Plank, 0x7A6248)); Tree(X_((r0 - hw) / 2), -hd + 7f, 5, 8); } LampPost(X_(MathF.Max(r0 + 1, -hw + 1)), cz + 0.3f, 3.4f); Hedge(MathF.Min(X_(-hw + 0.8f), X_(hw - dw - 1f)), cz + 0.7f, MathF.Max(X_(-hw + 0.8f), X_(hw - dw - 1f)), cz + 0.7f, 0.6f, 1.1f); g1 = hw - dw - 1f; z0 = cz + 1.4f;
         }
 

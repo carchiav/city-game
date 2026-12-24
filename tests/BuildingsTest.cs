@@ -194,6 +194,12 @@ public partial class BuildingsTest : Node3D
     {
         switch (set)
         {
+            case "between": // the sizes between a block and a skyscraper, as they stand in a dense zone
+                for (int r = 0; r < 2; r++) { Sheet("mid" + r, -r * 420, Enumerable.Range(r * 3, 3).Select(i => Sp(Look.ApartmentMid, 4 + i % 2, 5, 5 + i % 3, 2, i) with { Park = 1 }).ToArray()); Sheet("mixed" + r, -r * 420 - 1500, Enumerable.Range(r * 3, 3).Select(i => Sp(Look.MixedTall, 3 + i % 2, 5, 5 + i % 3, 2, i) with { Park = 1 }).ToArray()); Sheet("block" + r, -r * 420 - 3000, Enumerable.Range(r * 3, 3).Select(i => Sp(Look.OfficeBlock, 4 + i % 2, 5, 4 + i % 3, 2, i) with { Park = 1 }).ToArray()); Sheet("high" + r, -r * 420 - 4500, Enumerable.Range(r * 3, 3).Select(i => Sp(Look.OfficeHigh, 4 + i % 2, 5, 6 + i % 2, 2, i) with { Park = 1 }).ToArray()); } break;
+            case "cityserv":
+                Sheet("serv1", 0, Civic(Look.CitySchool, 0), Civic(Look.CityHighSchool, 0), Civic(Look.CityCollege, 0)); Sheet("serv2", -420, Civic(Look.PolicePost, 0), Civic(Look.FireHouse, 0), Civic(Look.HealthCenter, 0), Civic(Look.BranchLibrary, 0)); Shot("servback", new(30, 90, -130), new(0, 6, -20), 45); Sheet("serv3", -900, Civic(Look.CitySchool, 1), Civic(Look.CityHighSchool, 2), Civic(Look.PolicePost, 1), Civic(Look.FireHouse, 1), Civic(Look.HealthCenter, 2), Civic(Look.BranchLibrary, 2)); break;
+            case "garage":
+                { var l = new[] { Look.WalkUp, Look.ApartmentSlab, Look.ApartmentTower, Look.OfficeMid }; Sheet("ga", 0, l.Select((k, i) => Sp(k, 4, 5, 4, 2, i) with { Park = 1 }).ToArray()); Shot("gaback", new(20, 85, -120), new(0, 5, -22), 45); Shot("gaclose", new(-60, 9, 34), new(-52, 3, -10), 42); var m = new[] { Look.WalkUp, Look.CourtyardApartment, Look.MixedUse, Look.OfficeLow }; Sheet("sm", -600, m.Select((k, i) => Sp(k, 4, 6, 3, 2, i) with { Park = 2 }).ToArray()); Shot("smback", new(20, 85, -740), new(0, 2, -628), 45); break; }
             case "houses":
                 Sheet("h1", 0, Enumerable.Range(0, 4).Select(i => Sp(Look.House, 2, 4, 5, 2, i)).ToArray());
                 Sheet("h2", -120, Enumerable.Range(4, 4).Select(i => Sp(Look.House, 2, 4, 5, 2, i)).ToArray());

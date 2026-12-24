@@ -28,8 +28,8 @@ public sealed partial class City
     {
         for (int i = 0; i < _bhash.Length; i++) _bhash[i] = new();
         Planner = new RoadPlanner(Net, Hf) { Other = Rail, BuildingTest = TestRoad }; RailPlanner = new RoadPlanner(Rail, Hf) { Other = Net, BuildingTest = TestRoad }; Zones = new ZoneGrid(Net, Hf) { BuildingsIn = BuildingsIn, Rail = Rail };
-        Rail.Changed += (_, _, _, rect) => { Zones.Rebuild(new HashSet<int>(), rect); RailVersion++; };
-        Net.Changed += (edges, nodes, removed, rect) => { Zones.Rebuild(removed, rect); Reattach(rect); LineStreets(removed, edges.Select(e => e.Id)); RoadsVersion++; };
+        Rail.Changed += (edges, _, removed, rect) => { Zones.Rebuild(new HashSet<int>(), rect); Shade(edges, removed, rect); RailVersion++; };
+        Net.Changed += (edges, nodes, removed, rect) => { Zones.Rebuild(removed, rect); Reattach(rect); LineStreets(removed, edges.Select(e => e.Id)); Shade(edges, removed, rect); RoadsVersion++; };
     }
     public int RoadsVersion;
 
@@ -57,7 +57,7 @@ public sealed partial class City
 
     void Register(Building b)
     {
-        if (b.Id == 0) b.Id = _nextBuilding++; _nextBuilding = Math.Max(_nextBuilding, b.Id + 1);
+        b.Cellar = Centers.Count > 0 && NearCenter(b.Center); if (b.Id == 0) b.Id = _nextBuilding++; _nextBuilding = Math.Max(_nextBuilding, b.Id + 1);
         Buildings[b.Id] = b; Hash(b.Box, i => _bhash[i].Add(b));
         foreach (var c in Zones.CellsIn(b.Box))
             if (Poly.Contains(b.Ground, c.C)) { c.B?.Cells.Remove(c); c.B = b; if (!b.Cells.Contains(c)) b.Cells.Add(c); }
@@ -115,15 +115,28 @@ public sealed partial class City
                 if (hit.Contains(b)) continue;
                 for (float s = 0; s <= c.Length; s += 4)
                 {
-                    if (p.BridgeAt(acc + s) && p.HeightAt(acc + s) - b.Y > 26) continue; if (b.Civic?.Stop != null && (acc + s < 3 || acc + s > p.Length - 3)) continue; // tracks start at a station's own track
+                    if (p.BridgeAt(acc + s) && p.HeightAt(acc + s) - 1.5f > b.Y + TallOf(b)) continue; if (b.Civic?.Stop != null && (acc + s < 3 || acc + s > p.Length - 3)) continue; // tracks start at a station's own track
                     if (Poly.Contains(b.Ground, c.Offset(s, half)) || Poly.Contains(b.Ground, c.Offset(s, -half)) || Poly.Contains(b.Ground, c.At(s))) { hit.Add(b); break; }
                 }
                 if (!hit.Contains(b) && b.Civic?.Stop == null)
-                    foreach (var g in b.Ground) { c.Closest(g, out float d); if (d < half) { hit.Add(b); break; } }
+                    foreach (var g in b.Ground) { float gs = acc + c.Closest(g, out float d); if (d < half && !(p.BridgeAt(gs) && p.HeightAt(gs) - 1.5f > b.Y + TallOf(b))) { hit.Add(b); break; } }
             }
             acc += c.Length;
         }
         return hit;
+    }
+
+    /// <summary>How high a building reaches above its lot, with room to grow a little.</summary>
+    static float TallOf(Building b) => BuildingFactory.HeightFor(b.Look, Math.Min(8, b.Spec.Stage + (b.Civic != null ? 0 : 1))) * 1.1f + 2;
+    /// <summary>Whether a building sticks up into a raised road or track.</summary>
+    public bool Pierces(Building b)
+    {
+        float top = b.Y + TallOf(b); foreach (var net in new[] { Net, Rail }) foreach (var e in net.EdgesIn(b.Box))
+        {
+            if (e.T.IsSubway || !e.AnyBridge) continue; float half = e.Side - 0.35f; for (float s = 0; s <= e.Length; s += 4) { if (!e.BridgeAt(s) || e.HeightAt(s) < b.Y + 3 || e.HeightAt(s) - 1.5f > top) continue; if (Poly.Contains(b.Ground, e.C.Offset(s, half)) || Poly.Contains(b.Ground, e.C.Offset(s, -half)) || Poly.Contains(b.Ground, e.C.At(s))) return true; }
+            foreach (var g in b.Ground) { float s = e.C.Closest(g, out float d); if (d < half && e.BridgeAt(s) && e.HeightAt(s) > b.Y + 3 && e.HeightAt(s) - 1.5f < top) return true; }
+        }
+        return false;
     }
 
     public List<RoadEdge> BuildRoad(RoadPlan plan)
@@ -177,7 +190,7 @@ public sealed partial class City
         var rect = RoadPlanner.Conform(Hf, Net, alive, u?.Heights, Rail); HoldLots(rect, u);
         foreach (var e in alive)
         {
-            var gone = Trees.RemoveWhere(e.C.Bounds(e.T.Half + 3), t => { if (IsStreetTree(t)) return false; float s = e.C.Closest(new Vector2(t.X, t.Z), out float d); return d < e.T.Half + 1.5f; });
+            var gone = Trees.RemoveWhere(e.C.Bounds(e.T.Half + 3), t => { if (IsStreetTree(t)) return false; float s = e.C.Closest(new Vector2(t.X, t.Z), out float d); return d < e.Side + (e.T.Fast ? 4 : 1.5f); });
             u?.Trees.AddRange(gone);
         }
         if (rect.Size.X > 0) Hf.NotifyChanged(rect);
@@ -490,7 +503,7 @@ public sealed partial class City
         u.Heights.Restore(Hf);
         if (u.Roads != null) Net.Restore(u.Roads); if (u.Tracks != null) Rail.Restore(u.Tracks);
         if (u.Island is { } isle) Trees.RemoveWhere(new Rect2(isle.p, Vector2.Zero).Grow(isle.r), t => new Vector2(t.X, t.Z).DistanceTo(isle.p) < isle.r);
-        foreach (var t in u.Trees) Trees.Add(t); if (u.Centers != null) { Centers.Clear(); Centers.AddRange(u.Centers); }
+        foreach (var t in u.Trees) Trees.Add(t); if (u.Centers != null) { Centers.Clear(); Centers.AddRange(u.Centers); Dig(); }
         // Taking a road back again also takes what has been built along it since.
         if (u.Roads != null) foreach (var b in BuildingsIn(u.Area.Grow(40)).ToList()) if (b.Edge != null && Net.Edges.GetValueOrDefault(b.Edge.Id) != b.Edge) { Attach(b); if (b.Edge == null && !b.Fixed) Unregister(b); }
         foreach (var b in u.Removed) { b.Cells.Clear(); Attach(b); Register(b); }
