@@ -45,7 +45,7 @@ public sealed partial class City
     public string SetPockets(RoadNode n, bool on)
     {
         var arms = Arms(n).ToArray(); if (arms.Length == 0) return "These roads have no room for a turn lane"; double cost = on ? PocketCost(n) : 0; if (Purse < cost) return "Not enough money"; if (on && arms.All(l => l.E.Length - l.E.CutA - l.E.CutB < Lanes.PocketLength + Lanes.Taper + 6)) return "The blocks here are too short for turn lanes";
-        var u = Begin("upgrade", new Rect2(n.P, Vector2.Zero).Grow(120)); Spend(u, cost); foreach (var l in arms) { var o = l.AtStart ? RoadOpt.TurnA : RoadOpt.TurnB; Net.SetOpt(l.E, on ? l.E.Opt | o : l.E.Opt & ~o); } Net.Commit(); return null;
+        var u = Begin("upgrade", new Rect2(n.P, Vector2.Zero).Grow(120)); Spend(u, cost); foreach (var l in arms) { var o = l.AtStart ? RoadOpt.TurnA : RoadOpt.TurnB; Net.SetOpt(l.E, on ? l.E.Opt | o : l.E.Opt & ~o); if (n.Links.Length > 0) n.Links = n.Links.Where(k => k.From != l.E.Id).ToArray(); /* other lanes than before: they start over */ } Net.Commit(); return null;
     }
 
     // ------------------------------------------------------------ tracks

@@ -15,10 +15,10 @@ public partial class Life
 
     void Park(Vector2 at, float reach, Vector3 cam)
     {
-        _seenBays.Clear(); _kerb.Clear(); _lotBays.Clear(); int most = Limits.cars * 3; float day = _c.Daytime; var view = GetViewport()?.GetCamera3D();
+        var use = new Dictionary<int, (float due, int there)>(); _seenBays.Clear(); _kerb.Clear(); _lotBays.Clear(); int most = Limits.cars * 3; float day = _c.Daytime; var view = GetViewport()?.GetCamera3D();
         Bay Put(long id, Vector3 p, Vector3 d, RoadEdge e, float s, int way, float fill, int wealth, Building lot)
         {
-            if (_seenBays.Count > most * 3) return null; int h = Mix(id), paint = Mix(id ^ 0x5bd1e995) % VehicleRenderer.PaintCount; bool want = h % 1000 / 1000f < fill; if (!_bays.TryGetValue(id, out var b)) _bays[id] = b = new Bay { Id = id, Taken = want, Kind = KindOf(h, wealth), Paint = (byte)paint, Since = -99 };
+            if (_seenBays.Count > most * 3) return null; if (e != null) { var u = use.GetValueOrDefault(e.Id); u.due += fill; if (_bays.TryGetValue(id, out var o) && o.Taken) u.there++; use[e.Id] = u; } int h = Mix(id), paint = Mix(id ^ 0x5bd1e995) % VehicleRenderer.PaintCount; bool want = h % 1000 / 1000f < fill; if (!_bays.TryGetValue(id, out var b)) _bays[id] = b = new Bay { Id = id, Taken = want, Kind = KindOf(h, wealth), Paint = (byte)paint, Since = -99 };
             // Out of sight the bays fill and empty with the hour. In sight only a driver can do that.
             else if (b.Taken != want && _clock - b.Since > 40 && (view == null || p.DistanceTo(cam) > 260 || !view.IsPositionInFrustum(p))) { b.Taken = want; b.Kind = KindOf(h, wealth); b.Paint = (byte)paint; }
             b.P = p; b.D = d; b.E = e; b.S = s; b.Way = way; _seenBays.Add(id); if (lot != null) { if (!_lotBays.TryGetValue(lot.Id, out var l)) _lotBays[lot.Id] = l = new(); l.Add(b); } else if (e != null) { if (!_kerb.TryGetValue(e.Id, out var l)) _kerb[e.Id] = l = new(); l.Add(b); } return b;
@@ -49,9 +49,11 @@ public partial class Life
             }
         }
         if (_bays.Count > _seenBays.Count) foreach (long id in _bays.Keys.Where(k => !_seenBays.Contains(k)).ToArray()) _bays.Remove(id);
+        _overfull.Clear(); foreach (var (id, u) in use) if (u.there > u.due + 1) _overfull.Add(id);
         _standing.Clear(); foreach (long id in _seenBays) if (_bays.TryGetValue(id, out var b)) _standing.Add(b); if (_standing.Count > most) { _standing.Sort((x, y) => Flat(x.P).DistanceSquaredTo(at).CompareTo(Flat(y.P).DistanceSquaredTo(at))); _standing.RemoveRange(most, _standing.Count - most); }
     }
-    readonly List<Bay> _standing = new();
+    readonly List<Bay> _standing = new(); /// <summary>Streets where more cars are parked than the equations say.</summary>
+    readonly HashSet<int> _overfull = new();
 
     /// <summary>Stands a car on uneven ground: all four wheels on or above it, nose up or down with the slope.</summary>
     Vector3 Settle(Vector3 p, Vector3 d, out Vector3 dir)
@@ -73,15 +75,15 @@ public partial class Life
         }
         if (best != null) { v.Spot = best; best.Taken = true; best.Since = 1e9; float mouth = best.Lane != null ? e.C.Closest(Flat(best.Lane[0]), out _) : 0; if (best.Lane != null && (v.Way == 0 ? mouth : e.Length - mouth) < v.S - 4 && v.Rounds < 3) { v.Rounds++; if (Around(v, e, v.T)) return; best.Taken = true; best.Since = 1e9; v.Spot = best; } float s = best.Lane != null ? (v.Way == 0 ? mouth : e.Length - mouth) - 7 : best.Id >= LotBay ? v.End : (v.Way == 0 ? best.S : e.Length - best.S) - (e.T.Slant ? 5.5f : 7.5f); v.End = Math.Clamp(s, v.S + 1, e.Length - 1); return; }
         // Nothing free: on to look for a place further away. After that, or with a load for a factory, into the yard or the alley beside the building, out of everyone's way.
-        if (!_c.Buildings.TryGetValue(v.T.To, out var to)) return; if (v.Rounds < 1 && v != Selected && !big && CarryOn(v, e, to)) return;
+        if (!_c.Buildings.TryGetValue(v.T.To, out var to)) return; if (v.Rounds < 1 && v != Selected && !big && !Crowded(Flat(v.Pos), 0.85f) && CarryOn(v, e, to)) return;
         var side = new Vector2(-to.Front.Y, to.Front.X) * (to.Width * 0.5f - 1.2f) * (v.P.Seed % 2 * 2 - 1); bool Shut(Vector2 by) { var kerb = to.FrontMid + to.Front * (e.T.Half - e.T.Asphalt + 1) + by; if (_kerb.TryGetValue(e.Id, out var k)) foreach (var b in k) if (b.Taken && Flat(b.P).DistanceTo(kerb) < 4) return true; if (_lotBays.TryGetValue(to.Id, out k)) foreach (var b in k) if (b.Taken && Flat(b.P).DistanceTo(to.FrontMid + by - to.Front * 3) < 4.5f) return true; return false; }
         // The side that is still ahead of us, and stop where it is: some buildings are longer than a block.
-        float On(Vector2 by) { float at = e.C.Closest(to.FrontMid + by, out _); return v.Way == 0 ? at : e.Length - at; } float last = e.Length - CutOut(e, v.Way) - 4, near1 = v.S + 7; bool Ahead(Vector2 by) => On(by) > near1 && On(by) < last; var mid = side.Normalized() * Math.Min(side.Length(), 9); Vector2 pick = mid; foreach (var by in stackalloc[] { side, -side, mid, -mid }) if (Ahead(by) && !Shut(by)) { pick = by; break; } side = pick; v.End = Math.Clamp(On(side) - 7.5f, v.S + 1, e.Length - 1); var q = to.FrontMid + side - to.Front * 3; v.Spot = new Bay { Id = -1, P = new Vector3(q.X, to.Y + 0.08f, q.Y), D = new Vector3(-to.Front.X, 0, -to.Front.Y) };
+        float On(Vector2 by) { float at = e.C.Closest(to.FrontMid + by, out _); return v.Way == 0 ? at : e.Length - at; } float last = e.Length - CutOut(e, v.Way) - 4, near1 = v.S + 7; bool Ahead(Vector2 by) => On(by) > near1 && On(by) < last; var mid = side.Normalized() * Math.Min(side.Length(), 9); Vector2 pick = mid; bool clear = false; foreach (var by in stackalloc[] { side, -side, mid, -mid }) if (Ahead(by) && !Shut(by)) { pick = by; clear = true; break; } if (!clear && !big && v != Selected && v.Rounds < 3 && !Crowded(Flat(v.Pos), 0.85f)) { v.Rounds++; if (Around(v, e, v.T)) return; } /* parked cars on both sides: not over them, once more around the block */ side = pick; v.End = Math.Clamp(On(side) - 7.5f, v.S + 1, e.Length - 1); var q = to.FrontMid + side - to.Front * 3; v.Spot = new Bay { Id = -1, P = new Vector3(q.X, to.Y + 0.08f, q.Y), D = new Vector3(-to.Front.X, 0, -to.Front.Y) };
     }
 
     /// <summary>Whether somebody stands in the next place at the kerb: 1 the one in front, -1 the one behind.</summary>
     bool Beside(Bay b, int ahead) => _bays.TryGetValue(b.Id + (b.Way == 0 ? ahead : -ahead), out var o) && o.Taken && o.P.DistanceTo(b.P) < 7;
-    /// <summary>There is no place here: on to a street nearby where some are free, or around the block for another try.</summary>
+    /// <summary>There is no place here: on to a street nearby where some are free, if there is one.</summary>
     bool CarryOn(Car v, RoadEdge e, Building to)
     {
         v.Rounds++; var free = new List<(float d, Building at)>(); if (_kerb.Count > 1) for (int k = 0, i = Mix((long)v.P.Seed * 31 + v.Rounds * 7 + _tick); k < 60; k++)
@@ -93,7 +95,7 @@ public partial class Life
         {
             if (Around(v, e, new Trip { From = v.T.From, To = at.Id, Wealth = v.T.Wealth, Mode = v.T.Mode, Purpose = v.T.Purpose, Back = v.T.Back, Weight = v.T.Weight, Edges = v.T.Edges, Dirs = v.T.Dirs })) return true;
         }
-        return Around(v, e, v.T);
+        return false; // it knows of no free place: once more around the block would only fill the streets
     }
 
     // ------------------------------------------------------------ room to pull in and out
@@ -165,7 +167,7 @@ public partial class Life
         {
             v.V = 0; v.Ask += dt; v.Wait += dt; v.Lights |= CarLights.Brake | Side_(v, b.P); 
             // Cars that stand in the oncoming lane may be waiting for somebody who waits for the line behind us. So one of the two drives on, and comes back on the side where the place is.
-            bool blocks = look && v.Ask > 3 && InTheWay(v); /* two cars for one driveway: the one that is not in it yet drives on */ if (look && v.Ask > (blocks ? 3 : over && Stands(v, e) ? 12 : 30)) { if (v.Gave < 3 && (over && Around(v, e, v.T, true) || Around(v, e, v.T))) { v.Gave++; Calm(v); return; } if (v.Ask > (blocks ? 12 : 45)) { Calm(v); Vanish(v); return; } }
+            bool blocks = look && v.Ask > 3 && InTheWay(v); /* two cars for one driveway: the one that is not in it yet drives on */ bool line = false; if (v.Ask > 6) { var q = Queue(e.Id, v.Way, v.Lane); int me = q.IndexOf(v); line = me > 1 && q[me - 1].Wait > 5 && q[me - 2].Wait > 3; } /* a line is building up behind us */ if (look && (v.Wait > 45 || v.Ask > (blocks ? 3 : over && Stands(v, e) ? 12 : line ? 10 : 30))) { if (v.Gave < 3 && (over && Around(v, e, v.T, true) || Around(v, e, v.T))) { v.Gave++; Calm(v); return; } if (v.Ask > (blocks ? 12 : 45) || v.Wait > 60) { Calm(v); Vanish(v); return; } }
             if (over && v.Ask > 1) { float to = e.Length - v.S - Math.Max(3, (b.P - v.Pos).Dot(v.Dir)); if (b.Lane != null) to = e.Length - v.S - (b.Lane[0] - v.Pos).Dot(v.Dir); _asking.Add((e.Id, 1 - v.Way, to - 3.4f, to + 5.5f, _tick)); } return;
         }
         v.Ask = v.Held = 0; v.Hold = 0; if (b.Lane != null) DriveIn(v); v.Parking = 2; v.V = Math.Max(v.V, 1); _manoeuvre.Add(v);

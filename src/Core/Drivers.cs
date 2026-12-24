@@ -20,7 +20,7 @@ public sealed partial class City
     /// <summary>What turning around at the end of a road costs, or infinity where nobody can: in the middle of a block, on a roundabout, across a main road that runs through.</summary>
     public static float TurnBack(RoadNode n, int leg, bool truck = false)
     {
-        if (leg < 0 || n.Outside) return float.PositiveInfinity; var e = n.Legs[leg].E; if (e.T.OneWay || e.T.IsPath || e.T.Fast) return float.PositiveInfinity; if (n.Legs.Length == 1) return truck ? 60 : 15;
+        if (leg < 0 || n.Outside || n.Linked(leg) && (n.Exits[leg] >> leg & 1) == 0) return float.PositiveInfinity; var e = n.Legs[leg].E; if (e.T.OneWay || e.T.IsPath || e.T.Fast) return float.PositiveInfinity; if (n.Legs.Length == 1) return truck ? 60 : 15;
         if (n.Shape != JunctionShape.Junction || n.Control == NodeControl.RightOnly) return float.PositiveInfinity; foreach (var l in n.Legs) if (Junctions.Ring(l.E)) return float.PositiveInfinity;
         // Around a wide median it is one easy sweep. A narrow street takes the whole junction, and a truck can hardly do it at all.
         bool wide = e.T.Divided; return TurnBackCost * (wide ? 1 : 1.6f) + (truck ? wide ? 60 : 500 : 0);

@@ -116,10 +116,10 @@ public partial class Game : Node3D
         var p = _hover; for (int i = 0; i < 6; i++) { float t = (City.Hf.Sample(p.X, p.Y) - RoadPlanner.Deep - o.Y) / d.Y; if (t < 0) return; p = new Vector2(Math.Clamp(o.X + d.X * t, 0, W.Size), Math.Clamp(o.Z + d.Z * t, 0, W.Size)); } _hover = p;
     }
 
-    readonly byte[] _marks = new byte[RoadView.KerbW * RoadView.KerbH];
+    readonly byte[] _arrows = new byte[RoadView.DataW * RoadView.DataW * 4]; readonly byte[] _marks = new byte[RoadView.KerbW * RoadView.KerbH];
     void PushRoads()
     {
-        int lit = SelE?.Slot ?? -1; foreach (var e in City.Net.Edges.Values) Roads.SetData(e.Slot, City.Busy(e), MathF.Min(1, e.TotalCars / 9000f), e.Slot == lit ? 1 : 0); Roads.PushData(); City.KerbMarks(_marks); Roads.PushKerb(_marks);
+        int lit = SelE?.Slot ?? -1; foreach (var e in City.Net.Edges.Values) Roads.SetData(e.Slot, City.Busy(e), MathF.Min(1, e.TotalCars / 9000f), e.Slot == lit ? 1 : 0); Roads.PushData(); City.KerbMarks(_marks); Roads.PushKerb(_marks); City.LaneMarks(_arrows); Roads.PushLanes(_arrows);
     }
 
     // ------------------------------------------------------------ data maps

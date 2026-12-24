@@ -11,8 +11,8 @@ namespace CityGame;
 /// <summary>Saved cities: one compressed file each in the user folder.</summary>
 public static class SaveGame
 {
-    /// <summary>Cities saved by the first version (4) still open.</summary>
-    const int Version = 5, Oldest = 4; public static string Dir => ProjectSettings.GlobalizePath("user://saves");
+    /// <summary>Cities saved by the first version (4) and by the second (5) still open. 6 knows lanes that are joined by hand.</summary>
+    const int Version = 6, Oldest = 4; public static string Dir => ProjectSettings.GlobalizePath("user://saves");
     public readonly record struct Info(string File, string Name, int Pop, double Money, string Date, DateTime When);
     static string Safe(string n) { foreach (char c in Path.GetInvalidFileNameChars()) n = n.Replace(c, '_'); return n.Trim().Length == 0 ? "City" : n.Trim(); }
 
@@ -51,7 +51,7 @@ public static class SaveGame
     }
     static void WriteNet(BinaryWriter w, RoadNetwork net)
     {
-        var s = net.Take(); w.Write(s.NextNode); w.Write(s.NextEdge); w.Write(s.Nodes.Count); foreach (var (id, p, y, set) in s.Nodes) { w.Write(id); V(w, p); w.Write(y); w.Write(set); }
+        var s = net.Take(); w.Write(s.NextNode); w.Write(s.NextEdge); w.Write(s.Nodes.Count); foreach (var (id, p, y, set, links) in s.Nodes) { w.Write(id); V(w, p); w.Write(y); w.Write(set); w.Write((ushort)links.Length); foreach (var k in links) { w.Write(k.From); w.Write(k.Lane); w.Write(k.To); w.Write(k.Into); } }
         w.Write(s.Edges.Count); foreach (var e in s.Edges) { w.Write(e.id); w.Write(e.a); w.Write(e.b); w.Write(e.kind); w.Write(e.c.IsArc); if (e.c.IsArc) { V(w, e.c.C); w.Write(e.c.R); w.Write(e.c.A0); w.Write(e.c.Sweep); } else { V(w, e.c.A); V(w, e.c.B); } w.Write(e.y.Length); for (int i = 0; i < e.y.Length; i++) { w.Write(e.y[i]); w.Write(e.br[i]); } w.Write(e.name); w.Write(e.opt); }
     }
     static void WriteRest(City c, BinaryWriter w)
@@ -74,7 +74,7 @@ public static class SaveGame
     }
     static RoadNetwork.Snapshot ReadNet(BinaryReader r, int ver)
     {
-        var s = new RoadNetwork.Snapshot { NextNode = r.ReadInt32(), NextEdge = r.ReadInt32() }; for (int n = r.ReadInt32(); n > 0; n--) s.Nodes.Add((r.ReadInt32(), V(r), r.ReadSingle(), ver >= 5 ? r.ReadByte() : (byte)0));
+        var s = new RoadNetwork.Snapshot { NextNode = r.ReadInt32(), NextEdge = r.ReadInt32() }; for (int n = r.ReadInt32(); n > 0; n--) { var at = (r.ReadInt32(), V(r), r.ReadSingle(), ver >= 5 ? r.ReadByte() : (byte)0); var links = new LaneLink[ver >= 6 ? r.ReadUInt16() : 0]; for (int i = 0; i < links.Length; i++) links[i] = new(r.ReadInt32(), r.ReadSByte(), r.ReadInt32(), r.ReadSByte()); s.Nodes.Add((at.Item1, at.Item2, at.Item3, at.Item4, links)); }
         for (int n = r.ReadInt32(); n > 0; n--) { int id = r.ReadInt32(), a = r.ReadInt32(), b = r.ReadInt32(); byte kind = r.ReadByte(); Curve2 cv; if (r.ReadBoolean()) { var o = V(r); cv = Curve2.Arc(o, r.ReadSingle(), r.ReadSingle(), r.ReadSingle()); } else { var p = V(r); cv = Curve2.Line(p, V(r)); } int k = r.ReadInt32(); var y = new float[k]; var br = new bool[k]; for (int i = 0; i < k; i++) { y[i] = r.ReadSingle(); br[i] = r.ReadBoolean(); } s.Edges.Add((id, a, b, kind, cv, y, br, r.ReadString(), ver >= 5 ? r.ReadByte() : (byte)0)); }
         return s;
     }

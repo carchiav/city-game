@@ -44,7 +44,7 @@ public sealed partial class City
             _out[i] = 0; if (!L[i].CanArrive) continue; var e = L[i].E; int w = L[i].Way;
             // A full road ahead lets nobody in: that is how a jam climbs back from junction to junction.
             float shut = 0; for (int j = 0; j < k; j++) if (_sh[i * k + j] > 0) { var o = L[j].E; int ow = L[j].AtStart ? 0 : 1; shut += _sh[i * k + j] * Mathf.SmoothStep(0.75f, 1f, o.Queue[ow] / Storage(o, ow)); }
-            float cap = _cap[i] * (1 - 0.92f * shut) * GateShare(e), here = e.Queue[w] + _q[i] * dt, go = Math.Min(here, cap * dt); _out[i] = go / dt; e.Queue[w] = Math.Min(here - go, Storage(e, w) * 1.02f); e.Held[w] = Math.Max(e.Held[w], shut);
+            float cap = _cap[i] * (1 - 0.92f * shut) * GateShare(e), here = e.Queue[w] + _q[i] * dt, go = Math.Min(here, cap * dt); _out[i] = e.Out[w] = go / dt; e.Queue[w] = Math.Min(here - go, Storage(e, w) * 1.02f); e.Held[w] = Math.Max(e.Held[w], shut);
             float full = (_q[i] + e.Queue[w] / 0.5f) / Math.Max(30, cap); e.Fill[w] += (Math.Min(full, 2.5f) - e.Fill[w]) * 0.5f; if (_q[i] > 8 || e.Queue[w] > 1) worst = Math.Max(worst, e.Fill[w]);
         }
         n.Factor = worst;

@@ -130,7 +130,14 @@ public sealed class RoadNode
     public int Half(int leg, bool leaving) => Control != NodeControl.RightOnly || leg < 0 || leg >= SideOf.Length ? 0 : leg == MainA ? leaving ? 1 : 0 : leg == MainB ? leaving ? 0 : 1 : SideOf[leg];
     public int Half(RoadEdge e, bool atStart, bool leaving) => Control != NodeControl.RightOnly ? 0 : Half(Array.FindIndex(Legs, l => l.E == e && l.AtStart == atStart), leaving);
     /// <summary>Whether traffic may go from one arm to another.</summary>
-    public bool May(int from, int to) => from != to && (Control != NodeControl.RightOnly || Half(from, false) == Half(to, true));
+    public bool May(int from, int to) => MayCross(from, to) && (!Linked(from) || (Exits[from] >> to & 1) != 0);
+    /// <summary>The same before the lanes that the player joined by hand have their say.</summary>
+    public bool MayCross(int from, int to) => from != to && (Control != NodeControl.RightOnly || Half(from, false) == Half(to, true));
+    /// <summary>Lanes the player joined by hand (see LaneRules). A road without any works by itself.</summary>
+    public LaneLink[] Links = Array.Empty<LaneLink>(); /// <summary>Which arms each arm set by hand may go to, as bits; 0 for the others, and empty when nothing is set here. Worked out again after every edit.</summary>
+    public uint[] Exits = Array.Empty<uint>(); /// <summary>The roads that met here when the lanes were last looked at.</summary>
+    public HashSet<int> Known;
+    public bool Linked(int leg) => Exits.Length > 0 && leg >= 0 && leg < Exits.Length && Exits[leg] != 0;
     /// <summary>Seconds in a full round of the lights, seconds of left arrow before each of the two greens, and when the round starts.</summary>
     public float Cycle = 40, Left0, Left1, Offset;
     /// <summary>Share of the green time that goes to the main road. Follows the traffic.</summary>
@@ -185,7 +192,8 @@ public sealed class RoadEdge
     public readonly float[] Why = new float[6];
     /// <summary>What happens where each direction ends, right now: vehicles waiting, how full that arm of the junction is, vehicles an hour getting in.</summary>
     public readonly float[] Queue = new float[2], Fill = new float[2], Inflow = new float[2]; /// <summary>Share of the peak hour that the road ahead was too full to let anyone out.</summary>
-    public readonly float[] Blocked = new float[2], Held = new float[2];
+    public readonly float[] Blocked = new float[2], Held = new float[2]; /// <summary>Vehicles an hour the junction at the end lets out right now, by the equations.</summary>
+    public readonly float[] Out = new float[2];
     /// <summary>Kerbside places, how many are taken at the busiest and at the quietest, and seconds spent looking for one.</summary>
     public float Bays, ParkDay, ParkNight, ParkSearch, Drives; /// <summary>Clock hours until a crash here is cleared.</summary>
     public float Crash;
@@ -232,7 +240,8 @@ public sealed class RoadNetwork
     int _nextNode = 1, _nextEdge = 1;
     readonly Stack<int> _freeSlots = new(); int _slotTop;
     public const int MaxSlots = 16384;
-    public int Version { get; private set; }
+    public int Version { get; private set; } /// <summary>Whether lanes were joined by hand at any junction.</summary>
+    public bool ByHand { get; private set; }
 
     // Buckets of 128 m for quick lookups.
     const float BucketSize = 128f; const int BN = 64;
@@ -241,7 +250,8 @@ public sealed class RoadNetwork
     /// <summary>Raised after an edit is complete with everything whose shape changed.</summary>
     public event Action<HashSet<RoadEdge>, HashSet<RoadNode>, HashSet<int>, Rect2> Changed; /// <summary>Only the looks of these roads changed.</summary>
     public event Action<IEnumerable<RoadEdge>, IEnumerable<RoadNode>> Repainted; public void Repaint(IEnumerable<RoadEdge> l, IEnumerable<RoadNode> n) => Repainted?.Invoke(l, n);
-    readonly HashSet<RoadEdge> _dirtyE = new(); readonly HashSet<RoadNode> _dirtyN = new(); readonly HashSet<int> _removed = new();
+    readonly HashSet<RoadEdge> _dirtyE = new(); readonly HashSet<RoadNode> _dirtyN = new(); readonly HashSet<int> _removed = new(); /// <summary>Junctions where a road was built or taken away. Only these are levelled again: doing it after every new sign or painted lane would pull the road down a little each time, until it lay under the ground.</summary>
+    readonly HashSet<RoadNode> _reshaped = new();
     Rect2? _dirtyRect;
 
     public RoadNetwork() { for (int i = 0; i < _buckets.Length; i++) _buckets[i] = new(); }
@@ -252,7 +262,7 @@ public sealed class RoadNetwork
     {
         var n = new RoadNode { Id = id > 0 ? id : _nextNode, P = p, Y = y };
         _nextNode = Math.Max(_nextNode, n.Id + 1);
-        Nodes[n.Id] = n; _dirtyN.Add(n);
+        Nodes[n.Id] = n; _dirtyN.Add(n); _reshaped.Add(n);
         return n;
     }
 
@@ -264,7 +274,7 @@ public sealed class RoadNetwork
         e.Time[0] = e.Time[1] = e.FreeTime;
         Edges[e.Id] = e; a.Edges.Add(e); b.Edges.Add(e);
         ForBuckets(c.Bounds(t.Half), l => l.Add(e));
-        Touch(e);
+        Touch(e); _reshaped.Add(a); _reshaped.Add(b);
         return e;
     }
 
@@ -277,7 +287,7 @@ public sealed class RoadNetwork
 
     void Drop(RoadEdge e)
     {
-        Touch(e);
+        Touch(e); _reshaped.Add(e.A); _reshaped.Add(e.B);
         Edges.Remove(e.Id); e.A.Edges.Remove(e); e.B.Edges.Remove(e);
         ForBuckets(e.C.Bounds(e.T.Half), l => l.Remove(e));
         _dirtyE.Remove(e); _removed.Add(e.Id); _freeSlots.Push(e.Slot);
@@ -348,6 +358,7 @@ public sealed class RoadNetwork
         for (int d = 0; d < 2; d++)
         {
             e1.Cars[d] = e2.Cars[d] = e.Cars[d]; e1.Trucks[d] = e2.Trucks[d] = e.Trucks[d]; e1.Walkers[d] = e2.Walkers[d] = e.Walkers[d];
+            if (d == 0) { Rename(e.A, e.Id, e1.Id); Rename(e.B, e.Id, e2.Id); }
             foreach (var x in new[] { e1, e2 }) { x.CommuteMin = e.CommuteMin; x.Customers = e.Customers; x.FreightMin = e.FreightMin; x.Jobless = e.Jobless; x.JobsNear = e.JobsNear; x.Wear = e.Wear; x.Hood = e.Hood; { float k = Math.Clamp(x.Length / Math.Max(1, e.Length), 0, 1); x.PaidHomes = e.PaidHomes * k; x.PaidJobs = e.PaidJobs * k; x.PaidFront = e.PaidFront * k; } x.Comp = e.Comp; x.Bus = e.Bus; }
             e1.Time[d] = e.Time[d] * s / e.Length; e2.Time[d] = e.Time[d] * (1 - s / e.Length);
         }
@@ -398,7 +409,7 @@ public sealed class RoadNetwork
         var opt = e.Opt & ~ends; if (e.Has(flipE ? RoadOpt.TurnB : RoadOpt.TurnA)) opt |= RoadOpt.TurnA; if (f.Has(flipF ? RoadOpt.TurnA : RoadOpt.TurnB)) opt |= RoadOpt.TurnB;
         Drop(e); Drop(f); DropNode(n);
         var m = AddEdge(a, z, e.T, c, y, b, name, 0, opt);
-        m.Cars[0] = cars0; m.Cars[1] = cars1;
+        m.Cars[0] = cars0; m.Cars[1] = cars1; Rename(a, e.Id, m.Id); Rename(z, f.Id, m.Id); Rename(z, e.Id, m.Id); Rename(a, f.Id, m.Id);
         return true;
     }
 
@@ -408,8 +419,16 @@ public sealed class RoadNetwork
         var opt = Allowed(t, e.Opt);
         if (flip) { c = c.Reversed(); (a, z) = (z, a); y = y.Reverse().ToArray(); b = b.Reverse().ToArray(); bool ta = (opt & RoadOpt.TurnA) != 0, tb = (opt & RoadOpt.TurnB) != 0; opt &= ~(RoadOpt.TurnA | RoadOpt.TurnB); if (ta) opt |= RoadOpt.TurnB; if (tb) opt |= RoadOpt.TurnA; }
         Drop(e);
-        AddEdge(a, z, t, c, y, b, e.Name, 0, opt);
+        var m = AddEdge(a, z, t, c, y, b, e.Name, 0, opt); if (flip || t.Fwd != e.T.Fwd || t.Back != e.T.Back) { Forget(a, e.Id); Forget(z, e.Id); } else { Rename(a, e.Id, m.Id); Rename(z, e.Id, m.Id); }
     }
+    /// <summary>The same road under a new number: lanes joined to it by hand stay joined.</summary>
+    static void Rename(RoadNode n, int was, int now)
+    {
+        if (n.Links.Length == 0) return; n.Links = n.Links.Select(k => new LaneLink(k.From == was ? now : k.From, k.Lane, k.To == was ? now : k.To, k.Into)).ToArray(); if (n.Known != null && n.Known.Remove(was)) n.Known.Add(now);
+    }
+    /// <summary>This road has other lanes now: what was joined to them starts over.</summary>
+    static void Forget(RoadNode n, int id) { if (n.Links.Length > 0) n.Links = n.Links.Where(k => k.From != id && k.To != id).ToArray(); }
+    public void SetLinks(RoadNode n, LaneLink[] links) { n.Links = links; n.Known = null; _dirtyN.Add(n); foreach (var e in n.Edges) Touch(e); }
     /// <summary>Extras this kind of road can carry.</summary>
     public static RoadOpt Allowed(RoadType t, RoadOpt o)
     {
@@ -428,11 +447,11 @@ public sealed class RoadNetwork
         if (_dirtyE.Count == 0 && _dirtyN.Count == 0 && _removed.Count == 0) return;
         Version++;
         var nodes = new HashSet<RoadNode>(_dirtyN);
-        foreach (var n in nodes) FlattenAt(n);
+        foreach (var n in nodes) if (_reshaped.Contains(n)) FlattenAt(n); _reshaped.Clear();
         foreach (var n in nodes) Layout(n);
         var edges = new HashSet<RoadEdge>(_dirtyE);
         foreach (var n in nodes) foreach (var e in n.Edges) edges.Add(e);
-        foreach (var e in edges) FixCuts(e);
+        foreach (var e in edges) FixCuts(e); foreach (var n in nodes.Concat(edges.SelectMany(e => new[] { e.A, e.B })).Distinct()) if (n.Links.Length > 0 || n.Exits.Length > 0) LaneRules.Settle(n); ByHand = Nodes.Values.Any(n => n.Exits.Length > 0);
         var rect = _dirtyRect ?? new Rect2(); var removed = new HashSet<int>(_removed);
         _dirtyE.Clear(); _dirtyN.Clear(); _removed.Clear(); _dirtyRect = null;
         Changed?.Invoke(edges, nodes, removed, rect);
@@ -708,7 +727,7 @@ public sealed class RoadNetwork
 
     public sealed class Snapshot
     {
-        public List<(int id, Vector2 p, float y, byte set)> Nodes = new();
+        public List<(int id, Vector2 p, float y, byte set, LaneLink[] links)> Nodes = new();
         public List<(int id, int a, int b, byte kind, Curve2 c, float[] y, bool[] br, string name, byte opt)> Edges = new();
         public int NextNode, NextEdge;
     }
@@ -716,7 +735,7 @@ public sealed class RoadNetwork
     public Snapshot Take()
     {
         var s = new Snapshot { NextNode = _nextNode, NextEdge = _nextEdge };
-        foreach (var n in Nodes.Values) s.Nodes.Add((n.Id, n.P, n.Y, n.Set));
+        foreach (var n in Nodes.Values) s.Nodes.Add((n.Id, n.P, n.Y, n.Set, n.Links));
         foreach (var e in Edges.Values) s.Edges.Add((e.Id, e.A.Id, e.B.Id, (byte)e.T.Kind, e.C, (float[])e.Y.Clone(), (bool[])e.Bridge.Clone(), e.Name, (byte)e.Opt));
         return s;
     }
@@ -732,8 +751,8 @@ public sealed class RoadNetwork
         foreach (var n in Nodes.Values.ToArray()) if (!keep.Contains(n.Id)) DropNode(n);
         foreach (var n in s.Nodes)
         {
-            if (Nodes.TryGetValue(n.id, out var old)) { if (old.Set != n.set && !(old.Set == AutoLights && n.set == 0)) SetControl(old, n.set); /* lights the city put up since then stay */ if (old.Y != n.y) { old.Y = n.y; _dirtyN.Add(old); } }
-            else AddNode(n.p, n.y, n.id).Set = n.set;
+            if (Nodes.TryGetValue(n.id, out var old)) { if (old.Set != n.set && !(old.Set == AutoLights && n.set == 0)) SetControl(old, n.set); /* lights the city put up since then stay */ if (old.Y != n.y) { old.Y = n.y; _dirtyN.Add(old); } if (!old.Links.AsSpan().SequenceEqual(n.links)) SetLinks(old, n.links); old.Known = null; }
+            else { var made = AddNode(n.p, n.y, n.id); made.Set = n.set; made.Links = n.links; }
         }
         foreach (var w in s.Edges)
         {
@@ -741,6 +760,6 @@ public sealed class RoadNetwork
             else AddEdge(Nodes[w.a], Nodes[w.b], RoadType.All[w.kind], w.c, (float[])w.y.Clone(), (bool[])w.br.Clone(), w.name, w.id, (RoadOpt)w.opt);
         }
         _nextNode = Math.Max(_nextNode, s.NextNode); _nextEdge = Math.Max(_nextEdge, s.NextEdge);
-        Commit();
+        _reshaped.Clear(); /* the heights in a snapshot are final */ Commit();
     }
 }

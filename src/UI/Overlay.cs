@@ -68,6 +68,9 @@ public partial class Overlay : Control
         var l = new List<Vector3>(); for (int i = 0; i <= 40; i++) l.Add(c + new Vector3(MathF.Cos(i * MathF.Tau / 40), 0, MathF.Sin(i * MathF.Tau / 40)) * r); Poly3(l, col, w);
     }
 
+    /// <summary>A round handle to click, always the same size on screen.</summary>
+    public void Dot(Vector3 at, float r, Color c, Color rim, float w) { if (!Project(at, out var s)) return; DrawCircle(s, r + w, rim, true, -1, true); DrawCircle(s, r, c, true, -1, true); }
+
     public void Label(Vector3 at, string text, Color c, Vector2 offset, int size = 15)
     {
         if (string.IsNullOrEmpty(text) || !Project(at, out var s)) return; s += offset;

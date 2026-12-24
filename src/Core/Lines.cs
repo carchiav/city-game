@@ -52,7 +52,7 @@ public sealed partial class City
         }
         while (q.TryDequeue(out var x, out float c))
         {
-            if (c > best[x] + 0.01f) continue; if (c >= time || c > 5400) break; var n = x.d == 0 ? x.e.B : x.e.A; var arrive = x.d == 0 ? x.e.C.Dir(x.e.Length) : -x.e.C.Dir(0); int leg = k == TransitKind.Bus && n.Control == NodeControl.RightOnly ? Array.FindIndex(n.Legs, l => l.E == x.e && l.AtStart == (x.d == 1)) : -1;
+            if (c > best[x] + 0.01f) continue; if (c >= time || c > 5400) break; var n = x.d == 0 ? x.e.B : x.e.A; var arrive = x.d == 0 ? x.e.C.Dir(x.e.Length) : -x.e.C.Dir(0); int leg = k == TransitKind.Bus && (n.Control == NodeControl.RightOnly || n.Exits.Length > 0) ? Array.FindIndex(n.Legs, l => l.E == x.e && l.AtStart == (x.d == 1)) : -1;
             foreach (var e in n.Edges)
             {
                 if (k == TransitKind.Bus ? e.T.IsPath : k == TransitKind.Streetcar ? !e.Has(RoadOpt.Tram) : KindOf(e.T.Kind) != k) continue; byte d = (byte)(e.A == n ? 0 : 1); if (d == 1 && e.T.OneWay) continue; if (e == x.e && (k != TransitKind.Bus || n.Edges.Count > 1)) continue; var leave = d == 0 ? e.C.Dir(0) : -e.C.Dir(e.Length); float dot = arrive.Dot(leave); if (e != x.e && dot < (k is TransitKind.Train or TransitKind.Subway ? 0.9f : k == TransitKind.Streetcar ? -0.3f : -0.8f)) continue; if (leg >= 0) { int to = Array.FindIndex(n.Legs, l => l.E == e && l.AtStart == (d == 0)); if (to >= 0 && !n.May(leg, to)) continue; }

@@ -13,6 +13,7 @@ uniform sampler2D concrete_col : source_color, filter_linear_mipmap_anisotropic,
 uniform sampler2D grass_col : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D road_data : filter_nearest, repeat_disable; // 128 x 128: congestion, volume, highlight
 uniform sampler2D kerb_data : filter_nearest, repeat_disable, hint_default_black; // 512 x 1024: one bit for each parking place in front of a driveway (City.KerbMarks)
+uniform sampler2D lane_data : filter_nearest, repeat_disable, hint_default_transparent; // 128 x 128: the arrows of lanes joined by hand, red and green for the end of the road, blue and alpha for its start (LaneRules.Arrows)
 uniform float traffic_view = 0.0;
 #ifdef GHOST
 uniform vec4 ghost_color : source_color = vec4(0.25, 0.65, 1.0, 0.75);
@@ -74,7 +75,7 @@ float arrow(vec2 p, float turn) {
 }
 
 // One side of the road seen by the traffic on it: x across (right positive), d metres to the stop line, n lanes.
-void approach(int t, float x, float s, float d, float fx, float fs, bool stop, bool pocket, bool only_right, inout float white, inout float yellow) {
+void approach(int t, float x, float s, float d, float fx, float fs, bool stop, bool pocket, bool only_right, int marks, inout float white, inout float yellow) {
 	float as = ASPH[t], lw = LANEW[t], med = MEDH[t]; int n = LANES[t]; bool one = ONEW[t] == 1;
 	float k = pocket ? smoothstep(POCKET + TAPER, POCKET, d) : 0.0;
 	// Where lanes start and how wide they are, without and with the pocket.
@@ -84,10 +85,15 @@ void approach(int t, float x, float s, float d, float fx, float fs, bool stop, b
 	for (int i = 1; i < n; i++) white = max(white, stripe(x, mix(left0 + float(i) * lw, left1 + float(i + 1) * w1, k), 0.055, fx) * max(solid, step(0.5, k)));
 	if (k > 0.02) white = max(white, stripe(x, mix(left0, left1 + w1, k), 0.055, fx) * step(0.6, k));
 	if (!one && med <= 0.0) { float c = mix(0.0, left1, k); yellow = max(yellow, k > 0.02 ? max(stripe(x, c - 0.13, 0.05, fx), stripe(x, c + 0.13, 0.05, fx)) : 0.0); }
+	if (marks != 0 && d > 5.0 && d < 9.4) {
+		// Every lane shows where the player joined it to.
+		float w = mix(lw, w1, step(0.5, k)), l0 = mix(left0, left1, step(0.5, k)); int m = min(5, n + (k > 0.5 ? 1 : 0));
+		for (int i = 0; i < m; i++) { int h = marks >> (i * 3); vec2 p = vec2(x - l0 - (float(i) + 0.5) * w, 9.0 - d); if ((h & 1) != 0) white = max(white, arrow(p, -1.0)); if ((h & 2) != 0) white = max(white, arrow(p, 0.0)); if ((h & 4) != 0) white = max(white, arrow(p, 1.0)); }
+	}
 	if (stop) {
 		float lo = (one ? mix(-(as - PARK[t] * step(0.1, PARK[t]) * (1.0 - k)), -as, k) : med > 0.0 ? med : mix(0.0, left1, k)) + 0.25;
 		white = max(white, step(lo, x) * step(x, as - 0.4) * span(d, 0.5, 0.95, fs));
-		if (only_right && d > 5.0 && d < 9.4) { white = max(white, arrow(vec2(x - left0 - (float(n) - 0.5) * lw, 9.0 - d), 1.0)); }
+		if (marks != 0) { } else if (only_right && d > 5.0 && d < 9.4) { white = max(white, arrow(vec2(x - left0 - (float(n) - 0.5) * lw, 9.0 - d), 1.0)); }
 		else if (d > 5.0 && d < 9.4 && (n > 1 || pocket)) {
 			float w = mix(lw, w1, step(0.5, k)), l0 = mix(left0, left1, step(0.5, k)); int m = n + (k > 0.5 ? 1 : 0);
 			for (int i = 0; i < m; i++) white = max(white, arrow(vec2(x - l0 - (float(i) + 0.5) * w, 9.0 - d), i == 0 ? -1.0 : 0.0));
@@ -136,12 +142,13 @@ void paint(int t, float x, float s, float d0, float d1, int fl, int slot, out fl
 	bool loopA = (fl & F_LOOP_A) != 0, loopB = (fl & F_LOOP_B) != 0;
 	if (MEDH[t] > 0.0) yellow = stripe(ax, MEDH[t] + 0.28, 0.055, fx) * (loopA && d0 > OPEN_FROM && d0 < OPEN_TO || loopB && d1 > OPEN_FROM && d1 < OPEN_TO ? 0.0 : 1.0);
 	else if (!one && gone < 0.02) yellow = t == 0 ? stripe(x, 0.0, 0.05, fx) * dashes(s, 3.0, 9.0, fs) * 0.8 : max(stripe(x, -0.13, 0.05, fx), stripe(x, 0.13, 0.05, fx));
-	if (one) approach(t, x, s, d1, fx, fs, stopB, pocketB, (fl & F_RIGHT_B) != 0, white, yellow);
+	int marksA = 0, marksB = 0; if (slot >= 0 && min(d0, d1) < 10.0) { ivec4 h = ivec4(texelFetch(lane_data, ivec2(slot % 128, slot / 128), 0) * 255.0 + 0.5); marksB = h.r + h.g * 256; marksA = h.b + h.a * 256; }
+	if (one) approach(t, x, s, d1, fx, fs, stopB, pocketB, (fl & F_RIGHT_B) != 0, marksB, white, yellow);
 	else {
 		// Each half belongs to the traffic arriving at its end, except where a pocket reaches across the middle.
 		float w1 = 2.0 * as / float(2 * n + 1), cut = MEDH[t] > 0.0 ? 0.0 : -as + float(n) * w1 - 0.4;
 		bool nearB = d1 < d0; float mid = nearB && pocketB && gone > 0.02 ? cut * gone : !nearB && pocketA && gone > 0.02 ? -cut * gone : 0.0;
-		if (x > mid) approach(t, x, s, d1, fx, fs, stopB, pocketB, (fl & F_RIGHT_B) != 0, white, yellow); else approach(t, -x, s, d0, fx, fs, stopA, pocketA, (fl & F_RIGHT_A) != 0, white, yellow);
+		if (x > mid) approach(t, x, s, d1, fx, fs, stopB, pocketB, (fl & F_RIGHT_B) != 0, marksB, white, yellow); else approach(t, -x, s, d0, fx, fs, stopA, pocketA, (fl & F_RIGHT_A) != 0, marksA, white, yellow);
 	}
 	if (pk > 0.0) {
 		// Parking lane with a tick for every bay, kept clear of junctions and turn pockets.

@@ -15,7 +15,7 @@ public partial class RoadView : Node3D
     readonly Dictionary<int, MeshInstance3D> _meshes = new();
     readonly Dictionary<(int chunk, int prop), MultiMeshInstance3D> _props = new();
     readonly HashSet<int> _dirty = new();
-    Image _dataImg, _kerbImg; ImageTexture _dataTex, _kerbTex; readonly byte[] _kerb = new byte[KerbW * KerbH]; readonly byte[] _data = new byte[DataW * DataW * 4];
+    Image _dataImg, _kerbImg, _laneImg; ImageTexture _dataTex, _kerbTex, _laneTex; readonly byte[] _lane = new byte[DataW * DataW * 4]; readonly byte[] _kerb = new byte[KerbW * KerbH]; readonly byte[] _data = new byte[DataW * DataW * 4];
     Mesh[] _propMesh; Material _signalMat;
     public const float LampStep = 36f;
 
@@ -29,7 +29,7 @@ public partial class RoadView : Node3D
         _mat = Make("res://shaders/road.gdshader"); GhostMat = Make("res://shaders/road_ghost.gdshader");
         _dataImg = Image.CreateFromData(DataW, DataW, false, Image.Format.Rgba8, _data);
         _dataTex = ImageTexture.CreateFromImage(_dataImg);
-        _mat.SetShaderParameter("road_data", _dataTex); GhostMat.SetShaderParameter("road_data", _dataTex); _kerbImg = Image.CreateFromData(KerbW, KerbH, false, Image.Format.R8, _kerb); _kerbTex = ImageTexture.CreateFromImage(_kerbImg); _mat.SetShaderParameter("kerb_data", _kerbTex);
+        _mat.SetShaderParameter("road_data", _dataTex); GhostMat.SetShaderParameter("road_data", _dataTex); _kerbImg = Image.CreateFromData(KerbW, KerbH, false, Image.Format.R8, _kerb); _kerbTex = ImageTexture.CreateFromImage(_kerbImg); _mat.SetShaderParameter("kerb_data", _kerbTex); _laneImg = Image.CreateFromData(DataW, DataW, false, Image.Format.Rgba8, _lane); _laneTex = ImageTexture.CreateFromImage(_laneImg); _mat.SetShaderParameter("lane_data", _laneTex);
         BuildPropMeshes();
         net.Changed += OnChanged; net.Repainted += (l, k) => { foreach (var e in l) _dirty.Add(ChunkOf(e.C.At(e.Length / 2))); foreach (var n in k) _dirty.Add(ChunkOf(n.P)); };
         foreach (var e in net.Edges.Values) _dirty.Add(ChunkOf(e.C.At(e.Length / 2)));
@@ -79,6 +79,8 @@ public partial class RoadView : Node3D
     }
     public void SetHighlight(int slot, float h) { if (slot >= 0 && slot < DataW * DataW) _data[slot * 4 + 2] = (byte)(h * 255); }
     /// <summary>Which painted parking places give way to a driveway.</summary>
+    /// <summary>Arrows of lanes that were joined by hand, see City.LaneMarks.</summary>
+    public void PushLanes(byte[] bits) { if (bits.AsSpan().SequenceEqual(_lane)) return; bits.CopyTo(_lane, 0); _laneImg.SetData(DataW, DataW, false, Image.Format.Rgba8, _lane); _laneTex.Update(_laneImg); }
     public void PushKerb(byte[] bits) { if (bits.AsSpan().SequenceEqual(_kerb)) return; bits.CopyTo(_kerb, 0); _kerbImg.SetData(KerbW, KerbH, false, Image.Format.R8, _kerb); _kerbTex.Update(_kerbImg); }
     public void PushData() { _dataImg.SetData(DataW, DataW, false, Image.Format.Rgba8, _data); _dataTex.Update(_dataImg); }
 

@@ -20,9 +20,12 @@ public sealed class RoadTool : ITool
     public bool SnapRoads = true, SnapAngle = true, SnapGrid = true, SnapGuides = true;
     public float Elevation; public int BlockCols = 14, BlockRows = 14; // grid mode block size in cells, road to road
     public float RingRadius = 24f; public int Variant;
-    /// <summary>What Extras adds or takes away, and what Junctions sets (0 automatic, otherwise 1 + NodeControl; 9 turn lanes).</summary>
+    /// <summary>What Extras adds or takes away, and what Junctions sets (0 automatic, otherwise 1 + NodeControl; 9 turn lanes; ByHand joins single lanes).</summary>
     public RoadOpt Extra = RoadOpt.BusLane; public byte Control; /// <summary>Extras repaints for one more lane each way instead of parking.</summary>
     public bool Widen;
+    public const byte ByHand = 11; bool Joining => Mode == RoadMode.Junction && Control == ByHand;
+    /// <summary>The lane in hand while joining lanes: its junction, the road it arrives on and its number. Leaving is the lane under the pointer that leads away.</summary>
+    (int node, int edge, int lane)? _lane; (int edge, int lane, bool leaving)? _spot;
     bool Has(RoadEdge e) => Widen ? e.T.IsWide || e.T.Kind == RoadKind.OneWay3 : City.HasExtra(e, Extra);
     /// <summary>Height of the surface under the pointer. Set by the game before each Hover.</summary>
     public float? Aim;
@@ -46,6 +49,7 @@ public sealed class RoadTool : ITool
         RoadMode.Roundabout => "Click a junction, a road or open ground.  [ ] change size",
         RoadMode.Upgrade => "Click or drag over roads to change them.  Click a one-way road again to flip it",
         RoadMode.Extras => "Click or drag along roads to add it.  Click a road that has it to take it away",
+        RoadMode.Junction when Control == ByHand => _lane == null ? "Click the dot of a lane that arrives" : "Click the dots where these cars may go, again to part them.  Right-click when done.  Backspace  back to automatic",
         RoadMode.Junction => "Click a junction",
         RoadMode.Curve => _start == null ? "Click where the curve starts" : "Click where it ends.  Tab changes the bend",
         RoadMode.Free => _start == null ? "Click to start, or hold and draw by hand" : _inking ? "Let go to build" : _bend == null && _start.Value.Dir == null ? "Click where it should bend towards" : "Click where it ends.  Right-click to stop",
@@ -54,10 +58,10 @@ public sealed class RoadTool : ITool
 
     public void Enter() { Reset(); }
     public void Exit() { Reset(); }
-    void Reset() { EndDrag(); _chain.Clear(); _start = null; _bend = null; _inking = false; _ink.Clear(); _plan = null; _many.Clear(); _up = null; _node = null; ClearGhosts(); _guides.Clear(); _pull = ""; _key = ""; Changed?.Invoke(); }
+    void Reset() { EndDrag(); _chain.Clear(); _start = null; _bend = null; _inking = false; _ink.Clear(); _plan = null; _many.Clear(); _up = null; _node = null; _lane = null; _spot = null; ClearGhosts(); _guides.Clear(); _pull = ""; _key = ""; Changed?.Invoke(); }
     public bool Cancel()
     {
-        if (_bend != null) { _bend = null; _key = ""; Changed?.Invoke(); return true; } if (_start != null) { Reset(); return true; } if (Elevation != 0) { Elevation = 0; Changed?.Invoke(); return true; } return false;
+        if (_lane != null) { _lane = null; Changed?.Invoke(); return true; } if (_bend != null) { _bend = null; _key = ""; Changed?.Invoke(); return true; } if (_start != null) { Reset(); return true; } if (Elevation != 0) { Elevation = 0; Changed?.Invoke(); return true; } return false;
     }
 
     /// <summary>One change dragged over several roads is one step for undo.</summary>
@@ -83,6 +87,7 @@ public sealed class RoadTool : ITool
             case Godot.Key.Tab: Variant++; break;
             case Godot.Key.Bracketleft: Resize(-1); break;
             case Godot.Key.Bracketright: Resize(1); break;
+            case Godot.Key.Backspace or Godot.Key.Delete when Joining && _node != null: if (_c.ClearLinks(_node, _lane?.edge ?? 0)) { _toast(_lane == null ? "All lanes here work by themselves again" : "This road's lanes work by themselves again", 0); Sfx.Play("road"); } break;
             default: return false;
         }
         _key = ""; Changed?.Invoke(); return true;
@@ -111,7 +116,8 @@ public sealed class RoadTool : ITool
         switch (Mode)
         {
             case RoadMode.Upgrade or RoadMode.Extras: _up = _c.RoadAt(_raw, 18, Aim, out _); break;
-            case RoadMode.Junction: _node = _c.Net.NearestNode(_raw, 34, n => n.Legs.Length > 2 && n.Shape == JunctionShape.Junction); break;
+            case RoadMode.Junction when Joining && _lane is { } held && _c.Net.Nodes.TryGetValue(held.node, out var pin) && pin.Legs.Any(l => l.E.Id == held.edge && l.CanArrive): _node = pin; _spot = SpotAt(_raw); break;
+            case RoadMode.Junction: _lane = null; _node = _c.Net.NearestNode(_raw, 34, n => n.Legs.Length > 2 && n.Shape == JunctionShape.Junction); _spot = Joining ? SpotAt(_raw) : null; break;
             case RoadMode.Roundabout: _ring = _c.FitRoundabout(_hover.P, RingRadius, out _ringError); break;
             case RoadMode.Grid when _start != null: PlanGrid(); break;
             case RoadMode.Straight or RoadMode.Curve or RoadMode.Free when _start != null:
@@ -127,7 +133,7 @@ public sealed class RoadTool : ITool
     {
         if (!pressed) { EndDrag(); if (_inking) { _inking = false; if (_ink.Count > 6 && _plan != null) { Build(); _start = null; _chain.Clear(); } _ink.Clear(); _key = ""; Changed?.Invoke(); } return; }
         if (Mode is RoadMode.Upgrade or RoadMode.Extras) { EndDrag(); _c.BeginGroup("upgrade"); _dragging = true; _touched.Clear(); if (Mode == RoadMode.Upgrade) ApplyUpgrade(true); else ApplyExtra(true); return; }
-        if (Mode == RoadMode.Junction) { ApplyControl(); return; }
+        if (Joining) { Join(); return; } if (Mode == RoadMode.Junction) { ApplyControl(); return; }
         if (Mode == RoadMode.Roundabout)
         {
             if (_ringError != null) { _toast(_ringError, 2); return; }
@@ -176,6 +182,53 @@ public sealed class RoadTool : ITool
     {
         if (_node == null) return; string bad = Control == 9 ? _c.SetPockets(_node, !HasPockets(_node)) : _c.SetControl(_node, Control); if (bad != null) { _toast(bad, 2); Sfx.Play("deny"); } else Sfx.Play("road"); _key = "";
     }
+    // ------------------------------------------------------------ joining lanes by hand
+
+    /// <summary>Where the dot of a lane lies: at the stop line for traffic that arrives, where the road begins for traffic that leaves.</summary>
+    static Vector3 DotOf(Leg l, int lane, bool leaving, out Vector3 dir)
+    {
+        var e = l.E; int way = leaving ? 1 - l.Way : l.Way; float s = leaving ? l.AtStart ? e.CutA : e.CutB : e.Length - (l.AtStart ? e.CutA : e.CutB); return Life.Place(e, way, s, Lanes.Offset(e, way, lane, leaving ? Math.Max(0, e.Length - e.CutA - e.CutB) : 0), out dir) + Vector3.Up * 0.5f;
+    }
+    IEnumerable<(Leg l, int lane, bool leaving, Vector3 at)> Dots(RoadNode n)
+    {
+        for (int i = 0; i < n.Legs.Length; i++)
+        {
+            var l = n.Legs[i]; if (l.CanArrive) for (int k = Lanes.Pocket(l.E, l.Way) ? -1 : 0; k < l.E.T.Lanes(l.Way); k++) yield return (l, k, false, DotOf(l, k, false, out _));
+            if (l.CanLeave && _lane is { } h && (h.edge != l.E.Id || LaneRules.CanTurnBack(n, i))) for (int k = 0; k < l.E.T.Lanes(1 - l.Way); k++) yield return (l, k, true, DotOf(l, k, true, out _));
+        }
+    }
+    (int edge, int lane, bool leaving)? SpotAt(Vector2 p)
+    {
+        if (_node == null) return null; float best = Math.Max(1.7f, Overlay.MetresPerPixel * 14); (int, int, bool)? hit = null; foreach (var (l, k, leaving, at) in Dots(_node)) { float d = new Vector2(at.X, at.Z).DistanceTo(p); if (d < best) { best = d; hit = (l.E.Id, k, leaving); } } return hit;
+    }
+    void Join()
+    {
+        if (_node == null) return; if (_spot is not { } s) { _lane = null; Changed?.Invoke(); return; }
+        if (!s.leaving) { _lane = _lane is { } was && was.edge == s.edge && was.lane == s.lane ? null : (_node.Id, s.edge, s.lane); Sfx.Play("click"); Changed?.Invoke(); return; }
+        var h = _lane.Value; var k = new LaneLink(h.edge, (sbyte)h.lane, s.edge, (sbyte)s.lane); int leg = Array.FindIndex(_node.Legs, l => l.E.Id == h.edge && l.CanArrive); if (leg < 0) return;
+        string bad = _c.SetLink(_node, k, !LaneRules.Of(_node, leg).Contains(k)); if (bad != null) { _toast(bad, 2); Sfx.Play("deny"); } else Sfx.Play("road"); _key = "";
+    }
+    static readonly Color[] LaneColors = { new(1f, 0.55f, 0.35f), new(0.40f, 0.85f, 1f), new(1f, 0.87f, 0.35f), new(0.60f, 0.95f, 0.50f), new(0.88f, 0.62f, 1f), new(1f, 0.62f, 0.78f) };
+    /// <summary>Every lane and where it leads: thin where the road works by itself, bold where it was set by hand.</summary>
+    void DrawLanes(Overlay o)
+    {
+        if (_node is not { } n) return; bool any = n.Exits.Length > 0;
+        for (int i = 0; i < n.Legs.Length; i++)
+        {
+            var l = n.Legs[i]; if (!l.CanArrive) continue; bool hand = n.Linked(i); foreach (var k in LaneRules.Of(n, i))
+            {
+                int j = Array.FindIndex(n.Legs, x => x.E.Id == k.To && x.CanLeave); if (j < 0) continue; bool mine = _lane is { } h && h.edge == k.From && h.lane == k.Lane; if (_lane == null && _spot is { leaving: false } s) mine = s.edge == k.From && s.lane == k.Lane; bool focus = _lane != null || _spot != null;
+                var a = DotOf(l, k.Lane, false, out var da); var d = DotOf(n.Legs[j], k.Into, true, out var dd); Life.Curve(a, da, d, dd, out var b, out var c); var pts = new List<Vector3>(); for (int q = 0; q <= 20; q++) pts.Add(Life.Bez(a, b, c, d, q / 20f)); var col = LaneColors[(k.Lane + 6) % 6]; o.Poly3(pts, new Color(col, mine ? 1 : focus ? 0.28f : hand ? 0.95f : 0.6f), mine ? 4.5f : hand ? 3f : 1.6f);
+            }
+        }
+        foreach (var (l, k, leaving, at) in Dots(n))
+        {
+            bool over = _spot is { } s && s.edge == l.E.Id && s.lane == k && s.leaving == leaving, held = !leaving && _lane is { } h && h.edge == l.E.Id && h.lane == k; var col = leaving ? new Color(1, 1, 1, 0.95f) : LaneColors[(k + 6) % 6]; o.Dot(at, over || held ? 9 : leaving ? 5.5f : 7, col, held ? White : new Color(0, 0, 0, 0.65f), held ? 3 : 1.5f);
+        }
+        if (_lane is { } g && _spot is { leaving: true } t && n.Legs.FirstOrDefault(l => l.E.Id == g.edge && l.CanArrive) is { E: not null } from && n.Legs.FirstOrDefault(l => l.E.Id == t.edge && l.CanLeave) is { E: not null } to) { var a = DotOf(from, g.lane, false, out var da); var d = DotOf(to, t.lane, true, out var dd); Life.Curve(a, da, d, dd, out var b, out var c); var pts = new List<Vector3>(); for (int q = 0; q <= 20; q++) pts.Add(Life.Bez(a, b, c, d, q / 20f)); o.Poly3(pts, new Color(1, 1, 1, 0.7f), 1.5f); }
+        o.Label(new Vector3(n.P.X, n.Y + 5.6f, n.P.Y), any ? "Lanes joined by hand" : "Lanes work by themselves", White, new Vector2(18, -34)); if (any) o.Label(new Vector3(n.P.X, n.Y + 5.6f, n.P.Y), "Backspace for automatic", White, new Vector2(18, -8), 13);
+    }
+
     static bool HasPockets(RoadNode n) => n.Legs.Any(l => l.E.Has(l.AtStart ? RoadOpt.TurnA : RoadOpt.TurnB));
 
     // ------------------------------------------------------------ path shapes
@@ -427,7 +480,7 @@ public sealed class RoadTool : ITool
     public void DrawOverlay(Overlay o)
     {
         foreach (var (a, b) in _guides) o.Line3(V(a), V(b), new Color(Gold, 0.75f), 1.5f, true);
-        if (Mode == RoadMode.Junction) { DrawJunction(o); return; }
+        if (Joining) { DrawLanes(o); return; } if (Mode == RoadMode.Junction) { DrawJunction(o); return; }
         if (Mode is not (RoadMode.Upgrade or RoadMode.Extras))
         {
             var at = new Vector3(_hover.P.X, Y(_hover), _hover.P.Y); o.Ring(at, _hover.Node != null || _hover.Axis != null ? 5.5f : _hover.Edge != null ? 4.5f : 3f, _hover.Tied ? Gold : Blue, 2.2f);

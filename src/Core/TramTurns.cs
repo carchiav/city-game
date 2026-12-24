@@ -86,7 +86,7 @@ public sealed partial class City
     {
         for (int i = 0; i < n.Legs.Length; i++)
         {
-            var l = n.Legs[i]; if (!l.CanArrive || !l.E.Has(RoadOpt.Tram)) continue; var into = -l.Dir(0); var to = new List<int>(); for (int j = 0; j < n.Legs.Length; j++) if (n.Legs[j].E != l.E && n.Legs[j].CanLeave && n.Legs[j].E.Has(RoadOpt.Tram) && n.May(i, j) && into.Dot(n.Legs[j].Dir(0)) >= -0.3f) to.Add(j);
+            var l = n.Legs[i]; if (!l.CanArrive || !l.E.Has(RoadOpt.Tram)) continue; var into = -l.Dir(0); var to = new List<int>(); for (int j = 0; j < n.Legs.Length; j++) if (n.Legs[j].E != l.E && n.Legs[j].CanLeave && n.Legs[j].E.Has(RoadOpt.Tram) && n.MayCross(i, j) && into.Dot(n.Legs[j].Dir(0)) >= -0.3f) to.Add(j);
             foreach (int j in to)
             {
                 var o = n.Legs[j]; if (to.Count > 1 && into.Dot(o.Dir(0)) < 0.7f && !n.Rails.Contains((l.E.Id, o.E.Id))) continue; int w = l.Way, w2 = o.AtStart ? 0 : 1; float line = l.E.Length - (w == 0 ? l.E.CutB : l.E.CutA), s = w2 == 0 ? o.E.CutA : o.E.CutB;
