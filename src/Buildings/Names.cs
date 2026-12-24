@@ -24,13 +24,13 @@ public static partial class BuildingFactory
             case >= Look.GasStation and <= Look.MedicalPlaza when look is not (Look.BoutiqueRow or Look.MedicalPlaza): return firm;
             case Look.BoutiqueRow: return $"{street} {(k < 2 ? "Row" : k == 2 ? "Arcade" : "Mews")}";
             case Look.MedicalPlaza: return $"{word} {(k < 2 ? "Medical Plaza" : "Health Center")}";
-            case Look.ShopSmall or Look.MixedUse or Look.LiveWork or Look.Diner or Look.Hotel or Look.OfficeSmall or Look.OfficeLow or Look.Workshop or Look.LightFactory or Look.Factory or Look.Warehouse or Look.Distribution or Look.Refinery or Look.TechCampus: return firm;
+            case Look.ShopSmall or Look.MixedUse or Look.LiveWork or Look.Diner or Look.Hotel or Look.OfficeSmall or Look.OfficeLow or Look.Workshop or Look.LightFactory or Look.Factory or Look.Warehouse or Look.OfficeWarehouse or Look.Distribution or Look.Refinery or Look.TechCampus: return firm;
             case Look.OfficeMid: return k < 2 ? firm : $"{firm} Building";
             case Look.OfficeTower: return $"{firm} {(k < 3 ? "Tower" : "Center")}";
             case Look.CottageLow or Look.House or Look.Duplex or Look.Triplex or Look.RowHouse: return $"{number} {street} {(k == 0 ? "Lane" : k == 1 ? "Avenue" : "Street")}";
             case Look.Mansion: return k == 0 ? $"{name} House" : $"{word} {(k == 1 ? "Manor" : k == 2 ? "Hall" : "Lodge")}";
             case Look.Fourplex: return $"{number} {street} Street";
-            case Look.CottageCourt: return $"{street} {(k < 2 ? "Cottages" : "Court")}";
+            case Look.GardenApartment: return $"{street} {(k < 2 ? "Gardens" : "Apartments")}"; case Look.CottageCourt: return $"{street} {(k < 2 ? "Cottages" : "Court")}";
             case Look.WalkUp: return k < 2 ? $"{number} {street} Street" : $"{word} {(k == 2 ? "Flats" : "House")}";
             case Look.CourtyardApartment: return $"{word} {(k < 2 ? "Court" : k == 2 ? "Gardens" : "Close")}";
             case Look.ApartmentSlab: return $"{word} {(k < 2 ? "Apartments" : k == 2 ? "House" : "Terrace")}";

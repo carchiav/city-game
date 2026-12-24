@@ -101,7 +101,7 @@ public partial class Life : Node3D
 
     void Spawn(Vector2 at, int maxCars, int maxPeds, Vector3 cam)
     {
-        if (_near.Count == 0) return; int tries = Math.Max(1, maxCars / 210) * (_warm > 0 ? 60 : 5); var view = GetViewport().GetCamera3D();
+        if (_near.Count == 0 || Empty) return; int tries = Math.Max(1, maxCars / 210) * (_warm > 0 ? 60 : 5); var view = GetViewport().GetCamera3D();
         for (int k = 0; k < tries; k++)
         {
             var q = _near[_r.Next(_near.Count)]; var e = q.E; if (!_c.Net.Edges.ContainsKey(e.Id)) continue; var have = _count.GetValueOrDefault(e.Id); int here = q.Way == 0 ? have.c0 : have.c1;

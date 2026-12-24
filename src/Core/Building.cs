@@ -151,12 +151,12 @@ public static class Lots
         new[] { Dev.R1, Dev.R2, Dev.R3 }, new[] { Dev.R1, Dev.R2, Dev.R3 }, new[] { Dev.R1, Dev.R2, Dev.R3 },
         new[] { Dev.CS1, Dev.CS2, Dev.CS3, Dev.CO2 }, new[] { Dev.CS1, Dev.CS2, Dev.CS3, Dev.CO2, Dev.CO3 }, new[] { Dev.CS1, Dev.CS2, Dev.CS3, Dev.CO2, Dev.CO3, Dev.R1, Dev.R2, Dev.R3 }, // downtown: homes above and between the businesses
         new[] { Dev.IR }, new[] { Dev.ID, Dev.IM, Dev.IHT }, new[] { Dev.ID, Dev.IM, Dev.IHT }, Array.Empty<Dev>(),
-        new[] { Dev.R1, Dev.R2, Dev.R3 }, new[] { Dev.CS2, Dev.CS3, Dev.CO2, Dev.CO3 }
+        new[] { Dev.R1, Dev.R2, Dev.R3 }, new[] { Dev.CS2, Dev.CS3, Dev.CO2, Dev.CO3 }, new[] { Dev.CO2, Dev.CO3, Dev.IHT }, new[] { Dev.CO2, Dev.CO3 }
     };
 
     public static (int min, int max) Stages(Zone z) => z switch
     {
-        Zone.ResLow or Zone.ComLow => (1, 3), Zone.ResMed or Zone.ComMed => (2, 5), Zone.IndAgri => (1, 2), Zone.IndMed => (1, 4), Zone.IndHigh => (2, 7), Zone.ResTower or Zone.ComTower => (5, 8), _ => (3, 8)
+        Zone.ResLow or Zone.ComLow or Zone.OffLow => (1, 3), Zone.ResMed or Zone.ComMed or Zone.OffMed => (2, 5), Zone.IndAgri => (1, 2), Zone.IndMed => (1, 4), Zone.IndHigh => (2, 7), Zone.ResTower or Zone.ComTower => (5, 8), _ => (3, 8)
     };
     public static bool IsHomeDev(Dev d) => d <= Dev.R3;
     /// <summary>Whether this look still suits the trade or class that moves in; null when either way is fine.</summary>
@@ -168,7 +168,7 @@ public static class Lots
 
     public static Look PickLook(Zone z, Dev d, int stage, Random rng) => z switch
     {
-        Zone.ResLow => d == Dev.R3 ? Look.Mansion : rng.Next(10) switch { 0 or 1 => Look.Duplex, _ => d == Dev.R1 ? Look.CottageLow : Look.House },
+        Zone.ResLow => d == Dev.R3 ? rng.Next(12) == 0 ? Look.CottageCourt : Look.Mansion : rng.Next(14) switch { 0 or 1 => Look.Duplex, 2 => Look.CottageCourt, 3 or 4 when stage >= 2 => Look.GardenApartment, _ => d == Dev.R1 ? Look.CottageLow : Look.House },
         Zone.ResMed => stage <= 2 ? Pick(rng, Look.Duplex, Look.RowHouse, Look.RowHouse, Look.Triplex, Look.CottageCourt)
             : stage == 3 ? Pick(rng, Look.Triplex, Look.Fourplex, Look.Fourplex, Look.RowHouse, Look.RowHouse, Look.CottageCourt, Look.LiveWork, Look.WalkUp)
             : stage == 4 ? Pick(rng, Look.CourtyardApartment, Look.CourtyardApartment, Look.WalkUp, Look.WalkUp, Look.Fourplex, Look.LiveWork, Look.RowHouse)
@@ -188,7 +188,10 @@ public static class Lots
         Zone.IndAgri => Look.Farm,
         // Light industry only: nothing here has a smokestack.
         Zone.IndMed => d == Dev.IHT ? Pick(rng, Look.TechCampus, Look.OfficePark, Look.TechCampus) : d == Dev.IM ? Pick(rng, Look.FlexIndustrial, Look.FlexIndustrial, Look.Workshop, Look.Workshop, Look.LightFactory, Look.LightFactory, Look.Taproom, Look.AutoRepair) : Pick(rng, Look.Workshop, Look.Workshop, Look.Warehouse, Look.Warehouse, Look.FlexIndustrial, Look.FlexIndustrial, Look.SelfStorage, Look.AutoRepair),
-        Zone.IndHigh => d == Dev.IHT ? Look.TechCampus : d == Dev.IM ? Pick(rng, Look.LightFactory, Look.LightFactory, Look.FlexIndustrial) : Pick(rng, Look.Distribution, Look.Distribution, Look.Warehouse),
+        // Half office, half warehouse, always with trucks at the back.
+        Zone.IndHigh => d == Dev.ID ? Pick(rng, Look.Distribution, Look.Distribution, Look.Warehouse, Look.Warehouse, Look.OfficeWarehouse) : Pick(rng, Look.OfficeWarehouse, Look.OfficeWarehouse, Look.OfficeWarehouse, Look.Warehouse),
+        Zone.OffLow => d == Dev.IHT ? Pick(rng, Look.TechCampus, Look.OfficePark) : stage <= 1 ? Pick(rng, Look.OfficeSmall, Look.OfficeSmall, Look.MedicalPlaza, Look.OfficePark) : Pick(rng, Look.OfficePark, Look.OfficePark, Look.OfficePark, Look.OfficeSmall, Look.MedicalPlaza),
+        Zone.OffMed => stage <= 2 ? Pick(rng, Look.OfficeLow, Look.OfficeLow, Look.OfficeSmall) : stage <= 4 ? Look.OfficeLow : Pick(rng, Look.OfficeMid, Look.OfficeMid, Look.OfficeLow),
         _ => Look.House
     };
 
@@ -199,7 +202,7 @@ public static class Lots
         return look switch
         {
             Look.CottageLow or Look.House or Look.Mansion or Look.RowHouse or Look.LiveWork => 1, Look.Duplex => 2, Look.Triplex => 3, Look.Fourplex => 4,
-            Look.CottageCourt => Math.Clamp((int)MathF.Round(area / 210f), 4, 12), Look.CourtyardApartment => PerAcre(18 + 10 * stage), Look.WalkUp => PerAcre(24 + 12 * stage),
+            Look.CottageCourt => stage <= 2 ? Math.Clamp((int)MathF.Round(area / 380f), 3, 8) : Math.Clamp((int)MathF.Round(area / 185f), 5, 14), Look.GardenApartment => PerAcre(11), Look.CourtyardApartment => PerAcre(18 + 10 * stage), Look.WalkUp => PerAcre(24 + 12 * stage),
             Look.ApartmentSlab => PerAcre(27 * stage), Look.ApartmentTower => PerAcre(45 * stage), _ => 0
         };
     }
@@ -207,7 +210,7 @@ public static class Lots
     /// <summary>People in a full home.</summary>
     public static float Household(Look look, int wealth) => look switch
     {
-        Look.Mansion => 3.4f, Look.CottageLow or Look.House => 3.1f, Look.RowHouse => 2.8f, Look.Duplex or Look.Triplex => 2.6f, Look.Fourplex => 2.4f, Look.LiveWork => 2.3f, Look.CottageCourt => 1.9f,
+        Look.Mansion => 3.4f, Look.CottageLow or Look.House => 3.1f, Look.RowHouse => 2.8f, Look.Duplex or Look.Triplex => 2.6f, Look.Fourplex => 2.4f, Look.LiveWork => 2.3f, Look.CottageCourt => 1.9f, Look.GardenApartment => 2.3f,
         _ => wealth == 1 ? 2.5f : wealth == 2 ? 2.1f : 1.8f
     };
 
@@ -216,7 +219,7 @@ public static class Lots
     {
         Look.ShopSmall => (0.75f, 72), Look.Diner => (0.30f, 28), Look.StripMall => (0.30f, 95), Look.MixedUse => (0.7f + 0.40f * stage, 62), Look.Hotel => (0.8f * stage, 85),
         Look.OfficeSmall => (0.55f, 24), Look.OfficePark => (0.15f + 0.15f * stage, 24), Look.OfficeLow => (0.7f + 0.4f * stage, 24), Look.OfficeMid => (1.25f * stage, 23), Look.OfficeTower => (2.2f * stage, 22),
-        Look.Workshop => (0.42f, 50), Look.FlexIndustrial => (0.42f, 48), Look.LightFactory => (0.45f, 52), Look.Warehouse => (0.50f, 110), Look.Distribution => (0.48f, 130), Look.TechCampus => (0.30f + 0.12f * stage, 32),
+        Look.Workshop => (0.42f, 50), Look.FlexIndustrial => (0.42f, 48), Look.LightFactory => (0.45f, 52), Look.Warehouse => (0.50f, 110), Look.OfficeWarehouse => (0.55f, 58), Look.Distribution => (0.48f, 130), Look.TechCampus => (0.30f + 0.12f * stage, 32),
         Look.GasStation => (0.09f, 20), Look.Convenience => (0.25f, 35), Look.FastFood => (0.12f, 10), Look.CoffeeDrive => (0.10f, 10), Look.Grocery => (0.37f, 45), Look.BigBox => (0.38f, 75), Look.Pharmacy => (0.30f, 40), Look.BankBranch => (0.18f, 28), Look.AutoRepair => (0.27f, 55), Look.CarWash => (0.11f, 30), Look.CarDealer => (0.20f, 45), Look.Gym => (0.50f, 85),
         Look.Cinema => (0.42f, 90), Look.BowlingAlley => (0.37f, 90), Look.Taproom => (0.25f, 22), Look.PatioRestaurant => (0.36f, 14), Look.FoodHall => (0.55f, 22), Look.Showroom => (0.65f, 75), Look.BoutiqueRow => (0.50f, 40), Look.Flagship => (stage < 5 ? 1f : 1.5f, 45), Look.DepartmentStore => (stage < 5 ? 2.3f : 3f, 55), Look.Motel => (0.38f, 110), Look.SelfStorage => (0.45f, 350), Look.MedicalPlaza => (0.30f + 0.10f * stage, 30),
         Look.Farm => (0.05f, 60), _ => (0.5f, 45)
@@ -233,7 +236,7 @@ public static class Lots
     /// <summary>Preferred lot width and depth in cells.</summary>
     public static (int w0, int w1, int d0, int d1) SizeWish(Look l, int stage) => l switch
     {
-        Look.CottageLow => (2, 2, 3, 6), Look.House => (2, 3, 3, 6), Look.Mansion => (4, 5, 4, 6), Look.RowHouse => (1, 1, 3, 6), Look.LiveWork => (1, 1, 2, 6), Look.Duplex => (2, 3, 3, 6), Look.Triplex => (2, 3, 3, 6), Look.Fourplex => (2, 3, 3, 6), Look.CottageCourt => (4, 6, 4, 6), Look.CourtyardApartment => (4, 6, 4, 6), Look.WalkUp => (2, 4, 3, 6),
+        Look.CottageLow => (2, 2, 3, 6), Look.House => (2, 3, 3, 6), Look.Mansion => (4, 5, 4, 6), Look.RowHouse => (1, 1, 3, 6), Look.LiveWork => (1, 1, 2, 6), Look.Duplex => (2, 3, 3, 6), Look.Triplex => (2, 3, 3, 6), Look.Fourplex => (2, 3, 3, 6), Look.CottageCourt => (4, 6, 4, 6), Look.CourtyardApartment => (4, 6, 4, 6), Look.GardenApartment => (4, 6, 4, 6), Look.OfficeWarehouse => (4, 7, 5, 6), Look.WalkUp => (2, 4, 3, 6),
         Look.ApartmentSlab => (3, 6, 3, 6), Look.ApartmentTower => (4, 6, 4, 6), Look.ShopSmall => (1, 3, 2, 6), Look.Diner => (3, 4, 3, 6), Look.StripMall => (5, 8, 4, 6),
         Look.MixedUse => (2, 4, 2, 6), Look.OfficeSmall => (2, 3, 3, 6), Look.OfficePark => (5, 7, 4, 6), Look.OfficeLow => (3, 5, 3, 6), Look.OfficeMid => (3, 5, 3, 6), Look.OfficeTower => (4, 6, 4, 6), Look.Hotel => (3, 5, 3, 6),
         Look.Farm => (6, 12, 6, 6), Look.Workshop => (3, 5, 3, 6), Look.FlexIndustrial => (3, 6, 3, 6), Look.LightFactory => (4, 7, 4, 6), Look.Warehouse => (5, 8, 5, 6), Look.Distribution => (6, 9, 5, 6), Look.TechCampus => (5, 8, 5, 6),

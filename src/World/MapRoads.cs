@@ -1,0 +1,150 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+
+namespace CityGame;
+
+/// <summary>
+/// Roads, tracks and transit lines of the web map as flat ribbons (map_road.gdshader). The network is cut into 2 km squares and
+/// each square into layers. All casings are drawn before all fills, layer by layer, so junctions flow together the way they do on
+/// paper; whatever stands on a bridge comes after everything on the ground. Meshes stay while the map is off and are renewed
+/// only where something was built.
+/// </summary>
+public sealed partial class MapRoads : Node3D
+{
+    /// <summary>What a ribbon looks like; the numbers stand in the shader as well.</summary>
+    enum Class { Street, Avenue, Ramp, Highway, Path, Rail, Monorail, Streetcar, Line }
+    enum Layer { Path, Street, Avenue, Highway, Rail, Upper, Thin, Count }
+    const int N = 4; const float Square = W.Size / N; const int OneWay = 1, OpenA = 2, OpenB = 4;
+
+    City _c; readonly bool[] _dirty = new bool[N * N]; readonly MeshInstance3D[,] _mesh = new MeshInstance3D[N * N, (int)Layer.Count * 2]; readonly ShaderMaterial[] _mat = new ShaderMaterial[(int)Layer.Count * 2 + 2]; readonly MeshInstance3D[] _lines = new MeshInstance3D[2];
+    readonly byte[] _state = new byte[RoadView.DataW * RoadView.DataW * 4]; Image _img; ImageTexture _tex; Shader _shader; Dictionary<RoadEdge, Color> _paint = new(); int _linesFor = -1;
+    /// <summary>A track that no line uses.</summary>
+    static readonly Color Idle = new(0.52f, 0.55f, 0.63f);
+
+    public void Init(City c)
+    {
+        _c = c; _shader = GD.Load<Shader>("res://shaders/map_road.gdshader"); _img = Image.CreateFromData(RoadView.DataW, RoadView.DataW, false, Image.Format.Rgba8, _state); _tex = ImageTexture.CreateFromImage(_img);
+        // Casings of the three kinds of road, their fills, then tracks, bridges, thin lines and at last the transit lines.
+        int[] order = { -20, 0, -19, -16, -18, -15, -17, -14, -13, 0, -12, -11, -10, 0, -9, -8 };
+        for (int i = 0; i < _mat.Length; i++) { _mat[i] = new ShaderMaterial { Shader = _shader, RenderPriority = order[i] }; _mat[i].SetShaderParameter("part", (Cased(i / 2) || i >= _mat.Length - 2) && i % 2 == 0 ? 0 : 1); _mat[i].SetShaderParameter("road_state", _tex); }
+        for (int i = 0; i < 2; i++) { _lines[i] = new MeshInstance3D { MaterialOverride = _mat[_mat.Length - 2 + i], CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false, ExtraCullMargin = 60 }; AddChild(_lines[i]); }
+        c.Net.Changed += Mark; c.Rail.Changed += Mark; Array.Fill(_dirty, true);
+    }
+    static bool Cased(int layer) => layer is (int)Layer.Street or (int)Layer.Avenue or (int)Layer.Highway or (int)Layer.Upper;
+    public override void _ExitTree() { if (_c == null) return; _c.Net.Changed -= Mark; _c.Rail.Changed -= Mark; _c = null; foreach (var m in _mesh) m?.Mesh?.Dispose(); _lines[0].Mesh?.Dispose(); foreach (var m in _mat) m.Dispose(); }
+
+    void Mark(HashSet<RoadEdge> edges, HashSet<RoadNode> nodes, HashSet<int> removed, Rect2 r)
+    {
+        for (int z = Math.Clamp((int)(r.Position.Y / Square), 0, N - 1); z <= Math.Clamp((int)(r.End.Y / Square), 0, N - 1); z++) for (int x = Math.Clamp((int)(r.Position.X / Square), 0, N - 1); x <= Math.Clamp((int)(r.End.X / Square), 0, N - 1); x++) _dirty[z * N + x] = true;
+    }
+
+    // ------------------------------------------------------------ what the map asks for
+
+    public bool Traffic { set { foreach (var m in _mat) m.SetShaderParameter("traffic", value ? 1f : 0f); } }
+    public bool Transit { set { foreach (var l in _lines) l.Visible = value; } }
+    public void Highlight(RoadEdge e) { foreach (var m in _mat) m.SetShaderParameter("lit_slot", e?.Slot ?? -1); }
+
+    /// <summary>Brings the meshes up to date with the city.</summary>
+    public void Refresh()
+    {
+        int now = LinesNow(); if (now != _linesFor)
+        {
+            _linesFor = now; var was = _paint; _paint = new(); foreach (var l in _c.Lines) foreach (var w in l.Way) _paint.TryAdd(w.e, RailRenderer.LineColor(l.Paint)); Strings();
+            foreach (var e in was.Keys.Concat(_paint.Keys)) if (was.GetValueOrDefault(e) != _paint.GetValueOrDefault(e)) _dirty[SquareOf(e)] = true; // thin tracks carry the colour of their line
+        }
+        for (int i = 0; i < _dirty.Length; i++) if (_dirty[i]) { _dirty[i] = false; Rebuild(i); }
+    }
+    int LinesNow() { int h = _c.Lines.Count; foreach (var l in _c.Lines) h = HashCode.Combine(h, l.Paint, l.Way.Count, l.Stops.Count, l.Way.Count > 0 ? l.Way[0].e.Id : 0, l.Way.Count > 0 ? l.Way[^1].e.Id : 0, (int)l.Length); return h; }
+    static int SquareOf(RoadEdge e) { var p = e.C.At(e.Length / 2); return Math.Clamp((int)(p.Y / Square), 0, N - 1) * N + Math.Clamp((int)(p.X / Square), 0, N - 1); }
+
+    /// <summary>How busy every road is right now, each direction for itself, and how far its queue reaches back.</summary>
+    public void PushTraffic()
+    {
+        float h = _c.Hour; foreach (var e in _c.Net.Edges.Values)
+        {
+            int k = e.Slot * 4; if (k < 0 || k + 3 >= _state.Length) continue;
+            for (int w = 0; w < 2; w++)
+            {
+                int lanes = e.T.Lanes(w); if (lanes == 0) { _state[k + w] = _state[k + 2 + w] = 0; continue; }
+                float busy = Math.Max(e.Fill[w], Junctions.Flow(e, w, h) / (Junctions.Sat * Math.Max(1, e.CarLanes(w)) * (e.T.Fast ? 1 : 0.9f))), queue = e.Queue[w] * Junctions.Real * Junctions.Room / Math.Max(1, lanes) / Math.Max(1, e.Length);
+                _state[k + w] = (byte)(Math.Clamp(busy / 2, 0, 1) * 255); _state[k + 2 + w] = (byte)(queue * e.Length < 26 ? 0 : Math.Clamp(queue, 0, 1) * 255);
+            }
+        }
+        _img.SetData(RoadView.DataW, RoadView.DataW, false, Image.Format.Rgba8, _state); _tex.Update(_img);
+    }
+
+    // ------------------------------------------------------------ ribbons
+
+    sealed class Ribbons
+    {
+        public readonly List<Vector3> P = new(); public readonly List<Vector2> Uv = new(), Uv2 = new(); public readonly List<Color> Col = new(); public readonly List<float> C0 = new(), C1 = new(); public readonly List<int> I = new();
+
+        /// <summary>One stretch from s0 to s1 along a road. wide is the half width in metres, least the smallest one in interface units.</summary>
+        public void Add(RoadEdge e, float s0, float s1, Vector3 origin, Class cls, float wide, float least, int flags, Color col = default, float shift = 0)
+        {
+            float len = s1 - s0; if (len < 0.05f) return;
+            // As few steps as the curve and the hills allow.
+            int n = 1; if (e.C.IsArc) n = Math.Max(n, (int)MathF.Ceiling(MathF.Abs(e.C.Sweep) * len / e.Length / Math.Clamp(MathF.Sqrt(1.6f / e.C.R), 0.06f, 0.3f)));
+            for (; n * 8 < len; n *= 2) { bool ok = true; for (int i = 0; i < n && ok; i++) { float a = s0 + len * i / n, b = s0 + len * (i + 1) / n, ya = e.HeightAt(a), yb = e.HeightAt(b); for (int k = 1; k < 4 && ok; k++) ok = MathF.Abs(e.HeightAt(Mathf.Lerp(a, b, k / 4f)) - Mathf.Lerp(ya, yb, k / 4f)) < 0.35f; } if (ok) break; }
+            int at = P.Count; for (int i = -1; i <= n + 1; i++)
+            {
+                // The first and last pair repeat the end of the road: the shader moves them out to make room for a round cap.
+                float s = s0 + len * Math.Clamp(i, 0, n) / n; var p = e.Pos(s) - origin; p.Y += 0.25f; var r = e.C.Right(s); int end = i < 0 ? -1 : i > n ? 1 : 0;
+                for (int side = -1; side <= 1; side += 2) { P.Add(p); Uv.Add(new Vector2(s - s0, len)); Uv2.Add(new Vector2(wide, least)); Col.Add(col); C0.Add(r.X); C0.Add(r.Y); C0.Add(side); C0.Add(end); C1.Add((float)cls); C1.Add(e.Slot); C1.Add(flags); C1.Add(shift); }
+                if (i < 0) continue; int o = at + (i + 1) * 2; I.Add(o - 2); I.Add(o - 1); I.Add(o); I.Add(o - 1); I.Add(o + 1); I.Add(o);
+            }
+        }
+
+        public ArrayMesh Mesh()
+        {
+            if (I.Count == 0) return null; using var a = new Godot.Collections.Array(); a.Resize((int)Godot.Mesh.ArrayType.Max);
+            a[(int)Godot.Mesh.ArrayType.Vertex] = P.ToArray(); a[(int)Godot.Mesh.ArrayType.TexUV] = Uv.ToArray(); a[(int)Godot.Mesh.ArrayType.TexUV2] = Uv2.ToArray(); a[(int)Godot.Mesh.ArrayType.Color] = Col.ToArray(); a[(int)Godot.Mesh.ArrayType.Custom0] = C0.ToArray(); a[(int)Godot.Mesh.ArrayType.Custom1] = C1.ToArray(); a[(int)Godot.Mesh.ArrayType.Index] = I.ToArray();
+            var m = new ArrayMesh(); m.AddSurfaceFromArrays(Godot.Mesh.PrimitiveType.Triangles, a, null, null, (Mesh.ArrayFormat)((long)Godot.Mesh.ArrayCustomFormat.RgbaFloat << (int)Godot.Mesh.ArrayFormat.FormatCustom0Shift | (long)Godot.Mesh.ArrayCustomFormat.RgbaFloat << (int)Godot.Mesh.ArrayFormat.FormatCustom1Shift)); return m;
+        }
+    }
+
+    /// <summary>Goes by what a road can do, not by its name, so new kinds of road find their place by themselves.</summary>
+    static (Class cls, Layer layer, float wide, float least) Style(RoadType t) =>
+        t.Kind == RoadKind.Monorail ? (Class.Monorail, Layer.Thin, 0, 1.3f) : t.IsRail ? (Class.Rail, Layer.Rail, 1.2f, 1.7f) : t.IsPath ? (Class.Path, Layer.Path, 0.6f, 0.8f)
+        : t.Fast ? t.Fwd + t.Back < 2 ? (Class.Ramp, Layer.Highway, t.Asphalt, 1.3f) : (Class.Highway, Layer.Highway, t.Asphalt + 0.3f, 2.1f)
+        : t.Divided || t.Fwd + t.Back > 3 ? (Class.Avenue, Layer.Avenue, t.Asphalt + 0.8f, 1.8f) : (Class.Street, Layer.Street, t.Asphalt + 0.6f, t.Rank > 1 ? 1.1f : 0.75f);
+
+    void Rebuild(int square)
+    {
+        var o = new Vector3(square % N * Square, 0, square / N * Square); var area = new Rect2(o.X, o.Z, Square, Square); var r = new Ribbons[(int)Layer.Count]; for (int i = 0; i < r.Length; i++) r[i] = new();
+        var here = _c.Net.EdgesIn(area).Concat(_c.Rail.EdgesIn(area)).Where(e => SquareOf(e) == square).Select(e => (e, st: Style(e.T))).OrderBy(x => x.st.cls).ThenBy(x => x.e.T.Rank).ToList(); var up = new List<(float y, RoadEdge e, float s0, float s1, bool a, bool b)>();
+        foreach (var (e, st) in here)
+        {
+            int one = e.T.OneWay ? OneWay : 0; if (e.Has(RoadOpt.Tram)) r[(int)Layer.Thin].Add(e, 0, e.Length, o, Class.Streetcar, 0, 1.1f, 0, _paint.GetValueOrDefault(e, Idle).SrgbToLinear());
+            if (st.layer == Layer.Thin) { r[(int)Layer.Thin].Add(e, 0, e.Length, o, st.cls, st.wide, st.least, 0, _paint.GetValueOrDefault(e, Idle).SrgbToLinear()); continue; }
+            r[(int)st.layer].Add(e, 0, e.Length, o, st.cls, st.wide, st.least, one); if (!e.AnyBridge || e.T.IsPath) continue;
+            // Every run of the road that stands on a bridge is drawn once more, above whatever passes below.
+            int n = e.Bridge.Length - 1; for (int i = 0; i <= n; i++)
+            {
+                if (!e.Bridge[i]) continue; int j = i; while (j < n && e.Bridge[j + 1]) j++; float s0 = Math.Max(0, (i - 0.5f) / n) * e.Length, s1 = Math.Min(1, (j + 0.5f) / n) * e.Length; up.Add((e.HeightAt((s0 + s1) / 2), e, s0, s1, s0 > 0 || e.A.Edges.Count > 1, s1 < e.Length || e.B.Edges.Count > 1)); i = j;
+            }
+        }
+        foreach (var (_, e, s0, s1, a, b) in up.OrderBy(x => x.y)) { var st = Style(e.T); r[(int)Layer.Upper].Add(e, s0, s1, o, st.cls, st.wide, st.least, (e.T.OneWay ? OneWay : 0) | (a ? OpenA : 0) | (b ? OpenB : 0)); }
+        for (int l = 0; l < r.Length; l++)
+        {
+            var m = r[l].Mesh(); for (int p = 0; p < (Cased(l) ? 2 : 1); p++)
+            {
+                ref var mi = ref _mesh[square, l * 2 + p]; if (mi == null) { if (m == null) continue; mi = new MeshInstance3D { Position = o, MaterialOverride = _mat[l * 2 + p], CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, ExtraCullMargin = 60 }; AddChild(mi); } if (p == 0) mi.Mesh?.Dispose(); mi.Mesh = m;
+            }
+        }
+    }
+
+    /// <summary>The transit lines in their colours, side by side where they share a street.</summary>
+    void Strings()
+    {
+        var r = new Ribbons(); var on = new Dictionary<RoadEdge, List<TransitLine>>(); foreach (var l in _c.Lines) foreach (var w in l.Way) { if (!on.TryGetValue(w.e, out var list)) on[w.e] = list = new(); if (!list.Contains(l)) list.Add(l); }
+        foreach (var (e, list) in on)
+        {
+            var d = e.C.Dir(e.Length / 2); float side = d.X > 0.01f || MathF.Abs(d.X) <= 0.01f && d.Y > 0 ? 5.2f : -5.2f; // the same side whichever way a road was drawn
+            for (int i = 0; i < list.Count; i++) r.Add(e, 0, e.Length, default, Class.Line, 0, 3.4f, 0, RailRenderer.LineColor(list[i].Paint).SrgbToLinear(), (i - (list.Count - 1) * 0.5f) * side);
+        }
+        _lines[0].Mesh?.Dispose(); _lines[0].Mesh = _lines[1].Mesh = r.Mesh();
+    }
+}

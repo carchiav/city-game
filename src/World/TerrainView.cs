@@ -77,10 +77,18 @@ public partial class TerrainView : Node3D
     // ---------------------------------------------------------------- public look controls
 
     /// <summary>Drapes a data map over the whole map. The alpha of the texture sets how much it covers. Null or 0 turns it off.</summary>
+    Texture2D _shared;
     public void SetOverlay(Texture2D tex, float strength)
     {
         _mat.SetShaderParameter("overlay_strength", tex == null ? 0f : strength);
-        if (tex != null) _mat.SetShaderParameter("overlay_tex", tex);
+        if (tex != null) _mat.SetShaderParameter("overlay_tex", tex); if (tex != null && tex != _shared) { _shared = tex; RenderingServer.GlobalShaderParameterSet("data_map", tex); } RenderingServer.GlobalShaderParameterSet("data_tint", tex == null ? 0f : 1f);
+    }
+
+    /// <summary>Swaps the living ground for the flat colours of the web map, or back. Heights, grid and data maps carry on.</summary>
+    bool _mapped; public void SetMap(bool on, Texture2D land = null)
+    {
+        _mat.Shader = GD.Load<Shader>(on ? "res://shaders/map_land.gdshader" : "res://shaders/env_terrain.gdshader"); _backMat.Shader = GD.Load<Shader>(on ? "res://shaders/map_back.gdshader" : "res://shaders/env_backdrop.gdshader");
+        if (land != null) _mat.SetShaderParameter("map_land_tex", land); if (_mapped != on) { _mapped = on; ApplyPreset(); }
     }
 
     /// <summary>Soft 8 m grid around a point, for road and zone tools.</summary>
@@ -93,7 +101,7 @@ public partial class TerrainView : Node3D
 
     void ApplyPreset()
     {
-        float r0 = Gfx.Preset switch { GfxPreset.Low => 420, GfxPreset.Medium => 560, GfxPreset.High => 900, _ => 2000 };
+        float r0 = Gfx.Preset switch { GfxPreset.Low => 420, GfxPreset.Medium => 560, GfxPreset.High => 900, _ => 2000 }; if (_mapped) r0 = MathF.Min(r0, 900) * 0.75f; // the map has its light painted on, so the shape may be coarser
         for (int i = 0; i < Levels; i++) _range[i] = i == Levels - 1 ? 1e6f : r0 * (1 << i);
         _mat.SetShaderParameter("lod_range", _range);
         _reselect = true;

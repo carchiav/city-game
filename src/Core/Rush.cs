@@ -68,8 +68,8 @@ public sealed partial class City
     /// <summary>Places on the lot itself. Houses have a garage and a driveway, the middle sizes one place for every other home, apartment blocks and towers none at all.</summary>
     public static float OwnBays(Building b)
     {
-        if (b.Civic != null) return b.Civic.Stop != null || b.Civic.Bays > 0 ? 0 : b.Civic.Jobs * 0.4f; if (b.IsHome) return b.Zone switch { Zone.ResLow => 2.3f * b.Homes, Zone.ResMed => 0.5f * b.Homes, _ => 0 };
-        return b.Capacity * (b.Zone switch { Zone.ComLow => 0.8f, Zone.ComMed => 0.22f, Zone.IndAgri or Zone.IndMed or Zone.IndHigh => 0.8f, _ => 0.03f });
+        if (b.Civic != null) return b.Civic.Stop != null || b.Civic.Bays > 0 ? 0 : b.Civic.Jobs * 0.4f; if (b.IsHome) return b.Zone switch { Zone.ResLow => (b.Homes > 2 ? 1.6f : 2.3f) * b.Homes, Zone.ResMed => 0.5f * b.Homes, _ => 0 };
+        return b.Capacity * (b.Zone switch { Zone.ComLow or Zone.OffLow => 0.8f, Zone.ComMed => 0.22f, Zone.OffMed => 0.30f, Zone.IndAgri or Zone.IndMed or Zone.IndHigh => 0.8f, _ => 0.03f });
     }
     /// <summary>How full the public lots and garages are, by building.</summary>
     public readonly Dictionary<int, (float day, float night)> LotUse = new();

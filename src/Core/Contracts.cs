@@ -24,7 +24,7 @@ public static class Gfx
 
 // ---------------------------------------------------------------- zoning and buildings
 
-public enum Zone : byte { None, ResLow, ResMed, ResHigh, ComLow, ComMed, ComHigh, IndAgri, IndMed, IndHigh, Civic, ResTower, ComTower, Count }
+public enum Zone : byte { None, ResLow, ResMed, ResHigh, ComLow, ComMed, ComHigh, IndAgri, IndMed, IndHigh, Civic, ResTower, ComTower, OffLow, OffMed, Count }
 
 /// <summary>SimCity 4 developer types.</summary>
 public enum Dev : byte { R1, R2, R3, CS1, CS2, CS3, CO2, CO3, IR, ID, IM, IHT, Count }

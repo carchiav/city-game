@@ -76,8 +76,14 @@ public partial class Life
 
     /// <summary>Whether somebody else is just backing out or pulling in right here.</summary>
     bool Busy(Vector3 a, Vector3 b, Car self) { foreach (var o in _manoeuvre) if (o != self && (o.Pos.DistanceSquaredTo(a) < 42 || o.Pos.DistanceSquaredTo(b) < 42 || o.D.DistanceSquaredTo(b) < 30)) return true; return false; }
+    /// <summary>Getting to a place on the other side of the road means crossing the oncoming lanes: only when nobody is there or about to be.</summary>
+    bool AcrossFree(RoadEdge e, int way, float s, Vector3 a, Vector3 dir, Vector3 b)
+    {
+        if (e.T.OneWay || (b - a).Dot(new Vector3(-dir.Z, 0, dir.X)) > 0) return true; int o = 1 - way; float at = e.Length - s; for (int ln = -1; ln < e.T.Lanes(o); ln++) foreach (var c in Queue(e.Id, o, ln)) { float d = at - c.S; if (d > -9 - c.Len * 0.5f && d < c.V * 4.2f + 7 + c.Len * 0.5f) return false; } return true;
+    }
     void PullIn(Car v, RoadEdge e)
     {
+        if (v.Spot != null && v.Wait < 40 && !AcrossFree(e, v.Way, v.S + 4, v.Pos, v.Dir, v.Spot.P)) { v.V = 0; v.Wait += 0.05f; v.Lights |= CarLights.Brake | CarLights.Left; return; }
         if (v.Wait < 14 && _manoeuvre.Count > 0) { if (v.Spot == null) FindBay(v, e); if (v.Spot != null && Busy(v.Pos, v.Spot.P, v)) { v.V = 0; v.Wait += 0.05f; v.Lights |= CarLights.Brake; return; } }
         if (v.Spot == null) FindBay(v, e); if (v.Spot == null) { v.Gone = true; Quit(v); return; } v.Parking = 2; v.V = Math.Max(v.V, 1); Bend(v, v.Pos, v.Dir, v.Spot.P, v.Spot.D); _manoeuvre.Add(v);
     }
@@ -87,7 +93,7 @@ public partial class Life
     {
         Bay from = null; if (_lotBays.TryGetValue(t.From, out var own)) from = own.FirstOrDefault(b => b.Taken && b.Since < 1e8); if (from == null && _c.Buildings.TryGetValue(t.From, out var fb) && _kerb.TryGetValue(e.Id, out var l)) { float bs = 60; foreach (var b in l) if (b.Taken && b.Since < 1e8 && b.Way == t.Dirs[0] && MathF.Abs(b.S - fb.EdgeS) < bs) { bs = MathF.Abs(b.S - fb.EdgeS); from = b; } } if (from == null) return false;
         var v = MakeCar(p, t, from.Kind); if (v == null) return false; v.Paint = from.Paint; float s = t.Dirs[0] == 0 ? from.S : e.Length - from.S; bool back = from.Id >= LotBay || e.T.Slant; s += back ? -2 : 8; if (s < CutIn(e, v.Way) + 3 || s > e.Length - CutOut(e, v.Way) - 8 || v.T.Edges.Length == 1 && v.End > 0 && v.End - s < 14) return false;
-        if (Busy(from.P, from.P, null)) return false; v.Want = PickLane(v, e); int lane = Math.Max(0, e.CarLanes(v.Way) - 1); foreach (var o in Queue(e.Id, v.Way, lane)) if (o.S < s && s - o.S < 8 + o.V * 2.6f || o.S >= s && o.Tail - s < v.Len * 0.5f + 2) return false; if (!Join(v, e, v.Way, lane, s)) return false;
+        if (Busy(from.P, from.P, null)) return false; { var q0 = Place(e, v.Way, s, 0, out var d0); if (!AcrossFree(e, v.Way, s, q0, d0, from.P)) return false; } v.Want = PickLane(v, e); int lane = Math.Max(0, e.CarLanes(v.Way) - 1); foreach (var o in Queue(e.Id, v.Way, lane)) if (o.S < s && s - o.S < 8 + o.V * 2.6f || o.S >= s && o.Tail - s < v.Len * 0.5f + 2) return false; if (!Join(v, e, v.Way, lane, s)) return false;
         var d = Place(e, v.Way, s, Side(e, v.Way, lane, s), out var dd); v.Lat = Side(e, v.Way, lane, s); v.Pos = from.P; v.Dir = from.D; v.V = 0; v.Parking = back ? 3 : 1; v.A = from.P; v.D = d; if (back) { v.B = from.P - from.D * 3.5f; v.C = d - dd * 1.5f; v.L = from.P.DistanceTo(d) * 1.15f + 0.5f; v.U = 0; } else Bend(v, from.P, from.D, d, dd); v.Spot = from; from.Taken = false; from.Since = _clock; Cars.Add(v); _manoeuvre.Add(v); return true;
     }
 

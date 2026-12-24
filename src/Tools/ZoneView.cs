@@ -11,7 +11,7 @@ public partial class ZoneView : Node3D
     const float Chunk = 256; const int N = 32;
     ZoneGrid _z; HeightField _hf; ShaderMaterial _mat; readonly Dictionary<int, MeshInstance3D> _m = new(); readonly HashSet<int> _dirty = new(); MeshInstance3D _preview; bool _full;
 
-    public static readonly Color[] Col = { new(1, 1, 1, 0.05f), new(0.36f, 0.86f, 0.40f, 0.42f), new(0.16f, 0.72f, 0.30f, 0.50f), new(0.05f, 0.52f, 0.22f, 0.60f), new(0.40f, 0.70f, 1f, 0.42f), new(0.20f, 0.52f, 0.98f, 0.50f), new(0.12f, 0.32f, 0.86f, 0.60f), new(0.72f, 0.80f, 0.30f, 0.45f), new(0.98f, 0.80f, 0.25f, 0.48f), new(0.95f, 0.60f, 0.12f, 0.56f), new(0.7f, 0.6f, 0.9f, 0.3f), new(0.02f, 0.38f, 0.24f, 0.66f), new(0.20f, 0.20f, 0.72f, 0.66f) };
+    public static readonly Color[] Col = { new(1, 1, 1, 0.05f), new(0.36f, 0.86f, 0.40f, 0.42f), new(0.16f, 0.72f, 0.30f, 0.50f), new(0.05f, 0.52f, 0.22f, 0.60f), new(0.40f, 0.70f, 1f, 0.42f), new(0.20f, 0.52f, 0.98f, 0.50f), new(0.12f, 0.32f, 0.86f, 0.60f), new(0.72f, 0.80f, 0.30f, 0.45f), new(0.98f, 0.80f, 0.25f, 0.48f), new(0.95f, 0.60f, 0.12f, 0.56f), new(0.7f, 0.6f, 0.9f, 0.3f), new(0.02f, 0.38f, 0.24f, 0.66f), new(0.20f, 0.20f, 0.72f, 0.66f), new(0.42f, 0.86f, 0.88f, 0.44f), new(0.08f, 0.62f, 0.70f, 0.54f) };
 
     public void Init(ZoneGrid z, HeightField hf)
     {

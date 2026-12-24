@@ -119,7 +119,7 @@ static class FarBaker
     }
 
     /// <summary>Fits a corner to the real shape of the lot: the same steps as the near version of vertex() in bld_uber.gdshader.</summary>
-    static void Bend(in FarLot l, uint c3, ref Vector3 p, ref Vector3 n, ref Vector2 uv, ref Vector2 g, ref float bay, ref uint c2)
+    internal static void Bend(in FarLot l, uint c3, ref Vector3 p, ref Vector3 n, ref Vector2 uv, ref Vector2 g, ref float bay, ref uint c2)
     {
         var f = l.Front; var b = l.Back; int mode = (int)(c3 >> 16) & 3; if (MathF.Abs(f.X) + MathF.Abs(f.Y) + MathF.Abs(f.Z) + MathF.Abs(f.W) + MathF.Abs(b.X) + MathF.Abs(b.Y) + MathF.Abs(b.Z) + MathF.Abs(b.W) <= 0.001f) return;
         var h = l.Size * 0.5f; Vector2 fl = new(f.X - h.X, f.Y + h.Y), fr = new(h.X + f.Z, h.Y + f.W), bl = new(b.X - h.X, b.Y - h.Y), br = new(h.X + b.Z, b.W - h.Y), pivot = new(((c3 & 255) / 255f - 0.5f) * l.Size.X, ((c3 >> 8 & 255) / 255f - 0.5f) * l.Size.Y);

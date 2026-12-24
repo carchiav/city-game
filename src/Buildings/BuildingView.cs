@@ -57,7 +57,7 @@ public partial class BuildingView : Node3D
 
     public override void _Process(double delta)
     {
-        if (_c == null || GetViewport().GetCamera3D() is not { } cam) return; var sw = Stopwatch.StartNew(); bool filling = _todo.Count > 300; var p = cam.GlobalPosition; bool jump = p.DistanceSquaredTo(_at) > 250 * 250;
+        if (_c == null || _muted || GetViewport().GetCamera3D() is not { } cam) return; var sw = Stopwatch.StartNew(); bool filling = _todo.Count > 300; var p = cam.GlobalPosition; bool jump = p.DistanceSquaredTo(_at) > 250 * 250;
         for (int n = _line.Count; n > 0 && sw.Elapsed.TotalMilliseconds < (filling ? 22 : 1); n--)
         {
             var b = _line.Dequeue(); if (!_todo.Contains(b)) continue; if (!_c.Buildings.ContainsKey(b.Id)) { _todo.Remove(b); continue; }
@@ -135,14 +135,14 @@ public partial class BuildingView : Node3D
     void Put(Block k)
     {
         ArrayMesh m = null; for (int l = k.Want; l < Levels && m == null; l++) m = k.Mesh[l]; for (int l = k.Want - 1; l >= 0 && m == null; l--) m = k.Mesh[l]; if (m == k.On && k.Inst.IsValid) return; k.On = m;
-        if (!k.Inst.IsValid) { k.Inst = RenderingServer.InstanceCreate(); RenderingServer.InstanceSetScenario(k.Inst, _scenario); RenderingServer.InstanceSetTransform(k.Inst, new Transform3D(Basis.Identity, k.Origin)); RenderingServer.InstanceGeometrySetMaterialOverride(k.Inst, k.Rows.Mat.GetRid()); RenderingServer.InstanceSetVisible(k.Inst, !k.Off && IsVisibleInTree()); }
+        if (!k.Inst.IsValid) { k.Inst = RenderingServer.InstanceCreate(); RenderingServer.InstanceSetScenario(k.Inst, _scenario); RenderingServer.InstanceSetTransform(k.Inst, new Transform3D(Basis.Identity, k.Origin)); RenderingServer.InstanceGeometrySetMaterialOverride(k.Inst, k.Rows.Mat.GetRid()); RenderingServer.InstanceSetVisible(k.Inst, !k.Off && Seen); }
         RenderingServer.InstanceSetBase(k.Inst, m?.GetRid() ?? default);
     }
 
     /// <summary>Hands changed tables to the graphics card: all where a detailed building came or went, the rest a few a frame.</summary>
     void Send(int most)
     {
-        if (_fresh.Count == 0) return; foreach (var k in _fresh) if (k.Soon || most-- > 0) { k.Rows.Send(); bool off = k.Rows.AllHidden; if (off != k.Off) { k.Off = off; if (k.Inst.IsValid) RenderingServer.InstanceSetVisible(k.Inst, !off && IsVisibleInTree()); } k.Soon = false; _fresh.Remove(k); }
+        if (_fresh.Count == 0) return; foreach (var k in _fresh) if (k.Soon || most-- > 0) { k.Rows.Send(); bool off = k.Rows.AllHidden; if (off != k.Off) { k.Off = off; if (k.Inst.IsValid) RenderingServer.InstanceSetVisible(k.Inst, !k.Off && Seen); } k.Soon = false; _fresh.Remove(k); }
     }
 
     // ------------------------------------------------------------ what is near the camera
@@ -191,14 +191,19 @@ public partial class BuildingView : Node3D
     void Detail(View v, ArrayMesh mesh, bool own)
     {
         if (own) v.Own = mesh;
-        var i = v.Near = RenderingServer.InstanceCreate2(mesh.GetRid(), _scenario); RenderingServer.InstanceSetTransform(i, v.X); RenderingServer.InstanceSetCustomAabb(i, v.Box); if (!IsVisibleInTree()) RenderingServer.InstanceSetVisible(i, false); _near.Add(v);
+        var i = v.Near = RenderingServer.InstanceCreate2(mesh.GetRid(), _scenario); RenderingServer.InstanceSetTransform(i, v.X); RenderingServer.InstanceSetCustomAabb(i, v.Box); if (!Seen) RenderingServer.InstanceSetVisible(i, false); _near.Add(v);
         Set(v, PLot, v.Size); Set(v, PFront, v.Front); Set(v, PBack, v.Back); Set(v, POpen, v.Open); Set(v, PTint, TintSeed(v.B)); Set(v, PBrand, Sign(v.B)); if (v.Single && !v.Shown) { v.Shown = true; _unseen--; } v.In.Soon = true; Refresh(v.B);
     }
 
     void OnVisibility()
     {
-        bool on = IsVisibleInTree(); foreach (var v in _near) RenderingServer.InstanceSetVisible(v.Near, on); foreach (var k in _blocks) if (k != null && k.Inst.IsValid) RenderingServer.InstanceSetVisible(k.Inst, on && !k.Off);
+        bool on = Seen; foreach (var v in _near) RenderingServer.InstanceSetVisible(v.Near, on); foreach (var k in _blocks) if (k != null && k.Inst.IsValid) RenderingServer.InstanceSetVisible(k.Inst, on && !k.Off);
     }
+
+    // ------------------------------------------------------------ the web map
+
+    /// <summary>The web map draws the buildings its own way (MapBuildings.cs): everything here rests out of sight, only see-through previews still show.</summary>
+    public bool Muted { get => _muted; set { if (_muted == value) return; _muted = value; OnVisibility(); _again = true; } } bool _muted; bool Seen => !_muted && IsVisibleInTree(); public Building Lit => _lit;
 
     // ------------------------------------------------------------ see-through previews
 

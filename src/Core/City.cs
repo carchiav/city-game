@@ -276,7 +276,7 @@ public sealed partial class City
 
     // ------------------------------------------------------------ zones
 
-    public static readonly int[] ZoneCost = { 0, 300, 500, 900, 350, 600, 1100, 150, 450, 800, 0, 2200, 2600 };
+    public static readonly int[] ZoneCost = { 0, 300, 500, 900, 350, 600, 1100, 150, 450, 800, 0, 2200, 2600, 400, 900 };
 
     /// <summary>Zones or dezones cells. Buildings that no longer fit their zone are left until bulldozed or outgrown.</summary>
     public int PaintZone(IEnumerable<ZoneCell> cells, Zone z)

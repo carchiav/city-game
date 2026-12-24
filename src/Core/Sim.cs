@@ -67,19 +67,19 @@ public sealed partial class City
         PumpTraffic();
         if (ServicesDirty) { UpdateServices(); ServicesDirty = false; }
         if (Paused) return;
-        float days = Math.Min(dt, 0.25f) / MonthSeconds[Math.Clamp(Speed - 1, 0, 2)] * DaysNow; Flowing(days / DaysNow * 24); BurnFires(dt); _acc += days * Beats;
+        float days = Math.Min(dt, 0.25f) / MonthSeconds[Math.Clamp(Speed - 1, 0, 2)] * DaysNow; Flowing(days / DaysNow * 24); Crashes(days / DaysNow * 24); BurnFires(dt); _acc += days * Beats;
         // One piece of work a frame, so a big city never holds a frame up for all of it.
         if (_jobs.Count > 0) _jobs.Dequeue()(); else if (_acc >= 1) { _acc -= 1; Beat(); }
     }
 
     /// <summary>A whole date at once, for tests and for catching up.</summary>
-    public void StepDay() { while (_jobs.Count > 0) _jobs.Dequeue()(); for (int k = 0; k < Beats; k++) { Flowing(24.0 / DaysNow / Beats); BurnFires(MonthSeconds[0] / DaysNow / Beats); Beat(); while (_jobs.Count > 0) _jobs.Dequeue()(); } }
+    public void StepDay() { while (_jobs.Count > 0) _jobs.Dequeue()(); for (int k = 0; k < Beats; k++) { Flowing(24.0 / DaysNow / Beats); Crashes(24f / DaysNow / Beats); BurnFires(MonthSeconds[0] / DaysNow / Beats); Beat(); while (_jobs.Count > 0) _jobs.Dequeue()(); } }
 
     void Beat()
     {
         int b = _beat++; Day = Math.Round((Day + 1.0 / Beats) * Beats) / Beats; bool date = Day == Math.Floor(Day); int d = (int)Day;
         _jobs.Enqueue(() => { if (ServicesDirty) { UpdateServices(); ServicesDirty = false; } }); _jobs.Enqueue(GrowConstruction); _jobs.Enqueue(Census); _jobs.Enqueue(HoodCensus); _jobs.Enqueue(Labour); if (date) _jobs.Enqueue(FriendsDay); if (b % 7 == 5) _jobs.Enqueue(() => { Enroll(); ServicesDirty = true; });
-        _jobs.Enqueue((b % 6) switch { 0 => Utilities, 1 => UpdateAir, 2 => UpdateNoise, 3 => UpdateCrime, 4 => UpdateLand, _ => Aging }); _jobs.Enqueue(ComputeDemand); _jobs.Enqueue(Develop); if (b % 2 == 0) _jobs.Enqueue(Infill); if (b % 5 == 2) _jobs.Enqueue(LevelUp); if (date && d % 7 == 3) _jobs.Enqueue(Incidents);
+        _jobs.Enqueue((b % 6) switch { 0 => Utilities, 1 => UpdateAir, 2 => UpdateNoise, 3 => UpdateCrime, 4 => UpdateLand, _ => Aging }); _jobs.Enqueue(ComputeDemand); if (b % 3 == 1) _jobs.Enqueue(HoodNeeds); _jobs.Enqueue(Develop); if (b % 2 == 0) _jobs.Enqueue(Infill); if (b % 5 == 2) _jobs.Enqueue(LevelUp); if (date && d % 7 == 3) _jobs.Enqueue(Incidents);
         if (b % 6 == 0 || RoadsVersion != _trafficRoads) _jobs.Enqueue(StartTraffic); if (date && Date.Day == 1) _jobs.Enqueue(() => { Month(); MonthPassed?.Invoke(); }); if (date) _jobs.Enqueue(() => DayPassed?.Invoke());
     }
 
@@ -255,8 +255,8 @@ public sealed partial class City
     {
         int i = W.SimIndex(p.X, p.Y);
         float lv = LandValue[i], air = Air[i], cr = Crime[i], no = Noise[i], park = Math.Min(1, CovPark[i]), sch = CovSchool[i] * 0.6f + CovHigh[i] * 0.4f, hp = CovHealth[i], po = CovPolice[i];
-        float com = e == null ? 1 : Math.Clamp((e.CommuteMin - 14f) / 30f, -0.25f, 1) + (d <= Dev.R3 ? 1.1f * Math.Max(0, e.Jobless - 0.07f) + 0.12f * e.Wear : 0), cu = e?.Customers ?? 0, fr = e == null ? 1 : Math.Clamp((e.FreightMin - 8f) / 40f, 0, 1), g = GarbageLoad;
-        return d switch
+        float com = e == null ? 1 : Math.Clamp((e.CommuteMin - 14f) / 30f, -0.25f, 1) + (d <= Dev.R3 ? 1.1f * Math.Max(0, e.Jobless - 0.07f) + 0.12f * e.Wear : 0), cu = e?.Customers ?? 0, short_ = Drawback(d, e), fr = e == null ? 1 : Math.Clamp((e.FreightMin - 8f) / 40f, 0, 1), g = GarbageLoad;
+        return -short_ + d switch
         {
             Dev.R1 => 0.62f + 0.10f * lv + 0.10f * park + 0.08f * sch + 0.06f * hp - 0.42f * air - 0.20f * cr - 0.15f * no - 0.28f * com - 0.15f * g,
             Dev.R2 => 0.42f + 0.42f * lv + 0.18f * park + 0.16f * sch + 0.10f * hp + 0.06f * po - 0.80f * air - 0.36f * cr - 0.24f * no - 0.30f * com - 0.20f * g,
@@ -337,6 +337,8 @@ public sealed partial class City
         // With a center set, distance from it decides how high Downtown builds.
         if (zone == Zone.ComHigh && SkylineAt(best.C, Flats()) is { } sky) stage = Math.Clamp((int)MathF.Round(sky + (float)_rng.NextDouble() * 0.7f - 0.35f), s0, Math.Min(s1, StageCap(Population) + 2));
         float Flats() { var (f0, f1) = Lots.Stages(Zone.ResHigh); return Math.Clamp(1 + (int)((bs - 0.38f) * 15f), f0, Math.Max(f0, Math.Min(f1, StageCap(Population)))); }
+        // Without parking, transit or fire cover nobody lends money for anything tall. Zones that are only for towers stay empty.
+        int roof = Ceiling(st.E.Hood, out _); if (roof < stage) { if (roof < s0 && zone is Zone.ResTower or Zone.ComTower) { if (roof < s0) return; } stage = Math.Max(Math.Min(stage, roof), s0); }
         if (dev <= Dev.R3 && !HasWater(st.E.Comp)) stage = Math.Min(stage, s0);
         for (; stage >= s0; stage--) if (GrowAt(best, dev, zone, stage, bs)) return;
     }
@@ -383,7 +385,7 @@ public sealed partial class City
 
     bool GrowAt(ZoneCell at, Dev dev, Zone zone, int stage, float score)
     {
-        var st = at.St; var look = Lots.PickLook(zone, dev, stage, _rng); for (int k = 0; k < 3 && look >= Look.GasStation && BuildingsIn(new Rect2(at.C, Vector2.Zero).Grow(230)).Any(o => o.Look == look); k++) look = Lots.PickLook(zone, dev, stage, _rng); /* not two of the same next to each other */ var (w0, w1, d0, d1) = Lots.SizeWish(look, stage);
+        var st = at.St; var look = Lots.PickLook(zone, dev, stage, _rng); for (int k = 0; k < 3 && look >= Look.GasStation && BuildingsIn(new Rect2(at.C, Vector2.Zero).Grow(230)).Any(o => o.Look == look); k++) look = Lots.PickLook(zone, dev, stage, _rng); /* not two of the same next to each other */ if (look == Look.CottageCourt) stage = zone == Zone.ResLow ? Math.Min(stage, 2) : Math.Max(stage, 3); /* wide lawns among houses, close together in denser parts */ var (w0, w1, d0, d1) = Lots.SizeWish(look, stage);
         bool Usable(ZoneCell c) => c != null && c.Zone == zone && (c.B == null || (c.B.Civic == null && !c.B.Fixed && c.B.State != BuildState.Construction && (c.B.State == BuildState.Abandoned || (c.B.Age >= Settled && c.B.Spec.Stage <= stage && (c.B.Spec.Stage < stage || c.B.Wealth < Lots.WealthOf(dev))))));
         // Widen the run of usable front plots around the chosen one.
         int l = at.Col, r = at.Col; while (at.Col - l < w1 && Usable(st.At(l - 1, 0))) l--; while (r - at.Col < w1 && Usable(st.At(r + 1, 0))) r++;
@@ -513,17 +515,13 @@ public sealed partial class City
         _noPower = 0; if (_dear > 40 && Hoods.Sum(h => h.Room[(int)Dev.IM]) > 20) Tell("dear", "Factories want cheaper land than what is zoned for them. Zone industry further from parks, schools and downtown.", 0, null, 300); _dear = 0;
         if (PowerUsed > PowerMade * 0.98f && PowerMade > 0) Tell("power", "The grid is out of capacity. Homes are going dark.", 3, null, 60);
         if (pop > 300 && WaterUsed > WaterMade) Tell("water", WaterMade <= 0 ? "Homes need running water before anything bigger will be built." : "Water pressure is low. Add a pump or tower.", 2, null, 90);
-        if (Hauled > HaulerMax * 0.8f) Tell("garbage", "The private hauler can hardly take any more, and charges dearly for it. The city needs its own landfill.", 2, null, 120); else if (Hauled > 2 && Hauled < 12) Tell("hauler", "We have outgrown free county pickup. A private hauler takes the rest until we build a landfill, and it isn\u2019t cheap.", 0, null, 900); else if (GarbageLoad > 0.2f) Tell("garbage", "Garbage is piling up on the curbs. The city needs more room for it.", 2, null, 120);
-        if (pop > 700 && AvgCrime > 0.32f) Tell("crime", "Residents say they no longer feel safe at night.", 2);
-        if (pop > 800 && Education < 48) Tell("school", "Parents are asking for a school.", 0, null, 240);
-        if (pop > 1500 && Health < 48) Tell("health", "The nearest doctor is a long drive away. A clinic would help.", 0, null, 240);
+        bool dump = Buildings.Values.Any(b => b.Civic?.Garbage > 0 && b.State == BuildState.Active); if (dump && Hauled > 2) Tell("garbage", $"The city throws away more than its landfill can take. A private hauler gets the rest, {Units.Mass(Hauled * Tonnes)} a month, and charges dearly for it.", Hauled > HaulerMax * 0.8f ? 2 : 0, null, 300); else if (dump && GarbageLoad > 0.2f) Tell("garbage", "Garbage is piling up on the curbs. The landfills are full.", 2, null, 120); else if (Hauled > HaulerMax * 0.8f) Tell("garbage", "The private hauler can hardly take any more, and charges dearly for it. The city needs its own landfill.", 2, null, 120); else if (Hauled > 2 && Hauled < 12) Tell("hauler", "We have outgrown free county pickup. A private hauler takes the rest until we build a landfill, and it isn\u2019t cheap.", 0, null, 900); else if (GarbageLoad > 0.2f) Tell("garbage", "Garbage is piling up on the curbs. The city needs more room for it.", 2, null, 120);
+        // What one neighborhood is missing shows as an icon over it (Needs.cs), not as a message about the whole city.
         if (pop > 500 && Unemployment > 0.14f) Tell("jobs", $"Unemployment has reached {Unemployment * 100:0}%. Zone more workplaces.", 2, null, 120);
         if (!Free && Net_ < 0 && Money > 0 && Money < -Net_ * 12) Tell("deficit", $"The city is losing {Usd(-Net_)} a month. At that rate the money lasts {Math.Max(1, Money / -Net_):0} more months.", 2, null, 90);
         for (int lv = 0; lv < 2; lv++) if (Seats[lv] > 0 && SchoolAge[lv] > Seats[lv] * 1.15f) Tell("seats" + lv, $"{SchoolAge[lv]:N0} children want {(lv == 0 ? "an elementary" : "a high")} school place. There are {Seats[lv]:N0}.", 2, null, 200);
         int gap = 0; for (int k = 1; k < 3; k++) if (Offered[k] > 60 && Vacant[k] > 0.18f) gap = k; if (gap > 0) Tell("skills", $"Employers can't fill {Vacant[gap] * 100:0}% of the jobs that need a {(gap == 2 ? "college degree" : "high school diploma")}.".Replace("''", "\u2019").Replace("'", "\u2019"), 2, null, 200);
         if (pop > 600 && Connections == 0) Tell("conn", "Extend a road to the edge of the map to trade with the neighbours.", 0, null, 300);
-        var jam = Net.Edges.Values.Where(e => e.Congestion > 1.05f).OrderByDescending(e => e.TotalCars).FirstOrDefault();
-        if (jam != null) Tell("jam", $"Traffic is backing up on {jam.Name}.", 2, jam.Pos(jam.Length / 2), 100);
         if (Capped[(int)Dev.R2] && OpenJobs > Jobs * 0.08f && pop > 3000) Tell("cap", "Employers can\u2019t find enough people. Families would move here for more parks, landmarks or road links.", 0, null, 300); else if (Capped[(int)Dev.R2] && DemandBar[(int)Dev.R1] > 0) Tell("cap", "Middle-income families want more parks before they move here.", 0, null, 300);
     }
 }

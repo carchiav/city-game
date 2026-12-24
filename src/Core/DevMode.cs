@@ -17,9 +17,9 @@ public sealed partial class City
     public static Dev DevOf(Look l, int wealth) => l switch
     {
         Look.OfficeSmall or Look.OfficePark or Look.OfficeLow or Look.OfficeMid or Look.OfficeTower => wealth == 3 ? Dev.CO3 : Dev.CO2, Look.ShopSmall or Look.Diner or Look.StripMall or Look.MixedUse or Look.Hotel => (Dev)((int)Dev.CS1 + wealth - 1),
-        Look.Farm => Dev.IR, Look.Warehouse or Look.Distribution or Look.Workshop => Dev.ID, Look.FlexIndustrial or Look.LightFactory => Dev.IM, Look.TechCampus => Dev.IHT, _ => (Dev)((int)Dev.R1 + wealth - 1)
+        Look.Farm => Dev.IR, Look.Warehouse or Look.Distribution or Look.Workshop => Dev.ID, Look.FlexIndustrial or Look.LightFactory or Look.OfficeWarehouse => Dev.IM, Look.TechCampus => Dev.IHT, _ => (Dev)((int)Dev.R1 + wealth - 1)
     };
-    public static bool IsHomeLook(Look l) => l is Look.CottageLow or Look.House or Look.Mansion or Look.RowHouse or Look.WalkUp or Look.ApartmentSlab or Look.ApartmentTower or Look.Duplex or Look.Triplex or Look.Fourplex or Look.CottageCourt or Look.CourtyardApartment or Look.LiveWork;
+    public static bool IsHomeLook(Look l) => l is Look.CottageLow or Look.House or Look.Mansion or Look.RowHouse or Look.WalkUp or Look.ApartmentSlab or Look.ApartmentTower or Look.Duplex or Look.Triplex or Look.Fourplex or Look.CottageCourt or Look.GardenApartment or Look.CourtyardApartment or Look.LiveWork;
 
     /// <summary>Ground corners of a free lot. The angle is the direction its front looks.</summary>
     public static Vector2[] FreeQuad(Vector2 at, float angle, int w, int d) { var f = Curve2.Unit(angle); var x = new Vector2(f.Y, -f.X); float hw = w * W.Cell / 2, hd = d * W.Cell / 2; return new[] { at - x * hw + f * hd, at + x * hw + f * hd, at + x * hw - f * hd, at - x * hw - f * hd }; }

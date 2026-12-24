@@ -5,7 +5,7 @@ using Godot;
 
 namespace CityGame;
 
-public enum TransitKind : byte { Train, Monorail, Streetcar }
+public enum TransitKind : byte { Train, Monorail, Streetcar, Bus }
 
 /// <summary>A place to get on and off.</summary>
 public sealed class Stop

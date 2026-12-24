@@ -14,7 +14,7 @@ public sealed class ZoneTool : ITool
     /// <summary>The box follows the street grid it starts on: origin on a plot corner, one side along the street, whole plots both ways.</summary>
     Vector2 _o, _u, _w; float _x0, _x1, _y0, _y1; const float C8 = W.Cell;
     public ZoneTool(City c, ZoneView v, Action<string, int> toast) { _c = c; _v = v; _toast = toast; }
-    public string Hint => (Brush == ZoneBrush.Box ? "Drag a box over the plots" : Brush == ZoneBrush.Brush ? "Hold and paint" : "Click a plot to fill its side of the street") + "     Shift  clear";
+    public string Hint => (Brush == ZoneBrush.Box ? "Click a plot, or drag a box over many" : Brush == ZoneBrush.Brush ? "Hold and paint" : "Click a plot to fill its side of the street") + "     Shift  clear";
     Zone Use => Input.IsKeyPressed(Key.Shift) ? Zone.None : Zone;
     public void Enter() { _v.Show(true, true); _a = null; } public void Exit() { _v.Preview(null, default); _v.Show(false); _a = null; _down = false; }
     public bool Cancel() { if (_a != null) { _a = null; _down = false; _v.Preview(null, default); return true; } return false; }
@@ -30,9 +30,13 @@ public sealed class ZoneTool : ITool
         if (Brush == ZoneBrush.Fill)
         {
             var c = _c.Zones.CellAt(_p); if (c == null) return new(); // the connected plots along this side, plus what touches them behind
-            return c.St.Cells.Where(x => x != null && Free(x)).ToList();
+            // as far as they really touch: not over a bridge, and not past a gap in the row.
+            int lo = c.Col, hi = c.Col; while (Next(lo, lo - 1)) lo--; while (Next(hi, hi + 1)) hi++; return c.St.Cells.Where(x => x != null && x.Col >= lo && x.Col <= hi && Free(x)).ToList();
+            bool Next(int a, int b) { var st = c.St; if (b < 0 || b >= st.Cols) return false; bool any = false; for (int q = 0; q < Strip.Rows && !any; q++) any = st.At(b, q) != null; if (!any) return false; float s0 = (st.S[a] + st.S[a + 1]) / 2, s1 = (st.S[b] + st.S[b + 1]) / 2; for (int q = 0; q <= 8; q++) if (st.E.BridgeAt(Mathf.Lerp(s0, s1, q / 8f))) return false; return true; }
         }
         if (_a is not { } a) { var one = _c.Zones.CellAt(_p); return one != null && Free(one) ? new() { one } : new(); }
+        // A click without a drag means this one plot.
+        if (a.DistanceTo(_p) < 5) { var one = _c.Zones.CellAt(_p) ?? _c.Zones.CellsIn(new Rect2(_p, Vector2.Zero).Grow(9)).Where(q => q.C.DistanceTo(_p) < 8).OrderBy(q => q.C.DistanceSquaredTo(_p)).FirstOrDefault(); _x0 = _x1 = _y0 = _y1 = 0; return one != null && Free(one) ? new() { one } : new(); }
         // Whole plots of the grid under the first corner, whatever way it runs.
         var s = a - _o; var t = _p - _o; float ax = s.Dot(_u), ay = s.Dot(_w), bx = t.Dot(_u), by = t.Dot(_w); _x0 = MathF.Floor(Math.Min(ax, bx) / C8) * C8; _x1 = MathF.Ceiling(Math.Max(ax, bx) / C8) * C8; _y0 = MathF.Floor(Math.Min(ay, by) / C8) * C8; _y1 = MathF.Ceiling(Math.Max(ay, by) / C8) * C8;
         var r = new Rect2(At(_x0, _y0), Vector2.Zero).Expand(At(_x1, _y0)).Expand(At(_x1, _y1)).Expand(At(_x0, _y1));
@@ -57,7 +61,7 @@ public sealed class ZoneTool : ITool
     {
         if (Zone == Zone.ComHigh) CenterTool.Circles(o, _c, -1); if (_hit.Count == 0) return; var z = Use; int n = _hit.Count(c => c.Zone != z); if (n == 0 && !_down) return; float y = Math.Max(_c.Hf.Sample(_p.X, _p.Y), 0) + 1;
         o.Label(new Vector3(_p.X, y, _p.Y), z == Zone.None ? $"Clear {n} plots" : $"{n} plots    {City.Usd(n * City.ZoneCost[(int)z])}", Colors.White, new Vector2(18, -26));
-        if (_a != null) { Vector3 V(Vector2 q) => new(q.X, Math.Max(_c.Hf.Sample(q.X, q.Y), 0) + 0.6f, q.Y); var k = new[] { At(_x0, _y0), At(_x1, _y0), At(_x1, _y1), At(_x0, _y1) }; for (int i = 0; i < 4; i++) { var s = k[i]; var t = k[(i + 1) % 4]; var l = new List<Vector3>(); for (int q = 0; q <= 8; q++) l.Add(V(s.Lerp(t, q / 8f))); o.Poly3(l, new Color(1, 1, 1, 0.8f), 1.6f); } }
+        if (_a != null && _x1 > _x0) { Vector3 V(Vector2 q) => new(q.X, Math.Max(_c.Hf.Sample(q.X, q.Y), 0) + 0.6f, q.Y); var k = new[] { At(_x0, _y0), At(_x1, _y0), At(_x1, _y1), At(_x0, _y1) }; for (int i = 0; i < 4; i++) { var s = k[i]; var t = k[(i + 1) % 4]; var l = new List<Vector3>(); for (int q = 0; q <= 8; q++) l.Add(V(s.Lerp(t, q / 8f))); o.Poly3(l, new Color(1, 1, 1, 0.8f), 1.6f); } }
     }
 }
 

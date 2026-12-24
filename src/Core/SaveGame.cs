@@ -143,7 +143,7 @@ public sealed partial class City
         var skip = new RoadEdge(); for (int n = r.ReadInt32(); n > 0; n--) { var e = Net.Edges.GetValueOrDefault(r.ReadInt32()) ?? skip; Get(r, e.Queue); Get(r, e.Fill); Get(r, e.Inflow); Get(r, e.Blocked); e.ParkDay = r.ReadSingle(); e.ParkNight = r.ReadSingle(); e.ParkSearch = r.ReadSingle(); } for (int n = r.ReadInt32(); n > 0; n--) { var x = Net.Nodes.GetValueOrDefault(r.ReadInt32()); float g = r.ReadSingle(); var t = new float[r.ReadInt32()]; Get(r, t); if (x != null) { x.Green = x.GreenWant = g; if (t.Length == x.Legs.Length * x.Legs.Length) x.Turn = t; } } _beat = r.ReadInt32(); ReadAges();
     }
     /// <summary>A city from the first version: people keep their ages, and what has stood for a while counts as well kept.</summary>
-    internal void ReadOld(List<Building> blds) { Spread5(Ages).CopyTo(Cohort, 0); foreach (var b in blds) { b.Stage0 = b.Spec.Stage; b.Level = (byte)(b.Age > 200 && b.Desirability > 0.55f ? 3 : b.Age > 60 && b.Desirability > 0.45f ? 2 : 1); } NextEvent = Math.Min(NextEvent, Day + 90); }
+    internal void ReadOld(List<Building> blds) { foreach (var h in Hoods) h.Name = null; /* named again by what they have become */ Spread5(Ages).CopyTo(Cohort, 0); foreach (var b in blds) { b.Stage0 = b.Spec.Stage; b.Level = (byte)(b.Age > 200 && b.Desirability > 0.55f ? 3 : b.Age > 60 && b.Desirability > 0.45f ? 2 : 1); } NextEvent = Math.Min(NextEvent, Day + 90); }
 
     readonly List<string> _open = new();
 

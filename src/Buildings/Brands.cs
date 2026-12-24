@@ -177,7 +177,7 @@ public static class Brands
             case Look.Workshop: return new[] { BrandKind.Industry, BrandKind.AutoRepair };
             case Look.LightFactory or Look.Factory: return One(BrandKind.Industry);
             case Look.FlexIndustrial: return Trade;
-            case Look.Warehouse or Look.Distribution or Look.Refinery: return One(BrandKind.Logistics);
+            case Look.Warehouse or Look.OfficeWarehouse or Look.Distribution or Look.Refinery: return One(BrandKind.Logistics);
             case Look.GasStation: return One(BrandKind.Fuel);
             case Look.Convenience: return One(BrandKind.Convenience);
             case Look.FastFood: return new[] { BrandKind.Burgers, BrandKind.Burgers, BrandKind.Tacos, BrandKind.Grill, BrandKind.Pizza, BrandKind.Noodles };

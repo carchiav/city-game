@@ -16,6 +16,8 @@ render_mode cull_back, diffuse_lambert, specular_schlick_ggx;
 
 global uniform float night;
 global uniform float data_view;
+global uniform sampler2D data_map : source_color, filter_linear, repeat_disable;
+global uniform float data_tint; // 1 while the colors of a data map lie on the ground: buildings take them on too
 global uniform float dry_land;
 
 #ifdef FAR
@@ -451,7 +453,7 @@ void fragment() {
 	// selection tint
 	emit += vec3(0.16, 0.42, 0.85) * highlight * (0.10 + 0.55 * pow(1.0 - clamp(vts.z, 0.0, 1.0), 3.0));
 
-	alb = mix(alb, vec3(0.72), 0.85 * data_view); emit *= 1.0 - data_view; metal *= 1.0 - data_view; rough = mix(rough, 0.9, data_view);
+	if (data_view > 0.0) { vec3 flat_ = vec3(0.72); if (data_tint > 0.0) { vec4 dm = texture(data_map, v_pos.xy / 8192.0); flat_ = mix(flat_, dm.rgb * (0.72 + 0.28 * max(wn.y, 0.0)), dm.a * 0.85 * data_tint); } alb = mix(alb, flat_, 0.88 * data_view); } emit *= 1.0 - data_view; metal *= 1.0 - data_view; rough = mix(rough, 0.9, data_view);
 	ALBEDO = alb; EMISSION = emit; ROUGHNESS = clamp(rough, 0.04, 1.0); METALLIC = metal; SPECULAR = spec;
 	AO = ao; AO_LIGHT_AFFECT = 0.0;
 	NORMAL = normalize(N + T * nm.x + B * nm.y);

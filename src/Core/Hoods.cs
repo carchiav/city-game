@@ -6,15 +6,17 @@ using Godot;
 namespace CityGame;
 
 /// <summary>
-/// A neighborhood: connected road segments no more than half a mile across. It has its own workers, jobs, wages, schooling,
-/// spending and demand, and trades people with the neighborhoods around it by travel time.
+/// A neighborhood: connected streets that belong together. Its borders follow how much goes on, what kind of place it is and the
+/// big roads around it, and shift as the city changes (HoodShapes.cs). It has its own workers, jobs, wages, schooling, spending
+/// and demand, and trades people with the neighborhoods around it by travel time.
 /// </summary>
 public sealed class Hood
 {
     public int Id, Index; public string Name; public Vector2 Center; public readonly List<RoadEdge> Edges = new();
     public readonly float[] Pop = new float[4], Workers = new float[3], Offered = new float[3], Filled = new float[3], Jobless = new float[3], Vacant = new float[3], Wage = { 1, 1, 1 }, Income = { 1, 1, 1 };
     public readonly float[] Supply = new float[(int)Dev.Count], Room = new float[(int)Dev.Count], Want = new float[(int)Dev.Count], Bar = new float[(int)Dev.Count], Staffed = Enumerable.Repeat(1f, (int)Dev.Count).ToArray();
-    public readonly float[] JobsW = new float[4]; public float TownHomes, TownJobs, People, Jobs, Labour, Employed, Unemployed, Education = 40, Kids, InSchool, Land, Exit = 600;
+    public readonly float[] JobsW = new float[4]; public float TownHomes, TownJobs, People, Jobs, Labour, Employed, Unemployed, Education = 40, Kids, InSchool, Land, Exit = 600, Span; public double Born = -1e6; /// <summary>How badly each thing is missing here, 0 to 1 (Needs.cs).</summary>
+    public readonly float[] Need = new float[(int)NeedKind.Count], Seen = new float[(int)NeedKind.Count]; public float Homes, Trips; public int Buildings;
     public float JoblessOf(int wealth) => wealth == 1 ? .8f * Jobless[0] + .2f * Jobless[1] : wealth == 2 ? .7f * Jobless[1] + .3f * Jobless[2] : Jobless[2];
     public float IncomeOf(int wealth) => wealth == 1 ? .8f * Income[0] + .2f * Income[1] : wealth == 2 ? .7f * Income[1] + .3f * Income[2] : Income[2];
     /// <summary>What a resident of this class has to spend, against a normal year.</summary>
@@ -23,48 +25,8 @@ public sealed class Hood
 
 public sealed partial class City
 {
-    public const float HoodSize = 800; // metres: half a mile
     public readonly List<Hood> Hoods = new(); readonly Dictionary<int, Hood> _hoodById = new(); readonly Dictionary<int, int> _hoodMemo = new(); int _hoodRoads = -1, _nextHood = 1;
     public Hood HoodOf(Building b) => b.Edge?.Hood; public Hood HoodById(int id) => _hoodById.GetValueOrDefault(id);
-
-    // ------------------------------------------------------------ drawing the borders
-
-    /// <summary>Gives new road segments to the neighborhood they touch while it stays under half a mile across, or starts a new one.</summary>
-    void UpdateHoods()
-    {
-        if (_hoodRoads == RoadsVersion) return; _hoodRoads = RoadsVersion; var all = Net.Edges.Values.Where(e => !e.T.Fast).OrderBy(e => e.Id).ToList(); var box = new Dictionary<Hood, Rect2>(); foreach (var h in Hoods) h.Edges.Clear();
-        foreach (var e in all) { e.Hood ??= _hoodMemo.TryGetValue(e.Id, out int id) ? HoodById(id) : null; if (e.Hood != null) Put(e, e.Hood); }
-        // Splitting a long road puts its pieces further out than its middle was. What no longer fits half a mile moves to a neighbour.
-        foreach (var h in Hoods) if (h.Edges.Count > 1 && box.TryGetValue(h, out var r0) && (r0.Size.X > HoodSize || r0.Size.Y > HoodSize))
-        {
-            var keep = Window(Window(h.Edges, true), false); var set = new HashSet<RoadEdge>(keep); foreach (var e in h.Edges) if (!set.Contains(e)) { e.Hood = null; _hoodMemo.Remove(e.Id); }
-            h.Edges.Clear(); box.Remove(h); foreach (var e in keep) Put(e, h);
-        }
-        List<RoadEdge> Window(List<RoadEdge> es, bool x)
-        {
-            float At(RoadEdge e) { var q = e.C.At(e.Length / 2); return x ? q.X : q.Y; } var o = es.OrderBy(At).ToList(); int bi = 0, bj = 0; float sum = 0, most = -1;
-            for (int i = 0, j = 0; j < o.Count; j++) { sum += o[j].Length; while (At(o[j]) - At(o[i]) > HoodSize) sum -= o[i++].Length; if (sum > most) { most = sum; bi = i; bj = j; } } return o.GetRange(bi, bj - bi + 1);
-        }
-        var open = new Queue<RoadEdge>(all.Where(e => e.Hood == null)); int idle = 0;
-        while (open.Count > 0)
-        {
-            var e = open.Dequeue(); Hood best = null; float bd = 1e9f; var m = e.C.At(e.Length / 2);
-            foreach (var n in new[] { e.A, e.B }) foreach (var o in n.Edges) if (o.Hood != null && Fits(o.Hood, m)) { float d = box[o.Hood].GetCenter().DistanceTo(m); if (d < bd) { bd = d; best = o.Hood; } }
-            if (best != null) { Put(e, best); idle = 0; continue; }
-            if (++idle <= open.Count) { open.Enqueue(e); continue; }
-            best = new Hood { Id = _nextHood++ }; Hoods.Add(best); _hoodById[best.Id] = best; Put(e, best); idle = 0;
-        }
-        // Slivers join a neighbour that has room for them.
-        foreach (var h in Hoods.Where(h => h.Edges.Count is > 0 and < 4).ToArray())
-        {
-            var to = h.Edges.SelectMany(e => new[] { e.A, e.B }).SelectMany(n => n.Edges).Select(e => e.Hood).Where(o => o != null && o != h && o.Edges.Count >= h.Edges.Count).Distinct().FirstOrDefault(o => { var r = box[o].Merge(box[h]); return r.Size.X <= HoodSize && r.Size.Y <= HoodSize; });
-            if (to == null) continue; foreach (var e in h.Edges.ToArray()) Put(e, to); h.Edges.Clear();
-        }
-        foreach (var h in Hoods.Where(h => h.Edges.Count == 0).ToArray()) { Hoods.Remove(h); _hoodById.Remove(h.Id); }
-        for (int i = 0; i < Hoods.Count; i++) { var h = Hoods[i]; h.Index = i; h.Center = box[h].GetCenter(); }
-        bool Fits(Hood h, Vector2 p) { var r = box[h].Expand(p); return r.Size.X <= HoodSize && r.Size.Y <= HoodSize; }
-        void Put(RoadEdge e, Hood h) { var m = e.C.At(e.Length / 2); e.Hood = h; _hoodMemo[e.Id] = h.Id; h.Edges.Add(e); box[h] = box.TryGetValue(h, out var r) ? r.Expand(m) : new Rect2(m, Vector2.Zero); }
-    }
 
     /// <summary>How well a job far away still counts as one you could take. Rather a long trip than no work at all.</summary>
     static float Reach(float t) => MathF.Exp(-t / 210f) + 0.10f * MathF.Exp(-t / 1500f);
@@ -91,13 +53,13 @@ public sealed partial class City
             }
             else { var n = NeedsOf(b); for (int k = 0; k < 3; k++) h.Offered[k] += c * n[k]; h.Jobs += c; for (int w = 1; w <= 3; w++) h.JobsW[w] += c * JobShare(b, w); }
         }
-        foreach (var h in Hoods) { if (h.People > 0) { h.Education /= h.People; h.Land /= h.People; } else h.Education = Education; h.Labour = h.Workers[0] + h.Workers[1] + h.Workers[2]; if (h.Name == null && h.People + h.Jobs > 20) h.Name = NameHood(h); }
+        foreach (var h in Hoods) { if (h.People > 0) { h.Education /= h.People; h.Land /= h.People; } else h.Education = Education; h.Labour = h.Workers[0] + h.Workers[1] + h.Workers[2]; if (h.Name == null && h.People + h.Jobs > 60) h.Name = NameHood(h); }
         // Zoned plots still free, by what could be built on them.
         RefreshFree(); for (int z = 1; z < (int)Zone.Count; z++) foreach (var c in _free[z]) { var h = c.St.E.Hood; if (h == null || c.B != null && c.B.State != BuildState.Abandoned) continue; foreach (var d in Lots.ByZone[z]) h.Room[(int)d]++; }
     }
     string NameHood(Hood h)
     {
-        string st = h.Edges.Where(e => !e.T.IsPath).GroupBy(e => e.Name).OrderByDescending(g => g.Sum(e => e.Length)).Select(g => g.Key.Split(' ')[0]).FirstOrDefault(n => Hoods.All(o => o.Name == null || !o.Name.StartsWith(n))) ?? h.Edges[0].Name.Split(' ')[0]; string s = st + (h.Jobs > h.People * 1.5f ? " Works" : (h.Id % 5) switch { 0 => " Park", 1 => " Heights", 2 => " Quarter", 3 => " Hill", _ => " Side" });
+        string st = h.Edges.Where(e => !e.T.IsPath).GroupBy(e => e.Name).OrderByDescending(g => g.Sum(e => e.Length)).Select(g => g.Key.Split(' ')[0]).FirstOrDefault(n => Hoods.All(o => o.Name == null || !o.Name.StartsWith(n))) ?? h.Edges[0].Name.Split(' ')[0]; string s = st + (h.Jobs > h.People * 1.5f ? h.Supply[(int)Dev.ID] + h.Supply[(int)Dev.IM] > h.Jobs * 0.4f ? " Works" : (h.Id % 3) switch { 0 => " Center", 1 => " Square", _ => " Exchange" } : (h.Id % 7) switch { 0 => " Park", 1 => " Heights", 2 => " Quarter", 3 => " Hill", 4 => " Grove", 5 => " Village", _ => " Side" });
         if (Hoods.All(o => o.Name != s)) return s; foreach (string pre in new[] { "New ", "Upper ", "Lower ", "East ", "West ", "North ", "South ", "Old ", "Little ", "Greater " }) if (Hoods.All(o => o.Name != pre + s)) return pre + s; return $"{s} {h.Id}";
     }
 
@@ -223,6 +185,8 @@ public sealed partial class City
         void SpreadEven(float x, float[] sz, int d, bool exits) { float sum = 0; foreach (var h in Hoods) sum += sz[h.Index] * (exits ? MathF.Exp(-h.Exit / 420f) + 0.05f : 1); if (sum <= 0) { loose[d] += x; return; } foreach (var h in Hoods) h.Want[d] += x * sz[h.Index] * (exits ? MathF.Exp(-h.Exit / 420f) + 0.05f : 1) / sum; }
     }
 
+    /// <summary>What workers here earn in a year, on average.</summary>
+    public double PayOf(Hood h) => (h.Income[0] * h.Workers[0] * Here.Salary[0] + h.Income[1] * h.Workers[1] * Here.Salary[1] + h.Income[2] * h.Workers[2] * Here.Salary[2]) / Math.Max(1, h.Labour) * Prices;
     /// <summary>Journeys a day from one neighborhood to another, all purposes or to work only.</summary>
     public float Flow(Hood a, Hood b, bool work = false) { var f = work ? Traffic.FlowWork : Traffic.FlowAll; if (f == null || !Traffic.HoodAt.TryGetValue(a.Id, out int i) || !Traffic.HoodAt.TryGetValue(b.Id, out int j)) return 0; return f[i * Traffic.HoodAt.Count + j]; }
 }

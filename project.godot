@@ -58,6 +58,14 @@ data_view={
 "type": "float",
 "value": 0.0
 }
+data_map={
+"type": "sampler2D",
+"value": ""
+}
+data_tint={
+"type": "float",
+"value": 0.0
+}
 signal_time={
 "type": "float",
 "value": 0.0
