@@ -209,27 +209,28 @@ public static class PathMaker
         if (dp is { } s && Tangent(p, s, q) is { } one && MathF.Abs(one.Sweep) < 3.5f) return new() { one }; if (dp == null && dq is { } e && Tangent(q, -e, p) is { } last && MathF.Abs(last.Sweep) < 3.5f) return new() { last.Reversed() }; return new() { Curve2.Line(p, q) };
     }
 
-    /// <summary>A highway that a ramp is tied to: the way the ramp runs there, how much the highway itself bends that way (1 / radius, right positive), and how far to the side the ramp has to be before the two are apart.</summary>
-    public readonly record struct Main(Vector2 Dir, float Bend, float Clear);
+    /// <summary>A highway that a ramp is tied to: the way the ramp runs there, how much the highway itself bends that way (1 / radius, right positive), how far to the side the ramp still has to go before the two are apart, on which side (1 right, -1 left), and the spot where the ramp itself begins: on its outer lane, not in the middle of the highway.</summary>
+    public readonly record struct Main(Vector2 Dir, float Bend, float Clear, float Side, Vector2 At);
     /// <summary>
     /// The way of a ramp from p to q. Where it leaves or joins a highway it peels off along one long gentle bend until it is clear of it, and only then turns
-    /// towards where it goes. The gentlest bend that still leaves room for the rest wins. Null when there is no room for any.
+    /// towards where it goes. Of all the ways that fit, the one whose tightest bend is the widest wins. Null when there is no room for any.
     /// </summary>
     public static List<Curve2> Slip(Vector2 p, Vector2? dp, Main? from, Vector2 q, Vector2? dq, Main? to)
     {
-        foreach (float least in new[] { 45f, 32f }) foreach (float r in new[] { 420f, 320f, 240f, 180f, 130f, 95f })
+        p = from?.At ?? p; q = to?.At ?? q; List<Curve2> won = null; float top = 0; const float least = 30; foreach (float r in new[] { 420f, 320f, 240f, 180f, 130f, 95f, 70f })
         {
             var a = p; var da = dp; var b = q; var db = dq; Curve2? first = null, last = null;
-            if (from is { } f) { if (Peel(p, f.Dir, f, q, r) is not { } c) continue; first = c; a = c.B; da = c.Dir(c.Length); }
-            if (to is { } t) { if (Peel(q, -t.Dir, t with { Bend = -t.Bend }, p, r) is not { } c) continue; last = c.Reversed(); b = c.B; db = -c.Dir(c.Length); }
+            if (from is { } f) { if (Peel(p, f.Dir, f, f.Side, q, r) is not { } c) continue; first = c; a = c.B; da = c.Dir(c.Length); }
+            if (to is { } t) { if (Peel(q, -t.Dir, t with { Bend = -t.Bend }, -t.Side, p, r) is not { } c) continue; last = c.Reversed(); b = c.B; db = -c.Dir(c.Length); }
             if (da is { } u && u.Dot(b - a) < 0.1f * a.DistanceTo(b) || db is { } w && w.Dot(b - a) < 0.1f * a.DistanceTo(b)) continue;
             var mid = Smooth(a, da, b, db); if (mid == null || mid.Exists(c => c.IsArc && (c.R < least || MathF.Abs(c.Sweep) > 2.4f))) continue; if (da is { } d1 && mid[0].Dir(0).Dot(d1) < 0.999f || db is { } d2 && mid[^1].Dir(mid[^1].Length).Dot(d2) < 0.999f) continue;
-            var all = new List<Curve2>(); if (first is { } x) all.Add(x); all.AddRange(mid); if (last is { } y) all.Add(y); return all;
+            var all = new List<Curve2>(); if (first is { } x) all.Add(x); all.AddRange(mid); if (last is { } y) all.Add(y);
+            float worst = Math.Min(200, r); foreach (var c in mid) if (c.IsArc && MathF.Abs(c.Sweep) > 0.03f) worst = Math.Min(worst, c.R); if (worst > top * 1.05f) { top = worst; won = all; }
         }
-        return null;
-        static Curve2? Peel(Vector2 at, Vector2 dir, Main m, Vector2 goal, float r)
+        return won;
+        static Curve2? Peel(Vector2 at, Vector2 dir, Main m, float side, Vector2 goal, float r)
         {
-            float side = (goal - at).Dot(Curve2.RightOf(dir)) >= 0 ? 1 : -1, k = m.Bend + side / r, l = MathF.Sqrt(2 * r * m.Clear); if ((goal - at).Dot(dir) < l * 0.9f) return null;
+            float k = m.Bend + side / r, l = MathF.Sqrt(2 * r * m.Clear); if ((goal - at).Dot(dir) < l * 0.9f) return null;
             if (MathF.Abs(k) < 1e-4f) return Curve2.Line(at, at + dir * l); return 1 / MathF.Abs(k) < 32 ? null : Curve2.ArcFrom(at, dir, 1 / MathF.Abs(k), l * k);
         }
     }

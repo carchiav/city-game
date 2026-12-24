@@ -341,6 +341,14 @@ public static class RoadMesher
                     if (prev >= 0) m.Quad(prev, prev + 1, v + 1, v);
                     prev = v;
                 }
+                if (l.E.T.Kind != RoadKind.Ramp || !Beside(n, l) || m.Far) continue;
+                // The line along its outer edge runs on from that of the highway.
+                int past = -1; for (int j = 0; j < k; j++) if (L[j].E.T.TakesMergeLane && L[j].Dir(0).Dot(l.Dir(0)) < -0.9f) past = j; if (past < 0) continue; var h = L[past]; float a0 = l.E.T.Asphalt, off = (l.At(0) - n.P).Dot(l.Right(0)); int sd = off > 0 ? 1 : -1; float line = (h.E.T.OneWay ? 0.5f * h.E.T.Fwd * h.E.T.LaneW + 0.15f : h.E.T.MedianHalf + h.E.T.Fwd * h.E.T.LaneW + 0.12f) + (Extra(h, -sd, 0) > 0.1f ? h.E.T.LaneW : 0), shift = line - MathF.Abs(off) - 2.05f; prev = -1;
+                for (int i = 0; i <= c; i++)
+                {
+                    float s = l.Cut * i / c, y = l.Y(s) + 0.012f - (near != null ? Under(l.E, near, l.AtStart ? s : l.E.Length - s) : under * (1 - i / (float)c)), mid = 2.05f + shift * (1 - Mathf.SmoothStep(0, Math.Min(l.Cut, 36), s)); int way = l.AtStart ? sd : -sd;
+                    int v = m.Add(V(l.Off(s, sd * (mid - 0.2f)), y), Vector3.Up, way * 1.85f, l.AtStart ? s : -s, SAsphalt, -1, (float)RoadKind.Ramp, 99, 99, F); m.Add(V(l.Off(s, sd * (mid + 0.2f)), y), Vector3.Up, way * 2.25f, l.AtStart ? s : -s, SAsphalt, -1, (float)RoadKind.Ramp, 99, 99, F); if (prev >= 0) { if (sd > 0) m.Quad(prev, prev + 1, v + 1, v); else m.Quad(prev + 1, prev, v, v + 1); } prev = v;
+                }
             }
             // And the last bit of asphalt between two that part, up to where their walls begin.
             for (int li = 0; li < k; li++)
@@ -384,9 +392,9 @@ public static class RoadMesher
             if (!walk && !li.HasFillet)
             {
                 // The same concrete barrier as beside the highway itself, bent around.
-                int last = -1; var pr = new (float x, float h)[] { (0, 0), (0.18f, 0.32f), (0.26f, 0.82f), (0.44f, 0.82f), (1, -0.15f), (1, -1.3f) }; for (int q = 0; q < kerb.Count; q++)
+                bool deck = !m.Far && li.E.BridgeAt(li.AtStart ? li.Cut : li.E.Length - li.Cut) && lj.E.BridgeAt(lj.AtStart ? lj.Cut : lj.E.Length - lj.Cut); int last = -1; var pr = deck ? new (float x, float h)[] { (0, 0), (0.18f, 0.32f), (0.26f, 0.82f), (0.44f, 0.82f), (10, -0.15f), (10, KerbH), (10.35f, KerbH), (10.35f, -0.55f), (8.4f, -1.5f) } /* the ledge and the side of the bridge go around with it; 10 stands for the foot of the wall */ : new (float x, float h)[] { (0, 0), (0.18f, 0.32f), (0.26f, 0.82f), (0.44f, 0.82f), (10, -0.15f), (10, -1.3f) }; for (int q = 0; q < kerb.Count; q++)
                 {
-                    var (p, y) = kerb[q]; var (o, _) = outer[q]; float w = Math.Max(0.6f, p.DistanceTo(o)); var u = (o - p).Normalized(); int first = -1; for (int z = 0; z + 1 < pr.Length; z++) { var (x0, h0) = pr[z]; var (x1, h1) = pr[z + 1]; if (z >= 3) x1 = w; if (z >= 4) x0 = w; var nn = new Vector3(0, x1 - x0, 0) - V(u, 0) * (h1 - h0); nn = nn.LengthSquared() < 1e-6f ? Vector3.Up : nn.Normalized(); int v = m.Add(V(p + u * x0, y + h0), nn, x0, 0, SConcrete, -1, 0, 99, 99, F); m.Add(V(p + u * x1, y + h1), nn, x1, 0, SConcrete, -1, 0, 99, 99, F); if (first < 0) first = v; if (last >= 0) m.Quad(last + z * 2, last + z * 2 + 1, v + 1, v); } last = first;
+                    var (p, y) = kerb[q]; var (o, _) = outer[q]; float w = Math.Max(0.6f, p.DistanceTo(o)); var u = (o - p).Normalized(); int first = -1; for (int z = 0; z + 1 < pr.Length; z++) { var (x0, h0) = pr[z]; var (x1, h1) = pr[z + 1]; if (x0 > 5) x0 += w - 10; if (x1 > 5) x1 += w - 10; var nn = new Vector3(0, x1 - x0, 0) - V(u, 0) * (h1 - h0); nn = nn.LengthSquared() < 1e-6f ? Vector3.Up : nn.Normalized(); int v = m.Add(V(p + u * x0, y + h0), nn, x0, 0, SConcrete, -1, 0, 99, 99, F); m.Add(V(p + u * x1, y + h1), nn, x1, 0, SConcrete, -1, 0, 99, 99, F); if (first < 0) first = v; if (last >= 0) m.Quad(last + z * 2, last + z * 2 + 1, v + 1, v); } last = first;
                 }
                 continue;
             }
@@ -515,13 +523,13 @@ public static class RoadMesher
             kerb.Reverse(c0, kerb.Count - c0); outer.Reverse(c0, outer.Count - c0);
             return;
         }
-        if (n.Shape == JunctionShape.Merge && !li.E.T.HasWalk && !lj.E.T.HasWalk && (li.E.T.Kind == RoadKind.Ramp && xj > 0.1f || lj.E.T.Kind == RoadKind.Ramp && xi > 0.1f))
+        if (n.Shape == JunctionShape.Merge && !li.E.T.HasWalk && !lj.E.T.HasWalk && (li.E.T.Kind == RoadKind.Ramp && (xj > 0.1f || Beside(n, li)) || lj.E.T.Kind == RoadKind.Ramp && (xi > 0.1f || Beside(n, lj))))
         {
             // A merge lane and the ramp it belongs to: along the edge of whichever reaches further out.
             bool first = li.E.T.Kind == RoadKind.Ramp; var r = first ? li : lj; var m = first ? lj : li; int sd = first ? 1 : -1; float ra = r.E.T.Asphalt, rh = r.E.T.Half, ma = first ? aj : ai, mh = first ? hj : hi; int c0 = kerb.Count, c = Math.Max(2, (int)(r.Cut / (far ? 6f : 2f))); float edge = 0;
             for (int q = 0; q <= c; q++)
             {
-                float s = r.Cut * (1 - q / (float)c); var p = r.Off(s, sd * ra); float y = r.Y(s); var o = r.Off(s, sd * rh); foreach (var l in n.Legs)
+                float s = r.Cut * (1 - q / (float)c); var p = r.Off(s, sd * ra); float y = r.Y(s); var o = r.Off(s, sd * (rh + (mh - ma - rh + ra) * (1 - Mathf.SmoothStep(0, Math.Min(r.Cut, 20), s)))); foreach (var l in n.Legs)
                 {
                     if (!l.E.T.TakesMergeLane || l.E == m.E) continue; float at = l.E.C.Closest(p, out _), lat = l.E.C.Lateral(p, out _) * (l.AtStart ? 1 : -1) * sd, w = l.E.T.Asphalt + RunsOn(n, l, sd); if (w < ma - 0.05f || lat >= w) continue; float back = l.AtStart ? at : l.E.Length - at; p = l.Off(back, sd * w); o = l.Off(back, sd * (w + l.E.T.Half - l.E.T.Asphalt)); y = l.Y(back);
                 }
@@ -544,6 +552,8 @@ public static class RoadMesher
             var p = Aside(n, kerb[^q].Item1, 0); var o = Aside(n, outer[^q].Item1, 1); float y = kerb[^q].Item2, best = 1e9f; foreach (var l in n.Legs) { float s = l.E.C.Closest(p, out float d); d -= l.E.T.Asphalt; if (d < best - 0.05f) { best = d; y = l.E.HeightAt(s); } } kerb[^q] = (p, y); outer[^q] = (o, y);
         }
     }
+    /// <summary>Whether a ramp begins on the outer lane of its highway and not in the middle of it.</summary>
+    static bool Beside(RoadNode n, in Leg r) => r.At(0).DistanceTo(n.P) > 1;
     /// <summary>Where a ramp is still on top of the highway it joins, the wall stands beside the highway and not on it.</summary>
     static Vector2 Aside(RoadNode n, Vector2 p, float wall)
     {

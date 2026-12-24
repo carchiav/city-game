@@ -23,6 +23,8 @@ public sealed class RoadPlan
     public readonly List<(RoadEdge e, Vector2 tip)> Square = new();
     /// <summary>Level crossings with the other network: where, at what height, and what is crossed.</summary>
     public readonly List<(float s, float y, RoadEdge other, float os)> Level = new();
+    /// <summary>The middle of the highway a ramp leaves or joins. The ramp itself begins beside it, on the outer lane.</summary>
+    public Vector2? From, To;
     public bool Ok => Error == null;
     /// <summary>The two straight stretches that replace a rounded corner.</summary>
     public static RoadPlan Legs(RoadEdge e, Vector2 tip) { float h = e.HeightAt(e.Length / 2); var l = new RoadPlan { Type = e.T, Length = e.A.P.DistanceTo(tip) + e.B.P.DistanceTo(tip), Y = new[] { h, h }, Bridge = new bool[2] }; l.Pieces.Add(Curve2.Line(e.A.P, tip)); l.Pieces.Add(Curve2.Line(tip, e.B.P)); return l; }
@@ -76,9 +78,11 @@ public sealed class RoadPlanner
         return arc.A.P + da * (arc.C.R * MathF.Tan(th / 2));
     }
 
-    public RoadPlan Plan(List<Curve2> pieces, RoadType type, float elevStart, float elevEnd)
+    /// <summary>Roads that are about to go, and so are never in the way.</summary>
+    public HashSet<RoadEdge> Ignore; bool Counts(RoadEdge e) => Ignore == null || !Ignore.Contains(e);
+    public RoadPlan Plan(List<Curve2> pieces, RoadType type, float elevStart, float elevEnd, Vector2? from = null, Vector2? to = null)
     {
-        var plan = new RoadPlan { Type = type, Pieces = new List<Curve2>(pieces) };
+        var plan = new RoadPlan { Type = type, From = from, To = to, Pieces = new List<Curve2>(pieces) };
         plan.Pieces.RemoveAll(p => p.Length < 0.05f);
         if (plan.Pieces.Count == 0) { plan.Error = "Too short"; return plan; }
         if (type.IsSubway) elevStart = elevEnd = 0; else if (RoundCorners && elevStart < 1) { Round(plan, true); Round(plan, false); }
@@ -325,7 +329,7 @@ public sealed class RoadPlanner
             var c = plan.Pieces[k];
             foreach (var e in _net.EdgesIn(c.Bounds(2)))
             {
-                if (!Meets(e.T, plan.Type)) continue; hits.Clear(); Curve2.Intersect(c, e.C, hits);
+                if (!Meets(e.T, plan.Type) || !Counts(e)) continue; hits.Clear(); Curve2.Intersect(c, e.C, hits);
                 foreach (var (sa, sb) in hits)
                 {
                     if (Trimmed(plan, e, sb)) continue;
@@ -343,15 +347,15 @@ public sealed class RoadPlanner
         // Ends that rest on a road or a node without strictly crossing it.
         foreach (float s in new[] { 0f, plan.Length })
         {
-            var p = plan.At(s, out _);
+            var p = (s == 0 ? plan.From : plan.To) ?? plan.At(s, out _);
             if (plan.Square.Any(q => q.tip.DistanceTo(p) < 1.2f)) { var q = plan.Square.First(q => q.tip.DistanceTo(p) < 1.2f); found.Add(new RoadPlan.Crossing { S = s, E = q.e, ES = q.e.Length / 2, P = q.tip }); continue; }
-            var e = _net.Nearest(p, 1.2f, out float es, x => Meets(x.T, plan.Type) && !Trimmed(plan, x, x.C.Closest(p, out _)));
+            var e = _net.Nearest(p, 1.2f, out float es, x => Meets(x.T, plan.Type) && Counts(x) && !Trimmed(plan, x, x.C.Closest(p, out _)));
             if (e != null && !found.Any(f => !f.Over && MathF.Abs(f.S - s) < 2f)) found.Add(new RoadPlan.Crossing { S = s, E = e, ES = es, P = e.C.At(es) });
         }
         // Dead ends the new road runs over.
         foreach (var n in _net.Nodes.Values)
         {
-            if (n.Edges.Count == 0 || !Meets(n.Edges[0].T, plan.Type)) continue;
+            if (n.Edges.Count == 0 || !Meets(n.Edges[0].T, plan.Type) || Ignore != null && n.Edges.All(Ignore.Contains)) continue;
             float acc = 0;
             foreach (var c in plan.Pieces)
             {
@@ -433,7 +437,7 @@ public sealed class RoadPlanner
             float half = plan.Type.Half;
             foreach (var e in _net.EdgesIn(new Rect2(p - Vector2.One * 34, Vector2.One * 68)))
             {
-                if (!Meets(e.T, plan.Type)) continue; float es = e.C.Closest(p, out float dist);
+                if (!Meets(e.T, plan.Type) || !Counts(e)) continue; float es = e.C.Closest(p, out float dist);
                 float room = half + e.T.Half;
                 if (dist > room - 0.6f || Trimmed(plan, e, es) || MathF.Abs(e.HeightAt(es) - y) >= ClearHeight - 0.4f) continue;
                 if (es < 0.2f || es > e.Length - 0.2f) { if (dist > e.T.Asphalt) continue; }
@@ -533,7 +537,7 @@ public sealed class RoadPlanner
             float off = 0, mid = (sa + sb) * 0.5f; Curve2 piece = default;
             foreach (var p in plan.Pieces) { if (mid <= off + p.Length) { piece = p; break; } off += p.Length; }
             float la = Math.Clamp(sa - off, 0, piece.Length), lb = Math.Clamp(sb - off, 0, piece.Length);
-            var c = piece.IsArc ? piece.Sub(la, lb) : Curve2.Line(na.P, nb.P);
+            bool beside = i == 0 && plan.From != null, before = i + 2 == stops.Count && plan.To != null; var c = piece.IsArc ? piece.Sub(la, lb) : Curve2.Line(beside ? piece.At(la) : na.P, before ? piece.At(lb) : nb.P);
             int cnt = RoadNetwork.ProfileCount(c.Length); var y = new float[cnt]; var br = new bool[cnt];
             for (int k = 0; k < cnt; k++) { float s = Mathf.Lerp(sa, sb, k / (float)(cnt - 1)); y[k] = plan.HeightAt(s); br[k] = plan.BridgeAt(s); }
             y[0] = na.Y; y[^1] = nb.Y;

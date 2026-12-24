@@ -212,8 +212,9 @@ public sealed partial class City
         var pl = new RoadPlan { Type = t, Length = e.Length, Y = e.Y, Bridge = e.Bridge }; pl.Pieces.Add(e.C);
         if (t.Half > e.T.Half + 0.1f) foreach (var b in HitBy(pl)) { u.Removed.Add(b); Unregister(b); }
         var c = e.C; Net.ChangeType(e, t, flip); Net.Commit();
-        var now = Net.Nearest(c.At(c.Length / 2), 1.5f, out _); if (now != null) AfterRoads(new[] { now }, u);
-        return true;
+        var now = Net.Nearest(c.At(c.Length / 2), 1.5f, out _); if (now == null) return true; var made = new List<RoadEdge> { now };
+        // The outer lane lies elsewhere now, and the ramps that meet it come along.
+        if (t.TakesMergeLane) foreach (var n in new[] { now.A, now.B }) if (Net.Nodes.ContainsKey(n.Id)) RefitAt(n, made); AfterRoads(made, u); return true;
     }
     public static float UpgradeCost(RoadEdge e, RoadType t) => e.T == t ? 0 : e.T.Shape == t.Shape || e.T.Wider == t.Kind || t.Wider == e.T.Kind ? 260 * e.Length * RoadType.Of(RoadKind.Road).CostPerM / 7200 : /* only paint and signs */ Math.Max(0.35f * t.CostPerM, t.CostPerM - e.T.CostPerM * 0.6f) * e.Length;
 

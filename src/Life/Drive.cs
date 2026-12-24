@@ -300,9 +300,14 @@ public partial class Life
     /// <summary>Metres that are empty right now at the start of a lane.</summary>
     float EmptyIn(RoadEdge f, int way, int lane) { if (Shut(f, way)) return 0; var l = Queue(f.Id, way, lane); return (l.Count > 0 ? l[0].Tail : f.Length) - CutIn(f, way); }
     /// <summary>Metres that will be left in a lane once everybody moving in it has closed up behind whoever stands still. A car that is driving away is no reason to wait: we follow it out.</summary>
-    float RoomIn(RoadEdge f, int way, int lane, RoadNode n, Car me)
+    float RoomIn(RoadEdge f, int way, int lane, RoadNode n, Car me, int on = 0)
     {
-        if (Shut(f, way)) return 0; var l = Queue(f.Id, way, lane); float free = f.Length - CutOut(f, way) - CutIn(f, way); foreach (var c in l) { if (c.V < 1) { free = c.Tail - CutIn(f, way) - (f.Length - CutOut(f, way) - CutIn(f, way) - free); break; } if (!Junctions.Ring(f) || c.V < 2.5f) free -= c.Len + Gap + 1; } foreach (var o in InNode(n.Id)) if (o != me && o.To >= 0 && n.Legs[o.To].E == f && o.NextLane == lane && (!Junctions.Ring(f) || o.V < 2.5f)) free -= o.Len + Gap + 1; return free;
+        if (Shut(f, way)) return 0; bool stands = false; var l = Queue(f.Id, way, lane); float free = f.Length - CutOut(f, way) - CutIn(f, way); foreach (var c in l) { if (c.V < 1) { stands = true; free = c.Tail - CutIn(f, way) - (f.Length - CutOut(f, way) - CutIn(f, way) - free); break; } if (!Junctions.Ring(f) || c.V < 2.5f) free -= c.Len + Gap + 1; } foreach (var o in InNode(n.Id)) if (o != me && o.To >= 0 && n.Legs[o.To].E == f && o.NextLane == lane && (!Junctions.Ring(f) || o.V < 2.5f)) free -= o.Len + Gap + 1;
+        // Where a ramp leaves, the highway itself just runs on: its last metres before the exit count too.
+        if (!stands && f.T.Fast && f.T.Kind != RoadKind.Ramp && (way == 0 ? f.B : f.A).Shape == JunctionShape.Merge) free += CutOut(f, way);
+        // A ramp is made of several bends. Where the first of them ends soon after it has left the highway, what counts is the room on the next ones.
+        if (!stands && on < 4 && free < 40 && f.T.Fast && (way == 0 ? f.B : f.A) is { Edges.Count: 2, Outside: false } m && m.Control == NodeControl.None && (m.Edges[0] == f ? m.Edges[1] : m.Edges[0]) is var x && x != f && x.T == f.T && (x.A == m || !x.T.OneWay)) free += RoomIn(x, x.A == m ? 0 : 1, Math.Min(lane, x.T.Lanes(x.A == m ? 0 : 1) - 1), m, me, on + 1);
+        return free;
     }
     int LaneInto(RoadEdge f, int way, Car v)
     {
@@ -330,6 +335,8 @@ public partial class Life
         bool hand = n.Linked(leg) && next > 0 && v.Line is not { Kind: TransitKind.Streetcar }; if (hand && !v.Urgent && v.Lost < 3 && (LaneRules.LanesTo(n, leg, outLeg) >> (v.Lane + 1) & 1) == 0) { _why = 6; return false; }
         // Whoever has waited long for people behind the junction drives in and waits in front of them; but never through a red light or into somebody.
         bool feet = Walked(n, leg, Side(e, v.Way, v.Lane, v.S), v); if (feet || Walked(n, outLeg, -Side(f, w2, LaneInto(f, w2, v), CutIn(f, w2)), v)) { if (v.V < 0.3f && line < 3) ForPeople += dt; if (!v.Urgent && (feet ? n.Control == NodeControl.Signals || v.Wait < 40 : v.Wait < 16)) return false; } _why = 2;
+        // Nobody on the next piece: always go. A long truck may be longer than the piece; it stands across the joint then, which is in nobody's way.
+        if ((n.Shape is JunctionShape.Through or JunctionShape.Bend or JunctionShape.Taper) && Queue(f.Id, w2, LaneInto(f, w2, v)).Count == 0 && !Shut(f, w2) && !InNode(n.Id).Any(o => o != v && o.To == outLeg && o.NextLane == LaneInto(f, w2, v))) return true;
         if (n.Shape is JunctionShape.Through or JunctionShape.Bend or JunctionShape.Taper) return RoomIn(f, w2, LaneInto(f, w2, v), n, v) > v.Len * 0.5f + 0.5f && EmptyIn(f, w2, LaneInto(f, w2, v)) > v.Len * 0.5f + 0.5f - Math.Max(0, line - 1);
         bool ring = Junctions.Ring(e), toRing = Junctions.Ring(f); int lane = LaneInto(f, w2, v); float room = RoomIn(f, w2, lane, n, v);
         // Never enter without room to leave. A roundabout keeps one more car's length free, so it can always turn.

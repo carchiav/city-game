@@ -310,6 +310,8 @@ public sealed class RoadNetwork
     }
 
     void DropNode(RoadNode n) { Nodes.Remove(n.Id); _dirtyN.Remove(n); }
+    /// <summary>Takes pieces of a ramp out because new ones come in their place at once: its merge lane stays.</summary>
+    public void Swap(List<RoadEdge> l) { foreach (var e in l) Drop(e); foreach (var e in l) foreach (var n in new[] { e.A, e.B }) if (n.Edges.Count == 0) DropNode(n); }
 
     static void ForBucketRange(Rect2 r, Action<int> f)
     {
@@ -395,7 +397,7 @@ public sealed class RoadNetwork
         Drop(e);
         foreach (var n in new[] { e.A, e.B })
         {
-            if (n.Edges.Count == 0) DropNode(n);
+            if (n.Edges.Count == 0) DropNode(n); else if (n.Edges.Count == 1 && n.Edges[0] is { T.Kind: RoadKind.Ramp } left) n.P = left.A == n ? left.C.A : left.C.B; /* a ramp whose highway is gone ends where it ends */
             else if (merge) TryMerge(n);
         }
     }
@@ -446,7 +448,7 @@ public sealed class RoadNetwork
         var m = AddEdge(a, z, t, c, y, b, e.Name, 0, opt); if (flip || t.Fwd != e.T.Fwd || t.Back != e.T.Back) { Forget(a, e.Id); Forget(z, e.Id); } else { Rename(a, e.Id, m.Id); Rename(z, e.Id, m.Id); }
     }
     /// <summary>The same road under a new number: lanes joined to it by hand stay joined.</summary>
-    static void Rename(RoadNode n, int was, int now)
+    public static void Rename(RoadNode n, int was, int now)
     {
         if (n.Links.Length == 0) return; n.Links = n.Links.Select(k => new LaneLink(k.From == was ? now : k.From, k.Lane, k.To == was ? now : k.To, k.Into)).ToArray(); if (n.Known != null && n.Known.Remove(was)) n.Known.Add(now);
     }

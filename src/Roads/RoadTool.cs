@@ -127,7 +127,7 @@ public sealed class RoadTool : ITool
             case RoadMode.Grid when _start != null: PlanGrid(); break;
             case RoadMode.Straight or RoadMode.Curve or RoadMode.Free when _start != null:
                 var pcs = Path(); if (pcs == null) break;
-                _plan = Planner.Plan(pcs, T, _start.Value.Elev, _hover.Tied ? 0 : Elevation);
+                _plan = Planner.Plan(pcs, T, _start.Value.Elev, _hover.Tied ? 0 : Elevation, _from, _to);
                 if (_plan.Ok && _c.Purse < _plan.Cost) _plan.Error = "Not enough money";
                 break;
         }
@@ -165,7 +165,7 @@ public sealed class RoadTool : ITool
         if (ramp)
         {
             // A new ramp brings its merge lane, where there is room for one.
-            string no = null; bool any = false; foreach (var p in new[] { _plan.Pieces[0].A, endP }) if (_c.Net.NearestNode(p, 2, x => x.Legs.Length > 2) is { } at) foreach (var r in City.RampsAt(at).ToArray()) if (made.Contains(r) && MergeLane.Length(at, r) < 1) { var why = _c.SetMergeLane(at, r, MergeSize); if (why == null) any = true; else no = why; }
+            string no = null; bool any = false; foreach (var p in new[] { _plan.From ?? _plan.Pieces[0].A, _plan.To ?? endP }) if (_c.Net.NearestNode(p, 2, x => x.Legs.Length > 2) is { } at) foreach (var r in City.RampsAt(at).ToArray()) if (made.Contains(r) && MergeLane.Length(at, r) < 1) { var why = _c.SetMergeLane(at, r, MergeSize); if (why == null) any = true; else { no = why; _c.SetMergeLane(at, r, 0); } }
             _c.EndGroup(); if (!any && no != null) _toast($"Built without a merge lane. {no}", 0);
         }
         Sfx.Play("road"); _chain.Add((_c.LastStep, _start.Value)); _bend = null;
@@ -290,22 +290,38 @@ public sealed class RoadTool : ITool
     }
 
     /// <summary>The highway a ramp leaves (or joins) at an anchor, seen the way the ramp runs, or null where it only carries on from the end of a road.</summary>
-    PathMaker.Main? MainAt(Anchor a, Vector2 dir, bool leaving)
+    PathMaker.Main? MainAt(Anchor a, Vector2 dir, bool leaving, Vector2 other)
     {
+        PathMaker.Main Make(float bend, RoadType t) { float side = t.OneWay && (other - a.P).Dot(Curve2.RightOf(dir)) < 0 ? -1 : 1; return Kind == RoadKind.Ramp ? MergeLane.Tie(a.P, dir, bend, t, side, MergeSize > 0) : new(dir, bend, Room(t), side, a.P); }
         float Bend(Curve2 c, bool with) => !c.IsArc ? 0 : MathF.Sign(c.Sweep) * (with ? 1 : -1) / c.R; float Room(RoadType t) => t.Asphalt + T.Asphalt + 1.4f;
-        if (a.Edge is { } e) return e.T.Fast ? new(dir, Bend(e.C, e.C.Dir(a.S).Dot(dir) > 0), Room(e.T)) : null;
+        if (a.Edge is { } e) return e.T.Fast && (Kind != RoadKind.Ramp || e.T.TakesMergeLane) ? Make(Bend(e.C, e.C.Dir(a.S).Dot(dir) > 0), e.T) : null;
         if (a.Node is not { Legs.Length: > 1 } n) return null; int on = Array.FindIndex(n.Legs, l => l.E.T.Fast && (leaving ? l.Dir(0) : -l.Dir(0)).Dot(dir) > 0.985f), back = Array.FindIndex(n.Legs, l => l.E.T.Fast && (leaving ? -l.Dir(0) : l.Dir(0)).Dot(dir) > 0.985f); if (on < 0 || back < 0) return null;
-        var m = n.Legs[on]; return new(dir, Bend(m.E.C, m.AtStart == leaving), Room(m.E.T));
+        var m = n.Legs[on]; return Kind == RoadKind.Ramp && !m.E.T.TakesMergeLane ? null : Make(Bend(m.E.C, m.AtStart == leaving), m.E.T);
     }
 
+    /// <summary>The middle of the highway at either end of the ramp in hand, which itself begins on the outer lane.</summary>
+    Vector2? _from, _to; /// <summary>The way of the road in hand, as the blue preview shows it.</summary>
+    public IReadOnlyList<Curve2> Preview => _plan?.Pieces;
     List<Curve2> Path()
     {
+        _from = _to = null;
         var a = _start.Value.P; var b = _hover.P; if (a.DistanceTo(b) < 1f) return null; float minR = Math.Max(T.Half + 4, T.MinRadius);
-        if (_inking && _ink.Count > 6) { var ink = new List<Vector2>(_ink); if (_hover.Tied) ink.Add(b); return PathMaker.Fit(ink, Flows || _start.Value.Tied ? StartDir(ink[Math.Min(4, ink.Count - 1)]) : null, _hover.Tied ? Along(_hover, b - ink[Math.Max(0, ink.Count - 6)], false) : null, minR); }
+        if (_inking && _ink.Count > 6)
+        {
+            var ink = new List<Vector2>(_ink); if (_hover.Tied) ink.Add(b); if (Flows && Kind == RoadKind.Ramp && a.DistanceTo(b) > 90)
+            {
+                // Drawn by hand the ramp still begins on the outer lane: the first bit of the line, across the highway, does not count.
+                if (_start.Value.Tied && Along(_start.Value, b - a, true) is { } d0 && MainAt(_start.Value, d0, true, b) is { } m0) { ink.RemoveAll(q => q.DistanceTo(a) < 36); ink.Insert(0, m0.At); _from = a; }
+                if (_hover.Tied && Along(_hover, b - a, false) is { } d1 && MainAt(_hover, d1, false, a) is { } m1) { ink.RemoveAll(q => q.DistanceTo(b) < 36); ink.Add(m1.At); _to = b; }
+            }
+            return PathMaker.Fit(ink, Flows || _start.Value.Tied ? StartDir(ink[Math.Min(4, ink.Count - 1)]) : null, _hover.Tied ? Along(_hover, b - ink[Math.Max(0, ink.Count - 6)], false) : null, minR);
+        }
         if (Flows && T.Merges)
         {
-            Vector2? da = _start.Value.Dir ?? (_start.Value.Tied ? Along(_start.Value, b - a, true) : null), db = _hover.Tied ? Along(_hover, b - a, false) : null; var from = _start.Value.Dir == null && da is { } u ? MainAt(_start.Value, u, true) : null; var to = db is { } w ? MainAt(_hover, w, false) : null;
-            if ((from != null || to != null) && PathMaker.Slip(a, da, from, b, db, to) is { } slip) return slip;
+            Vector2? da = _start.Value.Dir ?? (_start.Value.Tied ? Along(_start.Value, b - a, true) : null), db = _hover.Tied ? Along(_hover, b - a, false) : null; var from = _start.Value.Dir == null && da is { } u ? MainAt(_start.Value, u, true, b) : null; var to = db is { } w ? MainAt(_hover, w, false, a) : null;
+            if ((from != null || to != null) && (PathMaker.Slip(a, da, from, b, db, to) ?? Tight(from?.At ?? a, da, to?.At ?? b, db)) is { } slip) { if (Kind == RoadKind.Ramp) { _from = from != null ? a : null; _to = to != null ? b : null; } return slip; }
+            // Where there is no room for a long gentle bend, any that still flows along the highway.
+            List<Curve2> Tight(Vector2 p, Vector2? dp, Vector2 q, Vector2? dq) => PathMaker.Smooth(p, dp, q, dq) is { } s && (from == null || s[0].Dir(0).Dot(dp.Value) > 0.99f) && (to == null || s[^1].Dir(s[^1].Length).Dot(dq.Value) > 0.99f) && s.TrueForAll(c => !c.IsArc || c.R >= minR && MathF.Abs(c.Sweep) < 3) ? s : null;
         }
         if (Flows) return PathMaker.Smooth(a, _start.Value.Dir ?? (_start.Value.Tied ? Along(_start.Value, b - a, true) : null), b, _hover.Tied ? Along(_hover, b - a, false) : null);
         if (Mode == RoadMode.Straight) return new() { Curve2.Line(a, b) };
