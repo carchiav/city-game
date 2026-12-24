@@ -429,7 +429,7 @@ public sealed partial class City
 
         int seed = _rng.Next(1, 1 << 20); var e = st.E; float sm = e.C.Closest((quad[0] + quad[1]) * 0.5f, out _);
         var nb = new Building { Spec = new BuildingSpec(look, (byte)want, (byte)depth, (byte)stage, (byte)Lots.WealthOf(dev), seed), Zone = zone, Dev = dev, Capacity = people, Homes = Lots.HomesOf(look, stage, area, Lots.WealthOf(dev)), State = BuildState.Construction, Y = e.HeightAt(sm) + 0.08f, Desirability = score, Education = 30 + (Education - 30) * 0.7f, Commute = e.CommuteMin, Edge = e, EdgeS = sm, EdgeSide = st.Side };
-        nb.SetGround(quad); nb.Stage0 = (byte)stage; nb.Name = dev <= Dev.R3 ? null : NameMaker(nb.Spec);
+        nb.SetGround(quad); nb.Stage0 = (byte)stage; nb.Name = dev <= Dev.R3 ? null : NameMaker(nb.Spec); if (nb.Name != null) for (int i = 0; i < 6 && SameNameNear(nb); i++) { nb.Spec = nb.Spec with { Seed = (int)(((uint)seed * 7919u + (uint)i * 104729u) % (1 << 20)) + 1 }; nb.Name = NameMaker(nb.Spec); }
         LevelLot(nb, null); Register(nb); ChargeBuilder(nb);
         Demand[(int)dev] -= people; Supply[(int)dev] += people * 0.9f;
         return true;

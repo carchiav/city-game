@@ -39,16 +39,19 @@ public partial class Life : Node3D
     public YardView Yards;
     public void Init(City c, PedRenderer p, VehicleRenderer v, RailRenderer r = null) { _c = c; _pr = p; _vr = v; _rr = r; }
     public void Clear() { Walkers.Clear(); ClearOutside(); Cars.Clear(); _on.Clear(); _inside.Clear(); _manoeuvre.Clear(); _lots.Clear(); _lotBusy.Clear(); _bays.Clear(); _standing.Clear(); Select(null); _warm = 2; _roads = -1; }
-    static (int cars, int peds, float reach, float feet) Limits => Gfx.Preset switch { GfxPreset.Low => (110, 90, 420, 170), GfxPreset.Medium => (210, 180, 620, 240), GfxPreset.High => (420, 420, 950, 340), _ => (2800, 3200, 2600, 900) }; public static double StepMs, StepWorst;
+    static (int cars, int peds, float reach, float feet) Limits => Gfx.Preset switch { GfxPreset.Low => (110, 90, 420, 170), GfxPreset.Medium => (210, 180, 620, 240), GfxPreset.High => (900, 800, 1300, 420), _ => (2800, 4000, 2600, 1100) }; public static double StepMs, StepWorst;
 
     // ------------------------------------------------------------ frame
 
+    /// <summary>How far around the place the player looks at these cars are drawn. Beyond it, and from high above everywhere, FarCars takes over.</summary>
+    public float Real { get; private set; } /// <summary>Seconds that traffic moved on in the last frame.</summary>
+    public float Moved { get; private set; }
     public void Step(float dt, Vector3 focus, Vector3 cam, float camDist, float night)
     {
-        long t0 = System.Diagnostics.Stopwatch.GetTimestamp(); var (maxCars, maxPeds, reach, feet) = Limits; var at = new Vector2(focus.X, focus.Z);
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp(); var (maxCars, maxPeds, reach, feet) = Limits; if (FarCars.On) reach = Math.Min(reach, _fits); var at = new Vector2(focus.X, focus.Z);
         if (_roads != _c.RoadsVersion) { _roads = _c.RoadsVersion; DropLost(); Recount(); _tour.Clear(); _parkScan = 0; }
         if (at.DistanceTo(_warmAt) > reach * 0.45f) { _warm = 1; _warmAt = at; _parkScan = 0; _scan = 0; } _warm -= dt;
-        dt = Math.Min(dt, 0.1f); float move = _c.Paused ? 0 : dt * Pace[Math.Clamp(_c.Speed - 1, 0, 2)]; bool near = camDist < Math.Max(2600, reach * 1.8f); _clock += dt;
+        dt = Math.Min(dt, 0.1f); float move = _c.Paused ? 0 : dt * Pace[Math.Clamp(_c.Speed - 1, 0, 2)]; bool near = camDist < Math.Max(2600, reach * 1.8f); _clock += dt; Moved = move; Real = !FarCars.On ? 1e9f : camDist < (Gfx.Preset == GfxPreset.Ultra ? 2600 : 1700) ? reach : 0; _drawAt = at;
         if ((_parkScan -= dt) <= 0) { _parkScan = 1.5f; if (camDist < 900 * Math.Max(1, Gfx.Reach * 0.7f)) Park(at, Math.Min(reach, 420 * Math.Max(1, Gfx.Reach * 0.8f)), cam); else _standing.Clear(); }
         if ((_scan -= dt) <= 0) { _scan = 0.4f; Scan(at, reach, feet); DropOldLines(); if (near) SpawnTrams(at, reach); if (_c.Blazes.Count > 0) StepEngines(at, reach); }
         long t1 = System.Diagnostics.Stopwatch.GetTimestamp(); void Lap(int k) { long t = System.Diagnostics.Stopwatch.GetTimestamp(); Laps[k] += (t - t1) * 1000.0 / System.Diagnostics.Stopwatch.Frequency; t1 = t; }
@@ -59,12 +62,21 @@ public partial class Life : Node3D
         if (move > 0) foreach (var v in Cars) if (v.Fade > 0 && !v.Gone && (v.Fade += dt / 1.1f) >= 1) { GiveBay(v); Quit(v); v.Gone = true; }
         for (int i = Walkers.Count - 1; i >= 0; i--) { var w = Walkers[i]; if (w.Gone || (w != Selected && Flat(w.Pos).DistanceTo(at) > feet * 1.35f)) { Walkers.RemoveAt(i); if (w == Selected) Arrived(w); } }
         // Cars leave the picture only where nobody can see it.
-        var view = GetViewport()?.GetCamera3D(); for (int i = Cars.Count - 1; i >= 0; i--) { var v = Cars[i]; float far = Flat(v.Pos).DistanceTo(at); if (!v.Gone && v != Selected && far > reach * 1.3f && (far > reach * 2.6f || view == null || !view.IsPositionInFrustum(v.Pos))) { Quit(v); v.Gone = true; if (v.Spot != null && v.Spot.Since > 1e8) v.Spot.Since = _clock; } if (v.Gone) { Cars.RemoveAt(i); if (v == Selected) Arrived(v); } }
+        var view = GetViewport()?.GetCamera3D(); for (int i = Cars.Count - 1; i >= 0; i--) { var v = Cars[i]; float far = Flat(v.Pos).DistanceTo(at); if (!v.Gone && v != Selected && far > reach * 1.3f && (FarCars.On || far > reach * 2.6f || view == null || !view.IsPositionInFrustum(v.Pos))) { Quit(v); v.Gone = true; if (v.Spot != null && v.Spot.Since > 1e8) v.Spot.Since = _clock; } if (v.Gone) { Cars.RemoveAt(i); if (v == Selected) Arrived(v); } }
         Lap(5); StepRails(move, at, reach, cam); Lap(6); StepOutside(dt, move, cam, near && !Empty); Draw(cam); Lap(7); Laps[8]++; double ms = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds; StepMs += (ms - StepMs) * 0.05; StepWorst = Math.Max(StepWorst, ms);
     }
     /// <summary>For tests: milliseconds spent so far on new cars, gates, people, driving, people indoors, leaving, rails and drawing, and the frames.</summary>
     public static readonly double[] Laps = new double[9];
     static Vector2 Flat(Vector3 v) => new(v.X, v.Z);
+
+    Vector2 _drawAt;
+    /// <summary>What the equations put on one direction of a road at this hour: cars that move, and cars that stand in the queue at its end.</summary>
+    public static (float moving, float wait, float light) OnRoad(RoadEdge e, int w, float h)
+    {
+        // Vehicles an hour over speed gives how many are moving on this stretch at once; the queue at its end stands on top of that.
+        float each = (e.Cars[w] + e.Trucks[w] + 0.01f) / (e.Cars[w] + 2 * e.Trucks[w] + 0.01f); /* the equations count a truck as two cars, but it is one truck */ float flow = (e.Inflow[w] > 0 ? e.Inflow[w] : Junctions.Flow(e, w, h)) * Junctions.Real / 3600 * each;
+        return (flow * e.Length / (e.T.SpeedKmh / 3.6f * 0.75f), e.Queue[w] * Junctions.Real * each, flow * AtLight(w == 0 ? e.B : e.A, e, w));
+    }
 
     void Draw(Vector3 cam)
     {
@@ -83,7 +95,7 @@ public partial class Life : Node3D
         }
         n = DrawOutside(n); _pr.SetFrame(_pi.AsSpan(0, n), cam);
         int m = Cars.Count + _standing.Count + _c.Props.Count; if (_vi.Length < m) _vi = new VehicleInst[m * 2]; n = 0; var dark = Gfx.Night > 0.35f ? CarLights.Head : CarLights.None;
-        foreach (var v in Cars) if (v.Line is not { Kind: TransitKind.Streetcar }) _vi[n++] = new VehicleInst { Pos = v.Pos, Dir = v.Dir, Kind = v.Kind, Paint = v.Paint, Steer = v.Steer, Odometer = v.Odo, Lights = v.Lights | dark, Highlight = v == Selected && !Following, Fade = v.Fade };
+        foreach (var v in Cars) if (v.Line is not { Kind: TransitKind.Streetcar } && (v == Selected || Flat(v.Pos).DistanceTo(_drawAt) <= Real)) _vi[n++] = new VehicleInst { Pos = v.Pos, Dir = v.Dir, Kind = v.Kind, Paint = v.Paint, Steer = v.Steer, Odometer = v.Odo, Lights = v.Lights | dark, Highlight = v == Selected && !Following, Fade = v.Fade };
         foreach (var b in _standing) if (b.Taken && b.Since < 1e8) _vi[n++] = new VehicleInst { Pos = b.P, Dir = b.D, Kind = b.Kind, Paint = b.Paint };
         foreach (var q in _c.Props) if (q.What == PropKind.Car) _vi[n++] = new VehicleInst { Pos = q.Pos, Dir = new Vector3(MathF.Cos(q.Turn), 0, MathF.Sin(q.Turn)), Kind = (VehicleKind)q.Type, Paint = q.Tint };
         // Where two cars ran into each other: both at the kerb, a patrol car behind them with its lights on.
@@ -122,13 +134,15 @@ public partial class Life : Node3D
             if (e.T.IsPath) { _near.Add(new Need { E = e, Walk = walk }); continue; }
             for (int w = 0; w < (e.T.OneWay ? 1 : 2); w++)
             {
-                // Vehicles an hour over speed gives how many are moving on this stretch at once; the queue at its end stands on top of that.
-                float each = (e.Cars[w] + e.Trucks[w] + 0.01f) / (e.Cars[w] + 2 * e.Trucks[w] + 0.01f); /* the equations count a truck as two cars, but it is one truck */ float flow = (e.Inflow[w] > 0 ? e.Inflow[w] : Junctions.Flow(e, w, h)) * Junctions.Real / 3600 * each, moving = flow * L / (e.T.SpeedKmh / 3.6f * 0.75f), wait = e.Queue[w] * Junctions.Real * each, full = Math.Max(0, L - 6) * e.T.Lanes(w) / Junctions.Room;
-                _near.Add(new Need { E = e, Way = w, Queue = Math.Min(wait, full * 0.9f), Cars = Math.Min(moving + wait, full * 0.9f), Light = Math.Min(flow * AtLight(w == 0 ? e.B : e.A, e, w), full * 0.3f), Walk = w == 0 ? walk : 0, Bus = 0 });
+                var (moving, wait, light) = OnRoad(e, w, h); float full = Math.Max(0, L - 6) * e.T.Lanes(w) / Junctions.Room;
+                _near.Add(new Need { E = e, Way = w, Queue = Math.Min(wait, full * 0.9f), Cars = Math.Min(moving + wait, full * 0.9f), Light = Math.Min(light, full * 0.3f), Walk = w == 0 ? walk : 0, Bus = 0 });
             }
         }
+        // In a big city the cars we may drive fill only a part of the circle. It gets smaller then, and FarCars draws the rest, instead of streets that look empty everywhere.
+        if (FarCars.On) { float want = 0; foreach (var q in _near) want += q.Cars + q.Light; float fits = want < 50 ? 1e9f : reach * MathF.Sqrt(Limits.cars * 0.85f / want); _fits = Math.Clamp(_fits > 1e8f ? fits : Mathf.Lerp(_fits, Math.Min(fits, Limits.reach), 0.35f), 450, Limits.reach); }
         Survey();
     }
+    float _fits = 1e9f;
     /// <summary>Seconds a car waits for the light at the end of its road on average, when there is no jam.</summary>
     static float AtLight(RoadNode n, RoadEdge e, int w) { if (n.Legs.Length < 3) return 0; if (n.Control != NodeControl.Signals) return 3; int leg = LegOf(n, e, w == 1); if (leg < 0) return 0; float red = n.Cycle - SignalPhase.GreenOf(n, SignalPhase.Group(n, leg)); return red * red / (2 * n.Cycle) + 3; }
 

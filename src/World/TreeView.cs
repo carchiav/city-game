@@ -79,8 +79,8 @@ public partial class TreeView : Node3D
 
     void ApplyPreset()
     {
-        (_nearEnd, _midEnd) = Gfx.Preset switch { GfxPreset.Low => (28f, 75f), GfxPreset.Medium => (50f, 130f), GfxPreset.High => (130f, 420f), _ => (340f, 1200f) };
-        _bushEnd = Gfx.Preset switch { GfxPreset.Low => 1000, GfxPreset.Medium => 1500, GfxPreset.High => 2700, _ => 4500 };
+        (_nearEnd, _midEnd) = Gfx.Preset switch { GfxPreset.Low => (28f, 75f), GfxPreset.Medium => (50f, 130f), GfxPreset.High => (170f, 540f), _ => (440f, 1600f) };
+        _bushEnd = Gfx.Preset switch { GfxPreset.Low => 1000, GfxPreset.Medium => 1500, GfxPreset.High => 3400, _ => 7000 };
         _nearEnd *= DetailDistance; _midEnd *= DetailDistance;
         for (int k = 0; k < TreeField.Species; k++)
         {

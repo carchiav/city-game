@@ -1,4 +1,5 @@
 using System;
+using Godot;
 
 namespace CityGame;
 
@@ -16,4 +17,9 @@ public static class Names
             _ => CivicDef.Of(l)?.Name.ToLower() ?? People.Words(l).ToLower()
         };
     }
+}
+public sealed partial class City
+{
+    /// <summary>Whether a business of this name stands within a few streets. Two branches of a chain are fine, but not side by side.</summary>
+    bool SameNameNear(Building b) { foreach (var x in BuildingsIn(new Rect2(b.Center, Vector2.Zero).Grow(350))) if (x != b && x.Name == b.Name) return true; return false; }
 }

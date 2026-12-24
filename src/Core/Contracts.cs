@@ -15,7 +15,7 @@ public static class Gfx
     public static event Action Changed;
     public static void Set(GfxPreset p) { Preset = p; Changed?.Invoke(); }
     /// <summary>How far small things (lamps, benches, garden plants, parked cars) stay visible, compared with Medium.</summary>
-    public static float Reach => Preset switch { GfxPreset.Low => 0.7f, GfxPreset.Medium => 1, GfxPreset.High => 1.6f, _ => 3f };
+    public static float Reach => Preset switch { GfxPreset.Low => 0.7f, GfxPreset.Medium => 1, GfxPreset.High => 2.2f, _ => 4.5f };
     /// <summary>Picture sharpness: 0 follows the preset, 1 is one rendered pixel per screen pixel, 1.5 renders larger and shrinks it.</summary>
     public static float Scale;
     /// <summary>0 in full daylight, 1 at night. Set by the sky each frame; also the global shader uniform "night".</summary>

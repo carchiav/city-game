@@ -15,7 +15,7 @@ public partial class VehicleRenderer : Node3D
     static readonly int[] FixedPaint = { -1, -1, -1, -1, -1, TaxiYellow, PoliceBlack, -1, -1, BusWhite, SanitationGreen, ServiceWhite, FireRed, -1 };
 
     readonly InstanceBatch[] _near = new InstanceBatch[N], _mid = new InstanceBatch[N], _far = new InstanceBatch[N], _shadow = new InstanceBatch[N], _shadowFar = new InstanceBatch[N];
-    readonly InstanceBatch[] _fade = new InstanceBatch[N]; InstanceBatch _contact, _pool, _glow;
+    readonly InstanceBatch[] _fade = new InstanceBatch[N]; InstanceBatch _contact, _pool, _glow, _dot; const float DotD = 1100;
 
     public override void _Ready()
     {
@@ -43,13 +43,17 @@ public partial class VehicleRenderer : Node3D
         }
         _contact = new InstanceBatch(this, "Contact", new PlaneMesh { Size = Vector2.One }, Fx("veh_contact"), off, 12);
         _pool = new InstanceBatch(this, "Pool", new PlaneMesh { Size = Vector2.One }, Fx("veh_pool"), off, 22);
-        _glow = new InstanceBatch(this, "Glow", GlowMesh(), Fx("veh_glow"), off, 12);
+        _glow = new InstanceBatch(this, "Glow", LampMesh(), Fx("veh_glow"), off, 12);
+        var dot = Fx("veh_dot"); dot.SetShaderParameter("paints", paints); _dot = new InstanceBatch(this, "Dot", new BoxMesh { Size = Vector3.One }, dot, off, 12);
     }
 
     static Vector4 V(Color c) => new(c.R, c.G, c.B, c.A);
     static ShaderMaterial Fx(string n) => new() { Shader = GD.Load<Shader>($"res://shaders/{n}.gdshader") };
 
-    static ArrayMesh GlowMesh()
+    /// <summary>The colour of a random car: 0..1 picks one, common ones more often.</summary>
+    public static Color PaintOf(float u) { int n = (int)(u * 1000); foreach (var (c, share) in Paints) if ((n -= share) < 0) return c; return Paints[0].c; }
+
+    public static ArrayMesh LampMesh()
     {
         var p = new Vector3[16]; var uv = new Vector2[16]; var idx = new int[24]; int[] q = { 0, 1, 2, 2, 1, 3 };
         for (int i = 0; i < 16; i++) { p[i] = new Vector3((i / 4 & 1) * 2 - 1, 0, i / 8 * 2 - 1); uv[i] = new Vector2(i & 1, i >> 1 & 1); }
@@ -62,10 +66,10 @@ public partial class VehicleRenderer : Node3D
     {
         if (_glow == null) return;
         for (int i = 0; i < N; i++) { _near[i].Begin(); _mid[i].Begin(); _far[i].Begin(); _shadow[i].Begin(); _shadowFar[i].Begin(); _fade[i].Begin(); }
-        _contact.Begin(); _pool.Begin(); _glow.Begin();
+        _contact.Begin(); _pool.Begin(); _glow.Begin(); _dot.Begin();
         int q = (int)Gfx.Preset; var cull = ViewCull.From(this); float night = Gfx.Night;
         float nearD = (q switch { 0 => 14f, 1 => 32f, 2 => 55f, _ => 140f }) / cull.Zoom, midD = (q switch { 0 => 90f, 1 => 170f, 2 => 260f, _ => 700f }) / cull.Zoom;
-        float farD = (q switch { 0 => 1000f, 1 => 1500f, 2 => 2000f, _ => 3600f }) / Math.Max(0.6f, cull.Zoom), shadowD = q switch { 0 => 45f, 1 => 110f, 2 => 220f, _ => 600f };
+        float farD = (q switch { 0 => 1000f, 1 => 1500f, 2 => 3000f, _ => 5500f }) / Math.Max(0.6f, cull.Zoom), shadowD = q switch { 0 => 45f, 1 => 110f, 2 => 220f, _ => 600f };
         for (int i = 0; i < cars.Length; i++)
         {
             ref readonly var c = ref cars[i]; int k = (int)c.Kind; ref readonly var inf = ref Infos[k];
@@ -79,7 +83,7 @@ public partial class VehicleRenderer : Node3D
             float half = inf.Length * 0.5f; var mid = c.Pos + y * (inf.Height * 0.5f);
             if (cull.Sees(mid, half + 0.6f))
             {
-                (d - half < nearD ? _near : d < midD ? _mid : _far)[k].Add(x, y, z, c.Pos, c.Steer, roll, bits, id);
+                if (q >= 2 && d > DotD / cull.Zoom) _dot.Add(x, y, z, c.Pos, inf.Width, inf.Height, inf.Length, fix >= 0 ? fix : c.Paint % Paints.Length); else (d - half < nearD ? _near : d < midD ? _mid : _far)[k].Add(x, y, z, c.Pos, c.Steer, roll, bits, id);
                 if (d < 260f * Gfx.Reach) _contact.Add(x * (inf.Width * 1.16f), y, z * (inf.Length * 1.06f), c.Pos + y * 0.01f, 0.86f, 0.34f, 0, 0);
             }
             if (d < shadowD + half) (d - half < 26f ? _shadow : _shadowFar)[k].Add(x, y, z, c.Pos, c.Steer, roll, bits, id + 1024);
@@ -90,6 +94,6 @@ public partial class VehicleRenderer : Node3D
             }
         }
         for (int i = 0; i < N; i++) { _near[i].End(); _mid[i].End(); _far[i].End(); _shadow[i].End(); _shadowFar[i].End(); _fade[i].End(); }
-        _contact.End(); _pool.End(); _glow.End();
+        _contact.End(); _pool.End(); _glow.End(); _dot.End();
     }
 }

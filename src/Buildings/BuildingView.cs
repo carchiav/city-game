@@ -39,7 +39,7 @@ public partial class BuildingView : Node3D
     internal static float NearScale = 1;
     static float NearDist => NearScale * Gfx.Preset switch { GfxPreset.Low => 160, GfxPreset.Medium => 260, GfxPreset.High => 600, _ => 1800 };
     /// <summary>From these distances the merged blocks leave out parts that are about as small as a pixel there: Small metres.</summary>
-    static (float mid, float far) Thin => Gfx.Preset switch { GfxPreset.Low => (600, 1700), GfxPreset.Medium => (900, 2400), GfxPreset.High => (1700, 4500), _ => (2800, 7500) };
+    static (float mid, float far) Thin => Gfx.Preset switch { GfxPreset.Low => (600, 1700), GfxPreset.Medium => (900, 2400), GfxPreset.High => (2000, 5200), _ => (3200, 9000) };
     static readonly float[] Small = { 0, 1.2f, 2.8f };
 
     public void Init(City c)

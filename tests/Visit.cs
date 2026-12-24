@@ -35,7 +35,7 @@ public partial class Visit : Node3D
     {
         _dir = ProjectSettings.GlobalizePath(ShotRig.Arg("out", "user://visit")); System.IO.Directory.CreateDirectory(_dir); DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.NoFocus, true); DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed); DisplayServer.WindowSetSize(new Vector2I(1600, 900));
         string file = ShotRig.Arg("city"); Game.TestCity = () => SaveGame.Load(file); _g = new Game(); AddChild(_g); while (_g.Life == null || _g.Busy) await Frame(); _c = _g.City; await Mail(); await Wait(1);
-        switch (ShotRig.Arg("part", "ramps")) { case "ramps": await Ramps(); break; case "build": await Build(); break; case "time": await Time(); break; case "walk": await Walk(); break; }
+        switch (ShotRig.Arg("part", "ramps")) { case "ramps": await Ramps(); break; case "build": await Build(); break; case "time": await Time(); break; case "walk": await Walk(); break; case "panels": await Panels(); break; }
     }
 
     async Task Ramps()
@@ -93,10 +93,20 @@ public partial class Visit : Node3D
         Over(p, 900, 0.35f, 0.6f); await Shot("skyline", 1.5); Check("the city keeps its people", c.Population > pop * 0.8f);
     }
 
+    /// <summary>Opens everything in the bar at the top right and every map, and clicks on houses, roads, junctions, cars and people.</summary>
+    async Task Panels()
+    {
+        _c.Paused = false; _c.Speed = 1; _g.HoldHour = 17; var v = Game.Centre(_c); var p = new Vector2(v.X, v.Z); Over(p, 420, 0.8f); await Wait(1); int i = 0;
+        var bar = All(_g.Hud).OfType<Button>().Where(b => b.IsVisibleInTree() && b.GetGlobalRect().Position.Y < 60 && b.GetGlobalRect().Position.X > 900).ToList(); foreach (var b in bar) { string tip = b.TooltipText.Split((char)10)[0]; if (!IsInstanceValid(b) || !b.IsVisibleInTree()) { GD.Print("  gone: " + tip); continue; } await Click(b.GetGlobalTransformWithCanvas() * (b.Size / 2)); await Shot($"p{i++:00} bar", 0.5); GD.Print($"  p{i - 1:00}: {tip}"); if (IsInstanceValid(b) && b.IsVisibleInTree()) { bool open = _g.Hud.WindowOpen; await Hit(Key.Escape); await Wait(0.15); if (open) Check("Esc closes " + tip, !_g.Hud.WindowOpen, $"focus {GetViewport().GuiGetFocusOwner()}, paused {_c.Paused}, tool {_g.Tool}"); } while (_g.Tool != null) await Hit(Key.Escape); }
+        var busy = _c.Net.Edges.Values.Where(e => !e.T.IsPath && !e.T.Fast).OrderByDescending(e => e.TotalCars).First(); var spots = new List<(string, Vector2, float)> { ("road", busy.C.At(busy.Length / 2), busy.HeightAt(busy.Length / 2)), ("junction", busy.B.P, busy.B.Y) }; foreach (var g in _c.Buildings.Values.Where(b => b.State == BuildState.Active).GroupBy(b => b.Look).OrderByDescending(g => g.Count()).Take(9)) { var b = g.OrderByDescending(x => x.Id).First(); spots.Add((b.Look.ToString(), b.Center, b.Y + 3)); }
+        foreach (var (what, at, y) in spots) { Over(at, 150, 0.9f); await Wait(0.4); await Click(On(at, y)); await Shot($"q{i++:00} {what}", 0.5); await Hit(Key.Escape); }
+        if (_g.Life.Cars.FirstOrDefault(c => !c.Off && c.Line == null) is { } car) { Over(new Vector2(car.Pos.X, car.Pos.Z), 60, 0.7f); await Frame(); _c.Paused = true; await Frame(); await Click(On(new Vector2(car.Pos.X, car.Pos.Z), car.Pos.Y + 0.7f)); _c.Paused = false; await Shot($"q{i++:00} car", 1); }
+    }
+
     async Task Walk()
     {
         _c.Paused = false; _c.Speed = 1; _g.HoldHour = 9; _g.Hud.Visible = false; var v = Game.Centre(_c); var p = new Vector2(v.X, v.Z); int i = 0; var seen = new List<Vector2>(); int n = int.Parse(ShotRig.Arg("spots", "14"));
-        foreach (var b in _c.Buildings.Values.Where(b => b.State == BuildState.Active && b.Edge != null).OrderBy(b => Rnd(b.Id)).ToArray()) { if (i >= n) break; if (seen.Any(s => s.DistanceTo(b.Center) < 130)) continue; seen.Add(b.Center); Over(b.Center + b.Front * 14, i % 3 == 0 ? 130 : 60, i % 3 == 0 ? 0.75f : 0.38f, MathF.Atan2(b.Front.X, b.Front.Y) + 0.6f - 1.2f * (i % 2)); GD.Print($"  {i}: {b.Look} {b.Name}"); await Shot($"walk{i++:00}", 2); }
+        foreach (var b in _c.Buildings.Values.Where(b => b.State == BuildState.Active && b.Edge != null).OrderBy(b => Rnd(b.Id)).ToArray()) { if (i >= n) break; if (seen.Any(s => s.DistanceTo(b.Center) < 130)) continue; seen.Add(b.Center); Over(b.Center + b.Front * 14, i % 3 == 0 ? 130 : 60, i % 3 == 0 ? 0.75f : 0.38f, MathF.Atan2(b.Front.X, b.Front.Y) + 0.6f - 1.2f * (i % 2)); GD.Print($"  {i}: {b.Look} {b.Name} y {b.Y:0.0}; next to it: {string.Join(", ", _c.BuildingsIn(new Rect2(b.Center, Vector2.Zero).Grow(45)).Where(x => x != b).Select(x => $"{x.Look} {x.State} {x.Age:0} days {x.Spec.Stage} y {x.Y:0.0} ground {_c.Hf.Sample(x.Center.X, x.Center.Y):0.0}"))}"); await Shot($"walk{i++:00}", 2); }
     }
     static uint Rnd(int id) => (uint)id * 2654435761u;
 }

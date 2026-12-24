@@ -13,8 +13,9 @@ void vertex() {
 	float px = d * 2.0 / (PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y); if (PROJECTION_MATRIX[1][1] < 0.0) px = -px;
 	bool brake = (data & 2) != 0; float r = head ? 0.36 : (brake ? 0.30 : 0.20), s = max(r, px * (head ? 2.6 : 2.0));
 	vec3 col = head ? vec3(1.0, 0.94, 0.82) * 1.5 : vec3(1.0, 0.05, 0.02) * (brake ? 1.5 : 0.75);
-	float k = smoothstep(-0.05, 0.75, face) * night * (1.0 - data_view); if ((data & 1) == 0 && !(brake && !head)) k = 0.0;
-	k *= min(1.0, 0.25 + 60.0 / d) * mix(1.0, 0.45, smoothstep(12.0, 3.0, d));
+	// From high above both ends show a little, as in far_car_glow.gdshader.
+	float k = max(smoothstep(-0.05, 0.75, face), face > -0.35 ? 0.55 * smoothstep(350.0, 1100.0, d) : 0.0) * night * (1.0 - data_view); if ((data & 1) == 0 && !(brake && !head)) k = 0.0;
+	k *= max(min(1.0, 0.25 + 60.0 / d), 0.8 * smoothstep(450.0, 1300.0, d)) * mix(1.0, 0.45, smoothstep(12.0, 3.0, d));
 	v_c = vec4(col * k, s / px); if (k < 0.002) s = 0.0;
 	vec4 v = VIEW_MATRIX * vec4(p + to * 0.30, 1.0); v.xy += (UV * 2.0 - 1.0) * s; POSITION = PROJECTION_MATRIX * v;
 }
