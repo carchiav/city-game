@@ -1,0 +1,126 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+
+namespace CityGame;
+
+/// <summary>Fires that start, grow, spread and have to be put out by somebody who gets there in time.</summary>
+public sealed partial class City
+{
+    public sealed class Blaze { public Building B, Station; public float Fire = 0.06f, Burnt, Eta = -1; public bool Crew, Told; }
+    public readonly List<Blaze> Blazes = new(); /// <summary>A fire broke out, and engines (if any) are leaving their station.</summary>
+    public event Action<Blaze> FireStarted; public event Action<Blaze, bool> FireOver;
+    public Blaze BlazeAt(Building b) { foreach (var f in Blazes) if (f.B == b) return f; return null; }
+
+    /// <summary>Once a date: old wiring, kitchens and workshops. Bigger towns have more of them; crews nearby also inspect and prevent.</summary>
+    void Incidents()
+    {
+        if (_grown.Count < 25) return; double sum = 0; foreach (var b in _grown) if (b.State == BuildState.Active && !b.Fixed) sum += Risk(b); int n = 0; for (double left = Math.Min(sum * 7, 3); left > 0; left--) if (_rng.NextDouble() < left) n++;
+        for (; n > 0; n--) { double u = _rng.NextDouble() * sum; foreach (var b in _grown) if (b.State == BuildState.Active && !b.Fixed && (u -= Risk(b)) <= 0) { Ignite(b); break; } }
+    }
+    float Risk(Building b) => (b.Dev == Dev.ID ? 0.000034f : b.Wealth == 1 ? 0.000021f : 0.000012f) * (1.15f - 0.05f * b.Level) * (1 - 0.45f * Math.Min(1, CovFire[W.SimIndex(b.Center.X, b.Center.Y)])) * TroubleScale;
+
+    public void Ignite(Building b)
+    {
+        if (BlazeAt(b) != null || b.Burnt > 0.02f || !Buildings.ContainsKey(b.Id)) return; var f = new Blaze { B = b }; Blazes.Add(f);
+        // The nearest crew that isn't out already. Each station can answer three calls at once.
+        float best = 1e9f; foreach (var s in Buildings.Values)
+        {
+            if (s.Look != Look.FireStation || s.State != BuildState.Active || Blazes.Count(x => x.Station == s) >= 3) continue; float far = s.Center.DistanceTo(b.Center); if (far > 3600 || far > best * 14) continue; var way = Route(s, b, Mode.Car, Purpose.Work, false); if (way == null) continue;
+            // Sirens and lights: cars pull over, red lights don't count for much, but a jammed street still slows them down.
+            float t = 9 / Math.Max(0.4f, Fund(s.Civic)) + way.Meters / 17 + Math.Max(0, way.Seconds - way.Meters / 14) * 0.3f; if (t < best) { best = t; f.Station = s; f.Eta = t; }
+        }
+        var at = new Vector3(b.Center.X, b.Y, b.Center.Y); string where = b.IsHome ? $"a home on {b.Edge?.Name ?? "the edge of town"}" : b.Name ?? b.Civic?.Name ?? $"a building on {b.Edge?.Name}";
+        Say(f.Station != null ? $"Fire at {where}. Engines are on their way from {f.Station.Name ?? "the fire station"}." : $"Fire at {where}, and no fire station can get there.", f.Station != null ? 2 : 3, at); FireStarted?.Invoke(f);
+    }
+
+    /// <summary>Real seconds at normal speed. A fire takes under two minutes to fill a house and another one and a half to burn it down, so a crew from anywhere inside its reach comes in time unless the streets are jammed.</summary>
+    void BurnFires(float dt)
+    {
+        if (Blazes.Count == 0) return; dt *= Speed == 1 ? 1 : Speed == 2 ? 1.8f : 3.3f; foreach (var f in Blazes.ToArray())
+        {
+            var b = f.B; if (!Buildings.ContainsKey(b.Id)) { Blazes.Remove(f); continue; } float size = Math.Clamp(Poly.Area(b.Ground) / 700f, 0.7f, 3);
+            if (f.Eta >= 0 && !f.Crew && (f.Eta -= dt) <= 0) { f.Crew = true; if (!Buildings.ContainsKey(f.Station.Id)) { f.Crew = false; f.Eta = -1; } }
+            f.Fire = Math.Clamp(f.Fire + dt * (f.Crew ? -1 / (30 * size) : 1 / 105f), 0, 1); f.Burnt += f.Fire * dt / (140 * size); b.Burnt = Math.Max(b.Burnt, f.Burnt * 0.9f); b.Occupancy = Math.Min(b.Occupancy, 1 - 0.8f * f.Fire);
+            if (f.Fire <= 0) { Blazes.Remove(f); Say($"The fire {On(b)} is out.", 1, new Vector3(b.Center.X, b.Y, b.Center.Y)); BuildingChanged?.Invoke(b); FireOver?.Invoke(f, true); continue; }
+            if (f.Burnt >= 1)
+            {
+                Blazes.Remove(f); Say($"Fire destroyed {(b.IsHome ? $"a home on {b.Edge?.Name}" : b.Name ?? b.Civic?.Name ?? "a building")}.{(f.Station == null ? " There is no fire station in reach." : " The engines came too late.")}", 3, new Vector3(b.Center.X, b.Y, b.Center.Y)); FireOver?.Invoke(f, false); Unregister(b); ServicesDirty |= b.Civic != null; continue;
+            }
+            // Flames jump to whatever stands close, much less once a crew is hosing down the walls.
+            if (f.Fire > 0.65f && _rng.NextDouble() < dt * 0.007 * (f.Crew ? 0.15 : 1)) { var near = BuildingsIn(b.Box.Grow(9)).Where(o => o != b && o.State != BuildState.Construction && BlazeAt(o) == null && o.Burnt < 0.02f && o.Civic?.Group != "Parks" && Poly.Penetration(Grown(b.Ground, 7), o.Ground) > 0).ToList(); if (near.Count > 0) Ignite(near[_rng.Next(near.Count)]); }
+            BuildingChanged?.Invoke(b);
+        }
+        string On(Building b) => b.IsHome ? $"on {b.Edge?.Name}" : $"at {b.Name ?? b.Civic?.Name ?? "the building"}";
+        static Vector2[] Grown(Vector2[] q, float by) { var c = (q[0] + q[1] + q[2] + q[3]) / 4; return q.Select(p => p + (p - c).Normalized() * by * 1.4f).ToArray(); }
+    }
+
+    // ------------------------------------------------------------ levels
+
+    /// <summary>What a building still lacks for the next level, 0 to 1 and beyond. Homes want services and good land; businesses want staff and custom.</summary>
+    public float Quality(Building b)
+    {
+        int i = W.SimIndex(b.Center.X, b.Center.Y); float env = b.Desirability; if (b.IsHome) { float care = (Math.Min(1, CovSchool[i]) + Math.Min(1, CovHealth[i]) + Math.Min(1, CovPolice[i]) + Math.Min(1, CovFire[i]) + Math.Min(1, CovPark[i])) / 5, work = 1 - (HoodOf(b)?.JoblessOf(b.Wealth) ?? Unemployment) * 2; return 0.50f * env + 0.32f * care + 0.12f * Math.Clamp(work, 0, 1) + 0.06f * Math.Min(1, b.Occupancy); }
+        var h = HoodOf(b); return 0.42f * env + 0.26f * (h?.Staffed[(int)b.Dev] ?? 1) + 0.20f * Math.Min(1, b.Occupancy) + 0.12f * (b.Dev <= Dev.CS3 ? b.Edge?.Customers ?? 0 : CovFire[i] * 0.5f + CovPolice[i] * 0.5f);
+    }
+    static readonly float[] LevelNeeds = { 0.45f, 0.54f, 0.63f, 0.72f }; int _levelAt;
+
+    /// <summary>
+    /// Buildings improve from level 1 to 5 while their street treats them well, and slide back when it does not. Higher levels hold
+    /// a few more people, use less water and power and are worth more. At the top, wealthier people or firms take over if they
+    /// want to live or work here; at the bottom, those who can afford it leave.
+    /// </summary>
+    void LevelUp()
+    {
+        int n = _grown.Count; if (n == 0) return; int todo = Math.Min(n, Math.Max(40, n / 4)); for (int k = 0; k < todo; k++)
+        {
+            var b = _grown[_levelAt++ % n]; if (b.State != BuildState.Active || b.Fixed || !Buildings.ContainsKey(b.Id) || b.Edge == null) continue; if (b.Burnt > 0) { b.Burnt = Math.Max(0, b.Burnt - 0.12f); BuildingChanged?.Invoke(b); if (b.Burnt > 0) continue; } if (b.Stage0 == 0) b.Stage0 = b.Spec.Stage; float q = Quality(b);
+            float up = b.Level < 5 ? q - LevelNeeds[b.Level - 1] : 0.012f, down = b.Level > 1 ? LevelNeeds[b.Level - 2] - 0.07f - q : 0; b.Growth += up > 0 ? Math.Min(up, 0.15f) * 0.95f : down > 0 ? -Math.Min(down, 0.15f) * 0.8f : -b.Growth * 0.15f;
+            if (b.Growth >= 1) { b.Growth = 0; if (b.Level < 5) SetLevel(b, b.Level + 1); else Trade(b, 1); } else if (b.Growth <= -1) { b.Growth = 0; if (b.Level > 1) SetLevel(b, b.Level - 1); else Trade(b, -1); }
+        }
+        if (_levelAt > 1 << 28) _levelAt = 0;
+    }
+    public event Action<Building, int> Levelled;
+
+    void SetLevel(Building b, int level)
+    {
+        int was = b.Level; b.Level = (byte)level; var (_, top) = Lots.Stages(b.Zone); int stage = Math.Clamp(b.Stage0 + (level - 1) / 2, 1, Math.Max(b.Stage0, Math.Min(top, 8))); float area = Poly.Area(b.Ground); b.Capacity = Math.Max(2, (int)MathF.Round(Lots.CapacityOf(b.Look, b.Dev, stage, area) * (1 + 0.03f * (level - 1)))); if (b.Homes > 0) b.Homes = Lots.HomesOf(b.Look, stage, area, b.Wealth);
+        if (stage != b.Spec.Stage) Rebuild(b, b.Spec with { Stage = (byte)stage }); else BuildingChanged?.Invoke(b); Levelled?.Invoke(b, level - was);
+    }
+
+    /// <summary>The next class up or down moves in, if there is one that wants this spot.</summary>
+    void Trade(Building b, int way)
+    {
+        Dev to = (b.Dev, way) switch { (Dev.R1, 1) => Dev.R2, (Dev.R2, 1) => Dev.R3, (Dev.CS1, 1) => Dev.CS2, (Dev.CS2, 1) => Dev.CS3, (Dev.CO2, 1) => Dev.CO3, (Dev.ID, 1) => Dev.IM, (Dev.IM, 1) => Dev.IHT, (Dev.R3, -1) => Dev.R2, (Dev.R2, -1) => Dev.R1, (Dev.CS3, -1) => Dev.CS2, (Dev.CS2, -1) => Dev.CS1, (Dev.CO3, -1) => Dev.CO2, (Dev.IHT, -1) => Dev.IM, (Dev.IM, -1) => Dev.ID, _ => Dev.Count }; if (to == Dev.Count || !Lots.ByZone[(int)b.Zone].Contains(to)) return;
+        var h = HoodOf(b); float bar = 0.4f * DemandBar[(int)to] + 0.6f * (h?.Bar[(int)to] ?? 0); if (way > 0 && (Score(to, b.Center, b.Edge) < 0.50f || bar < 0.35f || Demand[(int)to] < b.Capacity || Capped[(int)to])) return;
+        int wealth = Lots.WealthOf(to); var look = b.Look; if (Lots.LookFits(b.Zone, to, b.Look) == false) look = Lots.Successor(b.Zone, to, b.Stage0, b.Spec.WidthCells, b.Spec.DepthCells, _rng) ?? b.Look;
+        b.Dev = to; b.Level = (byte)(way > 0 ? 2 : 1); float area = Poly.Area(b.Ground); b.Homes = Lots.HomesOf(look, b.Stage0, area, wealth); b.Capacity = Lots.CapacityOf(look, to, b.Stage0, area); Rebuild(b, b.Spec with { Look = look, Wealth = (byte)wealth, Stage = b.Stage0 }); if (!b.IsHome) b.Name = NameMaker(b.Spec); Levelled?.Invoke(b, way * 5);
+    }
+    /// <summary>The same lot with another building on it. People and plots stay.</summary>
+    void Rebuild(Building b, BuildingSpec s) { float occ = b.Occupancy; Unregister(b); b.Spec = s; Attach(b); Register(b); b.Occupancy = occ; }
+
+    // ------------------------------------------------------------ city centers
+
+    /// <summary>
+    /// Points the player chose as the heart of Downtown, each with its reach. One makes a single peak that steps down all around;
+    /// several share the height. At the edge of the circle Downtown is no taller than Apartments, and beyond it there is none.
+    /// </summary>
+    public readonly List<(Vector2 P, float R)> Centers = new(); public const float CenterMin = 150, CenterMax = 1600;
+    /// <summary>What Apartments grow to on ordinary land.</summary>
+    const float EdgeStage = 4;
+    /// <summary>The size Downtown should build at a spot, up to 8, or null while no center is set. At the edge and beyond it is the size Apartments would have there.</summary>
+    public float? SkylineAt(Vector2 p, float edge = EdgeStage)
+    {
+        if (Centers.Count == 0) return null; float top = Centers.Count switch { 1 => 8, 2 => 7, 3 => 6.4f, _ => 6 }, best = edge; foreach (var (c, r) in Centers) { float x = c.DistanceTo(p) / r; if (x < 1) best = Math.Max(best, edge + Math.Max(0, top - edge) * MathF.Pow(1 - x, 1.25f)); } return best;
+    }
+    /// <summary>Whether Downtown may be zoned here: anywhere without a center, otherwise only inside a circle.</summary>
+    public bool TownAllowed(Vector2 p) { if (Centers.Count == 0) return true; foreach (var (c, r) in Centers) if (c.DistanceTo(p) <= r) return true; return false; }
+    /// <summary>Takes over circles the player has just drawn. Empty Downtown plots that now lie outside lose their zoning; what is built stays. Returns how many plots that were.</summary>
+    public int SetCenters(List<(Vector2 P, float R)> was)
+    {
+        var u = Begin("center", new Rect2(0, 0, 1, 1), false); u.Centers = was; int n = 0; var r = new Rect2(); if (Centers.Count > 0) foreach (var ss in Zones.Strips.Values) foreach (var s in ss) foreach (var c in s.Cells) if (c is { Zone: Zone.ComHigh, B: null } && !TownAllowed(c.C)) { u.Zoned.Add((c.C, c.Zone)); c.Zone = Zone.None; r = n++ == 0 ? new Rect2(c.C, Vector2.Zero) : r.Expand(c.C); }
+        if (n > 0) { u.Area = r; Zones.Touch(r.Grow(12)); } return n;
+    }
+    public int CenterNear(Vector2 p, float reach) { int best = -1; float bd = reach; for (int i = 0; i < Centers.Count; i++) { float d = Centers[i].P.DistanceTo(p); if (d < bd) { bd = d; best = i; } } return best; }
+}

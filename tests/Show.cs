@@ -35,7 +35,7 @@ public partial class Show : Node3D
         void At(Vector3 p, float dist, float yaw, float pitch) { _g.Rig.Follow = null; _g.Life.Following = false; _g.Rig.Focus = p; _g.Rig.Dist = dist; _g.Rig.Yaw = yaw; _g.Rig.Pitch = pitch; _g.Rig.Jump(); }
         void Face(Building b, float dist, float pitch, float turn = 0.5f) { if (b != null) At(new Vector3(b.Center.X, b.Y + 3, b.Center.Y), dist, MathF.Atan2(b.Front.X, b.Front.Y) + turn, pitch); }
         async Task Shot(string n, float secs, Action a) { if (only.Length > 0 && !only.Any(n.StartsWith)) return; RenderingServer.ViewportSetMeasureRenderTime(GetViewport().GetViewportRid(), true); Life.StepWorst = 0; _g.SetView(DataView.None); a(); double t = 0; int k = 0; double sum = 0; while (t < secs) { await Frame(); if (n != "ui letter" && _g.City.Current is { } mail) { _g.City.Answer(mail, 0); if (!n.StartsWith("ui")) _g.Hud.CloseWindow(); _g.City.Paused = false; } t += GetProcessDeltaTime(); if (t > secs / 2) { sum += GetProcessDeltaTime(); k++; } } await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SavePng(System.IO.Path.Combine(dir, n + ".png")); GD.Print($"[shot] {n}: {sum / Math.Max(1, k) * 1000:0} ms a frame, cars {_g.Life.Cars.Count}, walkers {_g.Life.Walkers.Count}, draws {Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame)}, {Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame) / 1e6:0.0}M triangles, graphics {RenderingServer.ViewportGetMeasuredRenderTimeGpu(GetViewport().GetViewportRid()):0} ms, life {Life.StepMs:0.0} ms worst {Life.StepWorst:0.0}, video memory {Performance.GetMonitor(Performance.Monitor.RenderVideoMemUsed) / 1048576:0} MB"); }
-        _g.DayCycle = false; _g.Hour = 10.5f; _g.Hud.Visible = true;
+        _g.HoldHour = 10.5f; _g.Hud.Visible = true;
         await Shot("01 town", 4, () => At(V(560, 0), 1150, 0.6f, 0.62f));
         await Shot("02 neighbourhood", 5, () => At(V(860, -230), 250, 0.9f, 0.52f));
         await Shot("03 main street", 6, () => At(V(420, 0), 62, 1.52f, 0.2f));
@@ -79,7 +79,7 @@ public partial class Show : Node3D
             c.Free = true; int hn = 0; foreach (var pl in picks) { GD.Print($"hill road {pl.Type.Name}: earth {pl.Earth:0}, grade {pl.MaxGrade:P0}, bridge {pl.Bridge.Count(x => x)} of {pl.Bridge.Length}, {City.Usd(pl.Cost)} for {pl.Length:0} m"); c.BuildRoad(pl); var mid = pl.At(pl.Length / 2, out var md); await Shot("hills " + ++hn, 3, () => At(new Vector3(mid.X, c.Hf.Sample(mid.X, mid.Y), mid.Y), 260, MathF.Atan2(md.X, md.Y) + 0.9f, 0.5f)); await Shot("hills " + hn + " along", 3, () => At(new Vector3(mid.X, c.Hf.Sample(mid.X, mid.Y), mid.Y), 90, MathF.Atan2(md.X, md.Y), 0.25f)); }
         }
         await Shot("12 zoning tool", 2, () => { At(V(420, -200), 420, 0.6f, 0.85f); _g.Hud.OpenGroup("Zones"); }); await Shot("13 road tool", 2, () => { _g.Hud.OpenGroup("Roads"); }); _g.SetTool(null);
-        await Shot("14 land value", 3, () => { At(V(560, 0), 1000, 0.6f, 0.9f); _g.SetView(DataView.Land); }); await Shot("15 night", 5, () => { _g.Hour = 21.3f; At(V(420, 0), 260, 1.0f, 0.42f); });
+        await Shot("14 land value", 3, () => { At(V(560, 0), 1000, 0.6f, 0.9f); _g.SetView(DataView.Land); }); await Shot("15 night", 5, () => { _g.HoldHour = 21.3f; At(V(420, 0), 260, 1.0f, 0.42f); });
         GetTree().Quit();
     }
     SignalAwaiter Frame() => ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);

@@ -344,14 +344,14 @@ sealed partial class Lot
             b -= 2.0f; To = lod & Lod.Near; float c = b + 1.0f; Box(b, 0, -rec, w - 0.01f, h, 0.0f, f.Base, Side.Front | Side.Left | Side.Right); Box(c - 0.85f, 0, 0, c + 0.85f, 3.35f, 0.1f, f.Trim, Side.Front | Side.Left | Side.Right | Side.Top); Push(0, 0, 0.1f); Door(c, 0.08f, 1.05f, 2.25f, R.Pick(DoorCols), f.Trim); Pane(c - 0.5f, 2.5f, c + 0.5f, 3.1f, 0.03f, Fac.WinSmall, Trim.DarkGrey); Pop(); Box(c - 0.95f, 3.35f, 0, c + 0.95f, 3.5f, 0.75f, f.Metal, Side.All); LetterBoxes(c - 0.72f, 1.5f, 2); To = lod;
         }
         int n = Math.Max(1, (int)MathF.Round(b / 6.6f)); float u = b / n; int aw0 = R.I(4);
-        for (int i = 0; i < n; i++) { uint board = R.Pick(SignBoards); ShopBay(i * u, (i + 1) * u, h - 1.15f, h - 0.35f, rec, ShopWord(S.Look, Var, k0 + i), f.Base, board, LettersFor(board), ((aw0 + i) % 4) switch { 0 => 1, 2 => 2, _ => 0 }, R.Pick(AwningCols), R.Chance(0.5f)); }
+        for (int i = 0; i < n; i++) ShopBay(i * u, (i + 1) * u, h - 1.15f, h - 0.35f, rec, k0 + i, f.Base, ((aw0 + i) % 4) switch { 0 => 1, 2 => 2, _ => 0 }, R.Chance(0.5f));
         To = lod & Lod.Near; Box(0, h - 0.36f, -0.05f, w, h + 0.06f, 0.2f, f.Trim, Side.Front | Side.Top | Side.Bottom); To = lod; Pop(); return n;
     }
 
     /// <summary>One shop behind the building line, in a wall frame: piers, lit soffit, window, door, fascia with sign.</summary>
-    void ShopBay(float u0, float u1, float top, float h, float rec, string word, Mat pier, uint board, Trim letters, int awning, uint awnCol, bool doorLeft)
+    void ShopBay(float u0, float u1, float top, float h, float rec, int slot, Mat pier, int awning, bool doorLeft)
     {
-        var s = To; float pw = 0.34f, a = u0 + pw, b = u1 - pw, dw = 1.2f; bool wide = b - a > 3.2f; var bm = M(Tex.Panel, board);
+        var s = To; float pw = 0.34f, a = u0 + pw, b = u1 - pw, dw = 1.2f; bool wide = b - a > 3.2f; var bm = Fill(Hue.Board, slot);
         To = s & Lod.Far; if (To != 0) { var m = Glass.Facade(Fac.WinShop, Trim.DarkGrey); m.Bay = (b - a) / 2; m.Floor = top - 0.4f; Quad(new(a, 0.4f, 0.03f), new(b, 0.4f, 0.03f), new(b, top, 0.03f), new(a, top, 0.03f), m, new(0, 0), new(2, 1), 0); }
         To = s & Lod.Near; Box(u0 + 0.01f, 0, -rec, a, h, 0.12f, pier, Side.Front | Side.Left | Side.Right); Box(b, 0, -rec, u1 - 0.01f, h, 0.12f, pier, Side.Front | Side.Left | Side.Right); Box(u0 - 0.02f, 0, 0, a + 0.05f, 0.5f, 0.18f, pier.Mul(0.8f), Side.Front | Side.Left | Side.Right | Side.Top); Box(b - 0.05f, 0, 0, u1 + 0.02f, 0.5f, 0.18f, pier.Mul(0.8f), Side.Front | Side.Left | Side.Right | Side.Top);
         Quad(new(a, 0.085f, 0), new(b, 0.085f, 0), new(b, 0.085f, -rec), new(a, 0.085f, -rec), Slabs); Glow(1f, 1f); Quad(new(a, top, 0.04f), new(a, top, -rec), new(b, top, -rec), new(b, top, 0.04f), OffWhite, 0.8f, 0.8f); BoxC((a + b) / 2, top - 0.04f, -rec * 0.45f, (b - a) * 0.7f, 0.04f, 0.1f, LampGlow, Side.Bottom | Side.Front);
@@ -362,8 +362,8 @@ sealed partial class Lot
         }
         else { Pane(a, 0.1f, d0 - 0.05f, top, 0.04f, Fac.WinShop, Trim.DarkGrey); Pane(d1 + 0.05f, 0.1f, b, top, 0.04f, Fac.WinShop, Trim.DarkGrey); }
         Pane(d0, 0.09f, d1, 2.35f, 0.02f, Fac.WinDoor, Trim.DarkGrey); Pane(d0, 2.42f, d1, top, 0.02f, Fac.WinShop, Trim.DarkGrey); Box(d0, 2.35f, 0, d1, 2.42f, 0.08f, DarkSteel, Side.Front | Side.Bottom | Side.Top); Pop();
-        Box(a, top, 0, b, h + 0.02f, 0.05f, bm, Side.Front | Side.Bottom); To = s; Sign(word, (a + b) / 2, (top + h) / 2, MathF.Min(b - a, 4.6f), h - top - 0.14f, 0.09f, board, letters, false, false);
-        if (awning > 0) Awning(a, b, top + 0.04f, 1.25f, awnCol, awning == 2, 0.6f); To = s;
+        Box(a, top, 0, b, h + 0.02f, 0.05f, bm, Side.Front | Side.Bottom); To = s; BrandSign(slot, (a + b) / 2, (top + h) / 2, MathF.Min(b - a, 4.6f), h - top - 0.04f, 0.07f, false);
+        if (awning > 0) BrandAwning(a, b, top + 0.02f, 1.25f, slot, awning == 2, 0.6f); To = s;
     }
 
     /// <summary>Entrance to flats at the wall plane. kind: 0 stone surround, 1 stoop, 2 glazed lobby.</summary>
@@ -390,11 +390,11 @@ sealed partial class Lot
         }
     }
 
-    /// <summary>Everything behind a street building down to the rear lot line. Any depth works. kind: 0 garden with a little parking, 1 parking court.</summary>
+    /// <summary>Everything behind a street building down to the rear lot line. Any depth works. kind: 0 garden with a little parking, 1 parking court, 2 all garden.</summary>
     void RearCourt(float zB, int kind)
     {
         float d = zB + hd; if (d < 0.3f) return; if (d < 3.2f) { Pave(-hw, -hd, hw, zB, Slabs, 0.071f); if (d > 1.2f) { Bin(hw - 0.8f, zB - 0.6f); Bin(hw - 1.5f, zB - 0.6f, 0x2F4A66); } return; }
-        float park = kind == 1 ? (d >= 17 ? 16.4f : d >= 11.6f ? 11.4f : MathF.Min(d, 5.8f)) : d >= 26 ? 11.4f : d >= 12 ? 5.8f : 0, zp = -hd + park; if (d - park < 1.4f) { park = d; zp = zB; }
+        float park = kind == 2 ? 0 : kind == 1 ? (d >= 17 ? 16.4f : d >= 11.6f ? 11.4f : MathF.Min(d, 5.8f)) : d >= 26 ? 11.4f : d >= 12 ? 5.8f : 0, zp = -hd + park; if (d - park < 1.4f) { park = d; zp = zB; }
         if (park > 0)
         {
             Pave(-hw, -hd, hw, zp, Tarmac, 0.07f); if (park >= 5.4f && W > 5.6f) Bays(-hw + 0.5f, -hd + 0.4f, hw - 0.5f, -hd + 5.4f, false, 1); if (park > 16) Bays(-hw + 0.5f, zp - 5.2f, hw - 0.5f, zp - 0.2f, false, -1); if (park > 11 && W > 15) LampPost(0, -hd + 5.7f, 5, true);
@@ -442,7 +442,7 @@ sealed partial class Lot
             if (main) { Push(dx, 0, c.NotchN > 0 ? z - c.NotchD : z); Entry(y0, (v + i) % 3, f); Pop(); }
             FrontYard(x0, x1, z, main ? dx : x0 - 5, (v + i) % 4, f); if (main) { if (c.NotchN > 0) Pave(dx - 1.1f, z - c.NotchD, dx + 1.1f, z, Slabs, 0.082f); if (x1 - x0 > 11) BikeRack(dx + 3.2f, hd - 1f, 0, 4); }
         }
-        RearCourt(zB, v % 3 == 0 ? 1 : 0);
+        RearCourt(zB, S.Stage >= 6 ? 2 : v % 3 == 0 ? 1 : 0);
     }
 
     // ------------------------------------------------------------ shops with flats above
@@ -454,11 +454,11 @@ sealed partial class Lot
         for (int i = 0; i < m; i++)
         {
             float x0 = -hw + W * at[i], x1 = -hw + W * at[i + 1]; var f = apart ? PickFront((Idiom)((v * 3 / 2 + i * 3 + 2) % 7)) : body; if (!apart && i % 2 == 1) (f.Wall, f.Crown) = f.Id == Idiom.Panel ? (f.Crown, f.Wall) : (f.Wall.Mul(0.9f), f.Crown);
-            int up = Math.Max(1, floors - 1 + (apart ? StepUp[(v + i * 3 + 1) % 7] : m >= 3 && i % 2 == 1 ? 1 : i % 2 == 1 ? -1 : 0)), n = Math.Max(1, (int)MathF.Round((x1 - x0) / f.Bay)); shop += Storefronts(f, x0, x1, zB, zF, gh, true, shop);
+            int up = Math.Max(1, floors - 1 + (apart ? StepUp[(v + i * 3 + 1) % 7] : m >= 3 && i % 2 == 1 ? 1 : i % 2 == 1 ? -1 : 0)), n = Math.Max(1, (int)MathF.Round((x1 - x0) / f.Bay)), slot = shop; shop += Storefronts(f, x0, x1, zB, zF, gh, true, shop);
             var c = new Cut { Left = true, Right = true, Low = f.Id is Idiom.Deco or Idiom.Tenement && up > 3 ? 1 : 0, Well = x1 - x0 > 9.5f ? 1.4f : 0, Extra = ExtraFor(f.Id, v / 2 + i), Top = TopFor(f.Id, v / 2 + i + 1), Roof = (v + i * 2 + 1) % 5, Rear = S.Wealth > 1 }; if (c.Extra == Extra.FireEscape && S.Wealth == 3) c.Extra = Extra.None;
             if (c.Extra == Extra.Loggia) { c.Notch = n - 1; c.NotchN = 1; c.NotchD = 1.5f; if (n < 2) { c.NotchN = 0; c.Extra = Extra.Boxes; } }
             float yr = Slice(f, x0, x1, zB, zF, gh, fh, up, c); if (c.NotchN > 0) Quad(new(x1 - (x1 - x0) / n, gh + 0.03f, zF), new(x1, gh + 0.03f, zF), new(x1, gh + 0.03f, zF - c.NotchD), new(x1 - (x1 - x0) / n, gh + 0.03f, zF - c.NotchD), Slabs);
-            if (turret && i == 0) Turret(x0 + 1.75f, zF - 1.35f, 1.75f, gh + 0.1f, gh + up * fh + 1.6f, fh, f, M(Tex.SeamRoof, 0x5E7A70)); if (v % 3 == 0) { Push(OnWall(new(x0, 0, zF), new(x1, 0, zF))); BladeSign((x1 - x0) * (i % 2 == 0 ? 0.33f : 0.66f), gh + 0.5f, 0.6f, 1.7f, R.Pick(SignBoards)); Pop(); }
+            if (turret && i == 0) Turret(x0 + 1.75f, zF - 1.35f, 1.75f, gh + 0.1f, gh + up * fh + 1.6f, fh, f, M(Tex.SeamRoof, 0x5E7A70)); if (v % 3 == 0) { Push(OnWall(new(x0, 0, zF), new(x1, 0, zF))); BrandBlade(slot, (x1 - x0) * (i % 2 == 0 ? 0.33f : 0.66f), gh + 0.45f, 0.95f); Pop(); }
         }
         RearCourt(zB, 1); if (W > 14) Bollards(-hw + 1, hw - 1, hd - 0.2f, 3.5f);
     }
@@ -489,7 +489,7 @@ sealed partial class Lot
             if (i > 0) { float yt = gh + Math.Max(fl, prev) * fh + 3.2f; var t = Rect(x0 - core, zB + 1f, x0, zF - 0.4f); Walls(t, gh, yt, tower.Facade(Fac.Stairwell, Trim.DarkGrey), core, Math.Max(fl, prev) + 1); FlatRoof(t, yt, 0.4f, Roofing, tower, DarkSteel); } prev = fl;
         }
         // lobby, garden, parking behind
-        Push(0, 0, zF + 0.8f); Entry(0.12f, 2, f); Pop(); FrontYard(-hw, hw, zF + 0.8f, 0, v % 2 == 0 ? 3 : 0, f); for (int k = -1; k <= 1; k += 2) { Tree(k * hw * 0.5f, hd - 1.3f, 6, 9); LampPost(k * 2.2f, hd - 0.7f, 3.2f); } RearCourt(zB - 1, D > 30 ? 0 : 1);
+        Push(0, 0, zF + 0.8f); Entry(0.12f, 2, f); Pop(); FrontYard(-hw, hw, zF + 0.8f, 0, v % 2 == 0 ? 3 : 0, f); for (int k = -1; k <= 1; k += 2) { Tree(k * hw * 0.5f, hd - 1.3f, 6, 9); LampPost(k * 2.2f, hd - 0.7f, 3.2f); } RearCourt(zB - 1, 2);
     }
 
     // ------------------------------------------------------------ courtyard apartments: wings of different height around a garden
@@ -531,13 +531,13 @@ sealed partial class Lot
         int units = Math.Max(1, (int)MathF.Round(W / 8f)), v = Var; const float gh = 4.2f, fh = 3.1f; float zF = hd - (D > 20 ? 1.6f : 0.8f), zB = MathF.Max(-hd + 2.4f, zF - 13f), uw = W / units; Base(M(Tex.Concrete, 0x8D8A83), 0x86827A); Forecourt(zF, Slabs, 0.65f); var lod = To;
         for (int i = 0; i < units; i++)
         {
-            int k = v + i * 3; float x0 = -hw + i * uw, x1 = x0 + uw; var f = PickFront((k % 8) switch { 0 => Idiom.Tenement, 1 => Idiom.Loft, 2 => Idiom.Frame, 3 => Idiom.Panel, 4 => Idiom.Loft, 5 => Idiom.Stucco, 6 => Idiom.Deco, _ => Idiom.Panel }); int up = 2 + (S.Stage > 3 && k % 3 == 1 ? 1 : 0); string word = ShopWord(S.Look, v, i); uint board = R.Pick<uint>(0x23282B, 0x4A2E22, 0x1F3A44, 0x3E4A36, 0x6A302A);
+            int k = v + i * 3; float x0 = -hw + i * uw, x1 = x0 + uw; var f = PickFront((k % 8) switch { 0 => Idiom.Tenement, 1 => Idiom.Loft, 2 => Idiom.Frame, 3 => Idiom.Panel, 4 => Idiom.Loft, 5 => Idiom.Stucco, 6 => Idiom.Deco, _ => Idiom.Panel }); int up = 2 + (S.Stage > 3 && k % 3 == 1 ? 1 : 0);
             if (k % 8 is 1 or 4 or 7)
             {
                 // workshop: glazed roller door and a side entrance
                 Blind(new(x1, 0, zF), new(x1, 0, zB), gh, f.Party, Fac.Shopfront, Trim.DarkGrey, 4f, 1); Blind(new(x0, 0, zB), new(x0, 0, zF), gh, f.Party, Fac.Shopfront, Trim.DarkGrey, 4f, 1); Quad(new(x1, 0, zB), new(x0, 0, zB), new(x0, gh, zB), new(x1, gh, zB), f.Party); Quad(new(x0, 0, zF), new(x1, 0, zF), new(x1, gh, zF), new(x0, gh, zF), f.Base);
                 Push(OnWall(new(x0, 0, zF), new(x1, 0, zF))); Pane(0.6f, 0.1f, uw * 0.62f, 3.0f, 0.05f, Fac.WinDark, Trim.DarkGrey, 1, 4); To = lod & Lod.Near; Box(0.38f, 0, 0, 0.6f, 3.2f, 0.2f, DarkSteel, Side.Front | Side.Left | Side.Right); Box(uw * 0.62f, 0, 0, uw * 0.62f + 0.22f, 3.2f, 0.2f, DarkSteel, Side.Front | Side.Left | Side.Right); Box(0.38f, 3.0f, 0, uw * 0.62f + 0.22f, 3.25f, 0.3f, DarkSteel, Side.Front | Side.Top | Side.Bottom);
-                Door(uw * 0.84f, 0.1f, 1.05f, 2.2f, R.Pick(DoorCols), f.Trim); Pane(uw * 0.84f - 0.5f, 2.5f, uw * 0.84f + 0.5f, 3.1f, 0.03f, Fac.WinSmall, f.Frame); Box(uw * 0.84f - 0.8f, 3.2f, 0, uw * 0.84f + 0.8f, 3.35f, 0.9f, f.Metal, Side.All); To = lod; Sign(word, uw * 0.33f, 3.65f, 3.4f, 0.6f, 0.1f, board, Trim.Cream); To = lod & Lod.Near; Box(0, gh - 0.16f, 0, uw, gh + 0.08f, 0.14f, f.Trim, Side.Front | Side.Top | Side.Bottom); To = lod; Pop();
+                Door(uw * 0.84f, 0.1f, 1.05f, 2.2f, R.Pick(DoorCols), f.Trim); Pane(uw * 0.84f - 0.5f, 2.5f, uw * 0.84f + 0.5f, 3.1f, 0.03f, Fac.WinSmall, f.Frame); Box(uw * 0.84f - 0.8f, 3.2f, 0, uw * 0.84f + 0.8f, 3.35f, 0.9f, f.Metal, Side.All); To = lod; BrandSign(i, uw * 0.33f, 3.66f, 3f, 0.75f, 0.1f); To = lod & Lod.Near; Box(0, gh - 0.16f, 0, uw, gh + 0.08f, 0.14f, f.Trim, Side.Front | Side.Top | Side.Bottom); To = lod; Pop();
             }
             else Storefronts(f, x0, x1, zB, zF, gh, true, i);
             var c = new Cut { Left = true, Right = true, Extra = (k % 8) switch { 0 => Extra.Bays, 2 => Extra.Loggia, 3 => Extra.Boxes, 5 => Extra.Rails, 6 => Extra.None, 7 => Extra.Balconies, _ => Extra.None }, Top = k % 8 is 2 or 7 ? Topper.Attic : k % 8 == 5 ? Topper.Pitched : Topper.Flat, Roof = 1 + k % 3 }; if (c.Extra == Extra.Loggia) { c.Notch = 1; c.NotchN = 1; c.NotchD = 1.4f; } if (c.Top == Topper.Attic) up = 3; Slice(f, x0, x1, zB, zF, gh, fh, up, c);

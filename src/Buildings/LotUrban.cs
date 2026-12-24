@@ -8,17 +8,6 @@ sealed partial class Lot
 {
     // ------------------------------------------------------------ helpers for multi-storey blocks
 
-    static readonly string[] ShopWords = { "CAFE", "BAKERY", "BOOKS", "PHARMACY", "FLORIST", "HARDWARE", "GROCERY", "BARBER", "DELI", "RECORDS", "BIKES", "TAILOR", "PIZZA", "NOODLES", "OPTICIAN", "TOYS", "SHOES", "FASHION", "JEWELLER", "GALLERY", "TEA ROOM", "LAUNDRY", "PHONES", "PETS", "GIFTS", "FURNITURE" };
-    static readonly string[] MallWords = { "MARKET", "ELECTRONICS", "SPORTS", "FURNITURE", "GROCERY", "KITCHENS" };
-    static readonly string[] StudioWords = { "GALLERY", "BIKES", "TAILOR", "RECORDS", "FLORIST", "CAFE", "BARBER", "BOOKS" };
-    /// <summary>The word on the first shop sign of a variant; names use it too so they match.</summary>
-    public static string ShopWord(Look look, int variant, int i = 0) => look switch
-    {
-        Look.StripMall => i == 0 ? MallWords[variant % 6] : ShopWords[(variant * 5 + i * 7) % ShopWords.Length],
-        Look.LiveWork => StudioWords[(variant + i * 3) % StudioWords.Length],
-        _ => ShopWords[(variant * 5 + (int)look * 3 + i * 7) % ShopWords.Length]
-    };
-
     /// <summary>Light on the last quad at night: at its bottom edge and at its top edge (0..1).</summary>
     void Glow(float bottom, float top)
     {

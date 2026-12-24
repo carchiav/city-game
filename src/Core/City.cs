@@ -22,13 +22,13 @@ public sealed partial class City
     public event Action<News> Newsflash;
     /// <summary>Lot size of a placed building in cells; filled in from the building factory.</summary>
     public Func<Look, (int w, int d)> CivicSize = _ => (4, 4);
-    public Func<Look, int, string> NameMaker = (l, s) => l.ToString();
+    public Func<BuildingSpec, string> NameMaker = s => s.Look.ToString();
 
     public City()
     {
         for (int i = 0; i < _bhash.Length; i++) _bhash[i] = new();
-        Planner = new RoadPlanner(Net, Hf); Zones = new ZoneGrid(Net, Hf) { BuildingsIn = BuildingsIn };
-        Planner.BuildingTest = TestRoad;
+        Planner = new RoadPlanner(Net, Hf) { Other = Rail, BuildingTest = TestRoad }; RailPlanner = new RoadPlanner(Rail, Hf) { Other = Net, BuildingTest = TestRoad }; Zones = new ZoneGrid(Net, Hf) { BuildingsIn = BuildingsIn, Rail = Rail };
+        Rail.Changed += (_, _, _, rect) => { Zones.Rebuild(new HashSet<int>(), rect); RailVersion++; };
         Net.Changed += (edges, nodes, removed, rect) => { Zones.Rebuild(removed, rect); Reattach(rect); LineStreets(removed, edges.Select(e => e.Id)); RoadsVersion++; };
     }
     public int RoadsVersion;
@@ -92,7 +92,7 @@ public sealed partial class City
     static bool FacesRoad(Building b, RoadEdge e, Vector2 f)
     {
         float s = e.C.Closest(f, out float d);
-        return d < e.T.Half + 3.5f && (d < 0.5f || (e.C.At(s) - f).Normalized().Dot(b.Front) > 0.6f);
+        return d < e.T.Half + 6.5f && (d < 0.5f || (e.C.At(s) - f).Normalized().Dot(b.Front) > 0.55f); // on a bend the lot stands a little back
     }
 
     // ------------------------------------------------------------ roads
@@ -107,7 +107,7 @@ public sealed partial class City
     HashSet<Building> HitBy(RoadPlan p)
     {
         var hit = new HashSet<Building>(); float half = p.Type.Half - 0.35f, acc = 0;
-        foreach (var (e, tip) in p.Square) { float h = e.HeightAt(e.Length / 2); var legs = new RoadPlan { Type = e.T, Length = e.A.P.DistanceTo(tip) + e.B.P.DistanceTo(tip), Y = new[] { h, h }, Bridge = new bool[2] }; legs.Pieces.Add(Curve2.Line(e.A.P, tip)); legs.Pieces.Add(Curve2.Line(tip, e.B.P)); hit.UnionWith(HitBy(legs)); }
+        foreach (var (e, tip) in p.Square) hit.UnionWith(HitBy(RoadPlan.Legs(e, tip)));
         foreach (var c in p.Pieces)
         {
             foreach (var b in BuildingsIn(c.Bounds(p.Type.Half)))
@@ -115,10 +115,10 @@ public sealed partial class City
                 if (hit.Contains(b)) continue;
                 for (float s = 0; s <= c.Length; s += 4)
                 {
-                    if (p.BridgeAt(acc + s) && p.HeightAt(acc + s) - b.Y > 26) continue;
+                    if (p.BridgeAt(acc + s) && p.HeightAt(acc + s) - b.Y > 26) continue; if (b.Civic?.Stop != null && (acc + s < 3 || acc + s > p.Length - 3)) continue; // tracks start at a station's own track
                     if (Poly.Contains(b.Ground, c.Offset(s, half)) || Poly.Contains(b.Ground, c.Offset(s, -half)) || Poly.Contains(b.Ground, c.At(s))) { hit.Add(b); break; }
                 }
-                if (!hit.Contains(b))
+                if (!hit.Contains(b) && b.Civic?.Stop == null)
                     foreach (var g in b.Ground) { c.Closest(g, out float d); if (d < half) { hit.Add(b); break; } }
             }
             acc += c.Length;
@@ -140,13 +140,31 @@ public sealed partial class City
 
     static Rect2 PlanBounds(RoadPlan p) { var r = p.Pieces[0].Bounds(120); foreach (var c in p.Pieces) r = r.Merge(c.Bounds(120)); foreach (var t in p.Trims) r = r.Merge(t.e.C.Bounds(120)); foreach (var q in p.Square) r = r.Merge(q.e.C.Bounds(140)); return r; }
 
+    /// <summary>The road the player points at. Where one runs above another, the height of the pointer decides.</summary>
+    public RoadEdge RoadAt(Vector2 p, float reach, float? aim, out float s, Func<RoadEdge, bool> ok = null) => Pointed(Net, p, reach, aim, out s, ok);
+    public static RoadEdge Pointed(RoadNetwork net, Vector2 p, float reach, float? aim, out float s, Func<RoadEdge, bool> ok = null)
+    {
+        RoadEdge best = null; float bd = reach; s = 0; foreach (var e in net.EdgesIn(new Rect2(p, Vector2.Zero).Grow(reach))) { if (ok != null && !ok(e)) continue; float t = e.C.Closest(p, out float d); if (d > reach) continue; if (aim is { } y) d += Math.Max(0, MathF.Abs(e.HeightAt(t) - y) - 1.5f) * 2; if (d < bd) { bd = d; best = e; s = t; } } return best;
+    }
+    /// <summary>Where a line of sight meets the deck of a raised road, before it reaches the ground.</summary>
+    public static bool RayDeck(RoadNetwork net, Vector3 o, Vector3 d, float far, out Vector3 hit)
+    {
+        hit = default; float best = far; var end = o + d * Math.Min(far, 6000); var box = new Rect2(new Vector2(o.X, o.Z), Vector2.Zero).Expand(new Vector2(end.X, end.Z)); if (MathF.Abs(d.Y) < 1e-3f) return false;
+        foreach (var e in net.EdgesIn(box))
+        {
+            if (!e.AnyBridge && e.T.Kind != RoadKind.Monorail) continue; float y = e.HeightAt(e.Length / 2), t = 0, s = 0, off = 1e9f; for (int k = 0; k < 5; k++) { t = (y - o.Y) / d.Y; if (t <= 0) break; var q = o + d * t; s = e.C.Closest(new Vector2(q.X, q.Z), out off); y = e.HeightAt(s); }
+            if (t > 0 && t < best && off < e.T.Half + 1.2f && (e.T.IsRail || e.BridgeAt(s))) { best = t; hit = o + d * t; }
+        }
+        return best < far;
+    }
+
     void AfterRoads(IEnumerable<RoadEdge> made, UndoStep u)
     {
         var alive = new HashSet<RoadEdge>();
         foreach (var e in made) { if (Net.Edges.ContainsKey(e.Id)) alive.Add(e); foreach (var n in new[] { e.A, e.B }) foreach (var x in n.Edges) alive.Add(x); }
         // Merged edges replaced some of the new ones, so pick up whatever now lies there.
         foreach (var e in made) if (!Net.Edges.ContainsKey(e.Id)) { var near = Net.Nearest(e.C.At(e.Length / 2), 1.5f, out _); if (near != null) alive.Add(near); }
-        var rect = RoadPlanner.Conform(Hf, Net, alive, u?.Heights);
+        var rect = RoadPlanner.Conform(Hf, Net, alive, u?.Heights, Rail); HoldLots(rect, u);
         foreach (var e in alive)
         {
             var gone = Trees.RemoveWhere(e.C.Bounds(e.T.Half + 3), t => { if (IsStreetTree(t)) return false; float s = e.C.Closest(new Vector2(t.X, t.Z), out float d); return d < e.T.Half + 1.5f; });
@@ -180,49 +198,60 @@ public sealed partial class City
 
     public static float RingCost(float r) => MathF.Tau * r * RoadType.Of(RoadKind.OneWay).CostPerM + 60 * RoadType.Of(RoadKind.OneWay).CostPerM;
 
+    /// <summary>One road that meets the ring: where it is cut, and which part stays.</summary>
+    struct RingArm { public RoadEdge E; public float S; public bool KeepStart; public Vector2 P; public float Out; }
+    const float RingEase = 45;
+
+    /// <summary>
+    /// Works out how a ring fits here. Whatever crosses it is cut and joined to it, and whatever lies inside goes: a junction, a
+    /// whole knot of junctions, or the middle of a road. Returns why it can't be done, or null.
+    /// </summary>
+    string RingFit(Vector2 p, float r, out float y, out List<RingArm> arms, out List<RoadEdge> inside)
+    {
+        arms = new(); inside = new(); var n = Net.NearestNode(p, 3f, x => x.Legs.Length > 0); var under = n == null ? Net.Nearest(p, 6, out _) : null; y = n?.Y ?? (under != null ? under.HeightAt(under.C.Closest(p, out _)) : 0); float reach = r + 8;
+        if (n == null && under == null) { for (int i = 0; i < 16; i++) { var q = p + Curve2.Unit(i * MathF.Tau / 16) * r; y += Hf.Sample(q.X, q.Y) / 16; } y = Math.Max(y, 1.1f); }
+        if (!W.Inside(p.X - reach, p.Y - reach, 8) || !W.Inside(p.X + reach, p.Y + reach, 8)) return "Outside the map";
+        float lo = 1e9f, hi = -1e9f; for (int i = 0; i < 16; i++) { var q = p + Curve2.Unit(i * MathF.Tau / 16) * r; float h = Hf.Sample(q.X, q.Y); lo = Math.Min(lo, h); hi = Math.Max(hi, h); } if (lo < 0.3f) return "In the water"; if (hi - lo > 9 || MathF.Abs(y - (hi + lo) / 2) > 7) return "Too steep here";
+        foreach (var e in Net.EdgesIn(new Rect2(p, Vector2.Zero).Grow(reach + 14)))
+        {
+            float near = e.C.Closest(p, out float d); if (d > reach + e.T.Half - 0.5f) continue; if (MathF.Abs(e.HeightAt(near) - y) > RoadPlanner.ClearHeight + 1) { if (e.BridgeAt(near) || e.HeightAt(near) > y) continue; return "Too steep here"; }
+            // Where the road passes the middle of the ring.
+            bool In(float s) => e.C.At(s).DistanceTo(p) < r; var cuts = new List<float>(); bool was = In(0); for (float s = 0; s < e.Length;) { float to = Math.Min(e.Length, s + 1); bool now = In(to); if (now != was) { float l = s, h = to; for (int i = 0; i < 14; i++) { float m = (l + h) / 2; if (In(m) == was) l = m; else h = m; } cuts.Add((l + h) / 2); was = now; } s = to; }
+            if (cuts.Count == 0) { if (In(e.Length / 2)) { if (e.T.Fast) return "Highways can't join a roundabout"; inside.Add(e); continue; } if (d > r + e.T.Half + 1) continue; return "Another road runs too close"; } if (e.T.Fast) return "Highways can't join a roundabout"; if (cuts.Count > 2 || cuts.Count == 2 && In(0)) return "The road bends too much here";
+            for (int k = 0; k < cuts.Count; k++) { float s = cuts[k]; bool keepStart = cuts.Count == 2 ? k == 0 : !In(0); var at = e.C.At(s); var arm = new RingArm { E = e, S = s, KeepStart = keepStart, P = at, Out = keepStart ? s : e.Length - s }; if (arm.Out < 13) return "The next junction is too close"; if (MathF.Abs(e.C.Dir(s).Dot((at - p).Normalized())) < 0.5f) return "The road only brushes past here"; if (MathF.Abs(e.HeightAt(s) - y) > Math.Min(4.5f, arm.Out * 0.06f + 1)) return "Too steep here"; arms.Add(arm); }
+        }
+        var angles = arms.Select(x => MathF.Atan2(x.P.Y - p.Y, x.P.X - p.X)).OrderBy(x => x).ToList(); for (int i = 0; i < angles.Count && angles.Count > 1; i++) if (Mathf.PosMod(angles[(i + 1) % angles.Count] - angles[i], MathF.Tau) * r < 19) return "These roads need a bigger roundabout";
+        return null;
+    }
+
     /// <summary>Why a roundabout can't go here, or null when it can.</summary>
     public string TestRoundabout(Vector2 p, float r, out int lost)
     {
-        lost = 0; float reach = r + 8; var n = Net.NearestNode(p, 3f, x => x.Legs.Length > 0);
-        if (!W.Inside(p.X - reach, p.Y - reach, 8) || !W.Inside(p.X + reach, p.Y + reach, 8)) return "Outside the map";
-        float y = n?.Y ?? Hf.Sample(p.X, p.Y), lo = 1e9f, hi = -1e9f; var box = new Rect2(p, Vector2.Zero).Grow(reach);
-        for (int i = 0; i < 16; i++) { var q = p + Curve2.Unit(i * MathF.Tau / 16) * r; float h = Hf.Sample(q.X, q.Y); lo = Math.Min(lo, h); hi = Math.Max(hi, h); }
-        if (lo < 0.3f) return "In the water"; if (hi - lo > 7 || MathF.Abs(y - (hi + lo) / 2) > 6) return "Too steep here";
-        var angles = new List<float>();
-        foreach (var e in Net.EdgesIn(box))
-        {
-            float s = e.C.Closest(p, out float d); if (d > reach + e.T.Half - 0.5f || (MathF.Abs(e.HeightAt(s) - y) > RoadPlanner.ClearHeight && e.A != n && e.B != n)) continue;
-            if (n == null || (e.A != n && e.B != n)) return e.T.IsPath ? "A foot path is in the way" : "Another road is in the way";
-            if (e.T.Fast) return "Highways can't join a roundabout"; if (e.A == e.B || e.Other(n).P.DistanceTo(p) < r + 13) return "The roads here are too short";
-            float es = RingCut(e, n, p, r); if (MathF.Abs(e.HeightAt(es) - y) > 2.6f) return "Too steep here"; var v = e.C.At(es) - p; angles.Add(MathF.Atan2(v.Y, v.X));
-        }
-        angles.Sort(); for (int i = 0; i < angles.Count && angles.Count > 1; i++) if (Mathf.PosMod(angles[(i + 1) % angles.Count] - angles[i], MathF.Tau) * r < 19) return "These roads need a bigger roundabout";
-        foreach (var b in BuildingsIn(box)) if (DistOut(b.Ground, p) < reach - 0.4f) { if (b.Civic != null) return "A placed building is in the way"; lost++; }
+        lost = 0; string bad = RingFit(p, r, out _, out _, out _); if (bad != null) return bad; float reach = r + 8; foreach (var b in BuildingsIn(new Rect2(p, Vector2.Zero).Grow(reach))) if (DistOut(b.Ground, p) < reach - 0.4f) { if (b.Civic != null) return "A placed building is in the way"; lost++; }
         return Purse < RingCost(r) ? "Not enough money" : null;
     }
 
-    static float RingCut(RoadEdge e, RoadNode n, Vector2 p, float r)
+    /// <summary>The size closest to the wanted one that fits, or the wanted one and why it doesn't.</summary>
+    public float FitRoundabout(Vector2 p, float want, out string bad)
     {
-        bool a = e.A == n; float s = 0; Vector2 At(float t) => e.C.At(a ? t : e.Length - t); while (s < e.Length && At(s).DistanceTo(p) < r) s += 0.5f;
-        float lo = Math.Max(0, s - 0.5f), hi = Math.Min(s, e.Length); for (int i = 0; i < 16; i++) { float m = (lo + hi) / 2; if (At(m).DistanceTo(p) < r) lo = m; else hi = m; }
-        return a ? hi : e.Length - hi;
+        bad = TestRoundabout(p, want, out _); if (bad is null or "Not enough money" or "In the water" or "Outside the map") return want; for (float d = 2; d <= 40; d += 2) foreach (float r in new[] { want - d, want + d }) if (r is >= 16 and <= 60 && TestRoundabout(p, r, out _) == null) { bad = null; return r; } return want;
     }
 
     public bool BuildRoundabout(Vector2 p, float r)
     {
-        if (TestRoundabout(p, r, out _) != null) return false;
-        var n = Net.NearestNode(p, 3f, x => x.Legs.Length > 0); if (n != null) p = n.P; var box = new Rect2(p, Vector2.Zero).Grow(r + 8);
-        var u = Begin("roundabout", box.Grow(110)); Spend(u, RingCost(r)); u.Island = (p, r - 8);
+        var mid = Net.NearestNode(p, 3f, x => x.Legs.Length > 0); if (mid != null) p = mid.P; if (TestRoundabout(p, r, out _) != null || RingFit(p, r, out float y, out var arms, out var inside) != null) return false; var box = new Rect2(p, Vector2.Zero).Grow(r + 8);
+        var u = Begin("roundabout", box.Grow(110)); Spend(u, RingCost(r)); u.Island = (p, r - 8); bool rails = arms.Count(x => x.E.Has(RoadOpt.Tram)) > 1;
         foreach (var b in BuildingsIn(box).ToList()) if (DistOut(b.Ground, p) < r + 7.6f) { u.Removed.Add(b); Unregister(b); }
         u.Trees.AddRange(Trees.RemoveWhere(box, t => new Vector2(t.X, t.Z).DistanceTo(p) < r + 9));
-        float y = n?.Y ?? 0; if (n == null) { for (int i = 0; i < 16; i++) { var q = p + Curve2.Unit(i * MathF.Tau / 16) * r; y += Hf.Sample(q.X, q.Y) / 16; } y = Math.Max(y, 1.1f); }
-        var ring = new List<(float a, RoadNode n)>(); var touched = new List<RoadEdge>();
-        if (n != null)
-            foreach (var e in n.Edges.ToArray())
-            {
-                var m = Net.Split(e, RingCut(e, n, p, r)); m.Y = y; var stub = m.Edges.FirstOrDefault(x => x.Other(m) == n); if (stub != null) Net.Remove(stub, false);
-                touched.AddRange(m.Edges); var v = m.P - p; ring.Add((MathF.Atan2(v.Y, v.X), m));
-            }
+        var ring = new List<(float a, RoadNode n)>(); var touched = new List<RoadEdge>(); foreach (var e in inside) Net.Remove(e, false);
+        foreach (var road in arms.GroupBy(x => x.E).ToList())
+        {
+            // Cut from the far end first, so that the first part still lies where it did.
+            var e = road.Key; var cuts = road.OrderByDescending(x => x.S).ToList(); var nodes = new List<RoadNode>(); foreach (var c in cuts) { var m = Net.Split(e, c.S); nodes.Add(m); ring.Add((MathF.Atan2(m.P.Y - p.Y, m.P.X - p.X), m)); e = m.Edges.First(x => x.B == m); }
+            foreach (var m in nodes) foreach (var x in m.Edges.ToArray()) if (x.C.At(x.Length / 2).DistanceTo(p) < r - 0.1f) Net.Remove(x, false);
+            // The road eases to the height of the ring over its last stretch.
+            foreach (var m in nodes) { float off = y - m.Y; m.Y = y; foreach (var x in m.Edges) { bool a = x.A == m; float len = Math.Min(RingEase, x.Length * 0.8f); for (int i = 0; i < x.Y.Length; i++) { float s = x.Length * i / (x.Y.Length - 1), from = a ? s : x.Length - s; if (from < len) { float k = 1 - from / len; x.Y[i] += off * k * k * (3 - 2 * k); } } touched.Add(x); } }
+        }
         if (ring.Count == 0) ring.Add((0, Net.AddNode(p + new Vector2(r, 0), y)));
         ring.Sort((a, b) => a.a.CompareTo(b.a));
         for (int i = ring.Count - 1; i >= 0; i--)
@@ -236,7 +265,7 @@ public sealed partial class City
         {
             // Traffic keeps right, so it runs anticlockwise: from the next point back to this one.
             var (a0, to) = ring[i]; var (a1, from) = ring[(i + 1) % ring.Count]; float gap = Mathf.PosMod(a1 - a0, MathF.Tau); if (gap < 0.01f) gap = MathF.Tau;
-            var c = Curve2.Arc(p, r, a0 + gap, -gap); int cnt = RoadNetwork.ProfileCount(c.Length); var ys = new float[cnt]; Array.Fill(ys, y); touched.Add(Net.AddEdge(from, to, one, c, ys, new bool[cnt], name));
+            var c = Curve2.Arc(p, r, a0 + gap, -gap); int cnt = RoadNetwork.ProfileCount(c.Length); var ys = new float[cnt]; Array.Fill(ys, y); touched.Add(Net.AddEdge(from, to, one, c, ys, new bool[cnt], name, 0, rails ? RoadOpt.Tram : 0));
         }
         Net.Commit(); AfterRoads(touched, u);
         var rng = new Random((int)(p.X * 7 + p.Y)); float isle = r - 9.5f;
@@ -247,12 +276,13 @@ public sealed partial class City
 
     // ------------------------------------------------------------ zones
 
-    public static readonly int[] ZoneCost = { 0, 300, 500, 900, 350, 600, 1100, 150, 450, 800, 0 };
+    public static readonly int[] ZoneCost = { 0, 300, 500, 900, 350, 600, 1100, 150, 450, 800, 0, 2200, 2600 };
 
     /// <summary>Zones or dezones cells. Buildings that no longer fit their zone are left until bulldozed or outgrown.</summary>
     public int PaintZone(IEnumerable<ZoneCell> cells, Zone z)
     {
         var list = cells.Where(c => c.Zone != z && (c.B == null || c.B.Civic == null)).ToList();
+        if (z == Zone.ComHigh && list.Count > 0 && list.RemoveAll(c => !TownAllowed(c.C)) > 0 && list.Count == 0) return -2;
         if (list.Count == 0) return 0;
         float cost = z == Zone.None ? 0 : list.Count * ZoneCost[(int)z];
         if (Purse < cost) return -1;
@@ -320,6 +350,7 @@ public sealed partial class City
             {
                 if (Poly.Contains(pl.Quad, e.C.At(s), e.T.Half - 0.6f) && InsideDeep(pl.Quad, e, s)) { pl.Error ??= "A road is in the way"; break; }
             }
+        foreach (var e in Rail.EdgesIn(box)) if (e.T.Kind == RoadKind.Rail || pl.Def.Stop == RoadKind.Monorail) for (float s = 0; s <= e.Length; s += 4) if (Poly.Contains(pl.Quad, e.C.At(s), e.T.Half - 1)) { pl.Error ??= "A track is in the way. Place the station first, then join its track"; break; }
         foreach (var b in BuildingsIn(box)) if (Poly.Penetration(b.Ground, pl.Quad) > 0.4f) { if (b.Civic != null) pl.Error ??= "Another placed building is in the way"; else { pl.Lost++; pl.Buy += BuyOut(b); } }
     }
     static bool InsideDeep(Vector2[] q, RoadEdge e, float s) =>
@@ -331,8 +362,8 @@ public sealed partial class City
         var u = Begin("building", Poly.Bounds(pl.Quad, 60)); Spend(u, pl.Cost);
         foreach (var b in BuildingsIn(Poly.Bounds(pl.Quad)).ToList()) if (Poly.Penetration(b.Ground, pl.Quad) > 0.4f) { u.Removed.Add(b); Unregister(b); }
         var (w, d) = CivicSize(pl.Def.Look); int seed = (int)(pl.Quad[0].X * 13 + pl.Quad[0].Y * 7);
-        var nb = new Building { Spec = new BuildingSpec(pl.Def.Look, (byte)w, (byte)d, 4, 2, seed), Zone = Zone.Civic, Civic = pl.Def, Capacity = pl.Def.Jobs, Occupancy = 1, Dev = Dev.CO2, State = BuildState.Construction, Y = pl.Y, Name = NameMaker(pl.Def.Look, seed) };
-        nb.SetGround(pl.Quad); LevelLot(nb, u); Attach(nb); Register(nb); u.Added.Add(nb);
+        var nb = new Building { Spec = new BuildingSpec(pl.Def.Look, (byte)w, (byte)d, 4, 2, seed), Zone = Zone.Civic, Civic = pl.Def, Capacity = pl.Def.Jobs, Occupancy = 1, Dev = Dev.CO2, State = BuildState.Construction, Y = pl.Y, Name = NameMaker(new BuildingSpec(pl.Def.Look, (byte)w, (byte)d, 4, 2, seed)) };
+        nb.SetGround(pl.Quad); LevelLot(nb, u); Attach(nb); Register(nb); u.Added.Add(nb); if (pl.Def.Stop is { } track) LayStationTrack(nb, track);
         ServicesDirty = true;
         return nb;
     }
@@ -387,17 +418,19 @@ public sealed partial class City
 
     public sealed class UndoStep
     {
-        public string What; public Rect2 Area; public double Cost, Paid; public RoadNetwork.Snapshot Roads; public readonly HeightPatch Heights = new();
+        public string What; public Rect2 Area; public double Cost, Paid; public RoadNetwork.Snapshot Roads, Tracks; public readonly HeightPatch Heights = new();
         public readonly List<Building> Removed = new(), Added = new(); public readonly List<TreeInst> Trees = new(); public readonly List<(Vector2 c, Zone z)> Zoned = new();
-        public (Vector2 p, float r)? Island;
+        public (Vector2 p, float r)? Island; public List<(Vector2 P, float R)> Centers;
     }
     readonly List<UndoStep> _undo = new();
     public bool CanUndo => _undo.Count > 0;
 
     UndoStep _group;
     /// <summary>Everything done until EndGroup is undone in one go.</summary>
-    public void BeginGroup() => _group = new UndoStep { What = "roads", Roads = Net.Take() };
-    public void EndGroup() { if (_group != null && _group.Cost > 0) _undo.Add(_group); _group = null; }
+    public void BeginGroup(string what = "roads") { EndGroup(); _group = new UndoStep { What = what, Roads = Net.Take(), Tracks = Rail.Take() }; }
+    public void EndGroup() { if (_group != null && _group.Cost > 0) Keep(_group); _group = null; }
+    void Keep(UndoStep u) { _undo.Add(u); if (_undo.Count > UndoDepth) _undo.RemoveAt(0); }
+    const int UndoDepth = 60; public UndoStep LastStep => _undo.Count > 0 ? _undo[^1] : null;
 
     UndoStep Begin(string what, Rect2 area, bool zones = true)
     {
@@ -407,25 +440,25 @@ public sealed partial class City
             foreach (var c in Zones.CellsIn(area.Grow(60))) if (c.Zone != Zone.None) _group.Zoned.Add((c.C, c.Zone));
             return _group;
         }
-        var u = new UndoStep { What = what, Area = area, Roads = what is "road" or "upgrade" or "bulldoze" or "roundabout" ? Net.Take() : null };
+        var u = new UndoStep { What = what, Area = area, Roads = what is "road" or "upgrade" or "bulldoze" or "roundabout" ? Net.Take() : null, Tracks = what is "rail" or "building" or "bulldoze" ? Rail.Take() : null };
         if (zones) foreach (var c in Zones.CellsIn(area.Grow(60))) if (c.Zone != Zone.None) u.Zoned.Add((c.C, c.Zone));
-        _undo.Add(u); if (_undo.Count > 24) _undo.RemoveAt(0);
+        Keep(u);
         return u;
     }
     void Spend(UndoStep u, double cost) { u.Cost += Math.Max(cost, 0.01); if (!Free) { Money -= cost; u.Paid += cost; } }
 
     public string Undo()
     {
-        if (_undo.Count == 0) return null;
+        EndGroup(); if (_undo.Count == 0) return null;
         var u = _undo[^1]; _undo.RemoveAt(_undo.Count - 1);
         foreach (var b in u.Added) if (Buildings.ContainsKey(b.Id)) Unregister(b);
         // Anything that grew on the restored ground since then has to go.
         if (u.Roads != null || u.Removed.Count > 0)
             foreach (var r in u.Removed) foreach (var b in BuildingsIn(r.Box).ToList()) if (Poly.Penetration(b.Ground, r.Ground) > 0.4f) Unregister(b);
         u.Heights.Restore(Hf);
-        if (u.Roads != null) Net.Restore(u.Roads);
+        if (u.Roads != null) Net.Restore(u.Roads); if (u.Tracks != null) Rail.Restore(u.Tracks);
         if (u.Island is { } isle) Trees.RemoveWhere(new Rect2(isle.p, Vector2.Zero).Grow(isle.r), t => new Vector2(t.X, t.Z).DistanceTo(isle.p) < isle.r);
-        foreach (var t in u.Trees) Trees.Add(t);
+        foreach (var t in u.Trees) Trees.Add(t); if (u.Centers != null) { Centers.Clear(); Centers.AddRange(u.Centers); }
         foreach (var b in u.Removed) { b.Cells.Clear(); Attach(b); Register(b); }
         // Oldest last, so the first record of a plot wins.
         for (int i = u.Zoned.Count - 1; i >= 0; i--) { var (c, z) = u.Zoned[i]; var cell = Zones.CellAt(c); if (cell != null && cell.B?.Civic == null) cell.Zone = z; }

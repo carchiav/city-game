@@ -16,8 +16,9 @@ void fragment() {
 	if (a > 0.9) { metal = 0.3; }
 	else if (a > 0.7) { em = vec3(1.0, 0.80, 0.52) * night * 9.0; alb = vec3(0.8); }
 	else if (a > 0.3) {
-		float t = mod(signal_time + v_d.x - v_d.y * 16.0, 32.0);
-		int on = t < 13.0 ? 2 : (t < 15.5 ? 1 : 0);
+		float g0 = v_d.z * 26.0, g = v_d.y > 0.5 ? 26.0 - g0 : g0; // the same timing as SignalPhase
+		float t = mod(signal_time + v_d.x - (v_d.y > 0.5 ? g0 + 3.0 : 0.0), 32.0);
+		int on = t < g ? 2 : (t < g + 2.5 ? 1 : 0);
 		int lens = a > 0.55 ? 0 : (a > 0.45 ? 1 : 2);
 		float lit = on == lens ? 1.0 : 0.0;
 		em = COLOR.rgb * lit * mix(3.5, 5.0, night); alb = COLOR.rgb * mix(0.12, 0.6, lit); rough = 0.3;

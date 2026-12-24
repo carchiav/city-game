@@ -27,9 +27,11 @@ public partial class Balance : Node
         var refused = new Dictionary<string, int>();
         bool Put(Look l, float x, float z)
         {
-            var def = CivicDef.Of(l); if (c.Money < c.PriceOf(def)) return false; City.Placement best = null; string why = "no site";
+            var def = CivicDef.Of(l); if (c.Money < c.PriceOf(def)) return false; City.Placement best = null, dear = null; string why = "no site";
             // Like a player: look along the nearby streets and take the site that costs least, nearer ones first when they cost about the same.
-            foreach (float dx in new[] { 0f, 56, -56, 112, -112, 168, -168, 224, -224, 336, -336 }) foreach (float at in Math.Abs(z - oz) < 100 ? new[] { z } : new[] { oz - 245, oz + 245, oz - 130, oz + 130 }) { var pl = c.PlanCivic(def, new Vector2(x + dx, at)); if (pl.Error != null) { why = pl.Error; continue; } if (best == null || pl.Cost + MathF.Abs(dx) * 4000 < best.Cost + 1) best = pl; }
+            foreach (float dx in new[] { 0f, 56, -56, 112, -112, 168, -168, 224, -224, 336, -336 }) foreach (float at in Math.Abs(z - oz) < 100 ? new[] { z } : new[] { oz - 245, oz + 245, oz - 130, oz + 130 }) { var pl = c.PlanCivic(def, new Vector2(x + dx, at)); if (pl.Error == "Not enough money" && (dear == null || pl.Cost < dear.Cost)) dear = pl; if (pl.Error != null) { why = pl.Error; continue; } if (best == null || pl.Cost + MathF.Abs(dx) * 4000 < best.Cost + 1) best = pl; }
+            // Houses in the way have to be bought out as well: borrow what is missing when the bank agrees.
+            if (best == null && dear != null && who == "careful") { double gap = dear.Cost + 2e6 - c.Money; if (gap < c.LoanRoom * 0.9 && c.Borrow(Math.Ceiling(Math.Max(gap, 1e6) / 1e5) * 1e5)) { var pl = c.PlanCivic(def, (dear.Quad[0] + dear.Quad[2]) / 2); if (pl.Error == null) best = pl; } }
             if (best == null) { string k = $"{l}: {why}"; refused[k] = refused.GetValueOrDefault(k) + 1; return false; } c.PlaceCivic(best); have.Add(l); return true;
         }
         SimTest.Road(c, RoadKind.Street, new Vector2(0, oz), new Vector2(ox, oz)); for (int i = 0; i < 3; i++) Column(); Put(Look.WindTurbine, 900, oz + 40); Put(Look.WindTurbine, 860, oz - 40); wind = 2; Put(Look.WaterTower, 1100, oz + 40); c.Utilities();

@@ -28,6 +28,12 @@ public sealed partial class City
     static readonly float[] AgeYears = { 5, 9, 4, 5, 42, 0 }, Newcomers = { .075f, .115f, .045f, .125f, .575f, .065f };
     /// <summary>Share of residents in each age group.</summary>
     public readonly float[] Ages = { .070f, .115f, .048f, .085f, .572f, .110f }; int _popBefore;
+    /// <summary>The same people in groups of five years, up to 90 and over. Who is how old spreads out by itself: newcomers come at every age, and nobody dies on a fixed birthday, so a city built in one year never buries a whole generation in another.</summary>
+    public readonly float[] Cohort = Spread5(.070f, .115f, .048f, .085f, .572f, .110f); public float Born, Died;
+    static readonly float[] Arrive = { .062f, .058f, .050f, .055f, .125f, .150f, .125f, .095f, .070f, .052f, .042f, .034f, .028f, .022f, .015f, .009f, .005f, .003f };
+    /// <summary>Chance of dying within a year, by five-year group: tiny for the young, doubling about every eight years later on.</summary>
+    static float Mortality(int group, float health) => (group == 0 ? 0.0012f : 0.00035f + 0.00006f * MathF.Exp(0.088f * (group * 5 + 2.5f))) * (1.35f - 0.55f * health / 100f);
+    static float[] Spread5(params float[] a) { var c = new float[18]; int[] from = { 0, 5, 14, 18, 23, 65 }, to = { 5, 14, 18, 23, 65, 90 }; for (int k = 0; k < 6; k++) for (int y = from[k]; y < to[k]; y++) c[y / 5] += a[k] / (to[k] - from[k]) * (k == 5 ? 2 * (90 - y) / 25f * 0.98f : 1); return c; }
     /// <summary>Share of working-age people who have or want a job. Falls when people give up looking.</summary>
     public float Participation = 0.80f;
     /// <summary>Share of all residents in the labour force.</summary>
@@ -35,11 +41,14 @@ public sealed partial class City
 
     void AgeMonth()
     {
-        int pop = Population; if (pop < 1) { _popBefore = 0; return; } const float m = 1 / 12f; var a = Ages; var n = new float[6]; float life = 70 + 14 * Health / 100f;
-        for (int k = 0; k < 5; k++) { float up = a[k] / AgeYears[k] * m; n[k] -= up; n[k + 1] += up; } n[0] += a[4] * 0.0235f * (0.7f + 0.6f * Health / 100f) * m; n[5] -= a[5] / Math.Max(6, life - 65) * m;
-        float g = Math.Clamp((pop - _popBefore) / (float)pop, 0, 0.6f), sum = 0; _popBefore = pop; for (int k = 0; k < 6; k++) { a[k] = Math.Max(0.004f, a[k] + n[k]) * (1 - g) + Newcomers[k] * g; sum += a[k]; } for (int k = 0; k < 6; k++) a[k] /= sum;
+        int pop = Population; if (pop < 1) { _popBefore = 0; return; } const float m = 1 / 12f; var c = Cohort; float up = 0, died = 0, mothers = c[4] * 0.6f + c[5] + c[6] + c[7] * 0.7f + c[8] * 0.15f, born = mothers * 0.053f * (0.7f + 0.6f * Health / 100f) * m;
+        for (int k = 0; k < 18; k++) { float on = k < 17 ? c[k] / 5 * m : 0, lost = c[k] * Mortality(k, Health) * m; c[k] += up - on - lost; up = on; died += lost; } c[0] += born; Born = born * pop; Died = died * pop;
+        // Whoever moved in since last month brings their own age. Some leave as well and others take their place, a few in every hundred a year.
+        float g = Math.Clamp((pop - _popBefore) / (float)pop, 0, 0.6f) + 0.05f * m, sum = 0, all = Arrive.Sum(); _popBefore = pop; for (int k = 0; k < 18; k++) { c[k] = c[k] * (1 - g) + Arrive[k] / all * g; sum += c[k]; } for (int k = 0; k < 18; k++) c[k] /= sum; ReadAges();
         float want = 0.80f * (0.94f + 0.06f * WageAvg) * (1 - 0.35f * Math.Max(0, Unemployment - 0.06f)); Participation += (want - Participation) * 0.15f;
     }
+
+    void ReadAges() { var c = Cohort; var a = Ages; a[0] = c[0]; a[1] = c[1] + 0.8f * c[2]; a[2] = 0.2f * c[2] + 0.6f * c[3]; a[3] = 0.4f * c[3] + 0.6f * c[4]; a[4] = 0.4f * c[4]; for (int k = 5; k < 13; k++) a[4] += c[k]; a[5] = 0; for (int k = 13; k < 18; k++) a[5] += c[k]; }
 
     /// <summary>Families with children look for houses, singles and couples for flats.</summary>
     static float KidFactor(Look l) => l switch { Look.House or Look.Mansion or Look.CottageLow => 1.35f, Look.RowHouse or Look.Duplex or Look.Triplex => 1.2f, Look.Fourplex => 0.95f, Look.CottageCourt or Look.LiveWork => 0.6f, Look.ApartmentTower => 0.6f, _ => 0.8f };

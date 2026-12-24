@@ -37,6 +37,7 @@ public partial class BuildingView : Node3D
         MeshInstance3D New(ArrayMesh mesh, bool near)
         {
             var i = new MeshInstance3D { Mesh = mesh, Transform = x, CustomAabb = box, MaterialOverride = null, GIMode = GeometryInstance3D.GIModeEnum.Disabled }; if (near) i.VisibilityRangeEnd = reach; else i.VisibilityRangeBegin = reach;
+            i.SetInstanceShaderParameter("brand", Brands.For(b.Look, b.Wealth, b.Spec.Seed).Id); // BRANDS: the business in this building, for its signs
             i.SetInstanceShaderParameter("lot_size", new Vector2(b.Spec.WidthCells * W.Cell, b.Spec.DepthCells * W.Cell)); i.SetInstanceShaderParameter("warp_front", wf); i.SetInstanceShaderParameter("warp_back", wb); i.SetInstanceShaderParameter("open_sides", open); i.SetInstanceShaderParameter("tint_seed", (b.Id * 0.6180339f + b.Spec.Seed * 0.113f) % 1f); AddChild(i); return i;
         }
         v.Near = New(m.Near, true); if (m.Far != null) v.Far = New(m.Far, false); else v.Near.VisibilityRangeEnd = 0; v.Hash = -1; Refresh(b);
@@ -50,8 +51,8 @@ public partial class BuildingView : Node3D
 
     void Refresh(Building b)
     {
-        if (b.View is not View v) return; float grow = b.State == BuildState.Construction ? Math.Clamp(b.Progress, 0.02f, 0.99f) : 1, power = b.Powered && b.State != BuildState.Abandoned ? 1 : 0, decay = b.State == BuildState.Abandoned ? 1 : b.Wealth == 1 && !b.IsJob ? 0.12f : 0;
-        int h = HashCode.Combine((int)(grow * 50), power, decay, _lit == b); if (h == v.Hash) return; v.Hash = h;
+        if (b.View is not View v) return; float grow = b.State == BuildState.Construction ? Math.Clamp(b.Progress, 0.02f, 0.99f) : 1, power = b.Powered && b.State != BuildState.Abandoned ? 1 : 0, decay = b.State == BuildState.Abandoned ? 1 : Math.Max(b.Burnt > 0.02f ? 0.25f + 0.7f * b.Burnt : 0, b.Wealth == 1 && !b.IsJob ? 0.12f : 0);
+        int h = HashCode.Combine((int)(grow * 50), power, (int)(decay * 40), _lit == b); if (h == v.Hash) return; v.Hash = h;
         foreach (var i in new[] { v.Near, v.Far }) { if (i == null) continue; i.SetInstanceShaderParameter("construct", grow); i.SetInstanceShaderParameter("powered", power); i.SetInstanceShaderParameter("decay", decay); i.SetInstanceShaderParameter("highlight", _lit == b ? 1f : 0f); }
         if (!b.Planted && b.State != BuildState.Construction)
         {

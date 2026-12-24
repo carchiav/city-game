@@ -23,7 +23,7 @@ public sealed partial class City
     const string Ines = "Ines Okoro", Pike = "Harlan Pike", Marsh = "Delia Marsh", Varga = "Tom Varga";
     static string RoleOf(string n) => n switch { Ines => "City treasurer", Pike => "State lending office", Marsh => "Council, workers' side", _ => "Tarrow Freight" };
 
-    public int ChapterNo; public double ChapterDay; public int ChapterTries, GoodMonths, BadStreak; public readonly List<Letter> Desk = new(); public event Action DeskChanged; public double NextEvent = 420; readonly HashSet<string> _used = new();
+    public int ChapterNo; public double ChapterDay; public int ChapterTries, GoodMonths, BadStreak; public readonly List<Letter> Desk = new(); public event Action DeskChanged; public double NextEvent = 160; readonly HashSet<string> _used = new();
     public Chapter Now => ChapterNo < Chapters.Length ? Chapters[ChapterNo] : null; public int MonthsLeft => Now == null ? 0 : Math.Max(0, Now.Months * (Level == Difficulty.Relaxed ? 2 : 1) - (int)((Day - ChapterDay) / 30.4)); public bool Finished => ChapterNo >= Chapters.Length;
 
     public static readonly Chapter[] Chapters =
@@ -70,7 +70,7 @@ public sealed partial class City
         }
         if (Day >= NextEvent && Population > 350 && Desk.Count == 0)
         {
-            var can = Events().Where(e => !_used.Contains(e)).ToList(); if (can.Count == 0) { _used.Clear(); can = Events().ToList(); } if (can.Count > 0) { string e = can[_rng.Next(can.Count)]; _used.Add(e); Send(e); } NextEvent = Day + (240 + _rng.Next(200)) / TroubleScale;
+            var can = Events().Where(e => !_used.Contains(e)).ToList(); if (can.Count == 0) { _used.Clear(); can = Events().ToList(); } if (can.Count > 0) { string e = can[_rng.Next(can.Count)]; _used.Add(e); Send(e); } NextEvent = Day + (75 + _rng.Next(75)) / TroubleScale;
         }
         if (Finished && Shock == 0 && _rng.Next(80) == 0) { Shock = -0.12f - 0.12f * (float)_rng.NextDouble(); Say("Orders are falling across the region. A slump is on its way.", 2); }
     }

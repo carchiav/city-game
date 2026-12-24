@@ -32,6 +32,25 @@ uniform vec4 layers[32];    // 1/width, 1/height, normal strength, metalness
 
 const int K_SURFACE = 0, K_FACADE = 1, K_LAWN = 2, K_PARKING = 3, K_SIGN = 4, K_LAMP = 5, K_WATER = 6, K_BEACON = 7;
 
+// ---- BRANDS begin: signs and painted parts that show the business in this building (kind 8, see Brands.cs and LotSigns.cs).
+// Style byte: bits 0-2 what (0 sign, 1 square logo, 2 and 3 the same as loose letters on the wall, 4-6 plain surface in a brand colour, 7 neon), bits 3-5 pool. Floor byte: number of the shop in the building.
+const int K_BRAND = 8;
+instance uniform int brand = 0; // Brands.For(look, wealth, seed).Id
+uniform sampler2D tex_brands : source_color, filter_linear_mipmap_anisotropic, repeat_disable; // rgb day look, a how much it shines at night
+uniform sampler2D brand_colors : filter_nearest, repeat_disable; // sRGB, one column per brand
+uniform ivec4 brand_pools[15];
+uniform ivec2 brand_tiers;
+const int BRAND_MIX[7] = { 0, 1, 2, 0, 4, 2, 1 };
+int brand_at(int id, int slot, int pool) { // same as Brands.Slot
+	if (slot <= 0) return id;
+	int t = id < brand_tiers.x ? 0 : (id < brand_tiers.y ? 1 : 2), p = pool == 0 ? BRAND_MIX[(id + slot) % 7] : pool - 1, k = id * 5 + slot;
+	ivec4 r = brand_pools[t * 5 + p];
+	bool chain = r.w == 0 || (r.y > 0 && (id + slot * 3) % 4 != 0);
+	int first = chain ? r.x : r.z, n = max(chain ? r.y : r.w, 1), b = first + k % n;
+	return b == id ? first + (k + 1) % n : b;
+}
+// ---- BRANDS end
+
 varying flat vec4 v_tint;   // rgb, layer
 varying flat vec4 v_mat;    // kind, style, bay width, floor height
 varying flat vec4 v_trim;   // rgb, metalness
@@ -117,6 +136,15 @@ void vertex() {
 	vec3 w = (MODEL_MATRIX * vec4(p, 1.0)).xyz;
 	v_pos = vec4(w.xz, lot_y, CUSTOM2.y);
 	v_glow = CUSTOM2.w;
+	// ---- BRANDS begin
+	if (int(v_mat.x + 0.5) == K_BRAND) {
+		int style = int(v_mat.y + 0.5), what = style & 7, id = brand_at(brand, int(c1.w + 0.5), style >> 3);
+		if (what > 3) { v_tint.rgb = to_lin(texelFetch(brand_colors, ivec2(id, what - 4), 0).rgb); v_mat.x = float(what == 7 ? K_LAMP : K_SURFACE); }
+		else v_uv.zw = ((what & 1) == 0 ? vec2(float(id % 8) * 256.0, float(id / 8) * 64.0) + 1.0 + g * vec2(254.0, 62.0) : vec2(float(id % 42) * 48.0, 3520.0 + float(id / 42) * 48.0) + 1.0 + g * 46.0) / vec2(2048.0, 4096.0);
+		if (what < 4) v_mat.z = textureLod(tex_brands, ((what & 1) == 0 ? vec2(float(id % 8) * 256.0 + 252.0, float(id / 8) * 64.0 + 32.0) : vec2(float(id % 42) * 48.0 + 2.0, 3522.0 + float(id / 42) * 48.0)) / vec2(2048.0, 4096.0), 0.0).a; if (what == 2 && abs(textureLod(tex_brands, vec2(float(id % 8) * 256.0 + 3.0, float(id / 8) * 64.0 + 32.0) / vec2(2048.0, 4096.0), 0.0).a - 0.52) < 0.05) v_mat.w = 0.56; else if (what < 4) v_mat.w = v_mat.z; // some logos stand on a field that glows a little
+		v_mat.y = what > 1 ? 1.0 : 0.0;
+	}
+	// ---- BRANDS end
 }
 
 // Coverage of [a, b] in a repeating unit cell, box filtered over a pixel of width w (no aliasing at any distance).
@@ -310,6 +338,11 @@ void fragment() {
 		alb = mix(alb, v_trim.rgb, t); nm *= 0.2; rough = 0.4;
 		float lit = night * alive;
 		emit += (v_mat.y > 0.5 ? mix(v_tint.rgb * 0.8, v_trim.rgb * 2.2, t) : mix(vec3(0.0), v_trim.rgb * 2.4, t)) * lit;
+		alb *= 1.0 - 0.5 * decay;
+	} else if (kind == K_BRAND) { // BRANDS
+		vec4 t = texture(tex_brands, v_uv.zw); float lit = night * alive;
+		if (v_mat.y > 0.5) { float lo = fract(v_uv.z * 8.0) < 0.242 ? v_mat.w : v_mat.z, c = clamp((t.a - lo) / (0.84 - lo), 0.0, 1.0); alb = mix(alb, v_trim.rgb, c); nm *= 1.0 - c; rough = mix(rough, 0.35, c); metal = mix(metal, 0.0, c); emit += max(v_trim.rgb, vec3(0.30, 0.27, 0.22)) * c * 2.2 * lit; }
+		else { alb = t.rgb; nm *= 0.15; rough = 0.4; metal = 0.0; emit += t.rgb * t.a * 2.0 * lit; }
 		alb *= 1.0 - 0.5 * decay;
 	} else if (kind == K_LAMP) {
 		alb = v_tint.rgb; rough = 0.3; nm = vec2(0.0);

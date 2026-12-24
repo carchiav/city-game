@@ -184,6 +184,56 @@ public static class PathMaker
         return list;
     }
 
+    // ------------------------------------------------------------ free curves
+
+    /// <summary>The one arc (or line) that leaves p along dir and ends at q. Null when it would have to turn back on itself.</summary>
+    public static Curve2? Tangent(Vector2 p, Vector2 dir, Vector2 q)
+    {
+        var v = q - p; float l = v.Length(); if (l < 0.05f) return null; float x = v.Dot(dir), y = v.Dot(Curve2.RightOf(dir)); if (MathF.Abs(y) < 0.0015f * l * l / 40 + 0.004f && x > 0) return Curve2.Line(p, q);
+        float th = 2 * MathF.Atan2(MathF.Abs(y), x); if (th > 5.6f || MathF.Abs(y) < 1e-4f) return null; float r = l * l / (2 * MathF.Abs(y)); return r > 9000 ? Curve2.Line(p, q) : Curve2.ArcFrom(p, dir, r, th * MathF.Sign(y));
+    }
+
+    /// <summary>Two arcs that leave p along dp and arrive at q along dq without a kink where they meet.</summary>
+    public static List<Curve2> Biarc(Vector2 p, Vector2 dp, Vector2 q, Vector2 dq)
+    {
+        var v = q - p; var t = dp + dq; float c = 2 * (1 - dp.Dot(dq)), d;
+        if (c < 1e-4f) { float vt = v.Dot(dq); if (MathF.Abs(vt) < 1e-3f) return null; if (vt > 0 && MathF.Abs(v.Cross(dp)) < 0.02f) return new() { Curve2.Line(p, q) }; d = v.LengthSquared() / (4 * vt); }
+        else { float b = v.Dot(t); d = (-b + MathF.Sqrt(Math.Max(0, b * b + c * v.LengthSquared()))) / c; }
+        if (d <= 0.01f) return null; var m = (p + dp * d + (q - dq * d)) * 0.5f; var one = Tangent(p, dp, m); var back = Tangent(q, -dq, m); if (one is not { } a || back is not { } b2) return null; return new() { a, b2.Reversed() };
+    }
+
+    /// <summary>A smooth way from p to q that keeps to the directions given at either end.</summary>
+    public static List<Curve2> Smooth(Vector2 p, Vector2? dp, Vector2 q, Vector2? dq)
+    {
+        if (p.DistanceTo(q) < 1) return null; if (dp is { } a && dq is { } b) { var two = Biarc(p, a, q, b); if (two != null && two.TrueForAll(c => !c.IsArc || MathF.Abs(c.Sweep) < 3.3f)) return two; }
+        if (dp is { } s && Tangent(p, s, q) is { } one && MathF.Abs(one.Sweep) < 3.5f) return new() { one }; if (dp == null && dq is { } e && Tangent(q, -e, p) is { } last && MathF.Abs(last.Sweep) < 3.5f) return new() { last.Reversed() }; return new() { Curve2.Line(p, q) };
+    }
+
+    /// <summary>Turns a line drawn by hand into a few long arcs and straights. Stays within about a metre and a half of the hand, never tighter than the road can bend.</summary>
+    public static List<Curve2> Fit(List<Vector2> ink, Vector2? dp, Vector2? dq, float minR)
+    {
+        // Even steps, then iron out the shake of the hand while both ends stay put.
+        const float step = 5; var pts = new List<Vector2> { ink[0] }; float carry = 0; for (int i = 1; i < ink.Count; i++) { float l = ink[i].DistanceTo(ink[i - 1]); while (carry + l >= step && l > 1e-3f) { float f = (step - carry) / l; var x = ink[i - 1].Lerp(ink[i], f); pts.Add(x); ink[i - 1] = x; l = ink[i].DistanceTo(x); carry = 0; } carry += l; }
+        if (pts[^1].DistanceTo(ink[^1]) > 1) pts.Add(ink[^1]); int n = pts.Count; if (n < 3) return Smooth(ink[0], dp, ink[^1], dq);
+        for (int k = 0; k < 10; k++) { var o = pts.ToArray(); for (int i = 1; i < n - 1; i++) pts[i] = o[i] * 0.4f + (o[i - 1] + o[i + 1]) * 0.3f; }
+        Vector2 Dir(int i) => i == 0 ? dp ?? (pts[Math.Min(2, n - 1)] - pts[0]).Normalized() : i == n - 1 ? dq ?? (pts[n - 1] - pts[Math.Max(0, n - 3)]).Normalized() : (pts[Math.Min(n - 1, i + 2)] - pts[Math.Max(0, i - 2)]).Normalized();
+        var road = new List<Curve2>(); int at = 0; var dir = Dir(0);
+        while (at < n - 1)
+        {
+            // The longest pair of arcs that still follows the hand; short bits are never left over at the end.
+            List<Curve2> best = null; int to = at; foreach (int len in new[] { 60, 48, 38, 30, 24, 19, 15, 12, 9, 7, 5, 4, 3 })
+            {
+                int j = Math.Min(n - 1, at + len); if (n - 1 - j is > 0 and < 4) j = n - 1; var two = Biarc(pts[at], dir, pts[j], Dir(j)); if (two == null || two.Exists(c => c.IsArc && (c.R < minR || MathF.Abs(c.Sweep) > 3))) continue; float off = 0; for (int i = at + 1; i < j; i++) { float m = 1e9f; foreach (var c in two) { c.Closest(pts[i], out float d); m = Math.Min(m, d); } off = Math.Max(off, m); }
+                if (off < 1.6f || len <= 5) { best = two; to = j; break; }
+            }
+            if (best == null) { to = Math.Min(n - 1, at + 6); best = Smooth(pts[at], dir, pts[to], null); if (best == null) return road.Count > 0 ? road : null; }
+            road.AddRange(best); dir = road[^1].Dir(road[^1].Length); at = to;
+        }
+        // Neighbours that lie on one line or one circle become one piece.
+        for (int i = road.Count - 1; i > 0; i--) { var a = road[i - 1]; var b = road[i]; if (!a.IsArc && !b.IsArc && a.Dir(0).Dot(b.Dir(0)) > 0.99995f) { road[i - 1] = Curve2.Line(a.A, b.B); road.RemoveAt(i); } }
+        return road;
+    }
+
     /// <summary>Snap a direction to a multiple of 45 degrees.</summary>
     public static Vector2 Snap45(Vector2 d)
     {

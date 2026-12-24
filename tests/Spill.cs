@@ -31,7 +31,7 @@ public partial class Spill : Node
             // Do the cars you can see split the same way as the equations say?
             var car = c.Traffic.Trips.Where(t => t.Mode == Mode.Car && t.Edges.Any(i => c.Net.Edges[i].C is var q && Side(c.Net.Edges[i]) >= 0)).ToList(); float all = Math.Max(1, car.Sum(t => t.Weight)); var seen = new float[3]; foreach (var t in car) seen[t.Edges.Select(i => Side(c.Net.Edges[i])).First(q => q >= 0)] += t.Weight;
             float swing = 0; for (int k = Math.Max(1, runs - 4); k < runs; k++) for (int s = 0; s < 3; s++) swing = Math.Max(swing, Math.Abs(hist[k][s] / Math.Max(1, hist[k].Sum()) - hist[k - 1][s] / Math.Max(1, hist[k - 1].Sum())));
-            GD.Print(line + $"visible cars {seen[0] / all:P0}/{seen[1] / all:P0}/{seen[2] / all:P0} | swing between runs {swing:P0} | commute {c.AvgCommute:0} min, {c.Traffic.Millis:0} ms");
+            GD.Print(line + $"visible cars {seen[0] / all:P0}/{seen[1] / all:P0}/{seen[2] / all:P0} | swing between runs {swing:P0} | commute {c.AvgCommute:0} min, {c.Traffic.Millis:0} ms | out of work {c.Unemployment:P0}, hoods {c.Hoods.Count}, time across {(c.Traffic.HoodTime?.Where(x => x < 1e8f).DefaultIfEmpty().Max() ?? 0):0} s; by run {string.Join(" ", hist.Select(v => $"{v.Sum():0}"))}; worst arm {c.Net.Edges.Values.Max(x => Math.Max(x.Fill[0], x.Fill[1])):0.00}");
         }
         GetTree().Quit();
     }

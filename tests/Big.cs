@@ -17,7 +17,7 @@ public partial class Big : Node3D
         Game.TestCity = () => { var q = SaveGame.Load(System.IO.Path.Combine(SaveGame.Dir, "zz mega.city")); q.CivicSize = BuildingFactory.CivicSize; q.NameMaker = Names.Make; return q; };
         _g = new Game(); AddChild(_g); if (ShotRig.Arg("preset") != "") Gfx.Set((GfxPreset)int.Parse(ShotRig.Arg("preset"))); while (_g.Life == null || _g.Busy) await Frame(); double open = Time.GetTicksMsec() - t0; var c = _g.City; c.Paused = true; int most = _g.Blds.Waiting; while (_g.Blds.Waiting > 0 && Time.GetTicksMsec() - t0 < 60000) await Frame();
         GD.Print($"open {open / 1000:0.0} s, all buildings shown after {(Time.GetTicksMsec() - t0) / 1000:0.0} s; {c.Population:N0} people, {c.Buildings.Count:N0} buildings, preset {Gfx.Preset}");
-        _g.DayCycle = false; _g.Hour = 10.5f; float mid = W.Size / 2; void At(float x, float z, float dist, float yaw, float pitch) { _g.Rig.Focus = new Vector3(x, c.Hf.Sample(x, z), z); _g.Rig.Dist = dist; _g.Rig.Yaw = yaw; _g.Rig.Pitch = pitch; _g.Rig.Jump(); }
+        _g.HoldHour = 10.5f; float mid = W.Size / 2; void At(float x, float z, float dist, float yaw, float pitch) { _g.Rig.Focus = new Vector3(x, c.Hf.Sample(x, z), z); _g.Rig.Dist = dist; _g.Rig.Yaw = yaw; _g.Rig.Pitch = pitch; _g.Rig.Jump(); }
         async Task Look(string n, float secs, Action start, Action<float> each = null)
         {
             start(); for (int i = 0; i < 30; i++) await Frame(); var ms = new List<double>(); ulong a = Time.GetTicksUsec(); float t = 0; while (t < secs) { each?.Invoke(t / secs); await Frame(); ulong b = Time.GetTicksUsec(); double d = (b - a) / 1000.0; ms.Add(d); t += (float)d / 1000; a = b; }

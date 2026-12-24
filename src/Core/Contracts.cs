@@ -24,7 +24,7 @@ public static class Gfx
 
 // ---------------------------------------------------------------- zoning and buildings
 
-public enum Zone : byte { None, ResLow, ResMed, ResHigh, ComLow, ComMed, ComHigh, IndAgri, IndMed, IndHigh, Civic }
+public enum Zone : byte { None, ResLow, ResMed, ResHigh, ComLow, ComMed, ComHigh, IndAgri, IndMed, IndHigh, Civic, ResTower, ComTower, Count }
 
 /// <summary>SimCity 4 developer types.</summary>
 public enum Dev : byte { R1, R2, R3, CS1, CS2, CS3, CO2, CO3, IR, ID, IM, IHT, Count }
@@ -80,6 +80,11 @@ public enum Look : byte
     Distribution,       // big dock-door shed with a trailer court
     // more parks
     DogPark, CommunityGarden, SportsCourts, SkatePark, LinearPark, WaterfrontPark, NatureReserve,
+    // public parking and transit (placed by the player)
+    ParkingSmall, ParkingLot, ParkingSolar, ParkingGarage, TrainStation, MonorailStation, TramDepot,
+    // more businesses
+    GasStation, Convenience, FastFood, CoffeeDrive, Grocery, BigBox, Pharmacy, BankBranch, AutoRepair, CarWash, CarDealer, Gym, Cinema, BowlingAlley, Taproom, PatioRestaurant,
+    FoodHall, Showroom, BoutiqueRow, Flagship, DepartmentStore, Motel, SelfStorage, MedicalPlaza,
     Count
 }
 
@@ -103,7 +108,8 @@ public sealed class BuildingModel
     public ArrayMesh Far;
     /// <summary>Top of the tallest part, metres above lot ground.</summary>
     public float Height;
-    public Aabb Bounds;
+    public Aabb Bounds; /// <summary>What the lot has along its front edge, metre by metre: 0 green, 1 asphalt, 2 paving.</summary>
+    public byte[] Front = Array.Empty<byte>();
     /// <summary>Trees that belong to the lot, in lot space (X, Z offsets from the lot centre). The game plants them in the TreeField.</summary>
     public TreeInst[] Trees = Array.Empty<TreeInst>();
 }

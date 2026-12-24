@@ -14,7 +14,7 @@ public sealed class Hood
     public int Id, Index; public string Name; public Vector2 Center; public readonly List<RoadEdge> Edges = new();
     public readonly float[] Pop = new float[4], Workers = new float[3], Offered = new float[3], Filled = new float[3], Jobless = new float[3], Vacant = new float[3], Wage = { 1, 1, 1 }, Income = { 1, 1, 1 };
     public readonly float[] Supply = new float[(int)Dev.Count], Room = new float[(int)Dev.Count], Want = new float[(int)Dev.Count], Bar = new float[(int)Dev.Count], Staffed = Enumerable.Repeat(1f, (int)Dev.Count).ToArray();
-    public readonly float[] JobsW = new float[4]; public float People, Jobs, Labour, Employed, Unemployed, Education = 40, Kids, InSchool, Land, Exit = 600;
+    public readonly float[] JobsW = new float[4]; public float TownHomes, TownJobs, People, Jobs, Labour, Employed, Unemployed, Education = 40, Kids, InSchool, Land, Exit = 600;
     public float JoblessOf(int wealth) => wealth == 1 ? .8f * Jobless[0] + .2f * Jobless[1] : wealth == 2 ? .7f * Jobless[1] + .3f * Jobless[2] : Jobless[2];
     public float IncomeOf(int wealth) => wealth == 1 ? .8f * Income[0] + .2f * Income[1] : wealth == 2 ? .7f * Income[1] + .3f * Income[2] : Income[2];
     /// <summary>What a resident of this class has to spend, against a normal year.</summary>
@@ -66,6 +66,9 @@ public sealed partial class City
         void Put(RoadEdge e, Hood h) { var m = e.C.At(e.Length / 2); e.Hood = h; _hoodMemo[e.Id] = h.Id; h.Edges.Add(e); box[h] = box.TryGetValue(h, out var r) ? r.Expand(m) : new Rect2(m, Vector2.Zero); }
     }
 
+    /// <summary>How well a job far away still counts as one you could take. Rather a long trip than no work at all.</summary>
+    static float Reach(float t) => MathF.Exp(-t / 210f) + 0.10f * MathF.Exp(-t / 1500f);
+
     /// <summary>Seconds by road from one neighborhood to another, from the last traffic run, or a guess for new ones.</summary>
     float HoodTime(Hood a, Hood b)
     {
@@ -76,10 +79,11 @@ public sealed partial class City
 
     void HoodCensus()
     {
-        UpdateHoods(); float work = WorkShare; foreach (var h in Hoods) { Array.Clear(h.Pop); Array.Clear(h.Workers); Array.Clear(h.Offered); Array.Clear(h.Supply); Array.Clear(h.Room); Array.Clear(h.JobsW); h.People = h.Jobs = h.Kids = h.InSchool = h.Land = 0; h.Education = 0; }
+        UpdateHoods(); float work = WorkShare; foreach (var h in Hoods) { Array.Clear(h.Pop); Array.Clear(h.Workers); Array.Clear(h.Offered); Array.Clear(h.Supply); Array.Clear(h.Room); Array.Clear(h.JobsW); h.TownHomes = h.TownJobs = h.People = h.Jobs = h.Kids = h.InSchool = h.Land = 0; h.Education = 0; }
         foreach (var b in Buildings.Values)
         {
             var h = HoodOf(b); if (h == null || b.State == BuildState.Abandoned) continue; int c = b.Count; if (b.Civic == null) h.Supply[(int)b.Dev] += b.State == BuildState.Construction ? b.Capacity * 0.9f : b.Capacity * Math.Max(b.Occupancy, 0.75f); if (b.State != BuildState.Active || c == 0) continue;
+            if (b.Zone == Zone.ComHigh) { if (b.IsHome) h.TownHomes += c; else h.TownJobs += c * 1.4f; }
             if (b.IsHome)
             {
                 h.Pop[b.Wealth] += c; h.People += c; h.Education += b.Education * c; h.Land += LandValue[W.SimIndex(b.Center.X, b.Center.Y)] * c; float l = c * work, hs = Diploma(b.Education), col = Math.Min(hs, Degree(b.Education)); h.Workers[2] += l * col; h.Workers[1] += l * (hs - col); h.Workers[0] += l * (1 - hs);
@@ -89,7 +93,7 @@ public sealed partial class City
         }
         foreach (var h in Hoods) { if (h.People > 0) { h.Education /= h.People; h.Land /= h.People; } else h.Education = Education; h.Labour = h.Workers[0] + h.Workers[1] + h.Workers[2]; if (h.Name == null && h.People + h.Jobs > 20) h.Name = NameHood(h); }
         // Zoned plots still free, by what could be built on them.
-        RefreshFree(); for (int z = 1; z < (int)Zone.Civic; z++) foreach (var c in _free[z]) { var h = c.St.E.Hood; if (h == null || c.B != null && c.B.State != BuildState.Abandoned) continue; foreach (var d in Lots.ByZone[z]) h.Room[(int)d]++; }
+        RefreshFree(); for (int z = 1; z < (int)Zone.Count; z++) foreach (var c in _free[z]) { var h = c.St.E.Hood; if (h == null || c.B != null && c.B.State != BuildState.Abandoned) continue; foreach (var d in Lots.ByZone[z]) h.Room[(int)d]++; }
     }
     string NameHood(Hood h)
     {
@@ -106,8 +110,8 @@ public sealed partial class City
     /// </summary>
     void Labour()
     {
-        HoodCensus(); int H = Hoods.Count; float away = OutsideJobs(); Array.Clear(Workers); Array.Clear(Offered); Array.Clear(Filled); OutCommuters = InCommuters = Employed = 0; if (H == 0) { LabourForce = Unemployment = OpenJobs = 0; return; }
-        var A = new float[H * H]; var ex = new float[H]; for (int i = 0; i < H; i++) { for (int j = 0; j < H; j++) A[i * H + j] = MathF.Exp(-HoodTime(Hoods[i], Hoods[j]) / 210f); ex[i] = Connections > 0 ? MathF.Exp(-Hoods[i].Exit / 420f) : 0; } _access = A;
+        int H = Hoods.Count; float away = OutsideJobs(); Array.Clear(Workers); Array.Clear(Offered); Array.Clear(Filled); OutCommuters = InCommuters = Employed = 0; if (H == 0) { LabourForce = Unemployment = OpenJobs = 0; return; }
+        var A = new float[H * H]; var ex = new float[H]; for (int i = 0; i < H; i++) { for (int j = 0; j < H; j++) A[i * H + j] = Reach(HoodTime(Hoods[i], Hoods[j])); ex[i] = Connections > 0 ? MathF.Exp(-Hoods[i].Exit / 420f) : 0; } _access = A;
         var left = new float[H, 3]; var got = new float[H]; var pay = new float[H, 3]; var paid = new float[H, 3]; var job = new float[H]; var app = new float[H * H]; var ask = new float[H]; var rem = new float[H];
         foreach (var h in Hoods) { h.Employed = 0; Array.Clear(h.Filled); }
         // Even in good times some people are between two jobs, a few more when the region is doing badly.
@@ -168,10 +172,10 @@ public sealed partial class City
     /// </summary>
     void ComputeDemand()
     {
-        int conn = 0; foreach (var n in Net.Nodes.Values) if (n.Outside && n.Legs.Length > 0) conn += n.Legs[0].E.T.Kind is RoadKind.Highway or RoadKind.Avenue ? 3 : 1; Connections = conn; int H = Hoods.Count; float pop = Population, share = WorkShare, outside = OutsideJobs();
+        int conn = 0; foreach (var n in Net.Nodes.Values) if (n.Outside && n.Legs.Length > 0) conn += n.Legs[0].E.T.Rank >= 4 ? 3 : n.Legs[0].E.T.Rank == 3 ? 2 : 1; Connections = conn; int H = Hoods.Count; float pop = Population, share = WorkShare, outside = OutsideJobs();
         float capR = 0, capC = 0, capI = 0; foreach (var b in Buildings.Values) if (b.Civic != null && b.State == BuildState.Active) { capR += b.Civic.CapR; capC += b.Civic.CapC; capI += b.Civic.CapI; }
         float push = (1.05f + Math.Clamp((Rating - 40) / 200f, -0.10f, 0.14f)) * (0.55f + 0.45f * Region); foreach (var h in Hoods) Array.Clear(h.Want); var loose = new float[(int)Dev.Count]; // wanted, but nowhere zoned for it
-        if (_access.Length != H * H) { _access = new float[H * H]; for (int i = 0; i < H; i++) for (int j = 0; j < H; j++) _access[i * H + j] = MathF.Exp(-HoodTime(Hoods[i], Hoods[j]) / 210f); }
+        if (_access.Length != H * H) { _access = new float[H * H]; for (int i = 0; i < H; i++) for (int j = 0; j < H; j++) _access[i * H + j] = Reach(HoodTime(Hoods[i], Hoods[j])); }
 
         // Homes near work
         float[] cap = { 0, 1e9f, 3500 + capR * 3 + conn * 600, 600 + capR * 1.3f + conn * 120 }, start = { 0, 240, 110, 10 }, outShare = { 0, 0.55f, 0.37f, 0.08f }; var size = new float[H];

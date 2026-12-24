@@ -21,7 +21,11 @@ public sealed class RoadPlan
     public readonly List<(RoadEdge e, float s, bool keepStart)> Trims = new();
     /// <summary>Rounded corners that go back to a real junction because this road starts or ends at their tip.</summary>
     public readonly List<(RoadEdge e, Vector2 tip)> Square = new();
+    /// <summary>Level crossings with the other network: where, at what height, and what is crossed.</summary>
+    public readonly List<(float s, float y, RoadEdge other, float os)> Level = new();
     public bool Ok => Error == null;
+    /// <summary>The two straight stretches that replace a rounded corner.</summary>
+    public static RoadPlan Legs(RoadEdge e, Vector2 tip) { float h = e.HeightAt(e.Length / 2); var l = new RoadPlan { Type = e.T, Length = e.A.P.DistanceTo(tip) + e.B.P.DistanceTo(tip), Y = new[] { h, h }, Bridge = new bool[2] }; l.Pieces.Add(Curve2.Line(e.A.P, tip)); l.Pieces.Add(Curve2.Line(tip, e.B.P)); return l; }
 
     public struct Crossing { public float S; public RoadEdge E; public float ES; public RoadNode Node; public Vector2 P; public bool Over; }
 
@@ -48,13 +52,17 @@ public sealed class RoadPlanner
 {
     readonly RoadNetwork _net; readonly HeightField _hf;
     public bool RoundCorners = true;
+    /// <summary>The network this one meets at level crossings and bridges: tracks for roads, roads for tracks.</summary>
+    public RoadNetwork Other;
+    /// <summary>How far above the ground a monorail runs when nothing else is asked for, measured to the top of its beams.</summary>
+    public const float MonoLift = 8.6f;
     /// <summary>Asks the city which buildings a road would hit: (blocked by a placed building, zoned buildings lost).</summary>
     public Func<RoadPlan, (bool blocked, int lost)> BuildingTest = _ => (false, 0);
     public const float ClearHeight = 4.6f;
 
     public RoadPlanner(RoadNetwork net, HeightField hf) { _net = net; _hf = hf; }
 
-    static float CornerRadius(RoadType t) => t.Kind switch { RoadKind.Avenue => 40, RoadKind.Highway => 72, RoadKind.Ramp => 40, RoadKind.Path => 10, _ => 24 };
+    static float CornerRadius(RoadType t) => t.Kind switch { RoadKind.Avenue => 40, RoadKind.Highway => 72, RoadKind.Ramp => 40, RoadKind.Path => 10, RoadKind.Boulevard => 48, RoadKind.Road4 => 32, RoadKind.HighwayWide => 80, RoadKind.Rail => 140, RoadKind.Monorail => 70, _ => 24 };
 
     /// <summary>Where the two streets of a rounded corner would meet if they ran on straight, or null when this is no such corner.</summary>
     public static Vector2? Tip(RoadEdge arc)
@@ -76,11 +84,11 @@ public sealed class RoadPlanner
         if (plan.Length < 7.9f) plan.Error = "Too short";
         foreach (var p in plan.Pieces)
         {
-            if (p.IsArc && p.R < type.Half + 3.9f) plan.Error ??= "Curve is too tight";
+            if (p.IsArc && p.R < Math.Max(type.Half + 3.9f, type.MinRadius)) plan.Error ??= "Curve is too tight";
             if (!W.Inside(p.A.X, p.A.Y, -1) || !W.Inside(p.B.X, p.B.Y, -1)) plan.Error ??= "Outside the map";
         }
         RawProfile(plan, elevStart, elevEnd, out var ground);
-        FindCrossings(plan);
+        FindCrossings(plan); if (Other != null) MeetOther(plan); if (type.IsRail) Switches(plan);
         FitProfile(plan, ground);
         CheckOverlap(plan);
         var (blocked, lost) = BuildingTest(plan);
@@ -119,7 +127,7 @@ public sealed class RoadPlanner
         float k = MathF.Tan(th / 2);
         float t = Math.Min(CornerRadius(plan.Type) * k, Math.Min(e.Length - 8f, piece.Length - 0.5f));
         float r = t / k;
-        if (r < plan.Type.Half + 4f) return;
+        if (r < Math.Max(plan.Type.Half + 4f, plan.Type.MinRadius)) return;
         var start = n.P - inDir * t;
         var arc = Curve2.ArcFrom(start, inDir, r, MathF.Sign(cross) * th);
         var rest = Curve2.Line(n.P + outDir * t, atStart ? piece.B : piece.A);
@@ -154,8 +162,8 @@ public sealed class RoadPlanner
         {
             float s = ds * i; var p = plan.At(s, out var d);
             float g = GroundAcross(p, Curve2.RightOf(d), plan.Type.Half * 0.7f);
-            ground[i] = g; y[i] = Math.Max(g, W.Water) + Mathf.Lerp(e0, e1, plan.Length > 0 ? s / plan.Length : 0);
-            lb[i] = g < W.Water - 0.4f ? W.Water + 5.2f : W.Water + 1.1f;
+            ground[i] = g; y[i] = Math.Max(g, W.Water) + Mathf.Lerp(e0, e1, plan.Length > 0 ? s / plan.Length : 0) + (plan.Type.Kind == RoadKind.Monorail ? MonoLift : 0);
+            lb[i] = plan.Type.Kind == RoadKind.Monorail ? Math.Max(g, W.Water) + 6.8f : g < W.Water - 0.4f ? W.Water + 5.2f : W.Water + 1.1f;
         }
         y = Grade(y, null, ds, plan.Type);
         // Span narrow valleys at the height of their shoulders instead of diving into them.
@@ -183,7 +191,7 @@ public sealed class RoadPlanner
     /// </summary>
     static float[] Grade(float[] want, Dictionary<int, float> pin, float ds, RoadType t)
     {
-        int n = want.Length; if (n < 3) return want; float wave = t.Fast ? 1100 : t.IsPath ? 160 : t.Kind == RoadKind.Avenue ? 720 : 520, k = MathF.Pow(wave / (MathF.Tau * ds), 4), room = t.Fast ? 7 : t.IsPath ? 1.2f : 4.5f; var w = new double[n]; Array.Fill(w, 1.0); var y = want;
+        int n = want.Length; if (n < 3) return want; float wave = t.Fast || t.IsRail ? 1100 : t.IsPath ? 160 : t.Kind == RoadKind.Avenue ? 720 : 520, k = MathF.Pow(wave / (MathF.Tau * ds), 4), room = t.Fast || t.IsRail ? 7 : t.IsPath ? 1.2f : 4.5f; var w = new double[n]; Array.Fill(w, 1.0); var y = want;
         for (int pass = 0; pass < 6; pass++)
         {
             // Five diagonals, solved directly.
@@ -212,10 +220,11 @@ public sealed class RoadPlanner
             float want = c.Node?.Y ?? c.E.HeightAt(c.ES);
             fix.Add((c.S, want - plan.HeightAt(c.S)));
         }
+        foreach (var l in plan.Level) fix.Add((l.s, l.y - plan.HeightAt(l.s)));
         if (fix.Count > 0)
         {
             // One smooth line through every road it meets, instead of a bump at each of them.
-            var pin = new Dictionary<int, float>(); foreach (var c in plan.Cross) if (!c.Over) pin[Math.Clamp((int)MathF.Round(c.S / ds), 0, n - 1)] = c.Node?.Y ?? c.E.HeightAt(c.ES);
+            var pin = new Dictionary<int, float>(); foreach (var c in plan.Cross) if (!c.Over) pin[Math.Clamp((int)MathF.Round(c.S / ds), 0, n - 1)] = c.Node?.Y ?? c.E.HeightAt(c.ES); foreach (var l in plan.Level) pin.TryAdd(Math.Clamp((int)MathF.Round(l.s / ds), 0, n - 1), l.y);
             y = plan.Y = Grade(y, pin, ds, plan.Type); foreach (var (i, h) in pin) { y[i] = h; isFixed[i] = true; }
             for (int i = 0; i < n; i++) if (!isFixed[i]) y[i] = Math.Max(y[i], _lb[i]);
         }
@@ -240,6 +249,7 @@ public sealed class RoadPlanner
             if (c.Over) continue; float want = c.Node?.Y ?? c.E.HeightAt(c.ES);
             if (c.S < 0.6f) y[0] = want; else if (c.S > plan.Length - 0.6f) y[n - 1] = want;
         }
+        if (plan.Type.Kind == RoadKind.Monorail) return; // stands on columns all the way, at one price
         for (int i = 0; i < n; i++) plan.Bridge[i] = y[i] - ground[i] > 3.4f || ground[i] < W.Water - 0.4f;
         for (int i = 1; i < n - 1; i++) if (plan.Bridge[i - 1] && plan.Bridge[i + 1]) plan.Bridge[i] = true;
         for (int i = 0; i < n; i++)
@@ -326,6 +336,48 @@ public sealed class RoadPlanner
         foreach (var c in plan.Cross.Where(c => !c.Over)) { if (c.S - prev < (plan.Type.IsPath || (c.E?.T.IsPath ?? c.Node.Legs.Length == 0) ? 4f : 10f)) plan.Error ??= "Junctions are too close together"; prev = c.S; }
     }
 
+    /// <summary>Tracks may only join along each other, or cross.</summary>
+    void Switches(RoadPlan plan)
+    {
+        foreach (var c in plan.Cross)
+        {
+            if (c.Over || c.S > 1 && c.S < plan.Length - 1) continue; plan.At(c.S, out var d); bool ok = false; if (c.Node != null) foreach (var e in c.Node.Edges) ok |= MathF.Abs((e.A == c.Node ? e.C.Dir(0) : e.C.Dir(e.Length)).Dot(d)) > 0.99f; else ok = MathF.Abs(c.E.C.Dir(c.ES).Dot(d)) > 0.99f;
+            if (!ok && plan.Trims.Count == 0) plan.Error ??= "Tracks have to join in a smooth curve";
+        }
+    }
+
+    /// <summary>Roads and tracks: on the level where they are about as high, over or under where they are not.</summary>
+    void MeetOther(RoadPlan plan)
+    {
+        var hits = new List<(float sa, float sb)>(); float s0 = 0; bool rail = plan.Type.IsRail, mono = plan.Type.Kind == RoadKind.Monorail;
+        foreach (var c in plan.Pieces)
+        {
+            foreach (var e in Other.EdgesIn(c.Bounds(2)))
+            {
+                hits.Clear(); Curve2.Intersect(c, e.C, hits);
+                foreach (var (sa, sb) in hits)
+                {
+                    float s = s0 + sa, y = plan.HeightAt(s), oy = e.HeightAt(sb), dy = y - oy; bool otherMono = e.T.Kind == RoadKind.Monorail;
+                    // A monorail lifts itself over whatever it crosses.
+                    if (mono) { int i = (int)MathF.Round(s / plan.Length * (plan.Y.Length - 1)); for (int k = Math.Max(0, i - 2); k <= Math.Min(_lb.Length - 1, i + 2); k++) _lb[k] = Math.Max(_lb[k], oy + 6.9f); continue; }
+                    if (otherMono) { if (dy > -6.2f && dy < 5) plan.Error ??= "A monorail is in the way"; continue; }
+                    if (MathF.Abs(dy) >= ClearHeight) { if (MathF.Abs(dy) < (dy > 0 == rail ? 5.4f : 6.4f)) plan.Error ??= "Needs a little more height to clear"; continue; }
+                    var road = rail ? e.T : plan.Type; if (road.Fast) { plan.Error ??= "Highways and tracks can only cross on a bridge (PgUp)"; continue; }
+                    if (MathF.Abs(c.Dir(sa).Dot(e.C.Dir(sb))) > 0.78f) plan.Error ??= "Cross the tracks closer to a right angle"; float room = rail ? Math.Min(sb, e.Length - sb) : Math.Min(s, plan.Length - s);
+                    if (room < (rail && (sb < e.Length / 2 ? e.A : e.B).Legs.Length <= 2 || road.IsPath ? 2 : 15)) plan.Error ??= rail ? "Too close to a junction. Cross further along, or go over it (PgUp)" : "Junctions have to keep 15 m from the tracks";
+                    plan.Level.Add((s, rail ? oy - 0.40f : oy + 0.40f, e, sb));
+                }
+            }
+            s0 += c.Length;
+        }
+        if (mono || plan.Error != null) return;
+        for (float s = 4; s < plan.Length - 3; s += 5)
+        {
+            var p = plan.At(s, out _); float y = plan.HeightAt(s); if (plan.Level.Any(l => MathF.Abs(l.s - s) < 32)) continue;
+            foreach (var e in Other.EdgesIn(new Rect2(p - Vector2.One * 24, Vector2.One * 48))) { float es = e.C.Closest(p, out float d); if (d < plan.Type.Half + e.T.Half - 0.6f && MathF.Abs(e.HeightAt(es) - y) < ClearHeight) { plan.Error ??= rail ? "Runs along a road" : "Runs along the tracks"; return; } }
+        }
+    }
+
     void CheckOverlap(RoadPlan plan)
     {
         if (plan.Error != null) return;
@@ -343,7 +395,8 @@ public sealed class RoadPlanner
                 float nearJoin = 1e9f;
                 foreach (var c in plan.Cross) if (!c.Over) nearJoin = Math.Min(nearJoin, MathF.Abs(c.S - s));
                 // Near a shared junction roads may run close together as long as they keep fanning out.
-                if (nearJoin > 125f || dist < nearJoin * nearJoin / 800f - 0.6f) { bad++; path = e.T.IsPath; break; }
+                bool gentle = plan.Type.Fast && e.T.Fast || plan.Type.IsRail; // ramps and switches part slowly
+                if (nearJoin > (gentle ? 260f : 125f) || dist < nearJoin * nearJoin / (gentle ? 2600f : 800f) - 0.6f) { bad++; path = e.T.IsPath; break; }
             }
         }
         if (bad >= 1) plan.Error = path ? "Runs along a foot path" : "Overlaps another road";
@@ -358,12 +411,12 @@ public sealed class RoadPlanner
     string NewName(RoadType t)
     {
         int i = _nameCounter++; var rng = new Random(NameSeed * 7919 + i * 104729);
-        if (t.Kind == RoadKind.Highway) return $"Highway {rng.Next(2, 99)}";
-        if (t.Kind == RoadKind.Ramp) return "Ramp";
+        if (t.Kind is RoadKind.Highway or RoadKind.HighwayWide) return $"Highway {rng.Next(2, 99)}";
+        if (t.Kind == RoadKind.Ramp) return "Ramp"; if (t.IsRail) return $"{First[rng.Next(First.Length)]} {(t.Kind == RoadKind.Rail ? "Line" : "Monorail")}";
         if (t.IsPath) return $"{First[rng.Next(First.Length)]} {new[] { "Path", "Walk", "Trail", "Passage" }[rng.Next(4)]}";
         string suffix = t.Kind switch
         {
-            RoadKind.Avenue => rng.Next(2) == 0 ? "Avenue" : "Boulevard",
+            RoadKind.Avenue or RoadKind.Road4 => rng.Next(3) == 0 ? "Boulevard" : "Avenue", RoadKind.Boulevard => "Boulevard",
             RoadKind.Street => new[] { "Street", "Lane", "Place", "Court", "Way" }[rng.Next(5)],
             _ => new[] { "Road", "Street", "Drive" }[rng.Next(3)]
         };
@@ -460,7 +513,7 @@ public sealed class RoadPlanner
     /// Shapes the ground to the roads: flat under them, natural-looking cuts and banks beside them.
     /// Records old heights in the undo patch when one is given.
     /// </summary>
-    public static Rect2I Conform(HeightField hf, RoadNetwork net, IEnumerable<RoadEdge> edges, HeightPatch undo)
+    public static Rect2I Conform(HeightField hf, RoadNetwork net, IEnumerable<RoadEdge> edges, HeightPatch undo, RoadNetwork other = null)
     {
         const float Reach = 84; Rect2? area = null;
         foreach (var e in edges) { var r = e.C.Bounds(e.T.Half + (e.T.IsPath ? 26 : Reach)); area = area is { } a ? a.Merge(r) : r; }
@@ -469,7 +522,7 @@ public sealed class RoadPlanner
         int z0 = Math.Clamp((int)(box.Position.Y / W.HStep), 0, W.HN - 1), z1 = Math.Clamp((int)(box.End.Y / W.HStep) + 1, 0, W.HN - 1);
         undo?.Save(hf, x0, z0, x1, z1);
         var changed = edges.ToHashSet();
-        var near = net.EdgesIn(box.Grow(20)).Select(e => (e, box: e.C.Bounds(e.T.Half + Reach), mine: changed.Contains(e))).ToArray();
+        var near = net.EdgesIn(box.Grow(20)).Concat(other != null ? other.EdgesIn(box.Grow(20)) : Enumerable.Empty<RoadEdge>()).Where(e => e.T.Kind != RoadKind.Monorail).Select(e => (e, box: e.C.Bounds(e.T.Half + Reach), mine: changed.Contains(e))).ToArray();
         System.Threading.Tasks.Parallel.For(z0, z1 + 1, iz =>
         {
             for (int ix = x0; ix <= x1; ix++)

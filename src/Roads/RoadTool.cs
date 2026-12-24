@@ -5,11 +5,13 @@ using Godot;
 
 namespace CityGame;
 
-public enum RoadMode { Straight, Curve, Grid, Roundabout, Upgrade }
+public enum RoadMode { Straight, Curve, Free, Grid, Roundabout, Upgrade, Extras, Junction }
 
 /// <summary>
 /// The road tool: click to start, move to see the finished road live, click to build and carry on from the end.
-/// Snaps to roads, junctions, 45 degree angles, the 8 m grid and the guide lines of nearby roads.
+/// It pulls gently towards whatever is near the pointer, in this order: junctions and road ends, the roads themselves whatever
+/// their height, guide lines, whole plots along the road, right and half right angles. Away from all of that it goes where you point.
+/// Ramps, highways and tracks leave and join in smooth curves. In Free mode, hold the button to draw by hand.
 /// </summary>
 public sealed class RoadTool : ITool
 {
@@ -18,29 +20,55 @@ public sealed class RoadTool : ITool
     public bool SnapRoads = true, SnapAngle = true, SnapGrid = true, SnapGuides = true;
     public float Elevation; public int BlockCols = 14, BlockRows = 14; // grid mode block size in cells, road to road
     public float RingRadius = 24f; public int Variant;
+    /// <summary>What Extras adds or takes away, and what Junctions sets (0 automatic, otherwise 1 + NodeControl; 9 turn lanes).</summary>
+    public RoadOpt Extra = RoadOpt.BusLane; public byte Control;
+    /// <summary>Height of the surface under the pointer. Set by the game before each Hover.</summary>
+    public float? Aim;
     public event Action Changed;
 
-    struct Anchor { public Vector2 P; public RoadNode Node; public RoadEdge Edge; public float S; public Vector2? Dir, Axis; public float Elev; }
-    Anchor? _start; Anchor _hover; RoadPlan _plan; readonly List<RoadPlan> _many = new(); RoadEdge _up; string _ringError; bool _dragging;
-    readonly List<(Vector2 a, Vector2 b)> _guides = new(); readonly List<MeshInstance3D> _ghosts = new();
-    float _mouseY; Vector2 _raw; string _key = "";
+    struct Anchor { public Vector2 P; public RoadNode Node; public RoadEdge Edge; public float S; public Vector2? Dir, Axis; public float Elev; public readonly bool Tied => Node != null || Edge != null || Axis != null; }
+    Anchor? _start; Anchor _hover; Vector2? _bend; RoadPlan _plan; readonly List<RoadPlan> _many = new(); RoadEdge _up; RoadNode _node; string _ringError; float _ring = 24; bool _dragging, _adding;
+    readonly List<(Vector2 a, Vector2 b)> _guides = new(); readonly List<MeshInstance3D> _ghosts = new(); string _pull = "";
+    Vector2 _raw; string _key = ""; readonly List<Vector2> _ink = new(); bool _inking;
+    /// <summary>Roads drawn in one go remember where each of them started, so Ctrl+Z steps back along the line.</summary>
+    readonly List<(City.UndoStep step, Anchor from)> _chain = new();
 
     public RoadTool(City c, RoadView v, Node3D root, Action<string, int> toast) { _c = c; _view = v; _root = root; _toast = toast; }
     RoadType T => RoadType.Of(Kind);
+    RoadNetwork Net => T.IsRail ? _c.Rail : _c.Net;
+    RoadPlanner Planner => T.IsRail ? _c.RailPlanner : _c.Planner;
 
     public string Hint => Mode switch
     {
-        RoadMode.Grid => _start == null ? "Click a corner of the new grid" : "Click the opposite corner.  [ ] change block size",
-        RoadMode.Roundabout => "Click a junction or open ground.  [ ] change size",
+        RoadMode.Grid => _start == null ? "Click a corner of the new grid, or the bend of an old one" : "Click the opposite corner.  [ ] change block size",
+        RoadMode.Roundabout => "Click a junction, a road or open ground.  [ ] change size",
         RoadMode.Upgrade => "Click or drag over roads to change them.  Click a one-way road again to flip it",
+        RoadMode.Extras => "Click or drag along roads to add it.  Click a road that has it to take it away",
+        RoadMode.Junction => "Click a junction",
         RoadMode.Curve => _start == null ? "Click where the curve starts" : "Click where it ends.  Tab changes the bend",
-        _ => _start == null ? "Click to start a road" : "Click to build.  Right-click to stop"
-    } + (Mode is RoadMode.Straight or RoadMode.Curve ? "     PgUp / PgDn  height" : "");
+        RoadMode.Free => _start == null ? "Click to start, or hold and draw by hand" : _inking ? "Let go to build" : _bend == null && _start.Value.Dir == null ? "Click where it should bend towards" : "Click where it ends.  Right-click to stop",
+        _ => _start == null ? "Click to start" : "Click to build.  Right-click to stop"
+    } + (Mode is RoadMode.Straight or RoadMode.Curve or RoadMode.Free ? "     PgUp / PgDn  height" : "") + "     Ctrl+Z  undo";
 
     public void Enter() { Reset(); }
     public void Exit() { Reset(); }
-    void Reset() { _start = null; _plan = null; _many.Clear(); _up = null; _dragging = false; ClearGhosts(); _guides.Clear(); _key = ""; Changed?.Invoke(); }
-    public bool Cancel() { if (_start != null) { Reset(); return true; } if (Elevation != 0) { Elevation = 0; Changed?.Invoke(); return true; } return false; }
+    void Reset() { EndDrag(); _chain.Clear(); _start = null; _bend = null; _inking = false; _ink.Clear(); _plan = null; _many.Clear(); _up = null; _node = null; ClearGhosts(); _guides.Clear(); _pull = ""; _key = ""; Changed?.Invoke(); }
+    public bool Cancel()
+    {
+        if (_bend != null) { _bend = null; _key = ""; Changed?.Invoke(); return true; } if (_start != null) { Reset(); return true; } if (Elevation != 0) { Elevation = 0; Changed?.Invoke(); return true; } return false;
+    }
+
+    /// <summary>One change dragged over several roads is one step for undo.</summary>
+    void EndDrag() { if (!_dragging) return; _dragging = false; _c.EndGroup(); }
+
+    public bool TakeBack()
+    {
+        EndDrag(); _plan = null; _up = null; _node = null; _many.Clear(); ClearGhosts(); _key = ""; if (_bend != null) { _bend = null; Changed?.Invoke(); return true; } if (_start == null) return false;
+        if (_chain.Count == 0) { Reset(); _toast("Start point removed", 0); return true; }
+        var (step, from) = _chain[^1]; if (step != _c.LastStep) { Reset(); return false; }
+        // Back to where that piece began. Undo made its junction and road anew, so look them up again.
+        _chain.RemoveAt(_chain.Count - 1); _c.Undo(); from.Node = from.Node != null ? Net.Nodes.GetValueOrDefault(from.Node.Id) : null; from.Edge = from.Edge != null ? Net.Edges.GetValueOrDefault(from.Edge.Id) : null; _start = from; _toast("Road undone", 0); Changed?.Invoke(); return true;
+    }
 
     // ------------------------------------------------------------ input
 
@@ -65,42 +93,45 @@ public sealed class RoadTool : ITool
 
     public void Hover(Vector2 p, bool overUi)
     {
-        _raw = p; if (overUi) return;
-        _hover = Mode == RoadMode.Upgrade ? new Anchor { P = p } : Snap(p);
+        _raw = p; if (overUi) return; if (Mode is RoadMode.Grid or RoadMode.Roundabout && T.IsRail) Mode = RoadMode.Straight;
+        _hover = Mode is RoadMode.Upgrade or RoadMode.Extras or RoadMode.Junction ? new Anchor { P = p } : Mode == RoadMode.Roundabout ? RingSpot(p) : Snap(p);
+        if (_inking && _ink[^1].DistanceTo(p) > 3) _ink.Add(p);
         // Only plan again when something that matters has moved.
-        string key = $"{_hover.P.X:0.00},{_hover.P.Y:0.00},{Kind},{Mode},{Elevation},{Variant},{BlockCols},{RingRadius},{_start?.P},{_c.Net.Version},{(int)(_c.Money / 100)}";
-        if (key == _key && Mode != RoadMode.Upgrade) return; _key = key;
+        string key = $"{_hover.P.X:0.00},{_hover.P.Y:0.00},{Kind},{Mode},{Elevation},{Variant},{BlockCols},{RingRadius},{_start?.P},{_bend},{_ink.Count},{Net.Version},{(int)(_c.Money / 100)}"; bool over = Mode is RoadMode.Upgrade or RoadMode.Extras or RoadMode.Junction;
+        if (key == _key && !over) return; _key = key;
         Replan();
-        if (Mode == RoadMode.Upgrade && _dragging) ApplyUpgrade(false);
+        if (_dragging) { if (Mode == RoadMode.Upgrade) ApplyUpgrade(false); else if (Mode == RoadMode.Extras) ApplyExtra(false); }
     }
 
     void Replan()
     {
-        _plan = null; _many.Clear(); _up = null; _ringError = null;
+        _plan = null; _many.Clear(); _ringError = null; var was = (_up, _node); _up = null; _node = null;
         switch (Mode)
         {
-            case RoadMode.Upgrade: _up = _c.Net.Nearest(_raw, 18, out _); break;
-            case RoadMode.Roundabout: _ringError = _c.TestRoundabout(_hover.P, RingRadius, out _); break;
+            case RoadMode.Upgrade or RoadMode.Extras: _up = _c.RoadAt(_raw, 18, Aim, out _); break;
+            case RoadMode.Junction: _node = _c.Net.NearestNode(_raw, 34, n => n.Legs.Length > 2 && n.Shape == JunctionShape.Junction); break;
+            case RoadMode.Roundabout: _ring = _c.FitRoundabout(_hover.P, RingRadius, out _ringError); break;
             case RoadMode.Grid when _start != null: PlanGrid(); break;
-            case RoadMode.Straight or RoadMode.Curve when _start != null:
+            case RoadMode.Straight or RoadMode.Curve or RoadMode.Free when _start != null:
                 var pcs = Path(); if (pcs == null) break;
-                _plan = _c.Planner.Plan(pcs, T, _start.Value.Elev, _hover.Node != null || _hover.Edge != null ? 0 : Elevation);
+                _plan = Planner.Plan(pcs, T, _start.Value.Elev, _hover.Tied ? 0 : Elevation);
                 if (_plan.Ok && _c.Purse < _plan.Cost) _plan.Error = "Not enough money";
                 break;
         }
-        DrawGhosts();
+        if (was != (_up, _node) || _up == null) DrawGhosts();
     }
 
     public void Click(Vector2 p, bool pressed)
     {
-        if (Mode == RoadMode.Upgrade) { _dragging = pressed; if (pressed) { _touched.Clear(); ApplyUpgrade(true); } return; }
-        if (!pressed) return;
+        if (!pressed) { EndDrag(); if (_inking) { _inking = false; if (_ink.Count > 6 && _plan != null) { Build(); _start = null; _chain.Clear(); } _ink.Clear(); _key = ""; Changed?.Invoke(); } return; }
+        if (Mode is RoadMode.Upgrade or RoadMode.Extras) { EndDrag(); _c.BeginGroup("upgrade"); _dragging = true; _touched.Clear(); if (Mode == RoadMode.Upgrade) ApplyUpgrade(true); else ApplyExtra(true); return; }
+        if (Mode == RoadMode.Junction) { ApplyControl(); return; }
         if (Mode == RoadMode.Roundabout)
         {
             if (_ringError != null) { _toast(_ringError, 2); return; }
-            _c.BuildRoundabout(_hover.P, RingRadius); _key = ""; Sfx.Play("road"); return;
+            _c.BuildRoundabout(_hover.P, _ring); _key = ""; Sfx.Play("road"); return;
         }
-        if (_start == null) { var a = _hover; a.Elev = a.Node != null || a.Edge != null ? 0 : Elevation; _start = a; _key = ""; Sfx.Play("click"); Changed?.Invoke(); return; }
+        if (_start == null) { var a = _hover; a.Elev = a.Tied ? 0 : Elevation; _start = a; _bend = null; _chain.Clear(); _key = ""; if (Mode == RoadMode.Free) { _inking = true; _ink.Clear(); _ink.Add(a.P); } Sfx.Play("click"); Changed?.Invoke(); return; }
         if (Mode == RoadMode.Grid)
         {
             if (_many.Count == 0) return; double cost = _many.Sum(m => m.Cost);
@@ -109,13 +140,18 @@ public sealed class RoadTool : ITool
             foreach (var m in _many.ToArray()) { var q = _c.Planner.Plan(m.Pieces, T, 0, 0); if (q.Ok && _c.BuildRoad(q) != null) built++; }
             _c.EndGroup(); Sfx.Play("road"); Reset(); if (built == 0) _toast("Nothing could be built there", 2); return;
         }
-        if (_plan == null) return;
+        if (Mode == RoadMode.Free && _bend == null && _start.Value.Dir == null && !Flows) { if (_hover.P.DistanceTo(_start.Value.P) > 8) { _bend = _hover.P; _key = ""; Sfx.Play("click"); Changed?.Invoke(); } return; }
+        if (_plan != null) Build();
+    }
+
+    void Build()
+    {
         if (!_plan.Ok) { _toast(_plan.Error, 2); Sfx.Play("deny"); return; }
-        var end = _plan.Pieces[^1]; var endP = end.B; var endD = end.Dir(end.Length); float elev = _hover.Node != null || _hover.Edge != null ? 0 : Elevation; bool joined = _plan.Cross.Any(x => !x.Over && x.S > _plan.Length - 2);
-        if (_c.BuildRoad(_plan) == null) { _toast("Not enough money", 2); return; }
-        Sfx.Play("road");
+        var end = _plan.Pieces[^1]; var endP = end.B; var endD = end.Dir(end.Length); float elev = _hover.Tied ? 0 : Elevation; bool joined = _plan.Cross.Any(x => !x.Over && x.S > _plan.Length - 2);
+        if ((T.IsRail ? _c.BuildTrack(_plan) : _c.BuildRoad(_plan)) == null) { _toast("Not enough money", 2); return; }
+        Sfx.Play("road"); _chain.Add((_c.LastStep, _start.Value)); _bend = null;
         // Carry on from the end unless the road just joined another one.
-        if (joined) _start = null; else { var n = _c.Net.NearestNode(endP, 2f); _start = new Anchor { P = endP, Node = n, Dir = endD, Elev = elev }; }
+        if (joined) { _start = null; _chain.Clear(); } else { var n = Net.NearestNode(endP, 2f); _start = new Anchor { P = endP, Node = n, Dir = endD, Elev = elev }; }
         _plan = null; _key = ""; ClearGhosts(); Changed?.Invoke();
     }
 
@@ -126,36 +162,71 @@ public sealed class RoadTool : ITool
         bool flip = first && e.T.Kind == Kind && e.T.OneWay; if (e.T.Kind == Kind && !flip) return;
         var mid = e.C.At(e.Length / 2);
         if (!_c.UpgradeRoad(e, T, flip, out var why)) { if (first) { _toast(why, 2); Sfx.Play("deny"); } return; }
-        var now = _c.Net.Nearest(mid, 2, out _); if (now != null) _touched.Add(now.Id); Sfx.Play("road"); _key = "";
+        Touched(mid);
     }
+    void ApplyExtra(bool first)
+    {
+        var e = _up; if (e == null || _touched.Contains(e.Id)) return; if (first) _adding = !e.Has(Extra); if (e.Has(Extra) == _adding) return; var mid = e.C.At(e.Length / 2);
+        if (!_c.SetExtra(e, Extra, _adding, out var why)) { if (first) { _toast(why, 2); Sfx.Play("deny"); } return; } Touched(mid);
+    }
+    void Touched(Vector2 mid) { var now = _c.Net.Nearest(mid, 2, out _); if (now != null) _touched.Add(now.Id); Sfx.Play("road"); _key = ""; }
+    void ApplyControl()
+    {
+        if (_node == null) return; string bad = Control == 9 ? _c.SetPockets(_node, !HasPockets(_node)) : _c.SetControl(_node, Control); if (bad != null) { _toast(bad, 2); Sfx.Play("deny"); } else Sfx.Play("road"); _key = "";
+    }
+    static bool HasPockets(RoadNode n) => n.Legs.Any(l => l.E.Has(l.AtStart ? RoadOpt.TurnA : RoadOpt.TurnB));
 
     // ------------------------------------------------------------ path shapes
+
+    /// <summary>Ramps, highways and tracks flow in and out of the road they are tied to instead of meeting it at an angle.</summary>
+    bool Flows => (T.Fast || T.IsRail) && Mode is RoadMode.Straight or RoadMode.Free && (T.Fast || T.IsRail) && _start is { } s && (s.Dir != null || s.Tied || _hover.Tied);
 
     Vector2? StartDir(Vector2 toward)
     {
         var s = _start.Value;
         if (s.Dir is { } d0) return d0;
-        if (s.Node is { Edges.Count: 1 } n) { var l = n.AnyLegs[0]; return -l.Dir(0); }
-        if (s.Edge != null || s.Node != null)
-        {
-            // Leave an existing road square to it, or along it when building ramps.
-            var e = s.Edge ?? s.Node.Edges.OrderBy(x => x.Id).First(); float es = s.Edge != null ? s.S : e.A == s.Node ? 0 : e.Length;
-            var t = e.C.Dir(es); var r = Curve2.RightOf(t); var v = toward - s.P;
-            if (Kind == RoadKind.Ramp || (T.Fast && e.T.Fast)) return e.T.OneWay ? t : t * MathF.Sign(t.Dot(v) + 1e-4f);
-            return r * (r.Dot(v) >= 0 ? 1 : -1);
-        }
+        // The tip of a rounded corner: both streets can run on, or a new one can turn off square to them.
+        if (s.Axis is { } ax) { var v = toward - s.P; var side = Curve2.RightOf(ax); return MathF.Abs(v.Dot(ax)) >= MathF.Abs(v.Dot(side)) ? ax * (v.Dot(ax) >= 0 ? 1 : -1) : side * (v.Dot(side) >= 0 ? 1 : -1); }
+        if (s.Node is { Edges.Count: 1 } n && !Flows) { var l = n.AnyLegs[0]; return -l.Dir(0); }
+        if (s.Edge != null || s.Node != null) return Along(s, toward - s.P, true);
         return null;
+    }
+
+    /// <summary>
+    /// The direction in which a road should leave (or reach) the one it is tied to. Fast roads and tracks run along it with the
+    /// traffic; anything else stands square to it.
+    /// </summary>
+    Vector2? Along(Anchor a, Vector2 v, bool leaving)
+    {
+        bool Runs(RoadEdge e) => T.IsRail || T.Fast && e.T.Fast; float Sign(float x) => x >= 0 ? 1 : -1;
+        if (a.Edge is { } e) { var t = e.C.Dir(a.S); if (Runs(e)) return e.T.OneWay ? t : t * Sign(t.Dot(v)); var r = Curve2.RightOf(t); return r * Sign(r.Dot(v)); }
+        if (a.Node is not { } n) return null; Vector2? best = null; float bd = -2;
+        foreach (var l in n.AnyLegs)
+        {
+            // Straight on over the junction, or along one of its roads, whichever way traffic really goes there.
+            var o = l.Dir(0); bool runs = Runs(l.E); if (!runs && n.Edges.Count > 1) { foreach (var q in new[] { Curve2.RightOf(o), -Curve2.RightOf(o), -o }) if (q.Dot(v) > bd) { bd = q.Dot(v); best = q; } continue; }
+            if (leaving) { if (l.CanLeave && runs && n.Edges.Count > 1 && o.Dot(v) > bd) { bd = o.Dot(v); best = o; } if (l.CanArrive && -o.Dot(v) > bd) { bd = -o.Dot(v); best = -o; } }
+            else { if (l.CanLeave && o.Dot(v) > bd) { bd = o.Dot(v); best = o; } if (l.CanArrive && runs && n.Edges.Count > 1 && -o.Dot(v) > bd) { bd = -o.Dot(v); best = -o; } }
+        }
+        return best is { } b ? b.Normalized() : null;
     }
 
     List<Curve2> Path()
     {
-        var a = _start.Value.P; var b = _hover.P; if (a.DistanceTo(b) < 1f) return null;
+        var a = _start.Value.P; var b = _hover.P; if (a.DistanceTo(b) < 1f) return null; float minR = Math.Max(T.Half + 4, T.MinRadius);
+        if (_inking && _ink.Count > 6) { var ink = new List<Vector2>(_ink); if (_hover.Tied) ink.Add(b); return PathMaker.Fit(ink, Flows || _start.Value.Tied ? StartDir(ink[Math.Min(4, ink.Count - 1)]) : null, _hover.Tied ? Along(_hover, b - ink[Math.Max(0, ink.Count - 6)], false) : null, minR); }
+        if (Flows) return PathMaker.Smooth(a, _start.Value.Dir ?? (_start.Value.Tied ? Along(_start.Value, b - a, true) : null), b, _hover.Tied ? Along(_hover, b - a, false) : null);
         if (Mode == RoadMode.Straight) return new() { Curve2.Line(a, b) };
+        if (Mode == RoadMode.Free)
+        {
+            if (_bend is { } m) return m.DistanceTo(b) < 2 ? null : PathMaker.Smooth(a, (m - a).Normalized(), b, _hover.Tied && Along(_hover, b - m, false) is { } sq && sq.Dot((b - m).Normalized()) > 0.6f ? sq : (b - m).Normalized());
+            return PathMaker.Smooth(a, _start.Value.Dir, b, _start.Value.Dir != null && _hover.Tied ? Along(_hover, b - a, false) : null);
+        }
         var d = StartDir(b) ?? PathMaker.Snap45(MathF.Abs((b - a).X) >= MathF.Abs((b - a).Y) ? new Vector2((b - a).X, 0) : new Vector2(0, (b - a).Y));
         var v = b - a; var right = Curve2.RightOf(d); float x = v.Dot(d), y = v.Dot(right), side = y >= 0 ? 1 : -1; y = MathF.Abs(y);
         if (y < 0.6f && x > 0) return new() { Curve2.Line(a, a + d * x) };
         var options = new List<List<Curve2>>();
-        void Try(float turn) { var p = PathMaker.Bend(a, d, b, turn * side); if (p != null && p.All(q => !q.IsArc || q.R >= T.Half + 4)) options.Add(p); }
+        void Try(float turn) { var p = PathMaker.Bend(a, d, b, turn * side); if (p != null && p.All(q => !q.IsArc || q.R >= minR)) options.Add(p); }
         float ang = MathF.Atan2(y, x) * 180 / MathF.PI;
         // Arrive square at an existing road when one of the bends allows it.
         if (_hover.Edge != null)
@@ -165,7 +236,7 @@ public sealed class RoadTool : ITool
         }
         if (ang < 40) { Try(45); Try(90); } else { Try(90); Try(45); }
         Try(135);
-        if (y >= 2 * (T.Half + 4))
+        if (y >= 2 * minR)
         {
             // Hairpin: two quarter turns.
             var one = Curve2.ArcFrom(a + d * Math.Max(x, 0), d, y / 2, side * MathF.PI / 2); var two = Curve2.ArcFrom(one.B, one.Dir(one.Length), y / 2, side * MathF.PI / 2);
@@ -178,99 +249,140 @@ public sealed class RoadTool : ITool
     void PlanGrid()
     {
         var a = _start.Value.P; var b = _hover.P; float cw = BlockCols * 8, rw = BlockRows * 8;
-        var ux = StartDir(b) is { } sd && _start.Value.Edge != null ? sd : new Vector2(1, 0); var uy = Curve2.RightOf(ux);
+        // In line with the street it grows out of, or else with the one it ends at.
+        var ux = StartDir(b) ?? DirAt(_hover) ?? new Vector2(1, 0); var uy = Curve2.RightOf(ux);
         var v = b - a; float w = v.Dot(ux), h = v.Dot(uy); int nx = (int)MathF.Round(MathF.Abs(w) / cw), ny = (int)MathF.Round(MathF.Abs(h) / rw);
-        if (nx + ny == 0 || nx > 14 || ny > 14) return; ux *= MathF.Sign(w); uy *= MathF.Sign(h); float W2 = nx * cw, H = ny * rw;
-        void Add(Vector2 p, Vector2 q)
+        if (nx + ny == 0 || nx > 14 || ny > 14) return; ux *= MathF.Sign(w); uy *= MathF.Sign(h);
+        // Blocks that already have their street are left out, one by one, so a grid can grow out of another one.
+        void Line(Vector2 p, Vector2 step, int n)
         {
-            if (p.DistanceTo(q) < 8) return;
-            // Skip lines that already exist.
-            var mid = (p + q) * 0.5f; var e = _c.Net.Nearest(mid, 3, out float es); if (e != null && MathF.Abs(e.C.Dir(es).Dot((q - p).Normalized())) > 0.95f) return;
-            _many.Add(_c.Planner.Plan(new() { Curve2.Line(p, q) }, T, 0, 0));
+            var dir = step.Normalized(); int from = -1;
+            for (int i = 0; i <= n; i++)
+            {
+                bool want = false; if (i < n) { var e = _c.Net.Nearest(p + step * (i + 0.5f), 3, out float es); want = e == null || MathF.Abs(e.C.Dir(es).Dot(dir)) <= 0.95f; }
+                if (want) { if (from < 0) from = i; } else if (from >= 0) { _many.Add(_c.Planner.Plan(new() { Curve2.Line(p + step * from, p + step * i) }, T, 0, 0)); from = -1; }
+            }
         }
         bool round = _c.Planner.RoundCorners; _c.Planner.RoundCorners = false;
-        for (int i = 0; i <= nx; i++) Add(a + ux * (i * cw), a + ux * (i * cw) + uy * H);
-        for (int j = 0; j <= ny; j++) Add(a + uy * (j * rw), a + uy * (j * rw) + ux * W2);
+        for (int i = 0; i <= nx; i++) Line(a + ux * (i * cw), uy * rw, ny);
+        for (int j = 0; j <= ny; j++) Line(a + uy * (j * rw), ux * cw, nx);
         _c.Planner.RoundCorners = round;
     }
 
     // ------------------------------------------------------------ snapping
 
+    /// <summary>Whether the road in hand can be joined to this one.</summary>
+    bool Joins(RoadEdge e) => T.IsRail ? e.T.Kind == Kind : true;
+
+    /// <summary>Roundabouts drop onto the nearest junction, from well outside it too, then onto roads, and only then onto open ground.</summary>
+    Anchor RingSpot(Vector2 p)
+    {
+        _guides.Clear(); _pull = ""; if (SnapRoads)
+        {
+            // An old roundabout is replaced by a bigger one with the same middle.
+            foreach (var e in _c.Net.EdgesIn(new Rect2(p, Vector2.Zero).Grow(8))) if (e.T.Kind == RoadKind.OneWay && e.C.IsArc && e.C.R <= 56 && e.C.C.DistanceTo(p) < e.C.R + 9 && e.B.Edges.Any(x => x != e && x.C.IsArc && x.C.C.DistanceTo(e.C.C) < 0.5f)) return new Anchor { P = e.C.C };
+            float reach = Mathf.Clamp(Overlay.MetresPerPixel * 44f, 20f, 46f); RoadNode best = null; float bd = reach; foreach (var e in _c.Net.EdgesIn(new Rect2(p, Vector2.Zero).Grow(reach))) foreach (var n in new[] { e.A, e.B }) { if (n.Edges.Count < 3 && n.Edges.Count != 1) continue; float d = n.P.DistanceTo(p) + (Aim is { } y ? Math.Max(0, MathF.Abs(n.Y - y) - 3) * 2 : 0) + (n.Edges.Count == 1 ? 8 : 0); if (d < bd) { bd = d; best = n; } }
+            if (best != null) return new Anchor { P = best.P, Node = best }; var on = _c.RoadAt(p, reach * 0.6f, Aim, out float s); if (on != null && !on.T.IsPath) { s = Math.Clamp(MathF.Round(s / 4) * 4, 0, on.Length); return new Anchor { P = on.C.At(s), Edge = on, S = s }; }
+        }
+        return new Anchor { P = SnapGrid ? new Vector2(MathF.Round(p.X / 8) * 8, MathF.Round(p.Y / 8) * 8) : p };
+    }
+
     Anchor Snap(Vector2 p)
     {
-        _guides.Clear();
-        float reach = Mathf.Clamp(Overlay.MetresPerPixel * 16f, 5f, 26f);
-        var net = _c.Net; Vector2? from = _start?.P;
+        _guides.Clear(); _pull = "";
+        // About 22 pixels of pull, in metres at this zoom.
+        float reach = Mathf.Clamp(Overlay.MetresPerPixel * 22f, 5f, 30f); var net = Net; Vector2? from = _start?.P;
         if (SnapRoads)
         {
+            var box = new Rect2(p, Vector2.Zero).Grow(Math.Max(40, reach + 20)); var near = net.EdgesIn(box);
             // The tip of a rounded corner: starting or ending a road there turns it back into a junction.
-            foreach (var c in net.EdgesIn(new Rect2(p - Vector2.One * 40, Vector2.One * 80))) if (RoadPlanner.Tip(c) is { } tip && tip != _start?.P && tip.DistanceTo(p) < Math.Min(reach + 5, 13) && !T.IsPath && !T.Fast) return new Anchor { P = tip, Axis = c.C.Dir(0) };
-            var n = net.NearestNode(p, reach + 4, x => _start?.Node != x); if (n != null) return new Anchor { P = n.P, Node = n };
-            var e = net.Nearest(p, reach + 7, out float s);
-            if (e != null)
+            // Pointing anywhere on the bend counts, but a real junction close by wins.
+            if (!T.IsPath && !T.Fast && !T.IsRail && Mode != RoadMode.Roundabout)
             {
-                float best = MathF.Round(s / 8f) * 8f;
-                if (from is { } f && Mode == RoadMode.Straight)
+                float jn = 1e9f; foreach (var c in near) foreach (var q0 in new[] { c.A, c.B }) if (q0.Edges.Count != 2) jn = Math.Min(jn, q0.P.DistanceTo(p));
+                foreach (var c in near)
                 {
-                    // Prefer the point where a 45 degree line from the start meets the road.
-                    float bd = reach + 6; var hits = new List<(float, float)>();
-                    foreach (var d in Rays()) { hits.Clear(); Curve2.Intersect(Curve2.Line(f, f + d * 3000), e.C, hits); foreach (var (_, sb) in hits) if (MathF.Abs(sb - s) < bd) { bd = MathF.Abs(sb - s); best = sb; } }
+                    if (RoadPlanner.Tip(c) is not { } tip || tip == _start?.P) continue; float s0 = c.C.Closest(p, out float bd), td = tip.DistanceTo(p); bool onBend = bd < c.T.Half + 2 && s0 > c.Length * 0.08f && s0 < c.Length * 0.92f;
+                    if (onBend || td < Math.Clamp(reach + 5, 10, 28) && td < jn) { _pull = "corner"; return new Anchor { P = tip, Axis = c.C.Dir(0) }; }
                 }
-                best = Math.Clamp(best, 0, e.Length); if (best < 9) best = 0; else if (best > e.Length - 9) best = e.Length;
-                var node = best == 0 ? e.A : best == e.Length ? e.B : null;
-                return new Anchor { P = e.C.At(best), Edge = node == null ? e : null, Node = node, S = best };
             }
+            // Roads and their ends. Pointing at the pavement is as good as pointing at the middle, and height never matters:
+            // the new road climbs or dips to meet this one. It only decides between two roads that cross over each other.
+            Anchor best = default; float bs = 1e9f;
+            foreach (var e in near)
+            {
+                if (!Joins(e)) continue; float s = e.C.Closest(p, out float d), high = Aim is { } y ? Math.Max(0, MathF.Abs(e.HeightAt(s) - y) - 2) : 0, gap = Math.Max(0, d - e.T.Half) + Math.Min(high, 20) * 0.6f; if (gap > reach) continue;
+                foreach (var (n, end) in new[] { (e.A, 0f), (e.B, e.Length) }) { if (_start?.Node == n) continue; float nd = n.P.DistanceTo(p) + high; if (nd < Math.Max(reach * 0.7f, e.T.Half * 0.9f) && nd * 0.5f < bs) { bs = nd * 0.5f; best = new Anchor { P = n.P, Node = n }; } }
+                if (_start?.Edge == e && from is { } f0 && f0.DistanceTo(p) < e.T.Half + 6) continue; if (3 + gap >= bs) continue; float at = Mark(e, s, from, reach); if (T.Fast && e.T.Fast || T.IsRail) at = MathF.Round(s / 2) * 2;
+                float keep = T.IsRail || T.Fast ? 14 : 9; if (at < keep) at = 0; else if (at > e.Length - keep) at = e.Length; var node = at <= 0 ? e.A : at >= e.Length ? e.B : null; if (node != null && node == _start?.Node) continue; bs = 3 + gap; best = new Anchor { P = e.C.At(at), Edge = node == null ? e : null, Node = node, S = at };
+            }
+            if (bs < 1e8f) { _pull = best.Node != null ? best.Node.Edges.Count > 1 ? "junction" : "road end" : "road"; return best; }
         }
-        var q = p;
-        if (from is { } a && SnapAngle && Mode == RoadMode.Straight)
+        var q = p; bool whole = SnapGrid && !T.Fast && !T.IsRail; bool rays = Mode == RoadMode.Straight && !Flows || Mode == RoadMode.Free && !_inking && _bend == null && _start?.Dir == null;
+        if (_inking) return new Anchor { P = Inside(p) };
+        if (from is { } a && rays)
         {
-            Vector2 dir = default; float bd = 1e9f; foreach (var d in Rays()) { float t = (p - a).Dot(d); if (t <= 0) continue; float off = (p - a - d * t).Length(); if (off < bd) { bd = off; dir = d; } }
-            float len = Math.Max(0, (p - a).Dot(dir));
-            // Whole cells along the road; on true diagonals step from grid corner to grid corner.
-            bool axis = MathF.Abs(dir.X) < 0.001f || MathF.Abs(dir.Y) < 0.001f, diag = MathF.Abs(MathF.Abs(dir.X) - MathF.Abs(dir.Y)) < 0.001f;
-            float step = SnapGrid ? (diag && !axis ? 8f * MathF.Sqrt(2) : 8f) : 0.5f;
-            len = MathF.Max(step, MathF.Round(len / step) * step); q = a + dir * len;
-            if (SnapGuides) q = Guide(q, a, dir, reach);
+            var v = p - a; float len = v.Length(); if (len < 0.5f) return new Anchor { P = p }; Vector2? dir = null;
+            if (SnapAngle)
+            {
+                // Right angles pull harder than half ones; further out the pull weakens to a few metres to either side.
+                float bo = 1e9f; foreach (var (d, strong) in Rays()) { float along = v.Dot(d); if (along <= 0) continue; float off = (v - d * along).Length(), tol = Math.Min(len * (strong ? 0.17f : 0.10f), reach * (strong ? 1.1f : 0.7f)); if (off < tol && off < bo) { bo = off; dir = d; } }
+            }
+            var u = dir ?? v / len; float L = dir is { } d1 ? v.Dot(d1) : len; if (whole) L = Math.Max(8, MathF.Round(L / 8) * 8); q = a + u * L; if (SnapGuides) q = Guide(q, a, u, reach);
         }
         else
         {
-            if (SnapGrid) q = new Vector2(MathF.Round(p.X / 8) * 8, MathF.Round(p.Y / 8) * 8);
-            if (SnapGuides) q = Guide(q, null, default, reach);
+            // Open ground: line up with what is near, or with the 8 m grid of the land when nothing is.
+            bool lined = false; if (SnapGuides) { var g = Guide(p, null, default, reach); lined = g != p; q = g; } if (!lined && whole && net.Nearest(p, 120, out _) == null) q = new Vector2(MathF.Round(p.X / 8) * 8, MathF.Round(p.Y / 8) * 8);
         }
-        q = new Vector2(Math.Clamp(q.X, 0, W.Size), Math.Clamp(q.Y, 0, W.Size));
-        return new Anchor { P = q };
+        return new Anchor { P = Inside(q) };
     }
+    /// <summary>The map edge pulls too: a road that nearly reaches it is meant to leave the city.</summary>
+    Vector2 Inside(Vector2 q) { float m = Mathf.Clamp(Overlay.MetresPerPixel * 18, 8, 60); if (q.X < m) q.X = 0; if (q.Y < m) q.Y = 0; if (q.X > W.Size - m) q.X = W.Size; if (q.Y > W.Size - m) q.Y = W.Size; return q; }
 
-    IEnumerable<Vector2> Rays()
+    /// <summary>The best point to join a road: square across from where we come from, on a straight or half-right line, or at a whole plot.</summary>
+    float Mark(RoadEdge e, float s, Vector2? from, float reach)
     {
-        var s = _start.Value; float b = 0;
-        if (s.Dir is { } d) b = MathF.Atan2(d.Y, d.X); else if (s.Axis is { } ax) b = MathF.Atan2(ax.Y, ax.X); else if (s.Edge != null) { var t = s.Edge.C.Dir(s.S); b = MathF.Atan2(t.Y, t.X); } else if (s.Node?.AnyLegs.Length > 0) { var t = s.Node.AnyLegs[0].Dir(0); b = MathF.Atan2(t.Y, t.X); }
-        for (int i = 0; i < 8; i++) { var u = Curve2.Unit(b + i * MathF.PI / 4); yield return new Vector2(MathF.Abs(u.X) < 1e-4f ? 0 : u.X, MathF.Abs(u.Y) < 1e-4f ? 0 : u.Y); }
+        float best = SnapGrid ? MathF.Round(s / 8f) * 8f : s;
+        if (from is { } f && Mode is RoadMode.Straight or RoadMode.Free)
+        {
+            float bd = Math.Min(reach, 14) * 0.8f; var hits = new List<(float, float)>(); float foot = e.C.Closest(f, out _); if (MathF.Abs(foot - s) < bd) { bd = MathF.Abs(foot - s) * 0.7f; best = foot; }
+            if (SnapAngle) foreach (var (d, _) in Rays()) { hits.Clear(); Curve2.Intersect(Curve2.Line(f, f + d * 3000), e.C, hits); foreach (var (_, sb) in hits) if (MathF.Abs(sb - s) < bd) { bd = MathF.Abs(sb - s); best = sb; } }
+        }
+        return Math.Clamp(best, 0, e.Length);
     }
 
-    /// <summary>Lines up with nearby junctions and road ends, showing a guide line when it does.</summary>
+    /// <summary>Directions that pull: straight on, square and half-right from the road we leave, or from the compass on open ground.</summary>
+    IEnumerable<(Vector2 d, bool strong)> Rays()
+    {
+        float b = DirAt(_start.Value) is { } t ? MathF.Atan2(t.Y, t.X) : Nearby(_start.Value.P);
+        for (int i = 0; i < 8; i++) { var u = Curve2.Unit(b + i * MathF.PI / 4); yield return (new Vector2(MathF.Abs(u.X) < 1e-4f ? 0 : u.X, MathF.Abs(u.Y) < 1e-4f ? 0 : u.Y), i % 2 == 0); }
+    }
+    /// <summary>A road that starts in the open runs parallel to its neighbours.</summary>
+    float Nearby(Vector2 p) { var e = Net.Nearest(p, 220, out float s); if (e == null) return 0; var t = e.C.Dir(s); return MathF.Atan2(t.Y, t.X); }
+    static Vector2? DirAt(Anchor a) => a.Dir ?? (a.Axis is { } x ? x : a.Edge != null ? a.Edge.C.Dir(a.S) : a.Node?.AnyLegs.Length > 0 ? a.Node.AnyLegs[0].Dir(0) : null);
+
+    /// <summary>Lines up with nearby junctions and road ends, showing a guide line when it does. Where two guides cross, their crossing wins.</summary>
     Vector2 Guide(Vector2 q, Vector2? from, Vector2 dir, float reach)
     {
-        float tol = Math.Min(reach * 0.6f, 9f); Vector2 best = q; float bd = tol; (Vector2, Vector2)? line = null;
-        foreach (var n in _c.Net.Nodes.Values)
+        float tol = Math.Min(reach * 0.55f, 9f); var on = new List<(Vector2 p, Vector2 n, Vector2 g, float off)>();
+        foreach (var e in Net.EdgesIn(new Rect2(q, Vector2.Zero).Grow(420))) foreach (bool atA in new[] { true, false })
         {
-            float far = n.P.DistanceTo(q); if (far < 12 || far > 420 || n.Edges.Count == 0) continue;
-            foreach (var l in n.AnyLegs)
+            var n = atA ? e.A : e.B; float far = n.P.DistanceTo(q); if (far < 12 || far > 420) continue; var t = atA ? e.C.Dir(0) : e.C.Dir(e.Length);
+            foreach (var g in new[] { t, Curve2.RightOf(t) })
             {
-                foreach (var g in new[] { l.Dir(0), l.Right(0) })
+                float k = (q - n.P).Dot(g); var at = n.P + g * k; float off = at.DistanceTo(q); if (off >= tol) continue;
+                if (from is { } a)
                 {
-                    float t = (q - n.P).Dot(g); var on = n.P + g * t; float off = on.DistanceTo(q); if (off >= bd) continue;
-                    if (from is { } a)
-                    {
-                        // Keep to the ray being drawn: move along it to where it meets the guide.
-                        float den = dir.X * g.Y - dir.Y * g.X; if (MathF.Abs(den) < 0.3f) continue; var w = n.P - a; float k = (w.X * g.Y - w.Y * g.X) / den; if (k < 8) continue; on = a + dir * k; if (on.DistanceTo(q) >= bd) continue; off = on.DistanceTo(q);
-                    }
-                    bd = off; best = on; line = (n.P, on);
+                    // Keep to the line being drawn: move along it to where it meets the guide.
+                    float den = dir.X * g.Y - dir.Y * g.X; if (MathF.Abs(den) < 0.3f) continue; var w = n.P - a; float m = (w.X * g.Y - w.Y * g.X) / den; if (m < 8) continue; at = a + dir * m; off = at.DistanceTo(q); if (off >= tol) continue;
                 }
+                on.Add((at, n.P, g, off));
             }
         }
-        if (line is { } ln) _guides.Add(ln);
-        return best;
+        if (on.Count == 0) return q; on.Sort((x, y) => x.off.CompareTo(y.off)); var one = on[0];
+        if (from == null) foreach (var two in on) { float den = one.g.X * two.g.Y - one.g.Y * two.g.X; if (MathF.Abs(den) < 0.5f) continue; var w = two.n - one.n; float m = (w.X * two.g.Y - w.Y * two.g.X) / den; var x = one.n + one.g * m; if (x.DistanceTo(q) > tol * 1.4f) continue; _guides.Add((one.n, x)); _guides.Add((two.n, x)); return x; }
+        _guides.Add((one.n, one.p)); return one.p;
     }
 
     // ------------------------------------------------------------ preview
@@ -282,14 +394,15 @@ public sealed class RoadTool : ITool
         ClearGhosts(); var ok = new Color(0.30f, 0.68f, 1f, 0.72f); var bad = new Color(1f, 0.25f, 0.18f, 0.72f);
         if (_plan != null) Ghost(_plan, _plan.Ok ? ok : bad);
         foreach (var m in _many) Ghost(m, m.Ok ? ok : bad);
+        foreach (var m in _many.Append(_plan)) if (m != null && m.Ok) foreach (var (e, tip) in m.Square) Ghost(RoadPlan.Legs(e, tip), ok);
         if (Mode == RoadMode.Roundabout)
         {
-            var pl = new RoadPlan { Type = RoadType.Of(RoadKind.OneWay) }; var c = _hover.P; for (int i = 0; i < 4; i++) pl.Pieces.Add(Curve2.Arc(c, RingRadius, -i * MathF.PI / 2, -MathF.PI / 2));
-            pl.Length = pl.Pieces.Sum(x => x.Length); float y = Math.Max(_c.Hf.Sample(c.X, c.Y), 0) + (_hover.Node != null ? _hover.Node.Y - _c.Hf.Sample(c.X, c.Y) : 0.3f); pl.Y = new[] { y, y }; pl.Bridge = new bool[2]; Ghost(pl, _ringError == null ? ok : bad);
+            var pl = new RoadPlan { Type = RoadType.Of(RoadKind.OneWay) }; var c = _hover.P; for (int i = 0; i < 4; i++) pl.Pieces.Add(Curve2.Arc(c, _ring, -i * MathF.PI / 2, -MathF.PI / 2));
+            pl.Length = pl.Pieces.Sum(x => x.Length); float y = Math.Max(_c.Hf.Sample(c.X, c.Y), 0) + (_hover.Node != null ? _hover.Node.Y - _c.Hf.Sample(c.X, c.Y) : _hover.Edge != null ? _hover.Edge.HeightAt(_hover.S) - _c.Hf.Sample(c.X, c.Y) : 0.3f); pl.Y = new[] { y, y }; pl.Bridge = new bool[2]; Ghost(pl, _ringError == null ? ok : bad);
         }
-        if (Mode == RoadMode.Upgrade && _up != null)
+        if (Mode is RoadMode.Upgrade or RoadMode.Extras && _up != null)
         {
-            var pl = new RoadPlan { Type = T, Length = _up.Length, Y = _up.Y, Bridge = _up.Bridge }; pl.Pieces.Add(_up.C); Ghost(pl, _up.T.Kind == Kind && !T.OneWay ? new Color(0.7f, 0.7f, 0.7f, 0.5f) : ok);
+            var t = Mode == RoadMode.Upgrade ? T : _up.T; var pl = new RoadPlan { Type = t, Length = _up.Length, Y = _up.Y, Bridge = _up.Bridge }; pl.Pieces.Add(_up.C); Ghost(pl, Mode == RoadMode.Extras ? _up.Has(Extra) ? new Color(1f, 0.6f, 0.3f, 0.5f) : ok : _up.T.Kind == Kind && !T.OneWay ? new Color(0.7f, 0.7f, 0.7f, 0.5f) : ok);
         }
     }
 
@@ -303,28 +416,49 @@ public sealed class RoadTool : ITool
     }
 
     float Y(Vector2 p) => Math.Max(_c.Hf.Sample(p.X, p.Y), 0) + 0.4f;
+    float Y(Anchor a) => a.Node != null ? a.Node.Y + 0.4f : a.Edge != null ? a.Edge.HeightAt(a.S) + 0.4f : Y(a.P);
     Vector3 V(Vector2 p) => new(p.X, Y(p), p.Y);
+    static readonly Color Blue = new(0.45f, 0.80f, 1f), Red = new(1f, 0.42f, 0.34f), White = new(1, 1, 1, 0.9f), Gold = new(1f, 0.86f, 0.35f);
 
     public void DrawOverlay(Overlay o)
     {
-        var blue = new Color(0.45f, 0.80f, 1f); var red = new Color(1f, 0.42f, 0.34f); var white = new Color(1, 1, 1, 0.9f);
-        foreach (var (a, b) in _guides) o.Line3(V(a), V(b), new Color(1f, 0.86f, 0.35f, 0.75f), 1.5f, true);
-        if (Mode != RoadMode.Upgrade) o.Ring(V(_hover.P), _hover.Node != null ? 5.5f : _hover.Edge != null ? 4.5f : 3f, _hover.Node != null || _hover.Edge != null ? new Color(1f, 0.86f, 0.35f) : blue, 2.2f);
+        foreach (var (a, b) in _guides) o.Line3(V(a), V(b), new Color(Gold, 0.75f), 1.5f, true);
+        if (Mode == RoadMode.Junction) { DrawJunction(o); return; }
+        if (Mode is not (RoadMode.Upgrade or RoadMode.Extras))
+        {
+            var at = new Vector3(_hover.P.X, Y(_hover), _hover.P.Y); o.Ring(at, _hover.Node != null || _hover.Axis != null ? 5.5f : _hover.Edge != null ? 4.5f : 3f, _hover.Tied ? Gold : Blue, 2.2f);
+            // From this height down to the ground, so it is clear what is being joined.
+            if (_hover.Tied && at.Y - Y(_hover.P) > 2) { o.Line3(at, V(_hover.P), new Color(Gold, 0.6f), 1.5f, true); o.Label(at, $"joins at +{at.Y - Y(_hover.P):0} m", White, new Vector2(18, 14), 13); }
+        }
         if (_plan != null)
         {
-            var col = _plan.Ok ? blue : red; DrawPlan(o, _plan, col);
-            var at = _plan.At(_plan.Length, out var ed); string txt = $"{_plan.Length:0} m    {City.Usd(_plan.Cost)}";
-            if (_plan.MaxGrade > 0.02f) txt += $"    {_plan.MaxGrade * 100:0.0}%"; if (Elevation > 0) txt += $"    +{Elevation:0} m"; if (_plan.Bridge.Any(b => b)) txt += "    bridge"; if (_plan.Demolished > 0) txt += $"    clears {_plan.Demolished}";
-            o.Label(new Vector3(at.X, _plan.HeightAt(_plan.Length) + 2, at.Y), _plan.Ok ? txt : _plan.Error, _plan.Ok ? white : red, new Vector2(18, -30));
+            var col = _plan.Ok ? Blue : Red; DrawPlan(o, _plan, col);
+            var at = _plan.At(_plan.Length, out _); string txt = $"{_plan.Length:0} m    {City.Usd(_plan.Cost)}";
+            if (_plan.MaxGrade > 0.02f) txt += $"    {_plan.MaxGrade * 100:0.0}%"; if (Elevation > 0 && !_hover.Tied) txt += $"    +{Elevation:0} m"; if (_plan.Bridge.Any(b => b)) txt += "    bridge"; if (_plan.Level.Count > 0) txt += $"    {_plan.Level.Count} level crossing{(_plan.Level.Count == 1 ? "" : "s")}"; if (_plan.Demolished > 0) txt += $"    clears {_plan.Demolished}";
+            o.Label(new Vector3(at.X, _plan.HeightAt(_plan.Length) + 2, at.Y), _plan.Ok ? txt : _plan.Error, _plan.Ok ? White : Red, new Vector2(18, -30));
             // Curve radius and turn.
-            foreach (var c in _plan.Pieces) if (c.IsArc && MathF.Abs(c.Sweep) > 0.1f) { var m = c.At(c.Length / 2); float sg = MathF.Sign(c.Sweep); var ip = m + c.Right(c.Length / 2) * sg * Math.Min(c.R * 0.45f, 22); o.Label(V(ip), $"{MathF.Abs(c.Sweep) * 180 / MathF.PI:0}°  R {c.R:0} m", new Color(1, 1, 1, 0.8f), Vector2.Zero, 13); }
-            Angles(o, white);
+            if (_plan.Pieces.Count < 5) foreach (var c in _plan.Pieces) if (c.IsArc && MathF.Abs(c.Sweep) > 0.1f) { var m = c.At(c.Length / 2); float sg = MathF.Sign(c.Sweep); var ip = m + c.Right(c.Length / 2) * sg * Math.Min(c.R * 0.45f, 22); o.Label(V(ip), $"{MathF.Abs(c.Sweep) * 180 / MathF.PI:0}°  R {c.R:0} m", new Color(1, 1, 1, 0.8f), Vector2.Zero, 13); }
+            Angles(o, White);
         }
-        else if (_start != null && Mode != RoadMode.Grid) o.Ring(V(_start.Value.P), 4, blue, 2);
-        if (_many.Count > 0) { double cost = _many.Where(m => m.Ok).Sum(m => m.Cost); foreach (var m in _many) DrawPlan(o, m, m.Ok ? blue : red, false); o.Label(V(_hover.P), $"{_many.Count} roads    {City.Usd(cost)}    blocks {BlockCols * 8} m", white, new Vector2(18, -30)); }
-        if (Mode == RoadMode.Roundabout) o.Label(V(_hover.P), _ringError ?? $"{RingRadius * 2:0} m across    {City.Usd(City.RingCost(RingRadius))}", _ringError == null ? white : red, new Vector2(18, -30));
-        if (Mode == RoadMode.Upgrade && _up != null) { var m = _up.C.At(_up.Length / 2); string s = _up.T.Kind == Kind ? T.OneWay ? $"{_up.Name}: click to flip direction" : $"{_up.Name} is already a {T.Name.ToLower()}" : $"{_up.Name}: {_up.T.Name} to {T.Name}    {City.Usd(City.UpgradeCost(_up, T))}"; o.Label(new Vector3(m.X, _up.HeightAt(_up.Length / 2) + 2, m.Y), s, white, new Vector2(18, -30)); }
+        else if (_start != null && Mode != RoadMode.Grid) o.Ring(new Vector3(_start.Value.P.X, Y(_start.Value), _start.Value.P.Y), 4, Blue, 2);
+        if (_bend is { } bend) { o.Line3(V(_start.Value.P), V(bend), new Color(Blue, 0.6f), 1.5f, true); o.Line3(V(bend), V(_hover.P), new Color(Blue, 0.6f), 1.5f, true); o.Ring(V(bend), 3, Blue, 2); }
+        if (_inking && _ink.Count > 2) o.Poly3(_ink.Select(V).ToList(), new Color(1, 1, 1, 0.35f), 1.5f);
+        if (_many.Count > 0) { double cost = _many.Where(m => m.Ok).Sum(m => m.Cost); foreach (var m in _many) DrawPlan(o, m, m.Ok ? Blue : Red, false); o.Label(V(_hover.P), $"{_many.Count} roads    {City.Usd(cost)}    blocks {BlockCols * 8} m", White, new Vector2(18, -30)); }
+        if (Mode == RoadMode.Roundabout) o.Label(V(_hover.P), _ringError ?? $"{_ring * 2:0} m across{(_ring != RingRadius ? ", to fit" : "")}    {City.Usd(City.RingCost(_ring))}", _ringError == null ? White : Red, new Vector2(18, -30));
+        if (_up == null) return; var mid = _up.C.At(_up.Length / 2); var spot = new Vector3(mid.X, _up.HeightAt(_up.Length / 2) + 2, mid.Y);
+        if (Mode == RoadMode.Upgrade) o.Label(spot, _up.T.Kind == Kind ? T.OneWay ? $"{_up.Name}: click to flip direction" : $"{_up.Name} is already a {T.Name.ToLower()}" : $"{_up.Name}: {_up.T.Name} to {T.Name.ToLower()}    {City.Usd(City.UpgradeCost(_up, T))}", White, new Vector2(18, -30));
+        else if (Mode == RoadMode.Extras) o.Label(spot, _up.Has(Extra) ? $"{_up.Name}: click to remove" : _c.WhyNoExtra(_up, Extra) ?? $"{_up.Name}    {City.Usd(_c.ExtraCost(_up, Extra))}", White, new Vector2(18, -30));
     }
+
+    /// <summary>What a junction can take, arm by arm, against what arrives at this hour.</summary>
+    void DrawJunction(Overlay o)
+    {
+        if (_node is not { } n) return; var c = new Vector3(n.P.X, n.Y + 0.6f, n.P.Y); o.Ring(c, n.Legs.Max(l => l.Cut) + 3, Heat(n.Factor), 3); string now = n.Control switch { NodeControl.Signals => "Traffic lights", NodeControl.Stop => "Stop signs", NodeControl.AllStop => "All-way stop", _ => "Right of way" };
+        o.Label(c + Vector3.Up * 5, $"{now}{(n.Set == 0 ? " (automatic)" : "")}    {n.Factor:0.00} full", White, new Vector2(18, -34));
+        foreach (var l in n.Legs) { if (!l.CanArrive) continue; int w = l.Way; var p = l.At(l.Cut + 10); o.Label(new Vector3(p.X, l.Y(l.Cut + 10) + 1.5f, p.Y), $"{l.E.Fill[w]:0.00}{(l.E.Queue[w] > 1 ? $"    {l.E.Queue[w]:0} waiting" : "")}", Heat(l.E.Fill[w]), Vector2.Zero, 13); }
+        if (Control == 9) o.Label(c + Vector3.Up * 5, HasPockets(n) ? "Click to remove the turn lanes" : $"Add left-turn lanes    {City.Usd(_c.PocketCost(n))}", White, new Vector2(18, -8), 13); else if (Control != n.Set) o.Label(c + Vector3.Up * 5, $"Change it    {City.Usd(_c.ControlCost(Control))}", White, new Vector2(18, -8), 13);
+    }
+    public static Color Heat(float v) => v < 0.7f ? new Color(0.55f, 0.95f, 0.6f) : v < 0.95f ? new Color(1f, 0.88f, 0.4f) : v < 1.1f ? new Color(1f, 0.62f, 0.3f) : new Color(1f, 0.36f, 0.32f);
 
     /// <summary>Centre line, whole-cell ticks and the plots the road will open up.</summary>
     void DrawPlan(Overlay o, RoadPlan p, Color col, bool plots = true)
@@ -344,6 +478,8 @@ public sealed class RoadTool : ITool
             acc += c.Length;
         }
         o.Poly3(line, col, 2.2f);
+        // One-way roads show which way they will run.
+        if (p.Type.OneWay) for (float s = 12; s < p.Length - 4; s += Math.Max(26, Overlay.MetresPerPixel * 90)) { var q = p.At(s, out var d); float y = p.HeightAt(s) + 0.7f, k = Math.Clamp(Overlay.MetresPerPixel * 9, 2, 9); var r = Curve2.RightOf(d); Vector3 At(Vector2 v) => new(v.X, y, v.Y); o.Poly3(new() { At(q - d * k + r * k * 0.7f), At(q), At(q - d * k - r * k * 0.7f) }, White, 2.2f); }
     }
 
     /// <summary>Shows the angle to the road being continued or left.</summary>
@@ -351,7 +487,7 @@ public sealed class RoadTool : ITool
     {
         var s = _start.Value; Vector2? r = null; if (s.Node is { Edges.Count: > 0 } n) r = n.AnyLegs[0].Dir(0); else if (s.Edge != null) r = s.Edge.C.Dir(s.S); if (r is not { } d || _plan.Trims.Count > 0) return;
         var e = _plan.Pieces[0].Dir(0); float a0 = MathF.Atan2(d.Y, d.X), a1 = MathF.Atan2(e.Y, e.X), sw = Mathf.Wrap(a1 - a0, -MathF.PI, MathF.PI); if (MathF.Abs(sw) < 0.02f || MathF.Abs(sw) > 3.12f) return;
-        var pts = new List<Vector3>(); for (int i = 0; i <= 16; i++) pts.Add(V(s.P + Curve2.Unit(a0 + sw * i / 16f) * 16)); o.Poly3(pts, col, 1.5f);
-        o.Label(V(s.P + Curve2.Unit(a0 + sw / 2) * 24), $"{MathF.Abs(sw) * 180 / MathF.PI:0}°", col, Vector2.Zero, 13);
+        float y = Y(s); Vector3 At(Vector2 q) => new(q.X, y, q.Y); var pts = new List<Vector3>(); for (int i = 0; i <= 16; i++) pts.Add(At(s.P + Curve2.Unit(a0 + sw * i / 16f) * 16)); o.Poly3(pts, col, 1.5f);
+        o.Label(At(s.P + Curve2.Unit(a0 + sw / 2) * 24), $"{MathF.Abs(sw) * 180 / MathF.PI:0}°", col, Vector2.Zero, 13);
     }
 }

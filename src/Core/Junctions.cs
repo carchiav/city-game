@@ -1,0 +1,89 @@
+using System;
+using Godot;
+
+namespace CityGame;
+
+/// <summary>
+/// How much a junction can take. Every arm gets a capacity from its lanes, its share of the green or the gaps it can use, the
+/// left turns that hold others up and the turn lanes that don't. Traffic over capacity is the "how full" factor: at 1 the arm
+/// is full, at 1.1 a queue grows with every cycle, and once it reaches back to the junction before, that one loses capacity too.
+/// Numbers are vehicles an hour in town scale, where one lane passes 755 an hour on a full green.
+/// </summary>
+public static class Junctions
+{
+    public const float Sat = 755; /// <summary>Real vehicles for each counted one, and so how many cars the streets show.</summary>
+    public const float Real = 2.4f; /// <summary>Metres of lane per waiting car.</summary>
+    public const float Room = 7.2f;
+
+    // What share of a day's trips is under way in each hour: out to work, home from work, everything else, lorries.
+    public static readonly float[] Out = Norm(.4f, .3f, .3f, .5f, 1.4f, 3.6f, 9.5f, 19.5f, 21.5f, 11.5f, 5, 3.6f, 4, 4.4f, 4.2f, 3, 2, 1.6f, 1.1f, .9f, .8f, .8f, .7f, .5f);
+    public static readonly float[] Home = Norm(1, .6f, .4f, .3f, .3f, .4f, 1, 1.3f, 1.1f, 1.2f, 1.6f, 2.6f, 5, 4.6f, 5.2f, 9.5f, 17, 20, 12, 6, 3.6f, 3, 2.2f, 1.5f);
+    public static readonly float[] Other = Norm(.6f, .4f, .3f, .3f, .4f, .8f, 2, 4.6f, 6, 5, 5.5f, 6.5f, 7.5f, 7, 7, 8, 8.5f, 8.5f, 7.5f, 6, 4, 2.6f, 1.6f, 1);
+    public static readonly float[] Lorry = Norm(1.2f, 1, 1, 1.2f, 2, 3.6f, 5.5f, 7, 7.6f, 8, 8, 7.8f, 7.2f, 7, 7, 6.4f, 5, 3.8f, 3, 2.4f, 2, 1.8f, 1.6f, 1.4f);
+    static float[] Norm(params float[] a) { float s = 0; foreach (float x in a) s += x; for (int i = 0; i < a.Length; i++) a[i] /= s; return a; }
+    /// <summary>Share an hour at any moment, smooth between the hours.</summary>
+    public static float At(float[] a, float hour) { hour = Mathf.PosMod(hour - 0.5f, 24); int i = (int)hour; return Mathf.Lerp(a[i % 24], a[(i + 1) % 24], hour - i); }
+    public const int Am = 8, Pm = 17; // the hours that decide which way people drive
+
+    /// <summary>Vehicles an hour along a road in one direction at this hour. Lorries count double.</summary>
+    public static float Flow(RoadEdge e, int way, float hour) => e.Why[way] * At(Out, hour) + e.Why[2 + way] * At(Home, hour) + e.Why[4 + way] * At(Other, hour) + e.Trucks[way] * 2 * At(Lorry, hour);
+
+    /// <summary>Capacity of each arriving arm, given what arrives on every arm (vehicles an hour).</summary>
+    public static void Capacity(RoadNode n, float[] q, float[] cap)
+    {
+        var L = n.Legs; int k = L.Length; float shut = 0;
+        for (int i = 0; i < k; i++)
+        {
+            cap[i] = 0; if (!L[i].CanArrive) continue; var e = L[i].E; int w = L[i].Way, lanes = Math.Max(1, e.CarLanes(w)); bool pocket = Lanes.Pocket(e, w); shut = e.Crash > 0 ? 0.45f : 1;
+            if (k < 3 || n.Shape != JunctionShape.Junction && n.Shape != JunctionShape.Merge) { cap[i] = Sat * lanes * shut; continue; }
+            float left = LeftShare(n, i, out float opp, q);
+            switch (n.Control)
+            {
+                case NodeControl.Signals:
+                {
+                    float g = (SignalPhase.Group(n, i) == 0 ? n.Green : 1 - n.Green) * SignalPhase.Greens / SignalPhase.Cycle, gaps = Math.Clamp(1 - 0.85f * opp / (Sat * g * Math.Max(1, lanes)), 0.12f, 1);
+                    // Turning left means waiting for a gap. Without a lane of its own, everyone behind waits as well.
+                    if (pocket) { float through = Sat * g * lanes / Math.Max(0.05f, 1 - left), turn = (Sat * g * gaps + 95) / Math.Max(0.02f, left); cap[i] = Math.Min(through, turn); }
+                    else { float inner = Math.Min(1, left * lanes), slow = Sat * g / (1 + inner * (1 / gaps - 1)); cap[i] = Sat * g * (lanes - 1) + slow; }
+                    break;
+                }
+                case NodeControl.AllStop: cap[i] = 0.42f * 520 * MathF.Pow(lanes, 0.6f) * (1 + 0.2f * (4 - k)); break;
+                default:
+                {
+                    bool gives = n.Control == NodeControl.Stop ? L[i].Stop : Yields(n, i); if (!gives) { cap[i] = Sat * lanes * (pocket ? 1 : 1 - 0.35f * left); break; }
+                    float against = 0; for (int j = 0; j < k; j++) if (j != i && L[j].CanArrive && !(n.Control == NodeControl.Stop ? L[j].Stop : Yields(n, j))) against += q[j]; against /= 0.42f;
+                    // Entering a stream takes a gap in it: about 6.4 seconds from a stop sign, 4.4 into a roundabout.
+                    float gap = n.Control == NodeControl.Stop ? 6.4f : 4.4f, next = n.Control == NodeControl.Stop ? 3.3f : 2.7f, v = against / 3600; cap[i] = 0.42f * MathF.Pow(lanes, 0.8f) * (v < 1e-4f ? 3600 / next : 3600 * v * MathF.Exp(-v * gap) / (1 - MathF.Exp(-v * next))) * (pocket ? 1.25f : 1);
+                    break;
+                }
+            }
+            cap[i] = Math.Max(30, cap[i] * shut);
+        }
+    }
+
+    /// <summary>At junctions without signs, whoever joins a ring or a highway gives way to those already on it.</summary>
+    public static bool Yields(RoadNode n, int i)
+    {
+        var l = n.Legs[i]; if (Ring(l.E)) return false; foreach (var o in n.Legs) if (Ring(o.E)) return true;
+        if (l.E.T.Kind == RoadKind.Ramp) foreach (var o in n.Legs) if (o.E != l.E && o.CanArrive && o.E.T.Rank > l.E.T.Rank) return true; if (l.E.T.Fast) return false; int top = 0; foreach (var o in n.Legs) if (o.CanArrive) top = Math.Max(top, o.E.T.Rank); return l.E.T.Rank < top;
+    }
+    public static bool Ring(RoadEdge e) => e.T.OneWay && !e.T.Fast && e.C.IsArc && e.C.R < 62;
+
+    /// <summary>Share of an arm's traffic that turns left, and what comes the other way.</summary>
+    static float LeftShare(RoadNode n, int i, out float opposing, float[] q)
+    {
+        var L = n.Legs; int k = L.Length; opposing = 0; var d = -L[i].Dir(0); float left = 0, all = 0; bool known = n.Turn.Length == k * k;
+        for (int j = 0; j < k; j++)
+        {
+            if (j == i) continue; var o = L[j].Dir(0); float c = d.Cross(o), a = d.Dot(o); if (a > 0.6f && L[j].CanArrive && q != null) opposing += q[j]; if (!L[j].CanLeave) continue; float t = known ? n.Turn[i * k + j] : 1; all += t; if (c < -0.5f) left += t;
+        }
+        return all > 0 ? left / all : 0;
+    }
+
+    /// <summary>Seconds lost at the end of a road when its arm is this full through the busiest hour.</summary>
+    public static float Wait(float fill, float cap, float basic)
+    {
+        // When it gets bad, people leave earlier or later: the worst hour stops growing as fast as the traffic does.
+        if (fill > 1.05f) fill = 1.05f + (fill - 1.05f) / (1 + 0.8f * (fill - 1.05f)); const float T = 0.3f; float c = Math.Max(60, cap / 0.42f), x = fill - 1; return basic + 900 * T * (x + MathF.Sqrt(x * x + 4 * fill / (c * T))) * (fill < 1 ? fill : 1);
+    }
+}

@@ -28,7 +28,7 @@ public sealed partial class City
     public static City Founded(Difficulty d, int map = 4)
     {
         // The state lends the start-up money. It wants it back.
-        var h = Locale.Of(map); var c = new City { Level = d, MapKindId = map, Money = h.Start * 1e6 * (d switch { Difficulty.Relaxed => 1.6, Difficulty.Hard => 1, _ => 0.85 }) }; c.Bonds.Add(NewBond("Founding bond", h.Founding * 1e6, d == Difficulty.Brutal ? 0.055f : 0.04f, 360, 18)); h.Apply(); return c;
+        var h = Locale.Of(map); var c = new City { Level = d, MapKindId = map, Money = h.Start * 1e6 * (d switch { Difficulty.Relaxed => 1.6, Difficulty.Hard => 1, _ => 0.85 }), Day = 10.25, NextEvent = 170 }; /* a weekday morning, just before eight */ c.Bonds.Add(NewBond("Founding bond", h.Founding * 1e6, d == Difficulty.Brutal ? 0.055f : 0.04f, 360, 18)); h.Apply(); return c;
     }
 
     // ------------------------------------------------------------ debt
@@ -72,7 +72,7 @@ public sealed partial class City
 
     public Locale Here => Locale.Of(MapKindId);
     /// <summary>What a building would sell for today, land included.</summary>
-    public double Worth(Building b) { int at = W.SimIndex(b.Center.X, b.Center.Y); float lv = (0.72f + 0.85f * LandValue[at]) * (b.IsHome ? 1 + 0.16f * Math.Min(1, CovSchool[at]) + 0.06f * Math.Min(1, CovHigh[at]) : 1); /* buyers pay for a good school */ return (b.IsHome ? Math.Max(1, b.Homes) * (double)Here.HomePrice(b.Look, b.Wealth) : b.Civic != null ? 0 : b.Capacity * (double)Here.JobProperty(b.Dev)) * lv * keepValue(b); static double keepValue(Building b) => b.State == BuildState.Abandoned ? 0.45 : 1; }
+    public double Worth(Building b) { int at = W.SimIndex(b.Center.X, b.Center.Y); float lv = (0.72f + 0.85f * LandValue[at]) * (b.IsHome ? 1 + 0.16f * Math.Min(1, CovSchool[at]) + 0.06f * Math.Min(1, CovHigh[at]) : 1) * (0.92f + 0.055f * b.Level) * (1 - 0.6f * b.Burnt); /* buyers pay for a good school */ return (b.IsHome ? Math.Max(1, b.Homes) * (double)Here.HomePrice(b.Look, b.Wealth) : b.Civic != null ? 0 : b.Capacity * (double)Here.JobProperty(b.Dev)) * lv * keepValue(b); static double keepValue(Building b) => b.State == BuildState.Abandoned ? 0.45 : 1; }
     /// <summary>Monthly rent for a two-bedroom home in this building.</summary>
     public double RentOf(Building b) => Here.RentTwo * (b.Wealth == 1 ? 0.74 : b.Wealth == 3 ? 1.55 : 1) * (0.78 + 0.6 * LandValue[W.SimIndex(b.Center.X, b.Center.Y)]) * Math.Pow(Prices, 1.2);
     /// <summary>One-time money from builders: impact fees and the street in front of their lot. It stops the day building stops.</summary>
@@ -114,6 +114,7 @@ public sealed partial class City
         double start = Math.Max(0, 150000 * at.Pay * (1 - Day / 1100)); if (start > 1 && Level != Difficulty.Brutal) Income["Start-up grant"] = start; if (AidMonths > 0) { Income["State aid"] = Aid; AidMonths--; }
         foreach (var b in Buildings.Values) if (b.Civic != null && b.State != BuildState.Construction && !b.Gift) Expense[b.Civic.Group] = Expense.GetValueOrDefault(b.Civic.Group) + RunningCost(b);
         double road = 0; foreach (var e in Net.Edges.Values) road += e.Length * e.T.UpkeepPerM * (e.AnyBridge ? 2 : 1); if (road > 0) Expense["Roads"] = road * Funding["Roads"] * CostScale * Prices;
+        var (rail, fares) = TransitMoney(); if (rail > 1) Expense["Trains and streetcars"] = rail * Funding["Transit"]; if (fares > 1) Income["Fares"] = fares;
         // A town hall costs something from the first resident, and support for people without work adds up in a slump.
         if (Population > 0) Expense["Administration"] = (40000 + Population * 14.0) * at.Pay * CostScale * Prices; double relief = Unemployment * LabourForce * 160 * Prices * CostScale; if (relief > 500) Expense["Unemployment support"] = relief;
         double pay = 0; foreach (var b in Bonds.ToArray()) { if (b.Wait > 0) { b.Wait--; continue; } double i = b.Left * b.Rate / 12, p = Math.Min(b.Payment, b.Left + i); pay += p; b.Left -= p - i; if (b.Left < 100) Bonds.Remove(b); } if (pay > 0) Expense["Debt payments"] = pay;
@@ -133,7 +134,7 @@ public sealed partial class City
     // ------------------------------------------------------------ where the money went, in words
 
     /// <summary>Dollars the way a newspaper prints them: $41.5M, $728K, $2,480.</summary>
-    public static string Usd(double v) { double a = Math.Abs(v); string s = a >= 9.995e8 ? $"{a / 1e9:0.00}B" : a >= 9.995e7 ? $"{a / 1e6:0}M" : a >= 9.995e5 ? $"{a / 1e6:0.0#}M" : a >= 9999.5 ? $"{a / 1e3:0}K" : a.ToString("N0"); return (v < 0 ? "-$" : "$") + s; }
+    public static string Usd(double v) { double a = Math.Abs(v); string s = a >= 9.995e8 ? $"{a / 1e9:0.00}B" : a >= 9.995e7 ? $"{a / 1e6:0}M" : a >= 9.995e6 ? $"{a / 1e6:0.#}M" : a >= 9.995e5 ? $"{a / 1e6:0.0#}M" : a >= 9999.5 ? $"{a / 1e3:0}K" : a.ToString("N0"); return (v < 0 ? "-$" : "$") + s; }
     static string Lower(string s) => char.ToLower(s[0]) + s[1..];
 
     /// <summary>The treasurer's account of this month: what changed, why, and where it leads.</summary>

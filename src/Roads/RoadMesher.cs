@@ -53,8 +53,8 @@ public sealed class RoadBuf
 public static class RoadMesher
 {
     // Surface ids understood by road.gdshaderinc.
-    public const float SAsphalt = 0, SPlain = 1, SWalk = 2, SKerb = 3, SGreen = 4, SConcrete = 5, SCross = 7, SPath = 8;
-    public const int FStopA = 1, FStopB = 2, FJunction = 4;
+    public const float SAsphalt = 0, SPlain = 1, SWalk = 2, SKerb = 3, SGreen = 4, SConcrete = 5, SCross = 7, SPath = 8, SBallast = 9, SRail = 10;
+    public const int FStopA = 1, FStopB = 2, FJunction = 4, FBus = 8, FTram = 16, FNoPark = 32, FTurnA = 64, FTurnB = 128, FNoTruck = 256;
     const float KerbH = 0.14f;
 
     readonly record struct Strip(float X0, float H0, float X1, float H1, float Surf, float Sgn = 0);
@@ -72,6 +72,18 @@ public static class RoadMesher
                 for (int sd = -1; sd <= 1; sd += 2) { l.Add(new(sd * a, KerbH, sd * (a + 0.1f), KerbH + 0.01f, SKerb)); l.Add(new(sd * (a + 0.1f), KerbH + 0.01f, sd * h, KerbH - 0.04f, SGreen)); l.Add(new(sd * h, KerbH - 0.04f, sd * (h + 0.9f), -0.45f, SGreen)); }
                 all[(int)t.Kind] = l.ToArray(); continue;
             }
+            if (t.Kind == RoadKind.Rail)
+            {
+                l.Add(new(-a, 0.18f, a, 0.18f, SBallast)); for (int sd = -1; sd <= 1; sd += 2) { l.Add(new(sd * a, 0.18f, sd * h, -0.35f, SBallast)); l.Add(new(sd * h, -0.35f, sd * (h + 0.6f), -1.0f, SBallast)); }
+                for (int k = 0; k < 4; k++) { float x = (k < 2 ? -1 : 1) * RailSizes.TrainGap / 2 + (k % 2 * 2 - 1) * 0.7175f, w = 0.036f; l.Add(new(x - w, 0.18f, x - w, RailSizes.RailTop, SRail, -1)); l.Add(new(x - w, RailSizes.RailTop, x + w, RailSizes.RailTop, SRail)); l.Add(new(x + w, RailSizes.RailTop, x + w, 0.18f, SRail, 1)); }
+                all[(int)t.Kind] = l.ToArray(); continue;
+            }
+            if (t.Kind == RoadKind.Monorail)
+            {
+                // Height along a monorail is the top of its beams.
+                foreach (float x in new[] { -RailSizes.MonoGap / 2, RailSizes.MonoGap / 2 }) { l.Add(new(x - 0.4f, 0, x + 0.4f, 0, SConcrete)); l.Add(new(x - 0.4f, -1.4f, x - 0.4f, 0, SConcrete, -1)); l.Add(new(x + 0.4f, 0, x + 0.4f, -1.4f, SConcrete, 1)); l.Add(new(x - 0.4f, -1.4f, x + 0.4f, -1.4f, SConcrete, -2)); }
+                all[(int)t.Kind] = l.ToArray(); continue;
+            }
             if (t.MedianHalf > 0)
             {
                 float m = t.MedianHalf;
@@ -85,7 +97,7 @@ public static class RoadMesher
             {
                 if (t.HasWalk)
                 {
-                    float green = t.Kind == RoadKind.Street ? 1.15f : t.Kind == RoadKind.Avenue ? 1.6f : 0;
+                    float green = t.Kind switch { RoadKind.Street => 1.15f, RoadKind.Avenue => 1.6f, RoadKind.Road4 or RoadKind.Angled or RoadKind.AngledOneWay => 1.0f, RoadKind.Boulevard => 2.0f, _ => 0 };
                     float w0 = a + 0.2f + green;
                     l.Add(new(sd * a, 0, sd * a, KerbH, SKerb)); l.Add(new(sd * a, KerbH, sd * (a + 0.2f), KerbH, SKerb));
                     if (green > 0) l.Add(new(sd * (a + 0.2f), KerbH - 0.01f, sd * w0, KerbH - 0.01f, SGreen));
@@ -144,7 +156,7 @@ public static class RoadMesher
                 // Normal of the strip: rotate its cross direction a quarter turn so it points up or outwards.
                 var nn = (up[i] * (MathF.Abs(dx) / len) + r * (dx == 0 ? 0 : -dh * MathF.Sign(dx) / len));
                 if (MathF.Abs(dx) < 1e-4f) nn = r * (sp.Sgn != 0 ? sp.Sgn : OutSign(sp, t));
-                nn = nn.Normalized();
+                if (sp.Sgn == -2) nn = -nn; nn = nn.Normalized();
                 var p0 = new Vector3(pos[i].X + right[i].X * sp.X0, y[i] + sp.H0, pos[i].Y + right[i].Y * sp.X0);
                 var p1 = new Vector3(pos[i].X + right[i].X * sp.X1, y[i] + sp.H1, pos[i].Y + right[i].Y * sp.X1);
                 float d0 = st[i] - s0, d1 = s1 - st[i];
@@ -155,7 +167,7 @@ public static class RoadMesher
             }
         }
         foreach (var sp in Sections[(int)t.Kind]) Emit(sp, null);
-        if (!anyBridge) return;
+        if (!anyBridge || t.Kind == RoadKind.Monorail) return;
         float h = t.Half;
         for (int sd = -1; sd <= 1; sd += 2)
         {
@@ -183,8 +195,8 @@ public static class RoadMesher
 
     public static int EdgeFlags(RoadEdge e)
     {
-        int f = 0;
-        if (e.Length - e.CutA - e.CutB < 9) return 0;
+        int f = (e.Has(RoadOpt.BusLane) ? FBus : 0) | (e.Has(RoadOpt.Tram) ? FTram : 0) | (e.Has(RoadOpt.NoParking) ? FNoPark : 0) | (e.Has(RoadOpt.NoTrucks) ? FNoTruck : 0) | (Lanes.Pocket(e, 0) ? FTurnB : 0) | (Lanes.Pocket(e, 1) ? FTurnA : 0);
+        if (e.Length - e.CutA - e.CutB < 9) return f;
         foreach (var l in e.A.Legs) if (l.E == e && l.AtStart && l.Stop && l.CanArrive) f |= FStopA;
         foreach (var l in e.B.Legs) if (l.E == e && !l.AtStart && l.Stop && l.CanArrive) f |= FStopB;
         return f;
@@ -192,7 +204,7 @@ public static class RoadMesher
 
     public static void Node(RoadBuf m, RoadNode n)
     {
-        var L = n.Legs; int k = L.Length;
+        var L = n.Legs; int k = L.Length; if (k > 0 && L[0].E.T.IsRail) return;
         if (k == 0) { PathNode(m, n); return; }
         if (n.Zebra) Zebra(m, n);
         if (n.Shape == JunctionShape.Through) return;

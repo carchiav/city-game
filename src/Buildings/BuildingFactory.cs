@@ -38,6 +38,8 @@ public static partial class BuildingFactory
         _mat.SetShaderParameter("tex_albedo", GD.Load<Texture2DArray>("res://assets/buildings/bld_albedo.res"));
         _mat.SetShaderParameter("tex_normal", GD.Load<Texture2DArray>("res://assets/buildings/bld_normal.res"));
         _mat.SetShaderParameter("tex_signs", GD.Load<Texture2D>("res://assets/buildings/bld_signs.res"));
+        _mat.SetShaderParameter("tex_brands", GD.Load<Texture2D>("res://assets/buildings/bld_brands.res"));
+        _mat.SetShaderParameter("brand_colors", Brands.Colors()); _mat.SetShaderParameter("brand_pools", Brands.PoolTable()); _mat.SetShaderParameter("brand_tiers", Brands.Tiers);
         _mat.SetShaderParameter("styles", FacadeStyles.Table());
         _mat.SetShaderParameter("trims", FacadeStyles.Trims());
         _mat.SetShaderParameter("layers", FacadeStyles.Layers());
@@ -84,8 +86,21 @@ public static partial class BuildingFactory
         float height = MathF.Max(lot.Top, near.Bounds().End.Y);
         e.Spots = lot.Spots.ToArray();
         var bounds = near.Bounds();
-        e.Model = new BuildingModel { Near = near.ToMesh(_mat, height), Far = far.ToMesh(_mat, height), Height = height, Bounds = bounds, Trees = lot.Trees.ToArray() };
+        e.Model = new BuildingModel { Near = near.ToMesh(_mat, height), Far = far.ToMesh(_mat, height), Height = height, Bounds = bounds, Trees = lot.Trees.ToArray(), Front = FrontOf(spec, near) };
         e.Done.Set();
+    }
+
+    /// <summary>Reads off the finished mesh what meets the pavement, so the ground between a straight lot and a curved street can carry on the same way.</summary>
+    static byte[] FrontOf(BuildingSpec spec, MeshBuf m)
+    {
+        int n = spec.WidthCells * 8; var kind = new byte[n]; var top = new float[n]; Array.Fill(top, -1); float z = spec.DepthCells * 4f - 0.35f, hw = n / 2f;
+        for (int i = 0; i + 2 < m.Indices; i += 3)
+        {
+            var a = m.P[m.I[i]]; var b = m.P[m.I[i + 1]]; var c = m.P[m.I[i + 2]]; float y = Math.Max(a.Y, Math.Max(b.Y, c.Y)); if (y > 0.3f || m.N[m.I[i]].Y < 0.8f || Math.Max(a.Z, Math.Max(b.Z, c.Z)) < z || Math.Min(a.Z, Math.Min(b.Z, c.Z)) > z) continue; var tex = (Tex)m.C0[m.I[i] * 4 + 3]; byte k = tex == Tex.Asphalt ? (byte)1 : tex is Tex.Grass or Tex.Leaves or Tex.Soil or Tex.Gravel ? (byte)0 : (byte)2;
+            float den = (b.Z - c.Z) * (a.X - c.X) + (c.X - b.X) * (a.Z - c.Z); if (MathF.Abs(den) < 1e-6f) continue; int x0 = Math.Max(0, (int)(Math.Min(a.X, Math.Min(b.X, c.X)) + hw)), x1 = Math.Min(n - 1, (int)(Math.Max(a.X, Math.Max(b.X, c.X)) + hw));
+            for (int x = x0; x <= x1; x++) { float px = x + 0.5f - hw, u = ((b.Z - c.Z) * (px - c.X) + (c.X - b.X) * (z - c.Z)) / den, v = ((c.Z - a.Z) * (px - c.X) + (a.X - c.X) * (z - c.Z)) / den; if (u < -0.001f || v < -0.001f || u + v > 1.001f) continue; float h = u * a.Y + v * b.Y + (1 - u - v) * c.Y; if (h > top[x]) { top[x] = h; kind[x] = k; } }
+        }
+        return kind;
     }
 
     // ------------------------------------------------------------ variants
@@ -95,15 +110,19 @@ public static partial class BuildingFactory
     {
         Look.CottageLow or Look.House or Look.RowHouse or Look.ShopSmall or Look.MixedUse or Look.WalkUp or Look.ApartmentSlab or Look.OfficeLow => 8,
         >= Look.Duplex and <= Look.LiveWork => 8,
+        >= Look.GasStation and <= Look.MedicalPlaza => 4,
         >= Look.CoalPlant and <= Look.BusDepot => 3,
         >= Look.DogPark => 3,
         _ => 6
     };
 
+    /// <summary>Which of the variants a seed gives.</summary>
+    public static int VariantOf(Look look, int seed) { uint h = (uint)seed * 2654435761u; h ^= h >> 15; return (int)(h % (uint)Variants(look)); }
+
     /// <summary>Round a spec to one that is really built, so equal-looking lots share one model.</summary>
     public static BuildingSpec Reduce(BuildingSpec s)
     {
-        uint h = (uint)s.Seed * 2654435761u; h ^= h >> 15; int variant = (int)(h % (uint)Variants(s.Look));
+        int variant = VariantOf(s.Look, s.Seed);
         int stage = Math.Clamp((int)s.Stage, 1, 8), wealth = Math.Clamp((int)s.Wealth, 1, 3);
         switch (s.Look)
         {
@@ -112,6 +131,8 @@ public static partial class BuildingFactory
             case Look.Mansion: stage = stage < 4 ? 2 : 5; wealth = 3; break;
             case >= Look.Duplex and <= Look.LiveWork: stage = stage <= 2 ? 2 : stage <= 4 ? 3 : 5; break;
             case >= Look.OfficeSmall and <= Look.Distribution: stage = stage < 3 ? 2 : stage < 6 ? 4 : 7; wealth = 2; break;
+            case Look.Flagship or Look.DepartmentStore or Look.MedicalPlaza: stage = stage < 5 ? 3 : 6; break;
+            case >= Look.GasStation and <= Look.MedicalPlaza: stage = 4; break; // one size of building, three levels of wealth
             case >= Look.CoalPlant: stage = 4; wealth = 2; break;
             case >= Look.Farm: stage = stage < 3 ? 2 : stage < 6 ? 5 : 8; wealth = 2; break;
             case Look.ShopSmall or Look.Diner or Look.StripMall: stage = stage < 5 ? 2 : 6; break;
@@ -150,6 +171,9 @@ public static partial class BuildingFactory
         Look.TechCampus => (5, 9, 5, 8),
         Look.Duplex => (2, 2, 3, 6), Look.Triplex => (2, 2, 3, 6), Look.Fourplex => (2, 3, 3, 6), Look.CottageCourt => (4, 6, 4, 6), Look.CourtyardApartment => (4, 6, 4, 6), Look.LiveWork => (1, 1, 2, 6),
         Look.OfficeSmall => (2, 3, 3, 6), Look.OfficePark => (5, 7, 4, 6), Look.LightFactory => (4, 7, 4, 6), Look.FlexIndustrial => (3, 6, 3, 6), Look.Distribution => (6, 9, 5, 6),
+        Look.GasStation => (4, 6, 4, 6), Look.Convenience => (2, 4, 3, 6), Look.FastFood => (4, 6, 4, 6), Look.CoffeeDrive => (3, 4, 4, 6), Look.Grocery => (6, 9, 5, 6), Look.BigBox => (7, 10, 5, 6), Look.Pharmacy => (4, 6, 4, 6), Look.BankBranch => (4, 5, 4, 6),
+        Look.AutoRepair => (3, 5, 4, 6), Look.CarWash => (4, 6, 4, 6), Look.CarDealer => (6, 10, 5, 6), Look.Gym => (3, 5, 4, 6), Look.Cinema => (5, 8, 5, 6), Look.BowlingAlley => (5, 7, 5, 6), Look.Taproom => (2, 4, 4, 6), Look.PatioRestaurant => (2, 4, 4, 6),
+        Look.FoodHall => (4, 7, 4, 6), Look.Showroom => (3, 6, 4, 6), Look.BoutiqueRow => (2, 6, 3, 6), Look.Flagship => (3, 5, 4, 6), Look.DepartmentStore => (5, 8, 5, 6), Look.Motel => (5, 8, 5, 6), Look.SelfStorage => (5, 8, 5, 6), Look.MedicalPlaza => (4, 7, 5, 6),
         _ => (CivicSize(look).w, CivicSize(look).w, CivicSize(look).d, CivicSize(look).d)
     };
 
@@ -163,6 +187,7 @@ public static partial class BuildingFactory
         Look.SmallPark => (3, 3), Look.Playground => (3, 3), Look.LargePark => (12, 12), Look.Plaza => (5, 5), Look.SportsField => (10, 14),
         Look.CityHall => (9, 8), Look.Museum => (9, 7), Look.Stadium => (24, 24), Look.BusDepot => (10, 9),
         Look.DogPark => (4, 3), Look.CommunityGarden => (3, 3), Look.SportsCourts => (4, 4), Look.SkatePark => (4, 3), Look.LinearPark => (8, 2), Look.WaterfrontPark => (8, 4), Look.NatureReserve => (10, 8),
+        Look.ParkingSmall => (3, 3), Look.ParkingLot => (6, 5), Look.ParkingSolar => (8, 6), Look.ParkingGarage => (6, 5), Look.TrainStation => (12, 4), Look.MonorailStation => (8, 3), Look.TramDepot => (7, 6),
         _ => (4, 4)
     };
 
@@ -193,7 +218,10 @@ public static partial class BuildingFactory
         Look.PoliceStation => 32f, Look.FireStation => 17f, Look.Clinic => 8f, Look.Hospital => 42f, Look.ElementarySchool => 11f, Look.HighSchool => 16f, Look.College => 30f, Look.Library => 16f,
         Look.CityHall => 45f, Look.Museum => 22f, Look.Stadium => 38f, Look.BusDepot => 10f,
         Look.Duplex => stage < 3 ? 7f : 9.5f, Look.Triplex => 11f, Look.Fourplex => 9.5f, Look.CottageCourt => 6.5f, Look.CourtyardApartment => (stage <= 2 ? 3 : stage <= 4 ? 4 : 5) * 3.05f + 2.5f, Look.LiveWork => 14f,
-        Look.OfficeSmall => 8f, Look.OfficePark => 15f, Look.LightFactory => 10f, Look.FlexIndustrial => 7f, Look.Distribution => 15f, _ => 5f
+        Look.OfficeSmall => 8f, Look.OfficePark => 15f, Look.LightFactory => 10f, Look.FlexIndustrial => 7f, Look.Distribution => 15f,
+        Look.ParkingSmall => 6f, Look.ParkingLot or Look.ParkingSolar => 8f, Look.ParkingGarage => 20f, Look.TrainStation => 19f, Look.MonorailStation => 15.5f, Look.TramDepot => 12f,
+        Look.GasStation => 7f, Look.Convenience => 6f, Look.FastFood => 7f, Look.CoffeeDrive => 7f, Look.Grocery => 10f, Look.BigBox => 12f, Look.Pharmacy => 8f, Look.BankBranch => 8f, Look.AutoRepair => 7f, Look.CarWash => 8f, Look.CarDealer => 9f, Look.Gym => 9f, Look.Cinema => 13f, Look.BowlingAlley => 10f, Look.Taproom => 8f, Look.PatioRestaurant => 8f,
+        Look.FoodHall => 11f, Look.Showroom => 9f, Look.BoutiqueRow => 7f, Look.Flagship => stage < 5 ? 11.5f : 16f, Look.DepartmentStore => stage < 5 ? 17f : 21f, Look.Motel => 8f, Look.SelfStorage => 10f, Look.MedicalPlaza => stage < 5 ? 9f : 13f, _ => 5f
     };
 
     // ------------------------------------------------------------ bent lots

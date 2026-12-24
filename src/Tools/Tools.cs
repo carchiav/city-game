@@ -10,7 +10,9 @@ public enum ZoneBrush { Box, Brush, Fill }
 /// <summary>Paints zones: drag a box, brush along a road, or fill a block. Hold Shift to clear.</summary>
 public sealed class ZoneTool : ITool
 {
-    readonly City _c; readonly ZoneView _v; readonly Action<string, int> _toast; public Zone Zone = Zone.ResLow; public ZoneBrush Brush = ZoneBrush.Box; Vector2? _a; Vector2 _p; List<ZoneCell> _hit = new(); bool _down; float _yaw; public Func<float> Yaw = () => 0;
+    readonly City _c; readonly ZoneView _v; readonly Action<string, int> _toast; public Zone Zone = Zone.ResLow; public ZoneBrush Brush = ZoneBrush.Box; Vector2? _a; Vector2 _p; List<ZoneCell> _hit = new(); bool _down; public Func<float> Yaw = () => 0;
+    /// <summary>The box follows the street grid it starts on: origin on a plot corner, one side along the street, whole plots both ways.</summary>
+    Vector2 _o, _u, _w; float _x0, _x1, _y0, _y1; const float C8 = W.Cell;
     public ZoneTool(City c, ZoneView v, Action<string, int> toast) { _c = c; _v = v; _toast = toast; }
     public string Hint => (Brush == ZoneBrush.Box ? "Drag a box over the plots" : Brush == ZoneBrush.Brush ? "Hold and paint" : "Click a plot to fill its side of the street") + "     Shift  clear";
     Zone Use => Input.IsKeyPressed(Key.Shift) ? Zone.None : Zone;
@@ -31,22 +33,65 @@ public sealed class ZoneTool : ITool
             return c.St.Cells.Where(x => x != null && Free(x)).ToList();
         }
         if (_a is not { } a) { var one = _c.Zones.CellAt(_p); return one != null && Free(one) ? new() { one } : new(); }
-        // The box turns with the camera, so it always looks square on screen.
-        var u = Curve2.Unit(-_yaw); var w = Curve2.RightOf(u); var d = _p - a; float x0 = Math.Min(0, d.Dot(u)), x1 = Math.Max(0, d.Dot(u)), y0 = Math.Min(0, d.Dot(w)), y1 = Math.Max(0, d.Dot(w)); var r = new Rect2(a, Vector2.Zero).Expand(_p).Expand(a + u * d.Dot(u)).Expand(a + w * d.Dot(w));
-        return _c.Zones.CellsIn(r).Where(c => { var q = c.C - a; float x = q.Dot(u), y = q.Dot(w); return x >= x0 && x <= x1 && y >= y0 && y <= y1 && Free(c); }).ToList();
+        // Whole plots of the grid under the first corner, whatever way it runs.
+        var s = a - _o; var t = _p - _o; float ax = s.Dot(_u), ay = s.Dot(_w), bx = t.Dot(_u), by = t.Dot(_w); _x0 = MathF.Floor(Math.Min(ax, bx) / C8) * C8; _x1 = MathF.Ceiling(Math.Max(ax, bx) / C8) * C8; _y0 = MathF.Floor(Math.Min(ay, by) / C8) * C8; _y1 = MathF.Ceiling(Math.Max(ay, by) / C8) * C8;
+        var r = new Rect2(At(_x0, _y0), Vector2.Zero).Expand(At(_x1, _y0)).Expand(At(_x1, _y1)).Expand(At(_x0, _y1));
+        return _c.Zones.CellsIn(r).Where(c => { var q = c.C - _o; float x = q.Dot(_u), y = q.Dot(_w); return x > _x0 && x < _x1 && y > _y0 && y < _y1 && Free(c); }).ToList();
+    }
+    Vector2 At(float x, float y) => _o + _u * x + _w * y;
+    void Align(Vector2 p)
+    {
+        var c = _c.Zones.CellAt(p) ?? _c.Zones.CellsIn(new Rect2(p, Vector2.Zero).Grow(40)).OrderBy(q => q.C.DistanceSquaredTo(p)).FirstOrDefault();
+        if (c != null) { var e = c.St.E; float m = (c.St.S[c.Col] + c.St.S[c.Col + 1]) * 0.5f; _u = e.C.Dir(m); _w = e.C.Right(m) * c.St.Side; _o = e.C.At(m) + _w * e.T.Half - _u * C8 / 2; return; }
+        // Open ground: in line with the nearest road, or square to the view when there is none.
+        var near = _c.Net.Nearest(p, 260, out float s); _u = near != null ? near.C.Dir(s) : Curve2.Unit(-MathF.Round(Yaw() / (MathF.PI / 4)) * MathF.PI / 4); _w = Curve2.RightOf(_u); _o = near != null ? near.C.At(s) + _w * near.T.Half : p;
     }
     bool Free(ZoneCell c) => c.B?.Civic == null;
-    void Paint() { int n = _c.PaintZone(_hit, Use); if (n > 0) Sfx.Play("zone"); else if (n < 0) { _toast("Not enough money", 2); Sfx.Play("deny"); } }
+    void Paint() { int n = _c.PaintZone(_hit, Use); if (n > 0) Sfx.Play("zone"); else if (n < 0) { _toast(n == -2 ? "Downtown can only be zoned inside the circle of a city center" : "Not enough money", 2); Sfx.Play("deny"); } }
     public void Click(Vector2 p, bool pressed)
     {
-        if (pressed) { _yaw = MathF.Round(Yaw() / (MathF.PI / 4)) * MathF.PI / 4; _down = true; _a = Brush == ZoneBrush.Box ? p : null; Hover(p, false); if (Brush != ZoneBrush.Box) Paint(); }
+        if (pressed) { _down = true; if (Brush == ZoneBrush.Box) Align(p); _a = Brush == ZoneBrush.Box ? p : null; Hover(p, false); if (Brush != ZoneBrush.Box) Paint(); }
         else if (_down) { _down = false; if (Brush == ZoneBrush.Box && _a != null) { Hover(p, false); Paint(); } _a = null; _hit.Clear(); _v.Preview(null, default); }
     }
     public void DrawOverlay(Overlay o)
     {
-        if (_hit.Count == 0) return; var z = Use; int n = _hit.Count(c => c.Zone != z); if (n == 0 && !_down) return; float y = Math.Max(_c.Hf.Sample(_p.X, _p.Y), 0) + 1;
+        if (Zone == Zone.ComHigh) CenterTool.Circles(o, _c, -1); if (_hit.Count == 0) return; var z = Use; int n = _hit.Count(c => c.Zone != z); if (n == 0 && !_down) return; float y = Math.Max(_c.Hf.Sample(_p.X, _p.Y), 0) + 1;
         o.Label(new Vector3(_p.X, y, _p.Y), z == Zone.None ? $"Clear {n} plots" : $"{n} plots    {City.Usd(n * City.ZoneCost[(int)z])}", Colors.White, new Vector2(18, -26));
-        if (_a is { } a) { var u = Curve2.Unit(-_yaw); var w = Curve2.RightOf(u); var d = _p - a; Vector3 V(Vector2 q) => new(q.X, Math.Max(_c.Hf.Sample(q.X, q.Y), 0) + 0.6f, q.Y); var b = a + u * d.Dot(u); var e = a + w * d.Dot(w); foreach (var (s, t) in new[] { (a, b), (b, _p), (_p, e), (e, a) }) o.Line3(V(s), V(t), new Color(1, 1, 1, 0.8f), 1.6f); }
+        if (_a != null) { Vector3 V(Vector2 q) => new(q.X, Math.Max(_c.Hf.Sample(q.X, q.Y), 0) + 0.6f, q.Y); var k = new[] { At(_x0, _y0), At(_x1, _y0), At(_x1, _y1), At(_x0, _y1) }; for (int i = 0; i < 4; i++) { var s = k[i]; var t = k[(i + 1) % 4]; var l = new List<Vector3>(); for (int q = 0; q <= 8; q++) l.Add(V(s.Lerp(t, q / 8f))); o.Poly3(l, new Color(1, 1, 1, 0.8f), 1.6f); } }
+    }
+}
+
+/// <summary>Sets the hearts of the city: press where the skyline should peak and drag out how far it reaches. Pull an old one to resize it, click it to take it away.</summary>
+public sealed class CenterTool : ITool
+{
+    readonly City _c; readonly Action<string, int> _toast; int _at = -1; bool _down, _fresh, _pulled; Vector2 _p, _from; List<(Vector2 P, float R)> _was; public CenterTool(City c, Action<string, int> toast) { _c = c; _toast = toast; }
+    public string Hint => _down ? "Drag out how far Downtown reaches" : _c.Centers.Count == 0 ? "Press where the skyline should peak, and drag out its circle.  Without a center Downtown grows anywhere" : "Press and drag for another center.  Pull a center to resize it, click it to remove it";
+    public void Enter() { _down = false; } public void Exit() { Drop(); } public bool Cancel() { if (!_down) return false; Drop(); return true; }
+    void Drop() { if (_down) { _c.Centers.Clear(); _c.Centers.AddRange(_was); } _down = false; _at = -1; }
+    public void Hover(Vector2 p, bool overUi)
+    {
+        if (overUi && !_down) return; _p = p; if (!_down || _at < 0) return; float r = _c.Centers[_at].P.DistanceTo(p); if (p.DistanceTo(_from) > 12) _pulled = true; if (_pulled) _c.Centers[_at] = (_c.Centers[_at].P, Math.Clamp(r, City.CenterMin, City.CenterMax));
+    }
+    public void Click(Vector2 p, bool pressed)
+    {
+        if (pressed)
+        {
+            _from = p; _pulled = false; _down = true; _was = new(_c.Centers); _at = _c.CenterNear(p, Math.Max(26, Overlay.MetresPerPixel * 24)); _fresh = _at < 0; if (!_fresh) return; if (_c.Centers.Count >= 12) { _down = false; _toast("Twelve centers are enough for any city", 2); return; } _c.Centers.Add((p, 420)); _at = _c.Centers.Count - 1; Sfx.Play("click"); return;
+        }
+        if (!_down) return; _down = false; if (!_fresh && !_pulled && _at >= 0) { _c.Centers.RemoveAt(_at); _toast("City center removed", 0); } Sfx.Play("zone"); _at = -1; int n = _c.SetCenters(_was); if (n > 0) _toast($"{n} empty Downtown plots outside the circle are no longer zoned. Ctrl+Z brings them back", 0);
+    }
+    public void DrawOverlay(Overlay o)
+    {
+        Circles(o, _c, _at); if (_down && _at >= 0) o.Label(Up(_c, _c.Centers[_at].P, 3), $"{_c.Centers[_at].R:0} m", Colors.White, new Vector2(18, -26)); else if (_c.CenterNear(_p, Math.Max(26, Overlay.MetresPerPixel * 24)) < 0) o.Ring(Up(_c, _p, 0.6f), 8, new Color(0.6f, 0.75f, 1f), 2);
+    }
+    static Vector3 Up(City c, Vector2 p, float by) => new(p.X, Math.Max(c.Hf.Sample(p.X, p.Y), 0) + by, p.Y);
+    public static void Circles(Overlay o, City c, int lit)
+    {
+        for (int i = 0; i < c.Centers.Count; i++)
+        {
+            var (q, r) = c.Centers[i]; var col = i == lit ? new Color(1f, 0.86f, 0.35f) : new Color(0.55f, 0.70f, 1f); foreach (float k in new[] { 1f, 0.66f, 0.33f }) { var l = new List<Vector3>(); for (int s = 0; s <= 72; s++) l.Add(Up(c, q + Curve2.Unit(s * MathF.Tau / 72) * r * k, 0.8f)); o.Poly3(l, new Color(col, k == 1 ? 0.95f : 0.35f), k == 1 ? 2.4f : 1.2f); }
+            o.Ring(Up(c, q, 1), 9, col, 3); o.Label(Up(c, q, 14), $"City center, {r:0} m", Colors.White, Vector2.Zero, 13);
+        }
     }
 }
 
@@ -73,18 +118,20 @@ public sealed class CivicTool : ITool
 /// <summary>Takes away buildings, roads, paths and trees. Click or drag.</summary>
 public sealed class BulldozeTool : ITool
 {
-    readonly City _c; readonly BuildingView _v; readonly RoadView _r; Building _b; RoadEdge _e; bool _down; Vector2 _p; int _slot = -1; float _cool;
+    readonly City _c; readonly BuildingView _v; readonly RoadView _r; Building _b; RoadEdge _e, _t; bool _down; Vector2 _p; int _slot = -1; float _cool; public float? Aim;
     public BulldozeTool(City c, BuildingView v, RoadView r) { _c = c; _v = v; _r = r; }
-    public string Hint => "Click or drag to demolish.  Ctrl+Z brings it back"; public void Enter() { } public void Exit() { Mark(null, null); _down = false; } public bool Cancel() => false;
+    public string Hint => "Click or drag to demolish.  Ctrl+Z brings it back"; public void Enter() { } public void Exit() { Mark(null, null); _t = null; _down = false; } public bool Cancel() => false;
     void Mark(Building b, RoadEdge e) { _b = b; _e = e; _v.Highlight(b); int s = e?.Slot ?? -1; if (s != _slot) { if (_slot >= 0) _r.SetHighlight(_slot, 0); if (s >= 0) _r.SetHighlight(s, 1); _slot = s; _r.PushData(); } }
     public void Hover(Vector2 p, bool overUi)
     {
-        if (overUi) { Mark(null, null); return; } _p = p; var e = _c.Net.Nearest(p, 14, out float s, x => true); if (e != null) { e.C.Closest(p, out float d); if (d > e.T.Half) e = null; } var b = e == null ? _c.BuildingAt(p) : null; Mark(b, e); if (_down && _cool <= 0) Hit();
+        if (overUi) { Mark(null, null); _t = null; return; } _p = p; var e = _c.RoadAt(p, 20, Aim, out float s); if (e != null) { e.C.Closest(p, out float d); if (d > e.T.Half) e = null; }
+        // Tracks run above roads, on them or beside them: whichever is at the height of the pointer.
+        _t = City.Pointed(_c.Rail, p, 6, Aim, out float ts); if (_t != null && e != null && Aim is { } y && MathF.Abs(_t.HeightAt(ts) - y) > MathF.Abs(e.HeightAt(s) - y) + 0.5f) _t = null; if (_t != null) { e = null; if (_t.T.Kind == RoadKind.Monorail && Aim is { } h && _t.HeightAt(ts) - h > 4) _t = null; } var b = e == null && _t == null ? _c.BuildingAt(p) : null; Mark(b, e); if (_down && _cool <= 0) Hit();
     }
     public void Process(float dt) => _cool -= dt;
-    void Hit() { if (_b == null && _c.PropAt(_p, 2.6f) is { } prop) { _c.Props.Remove(prop); _cool = 0.18f; Sfx.Play("bulldoze"); return; } if (_b != null) { var b = _b; Mark(null, null); _c.Bulldoze(b); } else if (_e != null) { var e = _e; Mark(null, null); _c.Bulldoze(e); } else { _c.BulldozeTrees(_p, 7); return; } _cool = 0.18f; Sfx.Play("bulldoze"); }
+    void Hit() { if (_b == null && _c.PropAt(_p, 2.6f) is { } prop) { _c.Props.Remove(prop); _cool = 0.18f; Sfx.Play("bulldoze"); return; } if (_b != null) { var b = _b; Mark(null, null); _c.Bulldoze(b); } else if (_t != null) { var t = _t; _t = null; _c.BulldozeTrack(t); } else if (_e != null) { var e = _e; Mark(null, null); _c.Bulldoze(e); } else { _c.BulldozeTrees(_p, 7); return; } _cool = 0.18f; Sfx.Play("bulldoze"); }
     public void Click(Vector2 p, bool pressed) { _down = pressed; if (pressed) { _cool = 0; Hover(p, false); } }
-    public void DrawOverlay(Overlay o) { float y = Math.Max(_c.Hf.Sample(_p.X, _p.Y), 0) + 1; string t = _b != null ? People.PlaceName(_c, _b) + (_b.IsHome && _b.Count > 0 ? $"    {_b.Count} people move out" : "") + $"    {City.Usd(_c.BuyOut(_b))}" : _e != null ? $"{_e.Name}    {City.Usd(_c.ClearCost(_e))}" : null; if (t != null) o.Label(new Vector3(_p.X, y, _p.Y), t, new Color(1, 0.75f, 0.7f), new Vector2(18, -26)); else o.Ring(new Vector3(_p.X, y, _p.Y), 7, new Color(1, 0.5f, 0.4f, 0.8f), 1.6f); }
+    public void DrawOverlay(Overlay o) { float y = Math.Max(_c.Hf.Sample(_p.X, _p.Y), 0) + 1; string t = _b != null ? People.PlaceName(_c, _b) + (_b.IsHome && _b.Count > 0 ? $"    {_b.Count} people move out" : "") + $"    {City.Usd(_c.BuyOut(_b))}" : _t != null ? $"{_t.Name}    {City.Usd(_c.TrackClearCost(_t))}" : _e != null ? $"{_e.Name}    {City.Usd(_c.ClearCost(_e))}" : null; if (_t != null) { var l = new List<Vector3>(); for (int i = 0; i <= 12; i++) l.Add(_t.Pos(_t.Length * i / 12) + Vector3.Up * 0.6f); o.Poly3(l, new Color(1, 0.4f, 0.3f), 4); } if (t != null) o.Label(new Vector3(_p.X, y, _p.Y), t, new Color(1, 0.75f, 0.7f), new Vector2(18, -26)); else o.Ring(new Vector3(_p.X, y, _p.Y), 7, new Color(1, 0.5f, 0.4f, 0.8f), 1.6f); }
 }
 
 /// <summary>Dev mode: puts down any building, tree, car or person, anywhere.</summary>

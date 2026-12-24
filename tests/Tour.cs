@@ -1,0 +1,79 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Godot;
+
+namespace CityGame;
+
+/// <summary>Uses the new menus and tools the way a player would and takes a picture of each: roads, junctions, zones, city centers, stations and tracks, streetcars, parking and a fire.</summary>
+public partial class Tour : Node3D
+{
+    Game _g; City _c; string _dir; int _bad; const float X = 4096, Z = 4096; SignalAwaiter Frame() => ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); async Task Frames(int n) { for (int i = 0; i < n; i++) await Frame(); }
+    void Check(string n, bool ok, string more = "") { if (!ok) _bad++; GD.Print($"{(ok ? "ok  " : "BAD ")} {n}   {more}"); }
+    void At(float x, float z, float dist, float yaw, float pitch) { _g.Rig.Focus = new Vector3(X + x, 14, Z + z); _g.Rig.Dist = dist; _g.Rig.Yaw = yaw; _g.Rig.Pitch = pitch; _g.Rig.Jump(); }
+    async Task Shot(string n, int wait = 25) { await Frames(wait); await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SavePng(System.IO.Path.Combine(_dir, n + ".png")); }
+    Vector2 P(float x, float z) => new(X + x, Z + z); void Use(RoadKind k, RoadMode m) { _g.RoadT.Kind = k; _g.RoadT.Mode = m; _g.SetTool(null); _g.SetTool(_g.RoadT); }
+    /// <summary>Points and clicks with a tool in hand, the height of the surface included.</summary>
+    void Hover(Vector2 p, float? aim = null) { _g.RoadT.Aim = aim ?? _c.Hf.Sample(p.X, p.Y); _g.Tool.Hover(p, false); } void Click(Vector2 p, float? aim = null) { Hover(p, aim); _g.Tool.Click(p, true); _g.Tool.Click(p, false); }
+    void Open() { _c.FinishAll(); _c.StepDay(); _c.Utilities(); _c.TrafficNow(); }
+    Building Place(Look l, Vector2 p) { _g.CivicT.Def = CivicDef.Of(l); _g.SetTool(_g.CivicT); var pl = _c.PlanCivic(_g.CivicT.Def, p); if (pl.Error != null) { Check($"place {l}", false, pl.Error); return null; } var b = _c.PlaceCivic(pl); return b; }
+    public override async void _Ready() { try { await All(); } catch (Exception e) { GD.Print("BAD  stopped: " + e); } GetTree().Quit(); }
+    async Task All()
+    {
+        _dir = ShotRig.Arg("out", "user://tour"); System.IO.Directory.CreateDirectory(_dir); DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed); DisplayServer.WindowSetSize(new Vector2I(1600, 900)); Game.TestCity = Street.Make; Game.TestMouse = new Vector2(800, 60); _g = new Game(); AddChild(_g); while (_g.Life == null || _g.Busy) await Frame(); _c = _g.City; while (_c.Current is { } m) _c.Answer(m, 0); _g.HoldHour = 10; string only = ShotRig.Arg("only"); bool Do(string n) => only == "" || only.Split(',').Contains(n);
+        if (Do("menus"))
+        {
+            At(0, 0, 260, 0.4f, 0.8f); _c.Speed = 1; _c.Paused = false; await Frames(120); _g.Hud.OpenGroup("Roads"); await Shot("m1 roads"); _g.RoadT.Mode = RoadMode.Extras; _g.Hud.RefreshTool(); Hover(P(60, 0)); await Shot("m2 extras"); _g.RoadT.Mode = RoadMode.Junction; _g.RoadT.Control = 9; _g.Hud.RefreshTool(); Game.TestMouse = _g.Rig.Cam.UnprojectPosition(new Vector3(X, 14, Z)); await Shot("m3 junctions"); Game.TestMouse = new Vector2(800, 60);
+            _g.Hud.OpenGroup("Zones"); await Shot("m4 zones"); _g.Hud.OpenGroup("Transit"); await Shot("m5 transit"); _g.Hud.OpenGroup("Parking"); await Shot("m6 parking"); _g.SetTool(null); var b = _c.Buildings.Values.Where(q => q.IsHome).OrderBy(q => q.Center.DistanceTo(P(0, 0))).First(); _g.Select(b, null); await Shot("m7 home"); _g.Select(null, _c.Net.Nearest(P(-60, 0), 10, out _)); await Shot("m8 road"); _g.Select(null, null); At(0, 0, 700, 0.3f, 0.9f); _g.SetView(DataView.Traffic); await Shot("m9 traffic", 50); _g.SetView(DataView.None);
+            _g.Hud.Show("help"); await Shot("m10 help"); _g.Hud.Show("people"); await Shot("m11 people"); _g.Hud.Show("money"); await Shot("m12 money"); _g.Hud.CloseWindow();
+        }
+        if (Do("centers"))
+        {
+            At(500, 0, 1300, 0.2f, 0.8f); _g.Hud.OpenGroup("Zones"); _g.SetTool(_g.CenterT); var c = P(500, 0); void Mouse(Vector2 q) => Game.TestMouse = _g.Rig.Cam.UnprojectPosition(new Vector3(q.X, 14, q.Y)); _g.CenterT.Click(c, true); Mouse(P(850, 0)); await Shot("c1 center being drawn"); _g.CenterT.Click(P(850, 0), false); Game.TestMouse = new Vector2(800, 60); Check("center set with its radius", _c.Centers.Count == 1 && MathF.Abs(_c.Centers[0].R - 350) < 3, $"{(_c.Centers.Count > 0 ? _c.Centers[0].R : 0)}");
+            var inside = _c.Zones.CellsIn(new Rect2(c, Vector2.Zero).Grow(200)).First(q => q.B == null && _c.TownAllowed(q.C)); var outside = _c.Zones.Strips.Values.SelectMany(s => s).SelectMany(s => s.Cells).First(q => q is { B: null } && !_c.TownAllowed(q.C)); Check("Downtown goes inside", _c.PaintZone(new[] { inside }, Zone.ComHigh) == 1); Check("but not outside", _c.PaintZone(new[] { outside }, Zone.ComHigh) == -2 && outside.Zone != Zone.ComHigh); Check("other zones go anywhere", _c.PaintZone(new[] { outside }, Zone.ResHigh) == 1);
+            GD.Print("     size by distance, edge 4: " + string.Join("  ", Enumerable.Range(0, 8).Select(i => $"{i * 50} m {_c.SkylineAt(c + new Vector2(i * 50, 0)):0.0}"))); _g.CenterT.Click(P(-400, 0), true); _g.CenterT.Hover(P(-600, 0), false); _g.CenterT.Click(P(-600, 0), false); GD.Print("     two centers, peaks: " + string.Join(" and ", _c.Centers.Select(q => $"{_c.SkylineAt(q.P):0.0}"))); await Shot("c2 two centers"); _c.Undo(); Check("undo takes the second one back", _c.Centers.Count == 1); _c.Undo(); _c.Undo(); _c.Undo(); Check("and the first", _c.Centers.Count == 0, $"{_c.Centers.Count}"); _g.SetTool(null);
+            GD.Print("     metres tall, by size 3 to 8:"); foreach (var l in new[] { Look.WalkUp, Look.ApartmentSlab, Look.ApartmentTower, Look.OfficeLow, Look.OfficeMid, Look.OfficeTower, Look.Hotel, Look.MixedUse }) GD.Print($"     {l,-16} {string.Join("  ", Enumerable.Range(3, 6).Select(s => $"{BuildingFactory.HeightFor(l, s),5:0}"))}");
+        }
+        if (Do("rail"))
+        {
+            // Trains: two stations on the outer roads, joined at the back, and a line out of the city.
+            _c.Speed = 1; _c.Paused = false; var a = Place(Look.TrainStation, P(-760, -200)); if (a == null) a = Place(Look.TrainStation, P(-760, 60)); var b = Place(Look.TrainStation, P(760, -200)); await Frames(4); Check("stations bring their own track", _c.Rail.Edges.Count == 2, $"{_c.Rail.Edges.Count} pieces");
+            if (a != null && b != null)
+            {
+                Use(RoadKind.Rail, RoadMode.Straight); var ea = _c.Rail.Nearest(City.TrackPoint(a), 5, out _); var eb = _c.Rail.Nearest(City.TrackPoint(b), 5, out _); var na = ea.A.P.Y < ea.B.P.Y ? ea.A : ea.B; var nb = eb.A.P.Y < eb.B.P.Y ? eb.A : eb.B; At(0, -480, 1500, 0, 0.9f); Click(na.P); Click(P(-600, -620)); await Shot("r1 track being drawn"); Click(P(600, -620)); Click(nb.P); _g.RoadT.Cancel(); GD.Print($"     {_c.Rail.Edges.Count} pieces of track, {_c.Rail.Edges.Values.Sum(e => e.Length):0} m"); Check("both stations are joined", Joined(na, nb));
+                Open(); foreach (var q in new[] { a, b }) GD.Print($"     {q.Name}: {q.State}, power {q.Powered}, road {q.Edge?.Name}, track {_c.Rail.Nearest(City.TrackPoint(q), 7, out _)?.Name}"); foreach (var l in _c.Lines) GD.Print($"     {l.Kind} {l.Name}: {l.Stops.Count} stops, {l.Vehicles} vehicles, every {l.Headway:0} s, {l.Riders:N0} riders, out of town: {l.Outside}"); Check("trains run", _c.Lines.Any(l => l.Kind == TransitKind.Train && l.Vehicles > 0)); await Follow(TransitKind.Train, "r2 train"); At(a.Center.X - X, a.Center.Y - Z, 110, 0.7f, 0.5f); await Shot("r3 station", 60);
+            }
+            var ma = Place(Look.MonorailStation, P(-200, -150)); var mb = Place(Look.MonorailStation, P(400, 160)); await Frames(3);
+            if (ma != null && mb != null)
+            {
+                Use(RoadKind.Monorail, RoadMode.Free); var ea = _c.Rail.Nearest(City.TrackPoint(ma), 5, out _, e => e.T.Kind == RoadKind.Monorail); var eb = _c.Rail.Nearest(City.TrackPoint(mb), 5, out _, e => e.T.Kind == RoadKind.Monorail); var na = ea.A.P.DistanceTo(mb.Center) < ea.B.P.DistanceTo(mb.Center) ? ea.A : ea.B; var nb = eb.A.P.DistanceTo(ma.Center) < eb.B.P.DistanceTo(ma.Center) ? eb.A : eb.B; Click(na.P, na.Y); Hover(nb.P, nb.Y); At(100, 0, 700, 0.2f, 0.8f); await Shot("r4 monorail being drawn"); Click(nb.P, nb.Y); _g.RoadT.Cancel(); Check("monorail stations are joined", Joined(na, nb)); Open(); foreach (var l in _c.Lines) GD.Print($"     {l.Kind} {l.Name}: {l.Stops.Count} stops, {l.Vehicles} vehicles, every {l.Headway:0} s, {l.Riders:N0} riders"); await Follow(TransitKind.Monorail, "r5 monorail"); At(ma.Center.X - X, ma.Center.Y - Z, 90, 0.5f, 0.45f); await Shot("r6 monorail station", 60);
+            }
+        }
+        if (Do("tram"))
+        {
+            foreach (var e in _c.Net.Edges.Values.ToArray()) if (_c.Net.Edges.ContainsKey(e.Id) && e.T.Kind == RoadKind.Avenue) _c.SetExtra(e, RoadOpt.Tram, true, out _); foreach (var e in _c.Net.Edges.Values.ToArray()) if (_c.Net.Edges.ContainsKey(e.Id) && e.T.Kind == RoadKind.Avenue && e.C.A.X > X) _c.SetExtra(e, RoadOpt.BusLane, true, out _); foreach (var e in _c.Net.Edges.Values.ToArray()) if (_c.Net.Edges.ContainsKey(e.Id) && MathF.Abs(e.C.A.Y - Z) < 2 && MathF.Abs(e.C.B.Y - Z) < 2) _c.SetExtra(e, RoadOpt.Tram, true, out _);
+            var d = Place(Look.TramDepot, P(-520, 20)) ?? Place(Look.TramDepot, P(420, 30)); Open(); foreach (var l in _c.Lines) GD.Print($"     {l.Kind} {l.Name}: {l.Stops.Count} stops, {l.Vehicles} vehicles, every {l.Headway:0} s, {l.Riders:N0} riders"); Check("streetcars run", _c.Lines.Any(l => l.Kind == TransitKind.Streetcar && l.Vehicles > 0)); _c.Speed = 1; _c.Paused = false; At(60, 0, 110, 0.9f, 0.45f); double t = 0; while (t < 25 && !_g.Life.Cars.Any(v => v.Line != null && _g.Rig.Cam.IsPositionInFrustum(v.Pos))) { await Frame(); t += GetProcessDeltaTime(); } GD.Print($"     streetcars in the street: {_g.Life.Cars.Count(v => v.Line != null)}"); if (_g.Life.Cars.FirstOrDefault(v => v.Line != null) is { } tr) At(tr.Pos.X - X, tr.Pos.Z - Z, 60, 1.0f, 0.4f); await Shot("t1 streetcar", 12); if (d != null) { At(d.Center.X - X, d.Center.Y - Z, 110, 0.6f, 0.6f); await Shot("t2 depot", 40); }
+        }
+        if (Do("rings"))
+        {
+            // Onto every kind of place: a big crossing, a crossing with streets close by, a bend, the middle of a road, a road end, open land.
+            foreach (var (name, x, z, want) in new[] { ("crossing with lights", 0f, 0f, true), ("pointing 25 m beside a crossing", 18f, 130f, true), ("T junction", -316f, 0f, true), ("street corner", -700f, 336f, true), ("middle of a road", 80f, 0f, true), ("end of a road", 0f, -420f, true), ("open ground", 0f, 520f, true), ("another roundabout", 160f, 112f, true) })
+            {
+                Use(RoadKind.Road, RoadMode.Roundabout); _g.RoadT.RingRadius = 24; At(x, z, 170, 0.3f, 0.95f); Hover(P(x, z)); await Shot($"o {name} before", 6); int e0 = _c.Net.Edges.Count, rings = Rings(); double len = _c.Net.Edges.Values.Sum(e => e.Length); Hover(P(x, z)); _g.Tool.Click(P(x, z), true); _g.Tool.Click(P(x, z), false); bool built = Rings() > rings; _g.SetTool(null); await Shot($"o {name}", 20); bool whole = _c.Net.Edges.Values.All(e => e.A.Edges.Contains(e) && e.B.Edges.Contains(e) && e.C.A.DistanceTo(e.A.P) < 0.1f && e.C.B.DistanceTo(e.B.P) < 0.1f && MathF.Abs(e.Y[0] - e.A.Y) < 0.05f && MathF.Abs(e.Y[^1] - e.B.Y) < 0.05f && !(e.C.At(e.Length / 2).DistanceTo(Center(x, z)) < 14)); Check($"roundabout on {name}", built == want && (!want || whole), $"{e0} to {_c.Net.Edges.Count} roads"); if (built) { _c.Undo(); Check("     undone", _c.Net.Edges.Count == e0 && Math.Abs(_c.Net.Edges.Values.Sum(e => e.Length) - len) < 0.5); }
+            }
+            int Rings() => _c.Net.Edges.Values.Count(e => e.T.Kind == RoadKind.OneWay && e.C.IsArc); Vector2 Center(float x, float z) => _c.Net.NearestNode(P(x, z), 1) == null ? P(x, z) : new Vector2(-1e5f, 0);
+        }
+        if (Do("fire"))
+        {
+            // First with nobody to call, then with a fire station in town.
+            _c.Speed = 1; _c.Paused = false; var a = _c.Buildings.Values.Where(q => q.Look == Look.House && q.Center.DistanceTo(P(0, 0)) < 200).OrderBy(q => q.Center.DistanceTo(P(0, 0))).First(); int id = a.Id; bool over = false, saved = false; _c.FireOver += (f, ok) => { if (f.B.Id == id) { over = true; saved = ok; } }; _c.Ignite(a); Check("no station: nobody comes", _c.BlazeAt(a) is { Station: null }); void Look_(Building q, float d) => At(q.Center.X - X, q.Center.Y - Z, d, 0.7f, 0.5f);
+            Look_(a, 70); double t = 0; bool s1 = false, s2 = false; while (!over && t < 130) { _c.Speed = t < 45 ? 1 : 3; await Frame(); t += Math.Min(0.1, GetProcessDeltaTime()); if (!s1 && t > 22) { s1 = true; GD.Print($"     after {t:0} s: {_c.BlazeAt(a)?.Fire * 100:0}% on fire, {a.Burnt * 100:0}% burnt, flames drawn: {_g.Fires.Count}"); await Shot("f1 house burning", 1); } if (!s2 && t > 44) { s2 = true; GD.Print($"     after {t:0} s: {_c.BlazeAt(a)?.Fire * 100:0}% on fire, {a.Burnt * 100:0}% burnt"); Look_(a, 220); await Shot("f2 from further away", 3); } } Check("it burns down", over && !saved && !_c.Buildings.ContainsKey(id), $"{t:0} s"); foreach (var f in _c.Blazes.ToArray()) _c.Blazes.Remove(f);
+            var st = Place(Look.FireStation, P(-60, 100)) ?? Place(Look.FireStation, P(60, -100)); _c.FinishAll(); _c.StepDay(); _c.Utilities(); var b = _c.Buildings.Values.Where(q => q.Look == Look.ShopSmall && st != null && q.Center.DistanceTo(st.Center) is > 120 and < 380).OrderBy(q => q.Center.DistanceTo(P(0, 0))).First(); id = b.Id; over = false; _c.Speed = 1; _g.HoldHour = 21.5f; Look_(b, 85); _c.Ignite(b); var z = _c.BlazeAt(b); Check("with a station: engines leave at once", z?.Station != null, $"there in {z?.Eta:0} s"); t = 0; s1 = false; int most = 0; while (!over && t < 90) { await Frame(); t += Math.Min(0.1, GetProcessDeltaTime()); most = Math.Max(most, _g.Life.Cars.Count(v => v.Fire == z)); if (!s1 && z is { Crew: true }) { s1 = true; await Frames(60); GD.Print($"     crew after {t:0} s, {z.Fire * 100:0}% on fire"); await Shot("f3 crew at a night fire", 1); } } Check("engines really drive there", most == 2, $"{most}"); Check("the crew puts it out", over && saved, $"{t:0} s, {b.Burnt * 100:0}% burnt"); _g.HoldHour = 10;
+        }
+        if (Do("park")) { int i = 0; foreach (var l in new[] { Look.ParkingSmall, Look.ParkingLot, Look.ParkingSolar, Look.ParkingGarage }) { Building b = null; foreach (var q in new[] { P(-60, 240), P(60, 240), P(-60, 330), P(230, 230), P(100, -260), P(-100, -260), P(230, -230), P(-240, 230) }) { var pl = _c.PlanCivic(CivicDef.Of(l), q); if (pl.Error == null) { b = _c.PlaceCivic(pl); break; } } if (b == null) { Check($"place {l}", false); continue; } Open(); At(b.Center.X - X, b.Center.Y - Z, l == Look.ParkingSmall ? 45 : 85, 0.6f, 0.65f); await Shot($"p{++i} {l}", 40); } }
+        GD.Print(_bad == 0 ? "TOUR GOOD" : $"{_bad} PROBLEMS");
+    }
+    async Task Follow(TransitKind k, string name) { _c.Speed = 1; _c.Paused = false; At(0, -300, 900, 0, 0.9f); await Frames(10); double t = 0; while (t < 14 && !_g.Life.Trains.Any(x => x.l.Kind == k && x.l.Way.Count > 0)) { await Frame(); t += GetProcessDeltaTime(); } var tr = _g.Life.Trains.Where(x => x.l.Kind == k).ToList(); Check($"{k} seen", tr.Count > 0); if (tr.Count == 0) return; var p = tr[0].p; At(p.X - X, p.Z - Z, 95, 0.9f, 0.4f); await Shot(name, 8); }
+    static bool Joined(RoadNode a, RoadNode b) { var seen = new HashSet<RoadNode>(); var s = new Stack<RoadNode>(); s.Push(a); while (s.Count > 0) { var n = s.Pop(); if (n == b) return true; if (!seen.Add(n)) continue; foreach (var e in n.Edges) s.Push(e.Other(n)); } return false; }
+}

@@ -19,7 +19,7 @@ public partial class RoadView : Node3D
     Mesh[] _propMesh; Material _signalMat;
     public const float LampStep = 36f;
 
-    enum Prop { Lamp, LampDouble, Signal, StopSign, Pier, PathLamp, Bench, Count }
+    enum Prop { Lamp, LampDouble, Signal, StopSign, Pier, MonoColumn, MonoHead, PathLamp, Bench, TramSpan, TramPole, Count }
 
     void Again() { foreach (var e in _net.Edges.Values) _dirty.Add(ChunkOf(e.C.At(e.Length / 2))); }
     public override void _ExitTree() => Gfx.Changed -= Again;
@@ -65,6 +65,8 @@ public partial class RoadView : Node3D
         foreach (int c in _dirty.Take(12).ToArray()) { Rebuild(c); _dirty.Remove(c); }
     }
 
+    /// <summary>Redraws the lights of junctions whose timing changed.</summary>
+    public void Refresh(IEnumerable<RoadNode> nodes) { foreach (var n in nodes) _dirty.Add(ChunkOf(n.P)); }
     public void SetTrafficView(float v) => _mat.SetShaderParameter("traffic_view", v);
 
     /// <summary>Per-road data for the shader: congestion (0..1.5 mapped to 0..1), volume and highlight.</summary>
@@ -111,7 +113,7 @@ public partial class RoadView : Node3D
             if (!_props.TryGetValue(key, out var mm))
             {
                 if (props[p].Count == 0) continue;
-                mm = new MultiMeshInstance3D { VisibilityRangeEnd = p == (int)Prop.Pier ? 6000 : (p >= (int)Prop.PathLamp ? 420 : 750) * Gfx.Reach, VisibilityRangeEndMargin = 40, CastShadow = p == (int)Prop.StopSign ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On };
+                mm = new MultiMeshInstance3D { VisibilityRangeEnd = p is (int)Prop.Pier or (int)Prop.MonoColumn or (int)Prop.MonoHead ? 6000 : (p >= (int)Prop.PathLamp ? 420 : 750) * Gfx.Reach, VisibilityRangeEndMargin = 40, CastShadow = p is (int)Prop.StopSign or (int)Prop.TramSpan or (int)Prop.TramPole ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On };
                 AddChild(mm); _props[key] = mm;
             }
             mm.Position = origin;
@@ -145,12 +147,21 @@ public partial class RoadView : Node3D
                 float b = s + 9; if (((int)(s / 28) & 1) == 0 && b < len - e.CutB - 2 && !e.BridgeAt(b)) props[(int)Prop.Bench].Add(new Transform3D(Facing(e.C.Right(b)), e.Pos(b, -1.9f) + Vector3.Up * 0.1f));
             }
         }
-        else if (t.Kind != RoadKind.Ramp)
+        else if (t.Kind == RoadKind.Monorail)
+        {
+            // Columns every 24 m, or beside a road when one runs underneath.
+            for (float s = 6; s < len - 2; s += 24)
+            {
+                var p = e.Pos(s); float g = Math.Max(_hf.Sample(p.X, p.Z), 0) - 0.6f, h = p.Y - 1.4f - 1.1f - g; if (h < 1) continue; var b = Facing(e.C.Dir(s)); props[(int)Prop.MonoHead].Add(new Transform3D(b, p + Vector3.Down * 1.4f)); props[(int)Prop.MonoColumn].Add(new Transform3D(new Basis(b.X, b.Y * h, b.Z), new Vector3(p.X, g, p.Z)));
+            }
+            return;
+        }
+        else if (t.Kind != RoadKind.Ramp && !t.IsRail)
             for (int k = 0; k * LampStep * 0.5f + 9f < len - e.CutB - 1.5f; k++)
             {
                 float s = 9f + k * LampStep * 0.5f; if (s < e.CutA + 1.5f) continue;
                 bool rightSide = (k & 1) == 0;
-                if (t.Kind == RoadKind.Avenue)
+                if (t.Divided)
                 {
                     if (!rightSide) continue;
                     props[(int)Prop.LampDouble].Add(new Transform3D(Facing(e.C.Dir(s)), e.Pos(s) + Vector3.Up * 0.1f)); continue;
@@ -160,6 +171,12 @@ public partial class RoadView : Node3D
                 var toward = e.C.Right(s) * (rightSide ? -1 : 1);
                 props[(int)Prop.Lamp].Add(new Transform3D(Facing(toward), e.Pos(s, off) + Vector3.Up * 0.1f));
             }
+        if (e.Has(RoadOpt.Tram))
+        {
+            // Poles and overhead wires, one span at a time.
+            float s0 = e.CutA, s1 = len - e.CutB; int n = Math.Max(1, (int)MathF.Round((s1 - s0) / (e.C.IsArc ? 11f : 30f))); float wide = t.Asphalt + 0.9f;
+            for (int i = 0; i < n; i++) { var a = e.Pos(Mathf.Lerp(s0, s1, i / (float)n)); var b = e.Pos(Mathf.Lerp(s0, s1, (i + 1) / (float)n)); var f = (b - a).Normalized(); var r = f.Cross(Vector3.Up).Normalized(); props[(int)Prop.TramSpan].Add(new Transform3D(new Basis(r, Vector3.Up, -f * a.DistanceTo(b)), a)); props[(int)Prop.TramPole].Add(new Transform3D(new Basis(r * (wide / 8f), Vector3.Up, -f), a)); }
+        }
         if (e.AnyBridge)
             for (float s = 14; s < len - 8; s += 28)
             {
@@ -195,7 +212,7 @@ public partial class RoadView : Node3D
             if (n.Control == NodeControl.Signals)
             {
                 props[(int)Prop.Signal].Add(new Transform3D(basis, pos));
-                signalData.Add(new Color(SignalPhase.Offset(n), SignalPhase.Group(n, i), l.E.T.Kind == RoadKind.Avenue ? 1 : 0, 0));
+                signalData.Add(new Color(SignalPhase.Offset(n), SignalPhase.Group(n, i), n.Green, 0));
             }
             else props[(int)Prop.StopSign].Add(new Transform3D(basis, pos));
         }
@@ -298,6 +315,14 @@ public partial class RoadView : Node3D
         for (int sd = -1; sd <= 1; sd += 2) { Box(a, new(sd * 0.68f, 0.22f, -0.16f), new(0.05f, 0.44f, 0.05f), steel); Box(a, new(sd * 0.68f, 0.45f, 0.24f), new(0.05f, 0.9f, 0.05f), steel); Box(a, new(sd * 0.68f, 0.42f, 0.03f), new(0.05f, 0.04f, 0.45f), steel); }
         _propMesh[(int)Prop.Bench] = End(a);
 
+        // Monorail: a round-edged column of unit height, and the arms that carry both beams.
+        a = St(); Box(a, new(0, 0.5f, 0), new(1.15f, 1, 1.5f), concrete); _propMesh[(int)Prop.MonoColumn] = End(a);
+        a = St(); Box(a, new(0, -0.55f, 0), new(5.6f, 0.9f, 1.5f), concrete); Box(a, new(0, -0.95f, 0), new(3.2f, 0.7f, 1.5f), concrete); for (int sd = -1; sd <= 1; sd += 2) Box(a, new(sd * 2.3f, -0.05f, 0), new(1.0f, 0.1f, 1.2f), steel); _propMesh[(int)Prop.MonoHead] = End(a);
+        // One span of streetcar wire: poles either side at the near end, a cross wire, and two running wires. Width 16 m and length 1 are scaled per instance.
+        a = St(); var wire = new Color(0.05f, 0.05f, 0.055f, 1); float runs = 2.4f; for (int sd = -1; sd <= 1; sd += 2) Box(a, new(sd * runs, 5.6f, -0.5f), new(0.03f, 0.03f, 1f), wire); _propMesh[(int)Prop.TramSpan] = End(a);
+        a = St(); for (int sd = -1; sd <= 1; sd += 2) Tube(a, new(sd * 8f, 0, 0), new(sd * 8f, 7.0f, 0), 0.11f, 0.08f, steel, 6); Tube(a, new(-8f, 6.3f, 0), new(0, 5.72f, 0), 0.02f, 0.02f, wire, 4); Tube(a, new(0, 5.72f, 0), new(8f, 6.3f, 0), 0.02f, 0.02f, wire, 4);
+        _propMesh[(int)Prop.TramPole] = End(a);
+
         // Pier: unit height, scaled per instance.
         a = St();
         Box(a, new(-3.6f, 0.45f, 0), new(1.5f, 0.9f, 1.6f), concrete); Box(a, new(3.6f, 0.45f, 0), new(1.5f, 0.9f, 1.6f), concrete);
@@ -309,21 +334,22 @@ public partial class RoadView : Node3D
 /// <summary>Signal timing shared by the lamp shader and the vehicles: two groups take turns.</summary>
 public static class SignalPhase
 {
-    public const float Cycle = 32f, Green = 13f, Yellow = 2.5f;
+    public const float Cycle = 32f, Yellow = 2.5f, Red = 0.5f; /// <summary>Seconds of green to share out in each cycle.</summary>
+    public const float Greens = Cycle - 2 * (Yellow + Red);
     /// <summary>Seconds of real time driving the lights; pushed to the shaders as signal_time.</summary>
     public static float Time;
     public static float Offset(RoadNode n) => n.Id * 7.31f % Cycle;
     public static int Group(RoadNode n, int leg)
     {
         // Legs that face each other share a green. The busiest road type defines group 0.
-        int main = 0; for (int i = 1; i < n.Legs.Length; i++) if (n.Legs[i].E.T.Kind > n.Legs[main].E.T.Kind && n.Legs[i].E.T.Kind == RoadKind.Avenue) main = i;
+        int main = 0; for (int i = 1; i < n.Legs.Length; i++) if (n.Legs[i].E.T.Rank > n.Legs[main].E.T.Rank) main = i;
         float d = MathF.Abs(MathF.Cos(n.Legs[leg].Angle - n.Legs[main].Angle));
         return d > 0.7f ? 0 : 1;
     }
     /// <summary>0 green, 1 yellow, 2 red.</summary>
     public static int State(RoadNode n, int leg)
     {
-        float t = Mathf.PosMod(Time + Offset(n) - Group(n, leg) * Cycle * 0.5f, Cycle);
-        return t < Green ? 0 : t < Green + Yellow ? 1 : 2;
+        float g0 = n.Green * Greens; bool side = Group(n, leg) == 1; float t = Mathf.PosMod(Time + Offset(n) - (side ? g0 + Yellow + Red : 0), Cycle), g = side ? Greens - g0 : g0;
+        return t < g ? 0 : t < g + Yellow ? 1 : 2;
     }
 }

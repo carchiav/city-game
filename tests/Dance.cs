@@ -15,8 +15,8 @@ public partial class Dance : Node3D
     async Task Measure(string name, float hoursPerSecond, float wind)
     {
         // 24 pictures over 6 seconds of play. For each point: how far it travelled beyond the straight way from first to last.
-        const int N = 24; float h0 = 9.4f; _g.Hour = h0; EnvShared.Speed = wind; for (int k = 0; k < 40; k++) await Frame(); var f = new byte[N][];
-        for (int k = 0; k < N; k++) { _g.Hour = h0 + hoursPerSecond * 0.25f * k; await Frame(); await Frame(); await Frame(); f[k] = Grab(); }
+        const int N = 24; float h0 = 9.4f; _g.HoldHour = h0; EnvShared.Speed = wind; for (int k = 0; k < 40; k++) await Frame(); var f = new byte[N][];
+        for (int k = 0; k < N; k++) { _g.HoldHour = h0 + hoursPerSecond * 0.25f * k; await Frame(); await Frame(); await Frame(); f[k] = Grab(); }
         double sum = 0; int wild = 0; for (int q = 0; q < GW * GH; q++) { int way = 0; for (int k = 1; k < N; k++) way += Math.Abs(f[k][q] - f[k - 1][q]); int extra = way - Math.Abs(f[N - 1][q] - f[0][q]); sum += extra; if (extra > 40) wild++; }
         if (hoursPerSecond > 0 && ShotRig.Arg("out") != "")
         {
@@ -29,7 +29,7 @@ public partial class Dance : Node3D
     public override async void _Ready()
     {
         DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed); DisplayServer.WindowSetSize(new Vector2I(1600, 900)); Game.TestCity = CityGame.Show.Make; _g = new Game(); AddChild(_g);
-        while (_g.Life == null || _g.Busy) await Frame(); while (_g.Blds.Waiting > 0) await Frame(); var c = _g.City; while (c.Current is { } l) c.Answer(l, 0); _g.Hud.CloseWindow(); _g.Hud.Visible = false; c.Paused = true; _g.DayCycle = false; _g.Life.ProcessMode = ProcessModeEnum.Disabled;
+        while (_g.Life == null || _g.Busy) await Frame(); while (_g.Blds.Waiting > 0) await Frame(); var c = _g.City; while (c.Current is { } l) c.Answer(l, 0); _g.Hud.CloseWindow(); _g.Hud.Visible = false; c.Paused = true; _g.HoldHour = 10.5f; _g.Life.ProcessMode = ProcessModeEnum.Disabled;
         string set = ShotRig.Arg("set"); if (ShotRig.Arg("preset") != "") { Gfx.Set((GfxPreset)int.Parse(ShotRig.Arg("preset"))); for (int k = 0; k < 20; k++) await Frame(); } if (ShotRig.Arg("atlas") != "") RenderingServer.DirectionalShadowAtlasSetSize(int.Parse(ShotRig.Arg("atlas")), true); if (ShotRig.Arg("soft") != "") RenderingServer.DirectionalSoftShadowFilterSetQuality((RenderingServer.ShadowQuality)int.Parse(ShotRig.Arg("soft"))); if (ShotRig.Arg("blur") != "") _g.Sky.Sun.ShadowBlur = ShotRig.Arg("blur").ToFloat();
         GD.Print($"shadows {Gfx.Preset} {set}"); string onlyD = ShotRig.Arg("view"); foreach (var (n, d, pitch) in new[] { ("far", 1150f, 0.62f), ("middle", 420f, 0.6f), ("near", 150f, 0.5f), ("street", 60f, 0.3f) })
         {

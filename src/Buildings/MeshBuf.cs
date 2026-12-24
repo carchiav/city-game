@@ -4,7 +4,7 @@ using Godot;
 namespace CityGame;
 
 /// <summary>Surface kinds of bld_uber.gdshader.</summary>
-enum Kind : byte { Surface, Facade, Lawn, Parking, Sign, Lamp, Water, Beacon }
+enum Kind : byte { Surface, Facade, Lawn, Parking, Sign, Lamp, Water, Beacon, Brand }
 
 /// <summary>How a vertex follows a lot whose corners were moved.</summary>
 enum Fit : byte

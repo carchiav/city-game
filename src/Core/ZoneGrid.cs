@@ -120,6 +120,8 @@ public sealed class ZoneGrid
     readonly List<ZoneCell>[] _hash = new List<ZoneCell>[BN * BN];
     /// <summary>Buildings standing inside a rectangle. Set by the city.</summary>
     public Func<Rect2, IEnumerable<Building>> BuildingsIn = _ => Array.Empty<Building>();
+    /// <summary>Tracks take land too.</summary>
+    public RoadNetwork Rail;
     public event Action<Rect2> Changed;
     public int Version { get; private set; }
 
@@ -214,6 +216,8 @@ public sealed class ZoneGrid
                 }
                 if (ok) ok = GoodGround(c);
             }
+            // Under a building two streets must not both claim the same ground: it would come free twice when the building goes.
+            else Range(pb.Grow(14), i => { if (ok) foreach (var o in _hash[i]) if (o.St != c.St && Poly.Penetration(c.P, o.P) > 1.5f) { ok = false; break; } });
             if (!ok) { c.St.Cells[c.Col * Strip.Rows + c.Row] = null; continue; }
             c.Area = Poly.Area(c.P); c.C = Poly.Centroid(c.P); c.Fullness = Math.Clamp(c.Area / full, 0, 1);
             c.B = owner; if (owner != null) { owner.Cells.Add(c); c.Zone = owner.Zone == Zone.Civic ? Zone.None : owner.Zone; }
@@ -257,7 +261,7 @@ public sealed class ZoneGrid
 
     bool ClipRoads(ZoneCell c, float full)
     {
-        foreach (var e in _net.EdgesIn(Poly.Bounds(c.P, 1)))
+        var box = Poly.Bounds(c.P, 1); foreach (var e in Rail == null || Rail.Edges.Count == 0 ? _net.EdgesIn(box) : _net.EdgesIn(box).Concat(Rail.EdgesIn(box)))
         {
             if (e == c.St.E) continue;
             float s = e.C.Closest(c.C, out float d);
@@ -271,6 +275,12 @@ public sealed class ZoneGrid
             if (d < 0.5f) return false;
             c.P = Poly.Clip(c.P, on + n * lim, n);
             if (!Good(c, full)) return false;
+            // A plot on the inside of a bend is trimmed once more at every corner that still sticks out into the road.
+            if (e.C.IsArc && !end && (c.C - e.C.C).Length() < e.C.R) for (int cut = 0; cut < 4; cut++)
+            {
+                float worst = lim - 0.12f; Vector2? at = null; foreach (var p in c.P) { float ps = e.C.Closest(p, out float dp); if (dp < worst && ps > 0.01f && ps < e.Length - 0.01f) { worst = dp; at = p; } } if (at is not { } q) break;
+                float qs = e.C.Closest(q, out _); var m = (e.C.C - e.C.At(qs)).Normalized(); c.P = Poly.Clip(c.P, e.C.At(qs) + m * lim, m); if (!Good(c, full)) return false;
+            }
         }
         return true;
     }
@@ -283,12 +293,18 @@ public sealed class ZoneGrid
     {
         if (!other.E.T.Zonable || other.E.C.IsArc && other.E.C.R < 40) return false; if (me.E.T.Capacity != other.E.T.Capacity) return me.E.T.Capacity < other.E.T.Capacity; float a = MathF.Abs(me.Dir(2).X), b = MathF.Abs(other.Dir(2).X); return MathF.Abs(a - b) > 0.05f ? a > b : me.E.Id > other.E.Id;
     }
-    const float CornerDepth = 4 * W.Cell;
+    const float CornerDepth = 4 * W.Cell; /// <summary>Too tight for two rows of plots along the inside.</summary>
+    static bool Tight(float ro) => ro * 0.55f < 2 * W.Cell;
 
     static (float s, float lean) EndOf(RoadNode n, RoadEdge e, bool atStart, int side)
     {
         var L = n.Legs; int k = L.Length;
         int me = Array.FindIndex(L, l => l.E == e && l.AtStart == atStart);
+        if (k == 2 && me >= 0 && n.Shape == JunctionShape.Through && !e.C.IsArc)
+        {
+            // Inside a tight bend the curve has no plots of its own. The streets on both sides reach into the corner instead, right up to the curve.
+            var o = L[1 - me].E; if (o.C.IsArc && Tight(o.C.R - o.T.Half) && (o.C.C - n.P).Dot(e.C.Right(atStart ? 0 : e.Length) * side) > 0) { float reach = (o.C.R - o.T.Half) * MathF.Tan(Math.Min(MathF.Abs(o.C.Sweep), 2.2f) / 2); return (-Math.Min(MathF.Round(reach / W.Cell) * W.Cell, 32), 0); }
+        }
         if (k <= 1 || me < 0 || n.Shape == JunctionShape.Through) return (0, 0);
         if (n.Shape == JunctionShape.Merge) return (Math.Max(L[me].Cut, 8f), 0);
         // Side as seen looking out from the node.
@@ -315,7 +331,7 @@ public sealed class ZoneGrid
         float sb = len - sbR;
         // Metres along the property line per metre along the centre line.
         float inner = c.IsArc ? side * MathF.Sign(c.Sweep) : 0, ro = c.R - inner * half, k = c.IsArc ? ro / c.R : 1;
-        if (c.IsArc && ro < 6f) return st;
+        if (c.IsArc && ro < 6f || inner > 0 && Tight(ro)) return st;
         // Nobody builds on the island of a roundabout.
         if (inner > 0 && e.T.OneWay && ro < 50f) return st;
         float front = (sb - sa) * k;

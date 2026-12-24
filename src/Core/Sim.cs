@@ -20,7 +20,12 @@ public sealed partial class City
     // Time
     public int Speed = 1; public bool Paused; public double Day; float _acc;
     public DateTime Date => new DateTime(2025, 1, 1).AddDays((int)Day);
-    public static readonly float[] DaySeconds = { 1.6f, 0.55f, 0.16f };
+    /// <summary>One month passes in one day and night, so the streets have a morning, a rush hour and an evening while people age by a month. Real seconds for that at each speed.</summary>
+    public static readonly float[] MonthSeconds = { 600, 330, 180 };
+    /// <summary>The city lives through four rounds of growth, moving and working for every date in the calendar.</summary>
+    public const int Beats = 4; int _beat; readonly Queue<Action> _jobs = new(); int DaysNow => DateTime.DaysInMonth(Date.Year, Date.Month);
+    /// <summary>Time on the clock, 0 to 24. The first of the month starts at midnight.</summary>
+    public float Hour { get { var d = Date; return Mathf.PosMod((float)((d.Day - 1 + (Day - Math.Floor(Day)) + Math.Min(_acc, 1) / Beats) / DateTime.DaysInMonth(d.Year, d.Month) * 24), 24); } }
     public event Action DayPassed, MonthPassed;
     public bool ServicesDirty = true;
     /// <summary>Dev mode: every kind of building is in demand.</summary>
@@ -45,7 +50,7 @@ public sealed partial class City
 
     // Building categories kept for quick sampling
     readonly List<Building> _grown = new();
-    readonly List<ZoneCell>[] _free = Enumerable.Range(0, (int)Zone.Civic + 1).Select(_ => new List<ZoneCell>()).ToArray(); int _freeVersion = -1;
+    readonly List<ZoneCell>[] _free = Enumerable.Range(0, (int)Zone.Count).Select(_ => new List<ZoneCell>()).ToArray(); int _freeVersion = -1;
 
     static readonly float[][] JobMix =
     {
@@ -62,34 +67,20 @@ public sealed partial class City
         PumpTraffic();
         if (ServicesDirty) { UpdateServices(); ServicesDirty = false; }
         if (Paused) return;
-        _acc += dt / DaySeconds[Math.Clamp(Speed - 1, 0, 2)];
-        int steps = 0;
-        while (_acc >= 1 && steps++ < 3) { _acc -= 1; StepDay(); }
-        if (_acc > 2) _acc = 0;
+        float days = Math.Min(dt, 0.25f) / MonthSeconds[Math.Clamp(Speed - 1, 0, 2)] * DaysNow; Flowing(days / DaysNow * 24); BurnFires(dt); _acc += days * Beats;
+        // One piece of work a frame, so a big city never holds a frame up for all of it.
+        if (_jobs.Count > 0) _jobs.Dequeue()(); else if (_acc >= 1) { _acc -= 1; Beat(); }
     }
 
-    public void StepDay()
+    /// <summary>A whole date at once, for tests and for catching up.</summary>
+    public void StepDay() { while (_jobs.Count > 0) _jobs.Dequeue()(); for (int k = 0; k < Beats; k++) { Flowing(24.0 / DaysNow / Beats); BurnFires(MonthSeconds[0] / DaysNow / Beats); Beat(); while (_jobs.Count > 0) _jobs.Dequeue()(); } }
+
+    void Beat()
     {
-        Day++; int d = (int)Day;
-        if (ServicesDirty) { UpdateServices(); ServicesDirty = false; }
-        GrowConstruction();
-        Census(); Labour(); FriendsDay(); if (d % 7 == 5) { Enroll(); ServicesDirty = true; }
-        switch (d % 6)
-        {
-            case 0: Utilities(); break;
-            case 1: UpdateAir(); break;
-            case 2: UpdateNoise(); break;
-            case 3: UpdateCrime(); break;
-            case 4: UpdateLand(); break;
-            case 5: Aging(); break;
-        }
-        ComputeDemand();
-        Develop();
-        if (d % 7 == 3) Incidents();
-        if (d % 8 == 0 || RoadsVersion != _trafficRoads) StartTraffic();
-        var date = Date;
-        if (date.Day == 1) { Month(); MonthPassed?.Invoke(); }
-        DayPassed?.Invoke();
+        int b = _beat++; Day = Math.Round((Day + 1.0 / Beats) * Beats) / Beats; bool date = Day == Math.Floor(Day); int d = (int)Day;
+        _jobs.Enqueue(() => { if (ServicesDirty) { UpdateServices(); ServicesDirty = false; } }); _jobs.Enqueue(GrowConstruction); _jobs.Enqueue(Census); _jobs.Enqueue(HoodCensus); _jobs.Enqueue(Labour); if (date) _jobs.Enqueue(FriendsDay); if (b % 7 == 5) _jobs.Enqueue(() => { Enroll(); ServicesDirty = true; });
+        _jobs.Enqueue((b % 6) switch { 0 => Utilities, 1 => UpdateAir, 2 => UpdateNoise, 3 => UpdateCrime, 4 => UpdateLand, _ => Aging }); _jobs.Enqueue(ComputeDemand); _jobs.Enqueue(Develop); if (b % 2 == 0) _jobs.Enqueue(Infill); if (b % 5 == 2) _jobs.Enqueue(LevelUp); if (date && d % 7 == 3) _jobs.Enqueue(Incidents);
+        if (b % 6 == 0 || RoadsVersion != _trafficRoads) _jobs.Enqueue(StartTraffic); if (date && Date.Day == 1) _jobs.Enqueue(() => { Month(); MonthPassed?.Invoke(); }); if (date) _jobs.Enqueue(() => DayPassed?.Invoke());
     }
 
     /// <summary>One-off maps that depend only on the land.</summary>
@@ -249,7 +240,7 @@ public sealed partial class City
             Education = (float)(edu / people); Health = (float)Math.Clamp(hp / people, 5, 100); AvgAir = (float)(air / people); AvgCrime = (float)(crime / people); AvgCommute = (float)(com / people);
             float r = 50 + ((float)(happy / people) - 0.60f) * 85 - AvgCrime * 34 - AvgAir * 30 - Math.Max(0, Unemployment - 0.04f) * 130 - GarbageLoad * 18 - (PowerUsed > PowerMade ? 14 : 0) - (WaterUsed > WaterMade ? 10 : 0) - (Tax.Average() - 9) * 4.5f + (Education - 55) * 0.10f - (1 - RoadState) * 22 + (WageAvg - 1) * 25
                 + (SchoolAge[0] > 60 ? (EnrollmentRate(0) - 0.6f) * 14 : 0) + (SchoolAge[1] > 60 ? (EnrollmentRate(1) - 0.5f) * 8 : 0) - Math.Max(0, AvgCommute - 14) * 0.9f;
-            Rating += (Math.Clamp(r, 0, 100) - Rating) * 0.04f;
+            Rating += (Math.Clamp(r, 0, 100) - Rating) * 0.02f;
         }
         AvgLand = blds > 0 ? (float)(land / blds) : 0;
     }
@@ -283,7 +274,7 @@ public sealed partial class City
     {
         foreach (var b in Buildings.Values)
         {
-            b.Age++;
+            b.Age += 1f / Beats;
             if (b.State != BuildState.Construction) continue;
             b.Progress += b.Civic != null ? 0.34f : 1f / (5 + b.Spec.Stage * 4);
             if (b.Progress >= 1) { b.Progress = 1; b.State = BuildState.Active; if (b.Civic == null) b.Occupancy = 0.35f; else ServicesDirty = true; }
@@ -316,10 +307,11 @@ public sealed partial class City
         }
     }
 
-    static readonly Zone[][] ZonesFor = Enumerable.Range(0, (int)Dev.Count).Select(d => Enumerable.Range(1, 9).Select(z => (Zone)z).Where(z => Lots.ByZone[(int)z].Contains((Dev)d)).ToArray()).ToArray();
+    static readonly Zone[][] ZonesFor = Enumerable.Range(0, (int)Dev.Count).Select(d => Enumerable.Range(1, (int)Zone.Count - 1).Select(z => (Zone)z).Where(z => Lots.ByZone[(int)z].Contains((Dev)d)).ToArray()).ToArray();
 
     /// <summary>What a site must offer by itself. Buildings give up below 0.26, so anything started under this would fail and be tried again for ever, however much it is wanted.</summary>
-    const float Viable = 0.335f; int _dear;
+    const float Viable = 0.335f; int _dear; /// <summary>Days before anyone thinks of replacing a building.</summary>
+    const float Settled = 55;
 
     void TryGrow(Dev dev)
     {
@@ -330,17 +322,21 @@ public sealed partial class City
         {
             int i = _rng.Next(total); ZoneCell c = null; foreach (var z in zs) { var l = _free[(int)z]; if (i < l.Count) { c = l[i]; break; } i -= l.Count; }
             if (c == null || c.St.At(c.Col, c.Row) != c || !c.St.E.T.Zonable) continue;
-            if (c.B != null && (c.B.Civic != null || c.B.Fixed || c.B.State == BuildState.Construction || (c.B.State == BuildState.Active && c.B.Age < 220))) continue;
+            if (c.B != null && (c.B.Civic != null || c.B.Fixed || c.B.State == BuildState.Construction || (c.B.State == BuildState.Active && c.B.Age < Settled))) continue;
             float raw = Score(dev, c.C, c.St.E); if (raw < Viable) { if (dev is Dev.ID or Dev.IM) _dear++; continue; } float s = raw + (float)_rng.NextDouble() * 0.10f - (c.B != null && c.B.State == BuildState.Active ? 0.10f : 0);
             // Streets fill up from what already stands, so a district closes in before it spreads.
-            var hd = c.St.E.Hood; if (hd != null && !Boost) { if (hd.Bar[(int)dev] < -0.45f) continue; s += 0.16f * hd.Bar[(int)dev]; } s += Company(c); if (s > bs) { bs = s; best = c; }
+            var hd = c.St.E.Hood; if (c.Zone == Zone.ComHigh && hd != null) { float all = hd.TownHomes + hd.TownJobs; if (all > 60 && (Lots.IsHomeDev(dev) ? hd.TownHomes > all * 0.62f : hd.TownJobs > all * 0.62f)) continue; } if (hd != null && !Boost) { if (hd.Bar[(int)dev] < -0.45f) continue; s += 0.16f * hd.Bar[(int)dev]; } s += Company(c); if (s > bs) { bs = s; best = c; }
         }
         if (best == null) return; bs -= Company(best) + (best.St.E.Hood is { } bh && !Boost ? 0.16f * bh.Bar[(int)dev] : 0);
         var zone = best.Zone; var st = best.St;
         if (!HasPower(st.E.Comp)) { _noPower++; return; }
         var (s0, s1) = Lots.Stages(zone); int cap = Math.Min(s1, StageCap(Population));
         int stage = Math.Clamp(1 + (int)((bs - 0.38f) * 15f), s0, Math.Max(s0, cap));
-        if (cap < s0 && zone is Zone.ResHigh or Zone.ComHigh or Zone.IndHigh) stage = s0;
+        if (cap < s0 && zone is Zone.ResHigh or Zone.ComHigh or Zone.IndHigh or Zone.ResTower or Zone.ComTower) stage = s0;
+        if (zone is Zone.ResTower or Zone.ComTower) stage = Math.Max(stage, Math.Min(s1, s0 + (int)(bs * 3)));
+        // With a center set, distance from it decides how high Downtown builds.
+        if (zone == Zone.ComHigh && SkylineAt(best.C, Flats()) is { } sky) stage = Math.Clamp((int)MathF.Round(sky + (float)_rng.NextDouble() * 0.7f - 0.35f), s0, Math.Min(s1, StageCap(Population) + 2));
+        float Flats() { var (f0, f1) = Lots.Stages(Zone.ResHigh); return Math.Clamp(1 + (int)((bs - 0.38f) * 15f), f0, Math.Max(f0, Math.Min(f1, StageCap(Population)))); }
         if (dev <= Dev.R3 && !HasWater(st.E.Comp)) stage = Math.Min(stage, s0);
         for (; stage >= s0; stage--) if (GrowAt(best, dev, zone, stage, bs)) return;
     }
@@ -368,10 +364,27 @@ public sealed partial class City
         return false;
     }
 
+    int _infillAt;
+    /// <summary>
+    /// Goes along the streets, a few at a time, and closes the gaps: one or two plots left between two lots, or at the end of a
+    /// row, go to the neighbor, and plots behind a building that no street reaches become part of its garden.
+    /// </summary>
+    void Infill()
+    {
+        int n = _free.Sum(l => l.Count); if (n == 0) return; for (int k = 0; k < Math.Min(24, n); k++)
+        {
+            int i = (_infillAt += 7) % n; if (_infillAt > 1 << 28) _infillAt = 0; ZoneCell c = null; foreach (var l in _free) { if (i < l.Count) { c = l[i]; break; } i -= l.Count; } if (c == null || c.St.At(c.Col, c.Row) != c) continue; var st = c.St;
+            if (c.B == null) { int a = c.Col, b = c.Col; while (st.At(a - 1, 0) is { B: null } x && x.Zone == c.Zone && c.Col - a < 3) a--; while (st.At(b + 1, 0) is { B: null } y && y.Zone == c.Zone && b - c.Col < 3) b++; if (b - a < 2 && Absorb(st, a, b, c.Zone)) RefreshFree(); continue; }
+            var o = c.B; if (o.Civic != null || o.Fixed || o.State != BuildState.Active || o.Edge != st.E || BlazeAt(o) != null) continue; int c0 = 99, c1 = -1, deep = 0; foreach (var q in o.Cells) if (q.St == st) { c0 = Math.Min(c0, q.Col); c1 = Math.Max(c1, q.Col); deep = Math.Max(deep, q.Row + 1); } if (c1 < 0 || deep >= Strip.Rows) continue;
+            int more = deep; for (; more < Strip.Rows; more++) { bool ok = true; for (int x = c0; x <= c1 && ok; x++) ok = st.At(x, more) is { B: null } q && q.Zone == c.Zone; if (!ok) break; } var (_, _, _, d1) = Lots.SizeWish(o.Look, o.Spec.Stage); more = Math.Min(more, Math.Max(deep, d1)); if (more == deep || !ZoneGrid.LotQuad(st, c0, c1 + 1, more, out var quad) || BuildingsIn(Poly.Bounds(quad)).Any(z => z != o && Poly.Penetration(z.Ground, quad) > 0.4f)) continue;
+            float occ = o.Occupancy; Unregister(o); o.Spec = o.Spec with { DepthCells = (byte)more }; o.SetGround(quad); float area = Poly.Area(quad); o.Homes = Math.Max(o.Homes, Lots.HomesOf(o.Look, o.Spec.Stage, area, o.Wealth)); o.Capacity = Math.Max(o.Capacity, Lots.CapacityOf(o.Look, o.Dev, o.Spec.Stage, area)); LevelLot(o, null); Attach(o); Register(o); o.Occupancy = occ;
+        }
+    }
+
     bool GrowAt(ZoneCell at, Dev dev, Zone zone, int stage, float score)
     {
-        var st = at.St; var look = Lots.PickLook(zone, dev, stage, _rng); var (w0, w1, d0, d1) = Lots.SizeWish(look, stage);
-        bool Usable(ZoneCell c) => c != null && c.Zone == zone && (c.B == null || (c.B.Civic == null && !c.B.Fixed && c.B.State != BuildState.Construction && (c.B.State == BuildState.Abandoned || (c.B.Age >= 220 && c.B.Spec.Stage <= stage && (c.B.Spec.Stage < stage || c.B.Wealth < Lots.WealthOf(dev))))));
+        var st = at.St; var look = Lots.PickLook(zone, dev, stage, _rng); for (int k = 0; k < 3 && look >= Look.GasStation && BuildingsIn(new Rect2(at.C, Vector2.Zero).Grow(230)).Any(o => o.Look == look); k++) look = Lots.PickLook(zone, dev, stage, _rng); /* not two of the same next to each other */ var (w0, w1, d0, d1) = Lots.SizeWish(look, stage);
+        bool Usable(ZoneCell c) => c != null && c.Zone == zone && (c.B == null || (c.B.Civic == null && !c.B.Fixed && c.B.State != BuildState.Construction && (c.B.State == BuildState.Abandoned || (c.B.Age >= Settled && c.B.Spec.Stage <= stage && (c.B.Spec.Stage < stage || c.B.Wealth < Lots.WealthOf(dev))))));
         // Widen the run of usable front plots around the chosen one.
         int l = at.Col, r = at.Col; while (at.Col - l < w1 && Usable(st.At(l - 1, 0))) l--; while (r - at.Col < w1 && Usable(st.At(r + 1, 0))) r++;
         int run = r - l + 1; if (run < w0) { if (Absorb(st, l, r, zone)) return true; if (zone is Zone.ResMed or Zone.ResHigh && stage <= 4) look = Look.RowHouse; else if (zone is Zone.ComLow or Zone.ComMed && dev <= Dev.CS3) look = Look.ShopSmall; else return false; (w0, w1, d0, d1) = Lots.SizeWish(look, stage); if (run < w0) return false; }
@@ -397,12 +410,12 @@ public sealed partial class City
         // Replace what stands here only for something clearly bigger, or for a wealthier crowd.
         bool richer = had > 0 && old.All(b => b.State == BuildState.Abandoned || b.Wealth < Lots.WealthOf(dev)) && people >= had * 0.45f;
         if (had > 0 && people < had * 1.7f && !richer) return false;
-        if (people > Math.Max(Demand[(int)dev], 0) * 1.35f + 26) return false;
+        bool tall = zone is Zone.ResTower or Zone.ComTower || zone == Zone.ComHigh && Centers.Count > 0; if (people > Math.Max(Demand[(int)dev], 0) * (tall ? 2.4f : 1.35f) + (tall ? 130 : 26)) return false; // a tower is a bet on next year
         foreach (var b in old) Unregister(b);
 
         int seed = _rng.Next(1, 1 << 20); var e = st.E; float sm = e.C.Closest((quad[0] + quad[1]) * 0.5f, out _);
         var nb = new Building { Spec = new BuildingSpec(look, (byte)want, (byte)depth, (byte)stage, (byte)Lots.WealthOf(dev), seed), Zone = zone, Dev = dev, Capacity = people, Homes = Lots.HomesOf(look, stage, area, Lots.WealthOf(dev)), State = BuildState.Construction, Y = e.HeightAt(sm) + 0.08f, Desirability = score, Education = 30 + (Education - 30) * 0.7f, Commute = e.CommuteMin, Edge = e, EdgeS = sm, EdgeSide = st.Side };
-        nb.SetGround(quad); nb.Name = dev <= Dev.R3 ? null : NameMaker(look, seed);
+        nb.SetGround(quad); nb.Stage0 = (byte)stage; nb.Name = dev <= Dev.R3 ? null : NameMaker(nb.Spec);
         LevelLot(nb, null); Register(nb); ChargeBuilder(nb);
         Demand[(int)dev] -= people; Supply[(int)dev] += people * 0.9f;
         return true;
@@ -422,7 +435,7 @@ public sealed partial class City
             if (!b.Powered) s -= 0.35f; if (!b.Watered && b.Spec.Stage > 1) s -= 0.18f;
             b.Desirability += (s - b.Desirability) * 0.3f; if (b.Edge != null) b.Commute = b.Edge.CommuteMin;
             var hood = HoodOf(b); float dem = hood == null ? DemandBar[(int)b.Dev] : 0.4f * DemandBar[(int)b.Dev] + 0.6f * hood.Bar[(int)b.Dev];
-            if (b.Fixed) { b.Occupancy = Math.Max(b.Occupancy, 0.92f); if (b.IsHome) b.Education += (Math.Min(LearnsTo(b, i), 180) - b.Education) * 0.014f; continue; }
+            if (b.Fixed) { b.Occupancy = Math.Max(b.Occupancy, 0.92f); if (b.IsHome) b.Education += (Math.Min(LearnsTo(b, i), 180) - b.Education) * 0.0045f; continue; }
             float target = Math.Clamp(0.35f + b.Desirability * 0.85f + dem * 0.25f, 0, 1); if (!b.IsHome) target *= (0.55f + 0.45f * (hood?.Staffed[(int)b.Dev] ?? 1)) * Math.Min(1, 0.4f + 0.6f * Region);
             if (b.State == BuildState.Active)
             {
@@ -431,7 +444,7 @@ public sealed partial class City
                 if (b.Unhappy > 14) { b.State = BuildState.Abandoned; b.Occupancy = 0; BuildingChanged?.Invoke(b); }
                 if (b.IsHome)
                 {
-                    b.Education += (Math.Min(LearnsTo(b, i), 180) - b.Education) * 0.014f;
+                    b.Education += (Math.Min(LearnsTo(b, i), 180) - b.Education) * 0.0045f;
                 }
             }
             else if (b.Desirability > 0.44f && dem > 0.15f && _rng.Next(6) == 0) { b.State = BuildState.Active; b.Occupancy = 0.4f; b.Unhappy = 0; BuildingChanged?.Invoke(b); }
@@ -474,7 +487,7 @@ public sealed partial class City
         foreach (var b in Buildings.Values)
         {
             var r = b.Edge != null ? _ratio.GetValueOrDefault(b.Edge.Comp) : default; float h = (b.Id * 7919 % 1000) / 1000f;
-            bool p = r.power >= 1 || (r.power > 0 && h < r.power) || (b.Civic?.Power > 0), w = r.water >= 1 || (r.water > 0 && h < r.water);
+            bool p = r.power >= 1 || (r.power > 0 && h < r.power) || b.Civic?.Power > 0 || b.Civic != null && r.power > 0.35f, w = r.water >= 1 || (r.water > 0 && h < r.water);
             if (b.Fixed) p = w = true;
             if (p != b.Powered || w != b.Watered) { b.Powered = p; b.Watered = w; BuildingChanged?.Invoke(b); if (b.Civic != null) ServicesDirty = true; }
         }
@@ -482,25 +495,12 @@ public sealed partial class City
         Hauled = Math.Clamp(GarbageMade - GarbageCap - CountyHaul, 0, HaulerMax); GarbageCap += CountyHaul + Hauled; float load = GarbageMade < 1 ? 0 : Math.Clamp(1.1f * (1 - GarbageCap / GarbageMade), 0, 1); GarbageLoad += (load - GarbageLoad) * 0.15f;
     }
 
-    // ------------------------------------------------------------ fires
-
-    void Incidents()
-    {
-        if (_grown.Count < 25) return;
-        var b = _grown[_rng.Next(_grown.Count)]; if (b.State != BuildState.Active || b.Fixed || !Buildings.ContainsKey(b.Id)) return;
-        float cover = CovFire[W.SimIndex(b.Center.X, b.Center.Y)], risk = b.Dev == Dev.ID ? 0.06f : b.Wealth == 1 ? 0.045f : 0.025f;
-        if (_rng.NextDouble() > risk * (1 - 0.93f * Math.Min(1, cover * 1.4f))) return;
-        var at = new Vector3(b.Center.X, b.Y, b.Center.Y); string where = b.Edge?.Name ?? "the edge of town";
-        if (cover > 0.35f || _rng.Next(3) > 0) { b.Occupancy *= 0.4f; Say($"Firefighters contained a blaze on {where}.", 2, at); }
-        else { Say($"A fire on {where} destroyed {(b.IsHome ? "a home" : b.Name ?? "a building")}. There is no fire station nearby.", 3, at); Unregister(b); }
-    }
-
     // ------------------------------------------------------------ money
 
     readonly Dictionary<string, double> _said = new();
     void Tell(string key, string text, int kind, Vector3? at = null, double every = 150)
     {
-        if (_said.TryGetValue(key, out double d) && Day - d < every) return; _said[key] = Day; Say(text, kind, at);
+        if (_said.TryGetValue(key, out double d) && Day - d < every * 0.35) return; _said[key] = Day; Say(text, kind, at);
     }
 
     static readonly int[] Milestones = { 100, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000, 250000 }; int _mile;

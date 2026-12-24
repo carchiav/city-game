@@ -14,6 +14,8 @@ public interface ITool
     bool Key(Key k) => false;
     /// <summary>Right click or Escape. Returns true when there was something to cancel.</summary>
     bool Cancel();
+    /// <summary>Ctrl+Z reaches the tool in hand first. Returns true when it dealt with it; otherwise the last thing done to the city is undone.</summary>
+    bool TakeBack() => false;
     void DrawOverlay(Overlay o);
     void Process(float dt) { }
     void RightDrag(Vector2 p, bool pressed) { }

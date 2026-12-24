@@ -11,16 +11,22 @@ public static partial class BuildingFactory
     static readonly string[] Firms = { "Analytics", "Architects", "Consulting", "Design", "Engineering", "Insurance", "Law", "Logistics", "Media", "Partners", "Research", "Software", "Surveying", "Travel" };
     static readonly string[] Trades = { "Cabinets", "Castings", "Ceramics", "Electrics", "Fabrication", "Glassworks", "Instruments", "Joinery", "Packaging", "Plastics", "Printing", "Textiles", "Tooling", "Valves" };
 
-    /// <summary>A believable invented name for a building. The same look and seed always give the same name, and shop names match the first sign.</summary>
-    public static string MakeName(Look look, int seed)
+    /// <summary>A believable invented name for a building. The same look, seed and wealth always give the same name, and it is the one on the first sign.</summary>
+    public static string MakeName(Look look, int seed, int wealth = 2)
     {
         uint h = (uint)seed * 2246822519u + (uint)look * 3266489917u; h ^= h >> 13; h *= 1274126177u; h ^= h >> 16; uint step = 0;
         int I(int n) { h = h * 1664525u + 1013904223u + step++; return (int)((h >> 8) % (uint)n); }
         string P(string[] a) => a[I(a.Length)];
         int v = Reduce(new BuildingSpec(look, 1, 1, 1, 1, seed)).Seed; string name = P(Surnames), street = P(Streets), word = P(Words); int number = 2 + I(180), k = I(4);
-        string Shop(string sign) { string t = sign[0] + sign.Substring(1).ToLowerInvariant(); return k switch { 0 => $"{name}'s {t}", 1 => $"{street} Street {t}", 2 => $"{word} {t}", _ => $"{name} & {P(Surnames)} {t}" }; }
+        string firm = Brands.NameFor(look, wealth, seed); if (firm.StartsWith("The ") && look is Look.OfficeTower) firm = firm.Substring(4);
         switch (look)
         {
+            case >= Look.GasStation and <= Look.MedicalPlaza when look is not (Look.BoutiqueRow or Look.MedicalPlaza): return firm;
+            case Look.BoutiqueRow: return $"{street} {(k < 2 ? "Row" : k == 2 ? "Arcade" : "Mews")}";
+            case Look.MedicalPlaza: return $"{word} {(k < 2 ? "Medical Plaza" : "Health Center")}";
+            case Look.ShopSmall or Look.MixedUse or Look.LiveWork or Look.Diner or Look.Hotel or Look.OfficeSmall or Look.OfficeLow or Look.Workshop or Look.LightFactory or Look.Factory or Look.Warehouse or Look.Distribution or Look.Refinery or Look.TechCampus: return firm;
+            case Look.OfficeMid: return k < 2 ? firm : $"{firm} Building";
+            case Look.OfficeTower: return $"{firm} {(k < 3 ? "Tower" : "Center")}";
             case Look.CottageLow or Look.House or Look.Duplex or Look.Triplex or Look.RowHouse: return $"{number} {street} {(k == 0 ? "Lane" : k == 1 ? "Avenue" : "Street")}";
             case Look.Mansion: return k == 0 ? $"{name} House" : $"{word} {(k == 1 ? "Manor" : k == 2 ? "Hall" : "Lodge")}";
             case Look.Fourplex: return $"{number} {street} Street";
@@ -29,21 +35,10 @@ public static partial class BuildingFactory
             case Look.CourtyardApartment: return $"{word} {(k < 2 ? "Court" : k == 2 ? "Gardens" : "Close")}";
             case Look.ApartmentSlab: return $"{word} {(k < 2 ? "Apartments" : k == 2 ? "House" : "Terrace")}";
             case Look.ApartmentTower: return k < 2 ? $"{word} Tower" : k == 2 ? $"{number} {street}" : $"The {word}";
-            case Look.ShopSmall or Look.MixedUse or Look.LiveWork: return Shop(Lot.ShopWord(look, v));
             case Look.StripMall: return $"{word} {(k < 2 ? "Plaza" : k == 2 ? "Shopping Center" : "Corner")}";
-            case Look.Diner: return v % 6 == 1 ? $"{street} Road Fuel" : v % 6 == 5 ? $"{name}'s Pizza" : v % 6 == 0 ? $"{name}'s Diner" : $"{word} Burgers";
-            case Look.OfficeSmall: return $"{name} {P(Firms)}";
-            case Look.OfficeLow or Look.OfficeMid: return k == 0 ? $"{name} & {P(Surnames)} {P(Firms)}" : k == 1 ? $"{word} House" : $"{word} {P(Firms)}";
-            case Look.OfficeTower: return k < 2 ? $"{word} Tower" : k == 2 ? $"One {street} Place" : $"{name} Center";
             case Look.OfficePark: return $"{word} Business Park";
-            case Look.TechCampus: return $"{word} {(k < 2 ? "Labs" : "Campus")}";
-            case Look.Hotel: return k == 0 ? $"Hotel {word}" : k == 1 ? $"The {name} Hotel" : $"{word} {(k == 2 ? "Inn" : "Hotel")}";
             case Look.Farm: return $"{(k < 2 ? word : name)} Farm";
-            case Look.Workshop: return $"{name} {P(Trades)}";
-            case Look.Factory or Look.LightFactory: return $"{word} {P(Trades)}";
             case Look.FlexIndustrial: return $"{street} Street Trade Park";
-            case Look.Warehouse: return $"{word} Storage";
-            case Look.Refinery or Look.Distribution: return $"{word} Distribution";
             case Look.CoalPlant or Look.GasPlant: return $"{word} Power Station";
             case Look.WindTurbine: return $"{word} Wind Turbine";
             case Look.SolarFarm: return $"{word} Solar Farm";
@@ -75,6 +70,13 @@ public static partial class BuildingFactory
             case Look.LinearPark: return $"{street} Walk";
             case Look.WaterfrontPark: return $"{word} Promenade";
             case Look.NatureReserve: return $"{word} Nature Reserve";
+            case Look.ParkingSmall: return $"{street} Street Parking";
+            case Look.ParkingLot: return $"{word} Car Park";
+            case Look.ParkingSolar: return $"{word} Solar Car Park";
+            case Look.ParkingGarage: return $"{street} Street Garage";
+            case Look.TrainStation: return $"{word} Station";
+            case Look.MonorailStation: return $"{street} Street Monorail Station";
+            case Look.TramDepot: return $"{word} Streetcar Depot";
             default: return $"{word} Building";
         }
     }

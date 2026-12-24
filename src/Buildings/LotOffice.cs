@@ -71,6 +71,9 @@ sealed partial class Lot
         }
     }
 
+    /// <summary>Name of the main tenant on the front and back of the top floor.</summary>
+    void Crest(float x0, float x1, float z0, float z1, float y, float w) { SkySign(new(x0, 0, z1), new(x1, 0, z1), y, w, 0.55f); SkySign(new(x1, 0, z0), new(x0, 0, z0), y, w, 0.55f); }
+
     /// <summary>Dark louvred floors around a shaft; they break up very tall fronts.</summary>
     void Belt(Vector2[] p, float y, float h) => Band(p, y, y + h, 0.05f, M(Tex.Siding, 0x4A5053));
 
@@ -89,13 +92,13 @@ sealed partial class Lot
         // a main body and a slimmer part of another material that holds the entrance or steps down
         float s = (v % 3) switch { 0 => 0.64f, 1 => 0.36f, _ => 0.72f }; bool flip = v % 2 == 1; if (W >= 38) s = 0.56f; float xm = -hw + W * (flip ? 1 - s : s), w0 = W * s; var main = OfficeFront(v); var other = OfficeFront((v * 3 + 4) % 8 == v ? (v + 3) % 8 : (v * 3 + 4) % 8);
         float ax = flip ? xm : -hw, bx = flip ? hw : xm, cx = flip ? -hw : xm, dx = flip ? xm : hw; int up = floors - 1, up2 = Math.Max(1, up + (v % 4) switch { 0 => 1, 1 => -1, 2 => -2, _ => 1 });
-        bool shops = v is 0 or 1 or 3; float ex = shops ? (cx + dx) / 2 : (ax + bx) / 2; if (shops) { Storefronts(main, ax, bx, zB, zF, gh, false, 0); LobbyBase(other, cx, dx, zB, zF, gh, ex); } else { LobbyBase(main, ax, bx, zB, zF, gh, ex); LobbyBase(other, cx, dx, zB, zF - 0.02f, gh, ex); }
+        bool shops = v is 0 or 1 or 3; float ex = shops ? (cx + dx) / 2 : (ax + bx) / 2; if (shops) { Storefronts(main, ax, bx, zB, zF, gh, false, 1); LobbyBase(other, cx, dx, zB, zF, gh, ex); } else { LobbyBase(main, ax, bx, zB, zF, gh, ex); LobbyBase(other, cx, dx, zB, zF - 0.02f, gh, ex); }
         var a = new Cut { Left = true, Right = true, Low = 0, Well = main.Id == Idiom.Panel ? 0 : 1.6f, Top = up > 3 && v % 3 == 2 ? Topper.Attic : Topper.Flat, Roof = v % 5 }; if (v is 2 or 4 or 7) { int n = Math.Max(1, (int)MathF.Round((bx - ax) / main.Bay)); a.NotchN = Math.Max(1, (int)MathF.Round(3.2f / main.Bay)); a.Notch = flip ? n - a.NotchN : n / 2; a.NotchD = 1.8f; if (v == 4) a.Extra = Extra.Loggia; }
         Slice(main, ax, bx, zB, zF, gh, fh, up, a); if (a.NotchN == 0) GlassFins(main, ax, bx, zB, zF, gh, gh + (up - (a.Top == Topper.Attic ? 1 : 0)) * fh, false);
         if (a.NotchN > 0) { float b = (bx - ax) / Math.Max(1, (int)MathF.Round((bx - ax) / main.Bay)); Flat(ax + a.Notch * b, zF - a.NotchD, ax + (a.Notch + a.NotchN) * b, zF, gh + 0.03f, Slabs); }
         Slice(other, cx, dx, zB, zF, gh, fh, up2, new Cut { Left = true, Right = true, Top = Topper.Flat, Roof = (v + 2) % 4 }); GlassFins(other, cx, dx, zB, zF, gh, gh + up2 * fh, false);
         if (w0 > 14) { float y = gh + (up - (a.Top == Topper.Attic ? 0 : 0)) * fh; if (a.Top == Topper.Flat) PlantRoom((ax + bx) / 2 - 2.6f, zB + 6.6f, (ax + bx) / 2 + 2.6f, zB + 9.4f, y); }
-        Push(0, 0, zF); Sign("LOGO", Math.Clamp(ex - 3.6f, -hw + 1.2f, hw - 1.2f), 4.2f, 0.9f, 0.7f, 0.2f, 0x23282B, Trim.White, true, false); Pop(); Plaza(zF, ex, v % 2 == 0 ? 0x9C978Cu : 0x8E8A82u); BikeRack(Math.Clamp(ex - 7.5f, -hw + 2, hw - 2), hd - 0.8f, 0, 4); RearCourt(zB, 1);
+        Push(0, 0, zF); BrandSign(0, Math.Clamp(ex - 3.7f, -hw + 1.2f, hw - 1.2f), 3.4f, 1.1f, 1.1f, 0.2f, true, Logo.Icon); Pop(); SkySign(new(ax, 0, zF), new(bx, 0, zF), gh + up * fh + 0.35f, 5.4f, 0.45f); Plaza(zF, ex, v % 2 == 0 ? 0x9C978Cu : 0x8E8A82u); BikeRack(Math.Clamp(ex - 7.5f, -hw + 2, hw - 2), hd - 0.8f, 0, 4); RearCourt(zB, 1);
     }
 
     // ------------------------------------------------------------ mid-rise offices
@@ -104,7 +107,7 @@ sealed partial class Lot
     {
         int floors = BuildingFactory.Floors(S.Look, S.Stage) + StepUp[Var % 7], v = Var, pf = 1 + v % 3; const float gh = 5.2f, fh = 3.75f; float zF = hd - 1.6f, zB = MathF.Max(-hd + 1.5f, zF - 27f); if (hd + zB > 12 && D > 37) zB = MathF.Max(-hd + 11.8f, zF - 30f); Base(Slabs, 0x86827A);
         var foot = OfficeFront(v % 3 switch { 0 => 1, 1 => 3, _ => 4 }); var f = OfficeFront(v switch { 0 => 7, 1 => 1, 2 => 2, 3 => 3, 4 => 6, _ => 5 }); float ex = v % 2 == 0 ? -W * 0.18f : W * 0.16f;
-        if (v % 3 == 1) { Storefronts(foot, -hw, -hw + W * 0.55f, zB, zF, gh, false, 0); LobbyBase(foot, -hw + W * 0.55f, hw, zB, zF, gh, ex = -hw + W * 0.78f); } else LobbyBase(foot, -hw, hw, zB, zF, gh, ex);
+        if (v % 3 == 1) { Storefronts(foot, -hw, -hw + W * 0.55f, zB, zF, gh, false, 1); LobbyBase(foot, -hw + W * 0.55f, hw, zB, zF, gh, ex = -hw + W * 0.78f); } else LobbyBase(foot, -hw, hw, zB, zF, gh, ex);
         Slice(foot, -hw, hw, zB, zF, gh, fh, pf, new Cut { Left = true, Right = true, Roof = -1 }); float py = gh + pf * fh;
         // shaft: parts of different height, set back from the street and the neighbours
         float sx = Math.Clamp(W * 0.1f, 2f, 5f), x0 = -hw + sx, x1 = hw - sx, z1 = zF - 3f, z0 = MathF.Max(zB + 1.2f, z1 - 24f), w = x1 - x0; int fl = Math.Max(5, floors - 1 - pf), top = Math.Max(2, fl / 4); bool tall = fl > 12;
@@ -114,16 +117,16 @@ sealed partial class Lot
             case 0: // two slabs side by side, the front one lower
             case 4:
                 {
-                    float xm = x0 + w * (v == 0 ? 0.6f : 0.42f); var g = v == 0 ? OfficeFront(4) : OfficeFront(2); int lo = fl - top; if (v == 0) { Part(f, x0, xm, z0, z1, fl, full); Part(g, xm, x1, z0 + 1.6f, z1 + 1.4f, lo, full with { Roof = 1 }); TowerCrown(x0, xm, z0, z1, py + fl * fh, 0, f); } else { Part(g, x0, xm, z0 + 1.5f, z1 + 1.2f, lo, full with { Roof = 2 }); Part(f, xm, x1, z0, z1, fl, full); TowerCrown(xm, x1, z0, z1, py + fl * fh, 3, f); } break;
+                    float xm = x0 + w * (v == 0 ? 0.6f : 0.42f); var g = v == 0 ? OfficeFront(4) : OfficeFront(2); int lo = fl - top; if (v == 0) { Part(f, x0, xm, z0, z1, fl, full); Part(g, xm, x1, z0 + 1.6f, z1 + 1.4f, lo, full with { Roof = 1 }); TowerCrown(x0, xm, z0, z1, py + fl * fh, 0, f); Crest(x0, xm, z0, z1, py + fl * fh - 0.6f, 9f); } else { Part(g, x0, xm, z0 + 1.5f, z1 + 1.2f, lo, full with { Roof = 2 }); Part(f, xm, x1, z0, z1, fl, full); TowerCrown(xm, x1, z0, z1, py + fl * fh, 3, f); Crest(xm, x1, z0, z1, py + fl * fh - 0.6f, 9f); } break;
                 }
             case 1: // steps back twice, like the old downtown blocks
             case 3:
                 {
-                    int m = Math.Max(1, top / 2 + 1), a = fl - top - m; Part(f, x0, x1, z0, z1, a, full); float y = py + a * fh, i1 = 2.6f, i2 = 5f; Slice(f, x0 + i1, x1 - i1, z0 + i1 * 0.6f, z1 - i1, y, fh, m, full); y += m * fh; if (w - 2 * i2 > 7) { Slice(f, x0 + i2, x1 - i2, z0 + i2 * 0.6f, z1 - i2, y, fh, top, full); y += top * fh; TowerCrown(x0 + i2, x1 - i2, z0 + i2 * 0.6f, z1 - i2, y, v == 1 ? 1 : 2, f); } else TowerCrown(x0 + i1, x1 - i1, z0 + i1 * 0.6f, z1 - i1, y, 0, f); break;
+                    int m = Math.Max(1, top / 2 + 1), a = fl - top - m; Part(f, x0, x1, z0, z1, a, full); float y = py + a * fh, i1 = 2.6f, i2 = 5f; Slice(f, x0 + i1, x1 - i1, z0 + i1 * 0.6f, z1 - i1, y, fh, m, full); y += m * fh; if (w - 2 * i2 > 7) { Slice(f, x0 + i2, x1 - i2, z0 + i2 * 0.6f, z1 - i2, y, fh, top, full); y += top * fh; TowerCrown(x0 + i2, x1 - i2, z0 + i2 * 0.6f, z1 - i2, y, v == 1 ? 1 : 2, f); Crest(x0 + i2, x1 - i2, z0 + i2 * 0.6f, z1 - i2, y - 0.6f, 9f); } else { TowerCrown(x0 + i1, x1 - i1, z0 + i1 * 0.6f, z1 - i1, y, 0, f); Crest(x0 + i1, x1 - i1, z0 + i1 * 0.6f, z1 - i1, y - 0.6f, 9f); } break;
                 }
             default: // one glass body with a slot in the front, a solid service core at the side and a lantern
                 {
-                    float cw = MathF.Min(5f, w * 0.24f); bool left = v == 2; float a = left ? x0 + cw : x0, b = left ? x1 : x1 - cw; int n = Math.Max(1, (int)MathF.Round((b - a) / f.Bay)); var c = full with { Notch = n / 2, NotchN = Math.Max(1, n / 5), NotchD = 2.2f }; Part(f, a, b, z0, z1, fl, c, false); var core = M(Tex.Ashlar, v == 2 ? 0x8E8A82u : 0x9A8C78u); var p = Rect(left ? x0 : b - 0.02f, z0 + 3, left ? a + 0.02f : x1, z1 - 4); float yt = py + fl * fh + 5f; Walls(p, py, yt, core.Facade(Fac.Stairwell, Trim.DarkGrey), 5f, fl + 1); FlatRoof(p, yt, 0.5f, Roofing, core, Conc); TowerCrown(a, b, z0, z1, py + fl * fh, 1, f); break;
+                    float cw = MathF.Min(5f, w * 0.24f); bool left = v == 2; float a = left ? x0 + cw : x0, b = left ? x1 : x1 - cw; int n = Math.Max(1, (int)MathF.Round((b - a) / f.Bay)); var c = full with { Notch = n / 2, NotchN = Math.Max(1, n / 5), NotchD = 2.2f }; Part(f, a, b, z0, z1, fl, c, false); var core = M(Tex.Ashlar, v == 2 ? 0x8E8A82u : 0x9A8C78u); var p = Rect(left ? x0 : b - 0.02f, z0 + 3, left ? a + 0.02f : x1, z1 - 4); float yt = py + fl * fh + 5f; Walls(p, py, yt, core.Facade(Fac.Stairwell, Trim.DarkGrey), 5f, fl + 1); FlatRoof(p, yt, 0.5f, Roofing, core, Conc); TowerCrown(a, b, z0, z1, py + fl * fh, 1, f); SkySign(V3(p[0]), V3(p[1]), yt - 2.4f, 3.4f, 0.3f, true); SkySign(V3(p[2]), V3(p[3]), yt - 2.4f, 3.4f, 0.3f, true); break;
                 }
         }
         void Part(Front q, float a, float b, float zb, float zf, int n, Cut c, bool fins = true) { Slice(q, a, b, zb, zf, py, fh, n, c); if (fins) GlassFins(q, a, b, zb, zf, py, py + n * fh, true); if (n > 11) { var lod = To; Belt(Rect(a, zb, b, zf), py + n / 2 * fh - 0.2f, fh * 0.8f); To = lod; } }
@@ -149,8 +152,8 @@ sealed partial class Lot
             var g = f; if (f.Id == Idiom.Panel) (g.Wall, g.Crown) = (f.Crown, f.Wall); else { g.Wall = f.Wall.Mul(0.88f); g.Crown = g.Wall; } int n2 = Math.Max(1, (int)MathF.Round((x1 - b) / f.Bay)); if (c.NotchN > 0) c.Notch = Math.Min(c.Notch, n2 - 1); Slice(g, b, x1, z0 + 1.5f, z1 + 1.2f, py, fh, fl - drop, c with { Left = true, Roof = 1 });
         }
         // name on a vertical sign at the corner and over the entrance
-        float bs = MathF.Min(fl * fh * 0.5f, 13f); Push(OnWall(new(a, 0, v % 2 == 1 && w > 20 ? z1 + 1.1f : z1), new(b, 0, v % 2 == 1 && w > 20 ? z1 + 1.1f : z1))); float bxs = b - a - 0.4f; Box(bxs - 0.14f, py + (fl - 1) * fh - bs, 0.35f, bxs + 0.14f, py + (fl - 1) * fh, 1.75f, M(Tex.Plain, 0x23282B), Side.All); To = lod & Lod.Near; Box(bxs - 0.17f, py + (fl - 1) * fh - bs + 0.25f, 0.45f, bxs + 0.17f, py + (fl - 1) * fh - 0.25f, 0.6f, LampGlow, Side.Left | Side.Right | Side.Front); To = lod; Pop();
-        Push(0, 0, zF); float cw = MathF.Min(W * 0.4f, 9.5f); Box(-cw / 2, 4.1f, 0, cw / 2, 4.6f, 4.6f, f.Metal, Side.All & ~Side.Back, Roofing); Push(0, 0, 4.6f); Sign("HOTEL", 0, 5.1f, 4.2f, 0.95f, 0.05f, 0x23282B, Trim.Cream, false); Pop(); To = lod & Lod.Near; Box(-cw / 2 - 0.05f, 4.2f, 0, cw / 2 + 0.05f, 4.32f, 4.66f, LampGlow, Side.Front | Side.Left | Side.Right);
+        float bs = MathF.Min(fl * fh * 0.5f, 13f); Push(OnWall(new(a, 0, v % 2 == 1 && w > 20 ? z1 + 1.1f : z1), new(b, 0, v % 2 == 1 && w > 20 ? z1 + 1.1f : z1))); float bxs = b - a - 0.4f; BrandTall(0, bxs, py + (fl - 1) * fh - bs, bs, MathF.Min(bs / 4, 2.2f)); Pop();
+        Push(0, 0, zF); float cw = MathF.Min(W * 0.4f, 9.5f); Box(-cw / 2, 4.1f, 0, cw / 2, 4.6f, 4.6f, f.Metal, Side.All & ~Side.Back, Roofing); Push(0, 0, 4.6f); BrandSign(0, 0, 5.2f, 4.6f, 1.15f, 0.05f); Pop(); To = lod & Lod.Near; Box(-cw / 2 - 0.05f, 4.2f, 0, cw / 2 + 0.05f, 4.32f, 4.66f, LampGlow, Side.Front | Side.Left | Side.Right);
         for (int k = -1; k <= 1; k += 2) { BoxC(k * (cw / 2 - 0.4f), 0, 4.1f, 0.6f, 4.1f, 0.6f, stone, Side.Ring); Prop(k * (cw / 2 + 1f), 0.8f, 0, () => { Cyl(0, 0, 0, 0.6f, 0.4f, 0.5f, 8, Black); Dome(0, 0.6f, 0, 0.55f, 1.6f, 7, 3, Hedging); }); } for (int i = 0; i < 6; i++) BoxC(-cw * 0.35f + i % 3 * cw * 0.35f, 4.05f, 1.3f + i / 3 * 1.8f, 0.35f, 0.05f, 0.35f, LampGlow, Side.All); To = lod; Pop();
         Quad(new(-hw, 0.08f, hd - 0.6f), new(hw, 0.08f, hd - 0.6f), new(hw, 0.08f, zF + 1.4f), new(-hw, 0.08f, zF + 1.4f), Setts); Glow(0.4f, 0.7f); for (int k = -1; k <= 1; k += 2) { Planter(k * hw * 0.62f, zF + 0.8f, 4f, 0.9f); Tree(k * hw * 0.86f, hd - 1.2f, 5, 8); Spots.Add(new(new(k * hw * 0.55f, 0.08f, hd - 2.4f), new Vector3(1, 0, 0))); }
         if (S.Wealth == 3 && z0 > zB + 5) { Rigid(hw * 0.5f, zB + 3f, Fit.RigidTop); Flat(hw * 0.5f - 4, zB + 1.2f, hw * 0.5f + 4, zB + 4.6f, py + 0.25f, PoolWater); Band(Rect(hw * 0.5f - 4, zB + 1.2f, hw * 0.5f + 4, zB + 4.6f), py, py + 0.3f, 0.5f, stone); Warped(); } RearCourt(zB, 1);
@@ -219,35 +222,35 @@ sealed partial class Lot
             case 0: // chamfered glass, louvred belts, a slimmer top and a tall screen
                 {
                     int top = Math.Max(3, fl / 6); float y1 = H - top * fh; var fp = Chamfer(x0, z0, x1, z1, 5f); var t = R.Pick(Trim.SpandrelBlue, Trim.SpandrelGreen, Trim.SpandrelGrey); Walls(fp, y0, y1, panel.Facade(Fac.OfficeCurtain, t), 3f, fl - top); Fins(fp, y0, y1 + 1.2f, 3f, 0.35f, 0.12f, steel); for (int k = 1; k <= 2; k++) Belt(fp, y0 + (fl - top) * k / 3 * fh, fh * 0.9f); FlatRoof(fp, y1, 1.2f, RoofLight, panel, steel);
-                    fp = Chamfer(x0 + 2.6f, z0 + 2.6f, x1 - 2.6f, z1 - 2.6f, 4.4f); Walls(fp, y1, H, panel.Facade(Fac.OfficeGlass, t), 3f, top); Walls(fp, H, H + 6f, panel.Facade(Fac.OfficeGlass, Trim.SpandrelGrey), 3f, 1); Fins(fp, y1, H + 6.6f, 3f, 0.35f, 0.12f, steel); Cap(fp, H + 0.3f, RoofLight); InnerScreen(fp, H, 6f); PlantRoom(-6, cz - 5, 6, cz + 5, H + 0.3f); Mast(0, H + 3, cz, 18f); break;
+                    fp = Chamfer(x0 + 2.6f, z0 + 2.6f, x1 - 2.6f, z1 - 2.6f, 4.4f); Walls(fp, y1, H, panel.Facade(Fac.OfficeGlass, t), 3f, top); Walls(fp, H, H + 6f, panel.Facade(Fac.OfficeGlass, Trim.SpandrelGrey), 3f, 1); Fins(fp, y1, H + 6.6f, 3f, 0.35f, 0.12f, steel); Cap(fp, H + 0.3f, RoofLight); InnerScreen(fp, H, 6f); PlantRoom(-6, cz - 5, 6, cz + 5, H + 0.3f); Mast(0, H + 3, cz, 18f); Crest(x0 + 2.6f, x1 - 2.6f, z0 + 2.6f, z1 - 2.6f, H + 3.2f, MathF.Min(tw - 16f, 15f)); break;
                 }
             case 1: // stone piers stepping up to a metal pyramid
                 {
                     var f = OfficeFront(3); f.Wall = M(Tex.Ashlar, R.Pick<uint>(0xB1A897, 0xA79D8B, 0x9B9180)); f.Crown = f.Wall; float[] cut = { 0, 3.2f, 6.2f, 9f }; int[] part = { (int)(fl * 0.36f), (int)(fl * 0.28f), (int)(fl * 0.2f), 0 }; part[3] = fl - part[0] - part[1] - part[2]; float y = y0, c = 0;
                     for (int i = 0; i < 4; i++) { c = MathF.Min(cut[i], MathF.Min(tw, td) / 2 - 5f); var p = i % 2 == 0 ? Notched(x0 + c, z0 + c, x1 - c, z1 - c, 1.8f) : Rect(x0 + c, z0 + c, x1 - c, z1 - c); float y1 = y + part[i] * fh; Walls(p, y, y1, f.Wall.Facade(Fac.OfficePiers, Trim.SpandrelBronze), 3f, part[i]); Fins(p, y, y1 + 1.6f, 3f, 0.42f, 1.15f, f.Wall); FlatRoof(p, y1, 1.0f, RoofGravel, f.Wall, stone); To = lod & Lod.Near; Band(p, y1 - 1.1f, y1 + 0.1f, 0.3f, f.Wall); To = lod; y = y1; }
-                    TowerCrown(x0 + c, x1 - c, z0 + c, z1 - c, y, 2, f); break;
+                    TowerCrown(x0 + c, x1 - c, z0 + c, z1 - c, y, 2, f); Crest(x0 + c, x1 - c, z0 + c, z1 - c, y - 1.6f, 11f); break;
                 }
             case 2: // dark slab on columns over a plaza with a pool of its own
                 {
                     var fp = Rect(x0, z0, x1, z1); Walls(Grow(fp, -2.5f), 0, gh, stone.Facade(Fac.Lobby, Trim.Bronze), 3.2f, 1); Cap(fp, gh, ConcDark, true); To = lod & Lod.Near; for (int i = 0; i <= 5; i++) for (int k = 0; k < 2; k++) BoxC(Mathf.Lerp(x0 + 0.6f, x1 - 0.6f, i / 5f), 0, k == 0 ? z1 - 0.6f : z0 + 0.6f, 0.9f, gh, 0.9f, M(Tex.Plain, 0x3A3128), Side.Ring); To = lod;
-                    Walls(fp, gh, H, M(Tex.Panel, 0x3A3128).Facade(Fac.OfficeDark, Trim.SpandrelBronze), 3f, fl); Fins(fp, gh, H + 0.6f, 3f, 0.25f, 0.18f, M(Tex.Plain, 0x54432F)); for (int k = 1; k <= 2; k++) Belt(fp, gh + fl * k / 3 * fh, fh * 0.9f); Walls(fp, H, H + 6f, M(Tex.Siding, 0x3E352B)); Cap(fp, H + 6f, Roofing); Top = H + 6; Helipad(0, H + 6f, cz, 7f); Prop(-hw * 0.5f, hd - 7f, 0, () => Fountain(3f));
+                    Walls(fp, gh, H, M(Tex.Panel, 0x3A3128).Facade(Fac.OfficeDark, Trim.SpandrelBronze), 3f, fl); Fins(fp, gh, H + 0.6f, 3f, 0.25f, 0.18f, M(Tex.Plain, 0x54432F)); for (int k = 1; k <= 2; k++) Belt(fp, gh + fl * k / 3 * fh, fh * 0.9f); Walls(fp, H, H + 6f, M(Tex.Siding, 0x3E352B)); Cap(fp, H + 6f, Roofing); Top = H + 6; Crest(x0, x1, z0, z1, H + 3f, 15f); Helipad(0, H + 6f, cz, 7f); Prop(-hw * 0.5f, hd - 7f, 0, () => Fountain(3f));
                     var low = Rect(x0 - 3f, z0 - 1.5f, x0 + tw * 0.3f, z0 + 6f); Walls(low, 0, 5f, stone.Facade(Fac.Shopfront, Trim.Bronze), 3.6f, 1); FlatRoof(low, 5f, 0.6f, RoofGravel, stone, DarkSteel); break;
                 }
             case 3: // slanted glass crown
                 {
                     float rise = td * 0.8f; int fb = fl - (int)(rise * 0.5f / fh); float H1 = y0 + fb * fh; var fp = Rect(x0, z0, x1, z1); Walls(fp, y0, H1, panel.Facade(Fac.OfficeGlass, Trim.SpandrelBlue), 3f, fb); var gm = panel.Facade(Fac.OfficeGlass, Trim.SpandrelBlue); gm.Bay = 3f; gm.Floor = fh; int nb = (int)MathF.Round(tw / 3f), nd = (int)MathF.Round(td / 3f), nf = (int)(rise / fh);
                     Quad(new(x0, H1, z1), new(x1, H1, z1), new(x1, H1 + rise, z0), new(x0, H1 + rise, z0), gm, new(0, 0), new(nb, nf * 1.4f), nb); Quad(new(x1, H1, z0), new(x0, H1, z0), new(x0, H1 + rise, z0), new(x1, H1 + rise, z0), gm, new(0, 0), new(nb, nf), nb); TriFac(new(x1, H1, z1), new(x1, H1, z0), new(x1, H1 + rise, z0), gm, nd, nf, true); TriFac(new(x0, H1, z0), new(x0, H1, z1), new(x0, H1 + rise, z0), gm, nd, nf, false);
-                    Fins(fp, y0, H1, 6f, 0.4f, 0.3f, steel); SlabEdges(fp, y0, fh, fb + 1, 1, 0.1f, 0.12f, steel); for (int k = 1; k <= 3; k++) Belt(fp, y0 + fb * k / 4 * fh, fh * 0.8f); Top = H1 + rise; Mast(x0 + 2, H1 + rise, z0 + 0.5f, 12f); break;
+                    Fins(fp, y0, H1, 6f, 0.4f, 0.3f, steel); SlabEdges(fp, y0, fh, fb + 1, 1, 0.1f, 0.12f, steel); for (int k = 1; k <= 3; k++) Belt(fp, y0 + fb * k / 4 * fh, fh * 0.8f); Top = H1 + rise; Crest(x0, x1, z0, z1, H1 - 2.6f, 14f); Mast(x0 + 2, H1 + rise, z0 + 0.5f, 12f); break;
                 }
             case 4: // rounded and banded on its own plaza, two storeys of lantern on top
                 {
                     var fp = Rounded(x0, z0, x1, z1, MathF.Min(tw, td) * 0.3f, 5); var white = M(Tex.Panel, 0xB4B6B2); Walls(fp, 0, gh, stone.Facade(Fac.Lobby, Trim.DarkGrey), 3f, 1); Walls(fp, gh, H, white.Facade(Fac.OfficeRibbon, Trim.DarkGrey), 3f, fl); To = lod & Lod.Near; Band(fp, gh - 0.5f, gh + 0.1f, 0.5f, steel); for (int f = 0; f < fl; f++) { float y = gh + f * fh; Band(fp, y - 0.35f, y + 0.75f, 0.3f, white); } To = lod;
-                    Belt(fp, gh + fl / 2 * fh + 0.8f, fh * 0.55f); FlatRoof(fp, H, 1.6f, RoofLight, white, steel); var top = Grow(fp, -4f); Walls(top, H, H + 7.5f, panel.Facade(Fac.OfficeCurtain, Trim.SpandrelGrey), 3f, 2); Cap(top, H + 7.5f, Roofing); Top = H + 7.5f; Mast(0, H + 7.5f, cz, 14f); break;
+                    Belt(fp, gh + fl / 2 * fh + 0.8f, fh * 0.55f); FlatRoof(fp, H, 1.6f, RoofLight, white, steel); var top = Grow(fp, -4f); Walls(top, H, H + 7.5f, panel.Facade(Fac.OfficeCurtain, Trim.SpandrelGrey), 3f, 2); Cap(top, H + 7.5f, Roofing); Top = H + 7.5f; Crest(x0 + 4, x1 - 4, z0 + 4, z1 - 4, H + 4f, 12f); Mast(0, H + 7.5f, cz, 14f); break;
                 }
             default: // two interlocking shafts of different height
                 {
                     float xm = tw * 0.12f; int f2 = (int)(fl * 0.7f); float H2 = y0 + f2 * fh; var a = Rect(x0, z0, xm, z1 - 2.5f); var b = Rect(xm - 0.01f, z0 + 2.5f, x1, z1); var ash = M(Tex.Ashlar, 0xA9A396); Walls(a, y0, H, panel.Facade(Fac.OfficeGlass, Trim.SpandrelGreen), 3f, fl); Walls(b, y0, H2, ash.Facade(Fac.OfficeGrid, Trim.DarkGrey), 3f, f2); Fins(a, y0, H + 1.2f, 3f, 0.18f, 0.08f, steel); Fins(b, y0, H2 + 1.2f, 3f, 0.38f, 0.5f, ash); SlabEdges(b, y0, fh, f2 + 1, 1, 0.38f, 0.42f, ash); Belt(a, H2 - fh, fh * 0.9f);
-                    FlatRoof(a, H, 1.8f, RoofLight, panel, steel); FlatRoof(b, H2, 1.2f, RoofLight, ash, stone); var fr = OfficeFront(2); TowerCrown(x0, xm, z0, z1 - 2.5f, H, 0, fr); RoofGarden((xm + x1) / 2, H2, z1 - 4f, MathF.Min(x1 - xm - 3, 9), 4f); PlantRoom(xm + 3, z0 + 5, x1 - 3, cz, H2); Mast(x0 + 4, H + 4.3f, cz, 18f); break;
+                    FlatRoof(a, H, 1.8f, RoofLight, panel, steel); FlatRoof(b, H2, 1.2f, RoofLight, ash, stone); var fr = OfficeFront(2); TowerCrown(x0, xm, z0, z1 - 2.5f, H, 0, fr); Crest(x0, xm, z0, z1 - 2.5f, H - 1.6f, 13f); RoofGarden((xm + x1) / 2, H2, z1 - 4f, MathF.Min(x1 - xm - 3, 9), 4f); PlantRoom(xm + 3, z0 + 5, x1 - 3, cz, H2); Mast(x0 + 4, H + 4.3f, cz, 18f); break;
                 }
         }
         // pavement, trees, underground parking

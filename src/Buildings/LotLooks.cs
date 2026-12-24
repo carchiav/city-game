@@ -71,6 +71,37 @@ sealed partial class Lot
             case Look.LinearPark: LinearPark(); break;
             case Look.WaterfrontPark: WaterfrontPark(); break;
             case Look.NatureReserve: NatureReserve(); break;
+            case Look.ParkingSmall: ParkingSmall(); break;
+            case Look.ParkingLot: SurfaceLot(); break;
+            case Look.ParkingSolar: ParkingSolar(); break;
+            case Look.ParkingGarage: ParkingGarage(); break;
+            case Look.TrainStation: TrainStation(); break;
+            case Look.MonorailStation: MonorailStation(); break;
+            case Look.TramDepot: TramDepot(); break;
+            case Look.GasStation: GasStation(); break;
+            case Look.Convenience: Convenience(); break;
+            case Look.FastFood: FastFood(); break;
+            case Look.CoffeeDrive: CoffeeDrive(); break;
+            case Look.Grocery: Grocery(); break;
+            case Look.BigBox: BigBox(); break;
+            case Look.Pharmacy: Pharmacy(); break;
+            case Look.BankBranch: BankBranch(); break;
+            case Look.AutoRepair: AutoRepair(); break;
+            case Look.CarWash: CarWash(); break;
+            case Look.CarDealer: CarDealer(); break;
+            case Look.Gym: Gym(); break;
+            case Look.Cinema: Cinema(); break;
+            case Look.BowlingAlley: BowlingAlley(); break;
+            case Look.Taproom: Taproom(); break;
+            case Look.PatioRestaurant: PatioRestaurant(); break;
+            case Look.FoodHall: FoodHall(); break;
+            case Look.Showroom: Showroom(); break;
+            case Look.BoutiqueRow: BoutiqueRow(); break;
+            case Look.Flagship: Flagship(); break;
+            case Look.DepartmentStore: DepartmentStore(); break;
+            case Look.Motel: Motel(); break;
+            case Look.SelfStorage: SelfStorage(); break;
+            case Look.MedicalPlaza: MedicalPlaza(); break;
             default: throw new System.ArgumentOutOfRangeException(nameof(S), S.Look, "no model for this look");
         }
     }

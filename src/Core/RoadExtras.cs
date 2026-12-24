@@ -1,0 +1,99 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+
+namespace CityGame;
+
+/// <summary>What can be done to roads after they are built, and the tracks that run beside them.</summary>
+public sealed partial class City
+{
+    // ------------------------------------------------------------ extras on a road
+
+    static double PerMetre(RoadOpt o) => o switch { RoadOpt.BusLane => 700, RoadOpt.Tram => 12000, RoadOpt.NoParking => 60, _ => 25 };
+    public double ExtraCost(RoadEdge e, RoadOpt o) => e.Length * PerMetre(o) * Here.Build * Prices;
+    /// <summary>Why this road can't have it, or null when it can.</summary>
+    public string WhyNoExtra(RoadEdge e, RoadOpt o) => e.T.IsPath ? "Not on a foot path" : o switch
+    {
+        RoadOpt.BusLane when Math.Max(e.T.Fwd, e.T.Back) < 2 => "Needs two lanes in one direction", RoadOpt.BusLane or RoadOpt.Tram when e.T.Fast => "Not on a highway", RoadOpt.NoParking when e.T.Parking <= 0 => "Nobody can park here anyway", _ => null
+    };
+    public bool SetExtra(RoadEdge e, RoadOpt o, bool on, out string why)
+    {
+        why = on ? WhyNoExtra(e, o) : null; if (why != null) return false; double cost = on ? ExtraCost(e, o) : ExtraCost(e, o) * 0.1; if (Purse < cost) { why = "Not enough money"; return false; }
+        var u = Begin("upgrade", e.C.Bounds(60)); Spend(u, cost); Net.SetOpt(e, on ? e.Opt | o : e.Opt & ~o); Net.Commit(); return true;
+    }
+
+    // ------------------------------------------------------------ junctions
+
+    public double ControlCost(byte set) => (set switch { 0 => 0, 1 + (int)NodeControl.Signals => 600000, 1 + (int)NodeControl.None => 2000, _ => 8000 }) * Here.Build * Prices;
+    public string SetControl(RoadNode n, byte set)
+    {
+        if (n.Set == set) return "It already works that way"; if (n.Legs.Any(l => l.E.T.Fast)) return "Traffic merges here, it can't stop"; double cost = ControlCost(set); if (Purse < cost) return "Not enough money";
+        var u = Begin("upgrade", new Rect2(n.P, Vector2.Zero).Grow(60)); Spend(u, cost); Net.SetControl(n, set); Net.Commit(); return null;
+    }
+    static IEnumerable<Leg> Arms(RoadNode n) => n.Legs.Where(l => l.CanArrive && l.E.T.CanPocket);
+    public double PocketCost(RoadNode n) => Arms(n).Count() * 380000.0 * Here.Build * Prices;
+    /// <summary>Gives every arm its own left-turn lane where the parking lane used to be, or takes them away again.</summary>
+    public string SetPockets(RoadNode n, bool on)
+    {
+        var arms = Arms(n).ToArray(); if (arms.Length == 0) return "These roads have no room for a turn lane"; double cost = on ? PocketCost(n) : 0; if (Purse < cost) return "Not enough money"; if (on && arms.All(l => l.E.Length - l.E.CutA - l.E.CutB < Lanes.PocketLength + Lanes.Taper + 6)) return "The blocks here are too short for turn lanes";
+        var u = Begin("upgrade", new Rect2(n.P, Vector2.Zero).Grow(120)); Spend(u, cost); foreach (var l in arms) { var o = l.AtStart ? RoadOpt.TurnA : RoadOpt.TurnB; Net.SetOpt(l.E, on ? l.E.Opt | o : l.E.Opt & ~o); } Net.Commit(); return null;
+    }
+
+    // ------------------------------------------------------------ tracks
+
+    /// <summary>Railways and monorails: a network of their own, crossing the roads on the level or on bridges.</summary>
+    public readonly RoadNetwork Rail = new(); public readonly RoadPlanner RailPlanner; public int RailVersion;
+
+    public List<RoadEdge> BuildTrack(RoadPlan plan)
+    {
+        if (!plan.Ok || Purse < plan.Cost) return null; var u = Begin("rail", PlanBounds(plan)); Spend(u, plan.Cost); foreach (var b in HitBy(plan)) { u.Removed.Add(b); Unregister(b); }
+        var made = RailPlanner.Build(plan); AfterTracks(made, u); return made;
+    }
+    void AfterTracks(List<RoadEdge> made, UndoStep u)
+    {
+        var all = new HashSet<RoadEdge>(); foreach (var e in made) { var now = Rail.Edges.ContainsKey(e.Id) ? e : Rail.Nearest(e.C.At(e.Length / 2), 1.5f, out _); if (now != null && now.T.Kind == RoadKind.Rail) all.Add(now); }
+        if (all.Count > 0) { var rect = RoadPlanner.Conform(Hf, Rail, all, u?.Heights, Net); HoldLots(rect, u); if (rect.Size.X > 0) Hf.NotifyChanged(rect); }
+        foreach (var e in made) { var gone = Trees.RemoveWhere(e.C.Bounds(e.T.Half + 3), t => { e.C.Closest(new Vector2(t.X, t.Z), out float d); return d < e.T.Half + 1.5f; }); u?.Trees.AddRange(gone); }
+    }
+    /// <summary>Every station brings the piece of track or beam that runs through it, ready to be joined at both ends.</summary>
+    void LayStationTrack(Building b, RoadKind kind)
+    {
+        var dir = (b.Ground[1] - b.Ground[0]).Normalized(); var mid = TrackPoint(b); float half = b.Ground[0].DistanceTo(b.Ground[1]) / 2; var c = Curve2.Line(mid - dir * half, mid + dir * half); float y = kind == RoadKind.Monorail ? b.Y + RailSizes.BeamTop : b.Y + 0.02f; int n = RoadNetwork.ProfileCount(c.Length); var ys = new float[n]; Array.Fill(ys, y);
+        Rail.AddEdge(Rail.AddNode(c.A, y), Rail.AddNode(c.B, y), RoadType.Of(kind), c, ys, new bool[n], System.Text.RegularExpressions.Regex.Replace(b.Name ?? "Harbor", @"\s*(train|monorail)?\s*station$", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase) + (kind == RoadKind.Rail ? " Line" : " Monorail")); Rail.Commit();
+    }
+    public double TrackClearCost(RoadEdge e) => e.Length * 900 * Here.Build;
+    public void BulldozeTrack(RoadEdge e) { var u = Begin("bulldoze", e.C.Bounds(60)); Spend(u, TrackClearCost(e)); Rail.Remove(e); Rail.Commit(); }
+
+    /// <summary>One place where a track crosses a road on the level.</summary>
+    public sealed class LevelCrossing { public RoadEdge Track, Road; public float TrackS, S; public Vector2 P; public float Y; /* 0 open, 1 closed */ public float Gate; public bool Train; }
+    readonly List<LevelCrossing> _level = new(); (int, int) _levelFor = (-1, -1);
+    public List<LevelCrossing> Crossings
+    {
+        get
+        {
+            if (_levelFor == (RoadsVersion, RailVersion)) return _level; _levelFor = (RoadsVersion, RailVersion); _level.Clear(); var hits = new List<(float, float)>();
+            foreach (var t in Rail.Edges.Values) if (t.T.Kind == RoadKind.Rail) foreach (var e in Net.EdgesIn(t.C.Bounds(2)))
+            {
+                hits.Clear(); Curve2.Intersect(t.C, e.C, hits); foreach (var (ts, s) in hits) if (MathF.Abs(t.HeightAt(ts) - e.HeightAt(s)) < 2.5f && !_level.Any(x => x.Road == e && MathF.Abs(x.S - s) < 4)) _level.Add(new LevelCrossing { Track = t, Road = e, TrackS = ts, S = s, P = e.C.At(s), Y = e.HeightAt(s) });
+            }
+            return _level;
+        }
+    }
+
+    // ------------------------------------------------------------ keeping lots level
+
+    /// <summary>New roads reshape the land around them. Whatever already stands there keeps its own level ground, or lawns and parked cars would sink into it.</summary>
+    void HoldLots(Rect2I r, UndoStep u)
+    {
+        if (r.Size.X <= 0) return; var box = new Rect2(r.Position.X * W.HStep, r.Position.Y * W.HStep, r.Size.X * W.HStep, r.Size.Y * W.HStep); int x0 = r.Position.X, z0 = r.Position.Y, x1 = r.End.X - 1, z1 = r.End.Y - 1;
+        foreach (var b in BuildingsIn(box))
+        {
+            var g = b.Box.Grow(12); float y = b.Y - 0.1f; for (int z = Math.Max(z0, (int)(g.Position.Y / 4)); z <= Math.Min(z1, (int)(g.End.Y / 4) + 1); z++) for (int x = Math.Max(x0, (int)(g.Position.X / 4)); x <= Math.Min(x1, (int)(g.End.X / 4) + 1); x++)
+            {
+                var p = new Vector2(x * 4, z * 4); float d = DistOut(b.Ground, p); if (d > 10) continue; int i = z * W.HN + x; float h = Hf.H[i]; if (d < 2.9f) { if (UnderRoad(p)) continue; Hf.H[i] = y; } else { float room = (d - 2.9f) * 0.55f; if (h > y + room && !UnderRoad(p)) Hf.H[i] = y + room; }
+            }
+        }
+        bool UnderRoad(Vector2 p) { foreach (var net in new[] { Net, Rail }) foreach (var e in net.EdgesIn(new Rect2(p, Vector2.Zero).Grow(2))) { if (e.T.Kind == RoadKind.Monorail) continue; float s = e.C.Closest(p, out float d); if (d < e.T.Half + 2.9f && !e.BridgeAt(s)) return true; } return false; }
+    }
+}
