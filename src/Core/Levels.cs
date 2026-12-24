@@ -103,23 +103,25 @@ public sealed partial class City
     // ------------------------------------------------------------ city centers
 
     /// <summary>
-    /// Points the player chose as the heart of Downtown, each with its reach. One makes a single peak that steps down all around;
-    /// several share the height. At the edge of the circle Downtown is no taller than Apartments, and beyond it there is none.
+    /// Points the player chose as the hearts of the city, each with its reach. They shape every high-rise zone: mixed use, homes and offices. One makes a single peak that steps down all around;
+    /// several share the height. At the edge of the circle mixed use is no taller than Apartments and towers are the smallest there are; beyond it there are none.
     /// </summary>
     public readonly List<(Vector2 P, float R)> Centers = new(); public const float CenterMin = 150, CenterMax = 1600;
     /// <summary>What Apartments grow to on ordinary land.</summary>
     const float EdgeStage = 4;
-    /// <summary>The size Downtown should build at a spot, up to 8, or null while no center is set. At the edge and beyond it is the size Apartments would have there.</summary>
+    /// <summary>The size high-rises should have at a spot, up to 8, or null while no center is set. At the edge and beyond it is the size Apartments would have there.</summary>
     public float? SkylineAt(Vector2 p, float edge = EdgeStage)
     {
         if (Centers.Count == 0) return null; float top = Centers.Count switch { 1 => 8, 2 => 7, 3 => 6.4f, _ => 6 }, best = edge; foreach (var (c, r) in Centers) { float x = c.DistanceTo(p) / r; if (x < 1) best = Math.Max(best, edge + Math.Max(0, top - edge) * MathF.Pow(1 - x, 1.25f)); } return best;
     }
-    /// <summary>Whether Downtown may be zoned here: anywhere without a center, otherwise only inside a circle.</summary>
+    /// <summary>The zones that follow the city centers.</summary>
+    public static bool HighRise(Zone z) => z is Zone.ComHigh or Zone.ResTower or Zone.ComTower;
+    /// <summary>Whether high-rises may be zoned here: anywhere without a center, otherwise only inside a circle.</summary>
     public bool TownAllowed(Vector2 p) { if (Centers.Count == 0) return true; foreach (var (c, r) in Centers) if (c.DistanceTo(p) <= r) return true; return false; }
-    /// <summary>Takes over circles the player has just drawn. Empty Downtown plots that now lie outside lose their zoning; what is built stays. Returns how many plots that were.</summary>
+    /// <summary>Takes over circles the player has just drawn. Empty high-rise plots that now lie outside lose their zoning; what is built stays. Returns how many plots that were.</summary>
     public int SetCenters(List<(Vector2 P, float R)> was)
     {
-        var u = Begin("center", new Rect2(0, 0, 1, 1), false); u.Centers = was; int n = 0; var r = new Rect2(); if (Centers.Count > 0) foreach (var ss in Zones.Strips.Values) foreach (var s in ss) foreach (var c in s.Cells) if (c is { Zone: Zone.ComHigh, B: null } && !TownAllowed(c.C)) { u.Zoned.Add((c.C, c.Zone)); c.Zone = Zone.None; r = n++ == 0 ? new Rect2(c.C, Vector2.Zero) : r.Expand(c.C); }
+        var u = Begin("center", new Rect2(0, 0, 1, 1), false); u.Centers = was; int n = 0; var r = new Rect2(); if (Centers.Count > 0) foreach (var ss in Zones.Strips.Values) foreach (var s in ss) foreach (var c in s.Cells) if (c is { B: null } && HighRise(c.Zone) && !TownAllowed(c.C)) { u.Zoned.Add((c.C, c.Zone)); c.Zone = Zone.None; r = n++ == 0 ? new Rect2(c.C, Vector2.Zero) : r.Expand(c.C); }
         if (n > 0) { u.Area = r; Zones.Touch(r.Grow(12)); } return n;
     }
     public int CenterNear(Vector2 p, float reach) { int best = -1; float bd = reach; for (int i = 0; i < Centers.Count; i++) { float d = Centers[i].P.DistanceTo(p); if (d < bd) { bd = d; best = i; } } return best; }

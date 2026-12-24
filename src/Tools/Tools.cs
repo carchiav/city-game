@@ -52,7 +52,7 @@ public sealed class ZoneTool : ITool
         var near = _c.Net.Nearest(p, 260, out float s); _u = near != null ? near.C.Dir(s) : Curve2.Unit(-MathF.Round(Yaw() / (MathF.PI / 4)) * MathF.PI / 4); _w = Curve2.RightOf(_u); _o = near != null ? near.C.At(s) + _w * near.T.Half : p;
     }
     bool Free(ZoneCell c) => c.B?.Civic == null;
-    void Paint() { int n = _c.PaintZone(_hit, Use); if (n > 0) Sfx.Play("zone"); else if (n < 0) { _toast(n == -2 ? "Downtown can only be zoned inside the circle of a city center" : "Not enough money", 2); Sfx.Play("deny"); } }
+    void Paint() { int n = _c.PaintZone(_hit, Use); if (n > 0) Sfx.Play("zone"); else if (n < 0) { _toast(n == -2 ? "High-rises can only be zoned inside the circle of a city center" : "Not enough money", 2); Sfx.Play("deny"); } }
     public void Click(Vector2 p, bool pressed)
     {
         if (pressed) { _down = true; if (Brush == ZoneBrush.Box) Align(p); _a = Brush == ZoneBrush.Box ? p : null; Hover(p, false); if (Brush != ZoneBrush.Box) Paint(); }
@@ -60,7 +60,7 @@ public sealed class ZoneTool : ITool
     }
     public void DrawOverlay(Overlay o)
     {
-        if (Zone == Zone.ComHigh) CenterTool.Circles(o, _c, -1); if (_hit.Count == 0) return; var z = Use; int n = _hit.Count(c => c.Zone != z); if (n == 0 && !_down) return; float y = Math.Max(_c.Hf.Sample(_p.X, _p.Y), 0) + 1;
+        if (City.HighRise(Zone)) CenterTool.Circles(o, _c, -1); if (_hit.Count == 0) return; var z = Use; int n = _hit.Count(c => c.Zone != z); if (n == 0 && !_down) return; float y = Math.Max(_c.Hf.Sample(_p.X, _p.Y), 0) + 1;
         o.Label(new Vector3(_p.X, y, _p.Y), z == Zone.None ? $"Clear {n} plots" : $"{n} plots    {City.Usd(n * City.ZoneCost[(int)z])}", Colors.White, new Vector2(18, -26));
         if (_a != null && _x1 > _x0) { Vector3 V(Vector2 q) => new(q.X, Math.Max(_c.Hf.Sample(q.X, q.Y), 0) + 0.6f, q.Y); var k = new[] { At(_x0, _y0), At(_x1, _y0), At(_x1, _y1), At(_x0, _y1) }; for (int i = 0; i < 4; i++) { var s = k[i]; var t = k[(i + 1) % 4]; var l = new List<Vector3>(); for (int q = 0; q <= 8; q++) l.Add(V(s.Lerp(t, q / 8f))); o.Poly3(l, new Color(1, 1, 1, 0.8f), 1.6f); } }
     }
@@ -70,7 +70,7 @@ public sealed class ZoneTool : ITool
 public sealed class CenterTool : ITool
 {
     readonly City _c; readonly Action<string, int> _toast; int _at = -1; bool _down, _fresh, _pulled; Vector2 _p, _from; List<(Vector2 P, float R)> _was; public CenterTool(City c, Action<string, int> toast) { _c = c; _toast = toast; }
-    public string Hint => _down ? "Drag out how far Downtown reaches" : _c.Centers.Count == 0 ? "Press where the skyline should peak, and drag out its circle.  Without a center Downtown grows anywhere" : "Press and drag for another center.  Pull a center to resize it, click it to remove it";
+    public string Hint => _down ? "Drag out how far the high-rises reach" : _c.Centers.Count == 0 ? "Press where the skyline should peak, and drag out its circle.  Without a center high-rises grow anywhere" : "Press and drag for another center.  Pull a center to resize it, click it to remove it";
     public void Enter() { _down = false; } public void Exit() { Drop(); } public bool Cancel() { if (!_down) return false; Drop(); return true; }
     void Drop() { if (_down) { _c.Centers.Clear(); _c.Centers.AddRange(_was); } _down = false; _at = -1; }
     public void Hover(Vector2 p, bool overUi)
@@ -83,7 +83,7 @@ public sealed class CenterTool : ITool
         {
             _from = p; _pulled = false; _down = true; _was = new(_c.Centers); _at = _c.CenterNear(p, Math.Max(26, Overlay.MetresPerPixel * 24)); _fresh = _at < 0; if (!_fresh) return; if (_c.Centers.Count >= 12) { _down = false; _toast("Twelve centers are enough for any city", 2); return; } _c.Centers.Add((p, 420)); _at = _c.Centers.Count - 1; Sfx.Play("click"); return;
         }
-        if (!_down) return; _down = false; if (!_fresh && !_pulled && _at >= 0) { _c.Centers.RemoveAt(_at); _toast("City center removed", 0); } Sfx.Play("zone"); _at = -1; int n = _c.SetCenters(_was); if (n > 0) _toast($"{n} empty Downtown plots outside the circle are no longer zoned. Ctrl+Z brings them back", 0);
+        if (!_down) return; _down = false; if (!_fresh && !_pulled && _at >= 0) { _c.Centers.RemoveAt(_at); _toast("City center removed", 0); } Sfx.Play("zone"); _at = -1; int n = _c.SetCenters(_was); if (n > 0) _toast($"{n} empty high-rise plots outside the circle are no longer zoned. Ctrl+Z brings them back", 0);
     }
     public void DrawOverlay(Overlay o)
     {

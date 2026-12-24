@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
@@ -15,7 +15,7 @@ public sealed partial class City
 {
     /// <summary>Goes up whenever a border moved.</summary>
     public int HoodVersion; double _shapedAt = -99; /// <summary>How far a neighborhood may stretch before it falls apart however little goes on in it.</summary>
-    const float HoodSpan = 1400;
+    const float HoodSpan = 700;
     /// <summary>People and jobs a neighborhood of this city should have. Bigger cities have bigger ones, but also many more of them.</summary>
     public float HoodWish { get; private set; } = 400;
 
@@ -34,7 +34,7 @@ public sealed partial class City
     {
         bool roads = _hoodRoads != RoadsVersion; if (!roads && Day - _shapedAt < 2.9 && Day >= _shapedAt) return; _hoodRoads = RoadsVersion; bool moved = false;
         _along.Clear(); float total = 0; foreach (var b in Buildings.Values) if (b.Edge != null && b.State != BuildState.Abandoned) { var l = _along.GetValueOrDefault(b.Edge.Id); float c = b.State == BuildState.Construction ? b.Capacity * 0.6f : b.Count; l.Act += c; if (b.IsHome) l.Home += c; _along[b.Edge.Id] = l; total += c; }
-        foreach (int id in _along.Keys.ToArray()) { var l = _along[id]; l.Home = l.Act > 0 ? l.Home / l.Act : 0; l.Dense = Net.Edges.TryGetValue(id, out var e) ? Math.Min(1, l.Act / Math.Max(20, e.Length) / 2.2f) : 0; _along[id] = l; } HoodWish = Math.Clamp(300 + 9 * MathF.Sqrt(total), 400, 6000);
+        foreach (int id in _along.Keys.ToArray()) { var l = _along[id]; l.Home = l.Act > 0 ? l.Home / l.Act : 0; l.Dense = Net.Edges.TryGetValue(id, out var e) ? Math.Min(1, l.Act / Math.Max(20, e.Length) / 2.2f) : 0; _along[id] = l; } HoodWish = Math.Clamp(120 + 6 * MathF.Sqrt(total), 200, 3500);
         if (roads)
         {
             foreach (var h in Hoods) h.Edges.Clear(); var open = new List<RoadEdge>(); foreach (var e in Net.Edges.Values.Where(Counts).OrderBy(e => e.Id)) { e.Hood ??= _hoodMemo.TryGetValue(e.Id, out int id) ? HoodById(id) : null; if (e.Hood != null && _hoodById.ContainsKey(e.Hood.Id)) Put(e, e.Hood); else { e.Hood = null; open.Add(e); } }
@@ -46,7 +46,7 @@ public sealed partial class City
             moved = true; foreach (var h in Hoods.ToArray()) Mend(h);
         }
         // One round of the slow shuffle, or as many as it takes when a whole city arrives at once.
-        bool settle = _shapedAt < 0; _shapedAt = Day; for (int k = 0; k < (settle ? 60 : roads ? 3 : 1); k++) if (Reshape()) moved = true; else if (settle || k > 0) break;
+        bool settle = _shapedAt < 0 || Hoods.Count(h => h.Edges.Count >= 4 && Span(h.Edges) > HoodSpan * 1.35f) > Hoods.Count / 5; /* a city from before neighborhoods were this small */ _shapedAt = Day; for (int k = 0; k < (settle ? 60 : roads ? 3 : 1); k++) if (Reshape()) moved = true; else if (settle || k > 0) break;
         foreach (var h in Hoods.Where(h => h.Edges.Count == 0).ToArray()) { Hoods.Remove(h); _hoodById.Remove(h.Id); moved = true; }
         for (int i = 0; i < Hoods.Count; i++) { var h = Hoods[i]; h.Index = i; float w = 0; var c = Vector2.Zero; foreach (var e in h.Edges) { float x = 2 + _along.GetValueOrDefault(e.Id).Act + e.Length * 0.05f; c += e.C.At(e.Length / 2) * x; w += x; } h.Center = c / Math.Max(1, w); h.Span = Span(h.Edges); } if (moved) HoodVersion++;
     }

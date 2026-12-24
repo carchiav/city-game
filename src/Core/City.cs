@@ -292,7 +292,7 @@ public sealed partial class City
     public int PaintZone(IEnumerable<ZoneCell> cells, Zone z)
     {
         var list = cells.Where(c => c.Zone != z && (c.B == null || c.B.Civic == null)).ToList();
-        if (z == Zone.ComHigh && list.Count > 0 && list.RemoveAll(c => !TownAllowed(c.C)) > 0 && list.Count == 0) return -2;
+        if (HighRise(z) && list.Count > 0 && list.RemoveAll(c => !TownAllowed(c.C)) > 0 && list.Count == 0) return -2;
         if (list.Count == 0) return 0;
         float cost = z == Zone.None ? 0 : list.Count * ZoneCost[(int)z];
         if (Purse < cost) return -1;

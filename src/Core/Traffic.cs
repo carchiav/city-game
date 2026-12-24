@@ -153,7 +153,7 @@ public sealed partial class City
             {
                 for (int w = 1; w <= 3; w++) s.JobsW[w][i] += c * JobShare(b, w); if (b.Civic?.Students > 0) { seat = Math.Max(1, b.Users); s.Seat[i] += seat; }
                 if (b.Civic == null && b.Dev <= Dev.CS3) shop = c; else if (b.Civic != null) park = (b.Civic.Park + b.Civic.Culture) * 60;
-                s.Shop[i] += shop; s.Park[i] += park; if (b.Dev is Dev.ID or Dev.IM or Dev.IHT or Dev.IR && b.Civic == null) s.Goods[i] += c * (b.Dev == Dev.ID ? 0.75f : 0.30f); else if (shop > 0) s.Goods[i] += c * 0.06f;
+                s.Shop[i] += shop; s.Park[i] += park; if (b.Dev is Dev.ID or Dev.IM or Dev.IHT or Dev.IR && b.Civic == null) s.Goods[i] += c * (b.Dev == Dev.ID ? 0.24f : 0.10f); else if (shop > 0) s.Goods[i] += c * 0.02f; // loads a day for each job, out and in
             }
             float own = OwnBays(b); s.Own[i] += own; if (own >= 1) b.Edge.Drives += Math.Min(b.Width, 2 * DriveRoom(b.Edge, b)); if (c > 0 || park > 0) s.Blds[i].Add((b.Id, c, (byte)b.Wealth, b.IsHome, shop, park, seat));
         }
@@ -425,11 +425,11 @@ public sealed partial class City
         // Shippers judge routes a little differently, and only some change their mind at a time. With one shared answer all
         // trucks would jump to the other of two equal roads at every update, and back again at the next.
         // They leave by one set of routes and arrive by another, because of one-way roads and junctions that only allow right turns.
-        bool exits = s.Exits.Count > 0; var fr = new Part(m, s.H, 0, s.TurnSize, 0); var rg = new Random(s.Seed); var trees = new Tree[Haulers * 2]; var accs = new float[Haulers * 2][];
+        bool exits = s.Exits.Count > 0; var fr = new Part(m, s.H, 0, s.TurnSize, 0); var rg = new Random(s.Seed); var trees = new Tree[Haulers * 2]; var accs = new float[Haulers * 2][]; var ends = new Dictionary<int, (int d, byte dir)>[Haulers * 2]; /* with no way off the map: the shopping street behind each corner where a load ends or begins */
         Parallel.For(0, Haulers * 2, new ParallelOptions { MaxDegreeOfParallelism = threads }, q =>
         {
-            bool ship = q < Haulers; var tr = trees[q] = new Tree(s.Nodes); accs[q] = new float[s.Nodes]; tr.Clear(); foreach (int x in s.Exits) tr.Seed(x, 0, 0);
-            if (!exits) { int k = 0; foreach (int d in dests) if (s.Shop[d] > 0 && k++ < 40) { if (ship) { tr.Seed(s.A0[d], s.T0[d], s.Len[d]); if (!s.OneWay[d]) tr.Seed(s.B1[d], s.T1[d], s.Len[d]); } else { tr.Seed(s.B0[d], s.T0[d], s.Len[d]); if (!s.OneWay[d]) tr.Seed(s.A1[d], s.T1[d], s.Len[d]); } } }
+            bool ship = q < Haulers; var tr = trees[q] = new Tree(s.Nodes); accs[q] = new float[s.Nodes]; tr.Clear(); foreach (int x in s.Exits) tr.Seed(x, 0, 0); var end = ends[q] = new(); void Shop(int n, int d, byte dir, float t) { if (t < tr.T[n]) end[n] = (d, dir); tr.Seed(n, t, s.Len[d]); }
+            if (!exits) { int k = 0; foreach (int d in dests) if (s.Shop[d] > 0 && k++ < 40) { if (ship) { Shop(s.A0[d], d, 0, s.T0[d]); if (!s.OneWay[d]) Shop(s.B1[d], d, 1, s.T1[d]); } else { Shop(s.B0[d], d, 0, s.T0[d]); if (!s.OneWay[d]) Shop(s.A1[d], d, 1, s.T1[d]); } } }
             if (ship) tr.Run(s, rHead, rNext, rTo, 7919 * (q + 1), s.T0, s.T1, true); else tr.Run(s, s.Head, s.Next, s.To, 7919 * (q - Haulers + 1), s.P0, s.P1, true);
         });
         for (int e = 0; e < m; e++)
@@ -441,14 +441,17 @@ public sealed partial class City
                 // Out: by the end the road leads to. In: whichever end a truck gets to first.
                 float tb = inbound && s.OneWay[e] ? float.MaxValue : ft.T[nb] + (inbound ? s.T1[e] : s.T0[e]) * 0.5f, ta = !inbound && s.OneWay[e] ? float.MaxValue : ft.T[na] + (inbound ? s.T0[e] : s.T1[e]) * 0.5f, t = Math.Min(ta, tb); if (!inbound && exits && t < 1e8f) r.Freight[e] = 2 + t / 60f * 2.2f;
                 if (g <= 0.05f || t >= 1e8f) continue; bool viaB = tb <= ta; int n = viaB ? nb : na; acc2[n] += g; (viaB != inbound ? fr.C[0] : fr.C[1])[e] += g; src ??= s.Blds[e].Where(b => !b.home && b.n > 0).ToList(); if (src.Count == 0) continue;
-                var es = new List<int> { s.Id[e] }; var ds = new List<byte> { (byte)(viaB != inbound ? 0 : 1) }; while (ft.Pred[n] >= 0) { int a = ft.Pred[n], x = s.ArcEdge[a]; es.Add(s.Id[x]); ds.Add(s.ArcDir[a]); n = inbound ? s.Tail(x, s.ArcDir[a]) : s.Head_(x, s.ArcDir[a]); } if (inbound) { es.Reverse(); ds.Reverse(); }
-                int bid = src[rg.Next(src.Count)].id; fr.Trips.Add(new Trip { From = inbound ? 0 : bid, To = inbound ? bid : 0, Wealth = 1, Mode = Mode.Truck, Purpose = Purpose.Freight, Weight = g, Edges = es.ToArray(), Dirs = ds.ToArray(), Seconds = t, Meters = 0, Back = inbound });
+                var es = new List<int> { s.Id[e] }; var ds = new List<byte> { (byte)(viaB != inbound ? 0 : 1) }; while (ft.Pred[n] >= 0) { int a = ft.Pred[n], x = s.ArcEdge[a]; es.Add(s.Id[x]); ds.Add(s.ArcDir[a]); n = inbound ? s.Tail(x, s.ArcDir[a]) : s.Head_(x, s.ArcDir[a]); }
+                // The last stretch goes to the door of a shop. Without it trucks would drop out of the picture at the corner before.
+                int door = 0; if (ends[inbound ? hq + Haulers : hq].TryGetValue(n, out var last)) { var shops = last.d == e ? null : s.Blds[last.d].Where(b => !b.home && b.shop > 0).ToList(); if (shops == null || shops.Count == 0) continue; door = shops[rg.Next(shops.Count)].id; es.Add(s.Id[last.d]); ds.Add(last.dir); } if (inbound) { es.Reverse(); ds.Reverse(); }
+                int bid = src[rg.Next(src.Count)].id; fr.Trips.Add(new Trip { From = inbound ? door : bid, To = inbound ? bid : door, Wealth = 1, Mode = Mode.Truck, Purpose = Purpose.Freight, Weight = g, Edges = es.ToArray(), Dirs = ds.ToArray(), Seconds = t, Meters = 0, Back = inbound });
             }
         }
         for (int hq = 0; hq < Haulers * 2; hq++) for (int k = trees[hq].Count - 1; k >= 0; k--)
         {
             var ft = trees[hq]; var acc2 = accs[hq]; int n = ft.Order[k]; float v = acc2[n]; int a = ft.Pred[n]; if (v <= 0 || a < 0) continue; int e = s.ArcEdge[a]; (s.ArcDir[a] == 0 ? fr.C[0] : fr.C[1])[e] += v; acc2[hq < Haulers ? s.Head_(e, s.ArcDir[a]) : s.Tail(e, s.ArcDir[a])] += v;
-        }        if (!s.Fresh) for (int i = 0; i < m; i++) { fr.C[0][i] = s.Tr0[i] * 0.5f + (fr.C[0][i] - s.Tr0[i] * 0.5f) * 0.3f; fr.C[1][i] = s.Tr1[i] * 0.5f + (fr.C[1][i] - s.Tr1[i] * 0.5f) * 0.3f; }
+        }
+        for (int hq = 0; hq < Haulers * 2; hq++) foreach (var (n, w) in ends[hq]) fr.C[w.dir][w.d] += accs[hq][n]; if (!s.Fresh) for (int i = 0; i < m; i++) { fr.C[0][i] = s.Tr0[i] * 0.5f + (fr.C[0][i] - s.Tr0[i] * 0.5f) * 0.3f; fr.C[1][i] = s.Tr1[i] * 0.5f + (fr.C[1][i] - s.Tr1[i] * 0.5f) * 0.3f; }
 
         // How long it takes from the middle of each neighborhood to every other.
         int nh = s.HoodNode.Length; r.HoodAt = s.HoodAt; r.HoodTime = new float[nh * nh]; r.HoodExit = new float[nh]; Parallel.For(0, nh, new ParallelOptions { MaxDegreeOfParallelism = threads }, () => new Tree(s.Nodes), (i, _, tr) => { tr.Clear(); tr.Seed(s.HoodNode[i], 0, 0); tr.Run(s, s.Head, s.Next, s.To, 0, s.T0, s.T1); for (int j = 0; j < nh; j++) r.HoodTime[i * nh + j] = tr.T[s.HoodNode[j]]; float te = 3600; foreach (int x in s.Exits) te = Math.Min(te, tr.T[x]); r.HoodExit[i] = te; return tr; }, _ => { });

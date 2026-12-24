@@ -104,25 +104,26 @@ public sealed partial class City
 
     /// <summary>
     /// Stands every car somewhere. Whatever does not fit on the lots goes to the kerb in front, then to free kerbs and public
-    /// lots up to about 250 m away. The fuller the area, the longer drivers circle, and that time counts as part of the trip.
+    /// lots a few blocks away. The fuller the area, the longer drivers circle, and that time and the walk back count as part of the trip.
     /// </summary>
+    public const float ParkWalk = 400; /// <summary>Metres people walk from their car at most.</summary>
     static void FindParking(Snap s, TrafficResult r, float[][] arr)
     {
         int m = s.Edges; r.Search = new float[m]; r.ParkDay = new float[m]; r.ParkNight = new float[m]; r.LotDay = new float[s.Lots.Length]; r.LotNight = new float[s.Lots.Length]; const float G = 128; var cell = new Dictionary<(int, int), List<int>>(); (int, int) At(Vector2 p) => ((int)(p.X / G), (int)(p.Y / G));
         for (int i = 0; i < m; i++) if (s.Bays[i] > 0) { var c = At(s.Mid[i]); if (!cell.TryGetValue(c, out var l)) cell[c] = l = new(); l.Add(i); }
         for (int time = 0; time < 2; time++)
         {
-            var need = new float[m]; var used = new float[m]; var lack = new float[m]; var lot = new float[s.Lots.Length]; bool day = time == 0; for (int i = 0; i < m; i++) { need[i] = Math.Max(0, (day ? 0.42f * s.Cars_[i] + 0.80f * arr[0][i] + 0.10f * arr[1][i] + 0.15f * arr[2][i] : s.Cars_[i] + 0.04f * arr[1][i]) - s.Own[i]); used[i] = Math.Min(need[i], s.Bays[i]); lack[i] = need[i] - used[i]; }
-            for (int pass = 0; pass < 2; pass++) for (int i = 0; i < m; i++)
+            var need = new float[m]; var used = new float[m]; var lack = new float[m]; var walk = new float[m]; var lot = new float[s.Lots.Length]; bool day = time == 0; for (int i = 0; i < m; i++) { need[i] = Math.Max(0, (day ? 0.42f * s.Cars_[i] + 0.80f * arr[0][i] + 0.10f * arr[1][i] + 0.15f * arr[2][i] : s.Cars_[i] + 0.04f * arr[1][i]) - s.Own[i]); used[i] = Math.Min(need[i], s.Bays[i]); lack[i] = need[i] - used[i]; }
+            for (int pass = 0; pass < 3; pass++) for (int i = 0; i < m; i++)
             {
-                if (lack[i] < 0.3f) continue; float reach = pass == 0 ? 170 : 300, sum = 0; var c = At(s.Mid[i]); var near = new List<(int j, float w)>(); int span = pass == 0 ? 2 : 3;
-                for (int j = 0; j < s.Lots.Length; j++) { float d = s.Lots[j].p.DistanceTo(s.Mid[i]), free = s.Lots[j].bays - lot[j]; if (free > 0.1f && d < reach + 80) { float w = free * 1.4f * MathF.Exp(-d / 130); near.Add((-1 - j, w)); sum += w; } }
+                if (lack[i] < 0.3f) continue; float reach = pass == 0 ? 170 : pass == 1 ? 300 : ParkWalk, sum = 0; var c = At(s.Mid[i]); var near = new List<(int j, float w)>(); int span = pass + 2;
+                for (int j = 0; j < s.Lots.Length; j++) { float d = s.Lots[j].p.DistanceTo(s.Mid[i]), free = s.Lots[j].bays - lot[j]; if (free > 0.1f && d < Math.Min(reach + 80, ParkWalk)) { float w = free * 1.4f * MathF.Exp(-d / 130); near.Add((-1 - j, w)); sum += w; } }
                 for (int x = c.Item1 - span; x <= c.Item1 + span; x++) for (int y = c.Item2 - span; y <= c.Item2 + span; y++) if (cell.TryGetValue((x, y), out var l)) foreach (int j in l) { float free = s.Bays[j] - used[j]; if (j == i || free < 0.1f) continue; float d = s.Mid[j].DistanceTo(s.Mid[i]); if (d > reach) continue; float w = free * MathF.Exp(-d / 110); near.Add((j, w)); sum += w; }
-                if (sum <= 0) continue; float want = lack[i]; foreach (var (j, w) in near) { float x = want * w / sum; if (j < 0) { x = Math.Min(x, s.Lots[-1 - j].bays - lot[-1 - j]); lot[-1 - j] += x; } else { x = Math.Min(x, s.Bays[j] - used[j]); used[j] += x; } lack[i] -= x; }
+                if (sum <= 0) continue; float want = lack[i]; foreach (var (j, w) in near) { float x = want * w / sum; if (j < 0) { x = Math.Min(x, s.Lots[-1 - j].bays - lot[-1 - j]); lot[-1 - j] += x; } else { x = Math.Min(x, s.Bays[j] - used[j]); used[j] += x; } lack[i] -= x; walk[i] += x * (j < 0 ? s.Lots[-1 - j].p : s.Mid[j]).DistanceTo(s.Mid[i]); }
             }
             for (int i = 0; i < m; i++)
             {
-                float full = s.Bays[i] > 0 ? used[i] / s.Bays[i] : need[i] > 0.5f ? 1 : 0, none = need[i] > 0.5f ? lack[i] / need[i] : 0; if (day) { r.ParkDay[i] = full + none; float look = (need[i] > 0.5f ? 8 + 85 * full * full * full * full : 0) + 420 * none; r.Search[i] = s.Search[i] + (look - s.Search[i]) * 0.4f; } else r.ParkNight[i] = full + none;
+                float full = s.Bays[i] > 0 ? used[i] / s.Bays[i] : need[i] > 0.5f ? 1 : 0, none = need[i] > 0.5f ? lack[i] / need[i] : 0; if (day) { r.ParkDay[i] = full + none; float look = (need[i] > 0.5f ? 8 + 85 * full * full * full * full : 0) + 420 * none + (need[i] > 0.5f ? walk[i] / need[i] / 1.35f : 0); r.Search[i] = s.Search[i] + (look - s.Search[i]) * 0.4f; } else r.ParkNight[i] = full + none;
             }
             for (int j = 0; j < lot.Length; j++) (day ? r.LotDay : r.LotNight)[j] = s.Lots[j].bays > 0 ? lot[j] / s.Lots[j].bays : 0;
         }

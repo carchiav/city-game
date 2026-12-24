@@ -17,7 +17,7 @@ public sealed class Car : Actor
     public int Parking, Moved; public Bay Spot; public TransitLine Line; public int Unit, Call; public float Doors; /// <summary>The turn a streetcar is on (Parking is 6 then, U and L count along it), and half the length of the stiff piece the others have to keep clear of.</summary>
     internal TramTurn Loop; internal float Half => Loop != null ? 5.25f : Len * 0.5f;
     /// <summary>Seconds it has been first in line without getting anywhere, how often it gave up a turn, and how far it has faded away: 1 is gone.</summary>
-    internal float Stuck, Fade; internal int Gave;
+    internal float Stuck, Fade; internal int Gave; internal string FadeWhy; internal bool Rolls;
     public int Edge => T.Edges[I]; public byte Way => T.Dirs[I];
     public float Nose => S + Len * 0.5f; public float Tail => S - Len * 0.5f;
     public override void Ahead(City c, List<Vector3> l)
@@ -105,7 +105,7 @@ public partial class Life
 
     void StepCar(Car v, RoadEdge e, Car lead, float dt)
     {
-        v.Lights = v.Urgent ? CarLights.Beacon : CarLights.None; if (v.Fade > 0) { v.V = 0; return; } bool last = v.I == v.T.Edges.Length - 1 && v.Line == null; float line = e.Length - CutOut(e, v.Way), v0 = TopSpeed(v, e), room = 1e9f, lv = 0;
+        v.Lights = v.Urgent ? CarLights.Beacon : CarLights.None; bool last = v.I == v.T.Edges.Length - 1 && v.Line == null; if (v.Fade > 0 && !(last && v.Rolls)) { v.V = 0; return; } float line = e.Length - CutOut(e, v.Way), v0 = TopSpeed(v, e), room = 1e9f, lv = 0;
         void Take(float g, float s) { if (g < room) { room = g; lv = s; } }
         if (lead != null) Take(lead.Tail - v.Nose - Gap + 0.6f, lead.V);
         // Whoever is halfway into or out of the lane beside us is in our way as well.
@@ -132,8 +132,16 @@ public partial class Life
                 float g = v.End - v.S; if (_c.Blazes.Contains(v.Fire)) { if (g < brake + 10) Take(Math.Max(g, 0) + 0.9f, 0); }
                 else { var f = v.Fire; v.Fire = null; v.Urgent = false; var home = f.Station != null && _c.Buildings.ContainsKey(f.Station.Id) && _c.Buildings.ContainsKey(f.B.Id) ? _c.Route(f.B, f.Station, Mode.Car, Purpose.Work, true) : null; if (home != null && home.Edges[0] == v.Edge && home.Dirs[0] == v.Way) { v.T = home; v.I = 0; v.End = home.Dirs[^1] == 0 ? f.Station.EdgeS : _c.Net.Edges[home.Edges[^1]].Length - f.Station.EdgeS; v.Want = PickLane(v, e); } else v.End = -1; }
             }
-            else if (v.End > 0) { if (v.Spot == null && v.End - v.Nose < 80) { var trip = v.T; FindBay(v, e); if (v.T != trip) return; } float g = v.End - v.S; if (g < brake + 10) { Take(Math.Max(g, 0) + 0.9f, 0); if (g < 14) v.Lights |= CarLights.Right; } if (g < 1.6f && v.V < 2.5f) { PullIn(v, e, dt); return; } }
-            else if (v.S >= e.Length - 2) { v.Gone = true; Quit(v); return; }
+            else if (v.End > 0) { if (v.Want != v.Lane && Arrives(v, e))
+                {
+                    // The outer lane is taken beside or just ahead of us: drop in behind them, instead of standing next to each other, both waiting to turn in.
+                    if (v.V > 2.5f && v.End - v.S > 9) Shift(v, e, v.Want); if (v.Want != v.Lane && v.End - v.S < 60) foreach (var c in Queue(e.Id, v.Way, v.Lane + Math.Sign(v.Want - v.Lane))) if (c.Tail - v.Nose is > -0.5f and < 30) { float to = c.Tail - v.Nose; beside = Math.Min(beside, Math.Max(0, to - 0.6f) + 0.7f); Take(Math.Max(0.1f, to - Gap + 0.6f), c.V); break; }
+                } if (v.Spot == null && v.End - v.Nose < 80) { var trip = v.T; FindBay(v, e); if (v.T != trip) return; } float g = v.End - v.S; if (g < brake + 10) { Take(Math.Max(g, 0) + 0.9f, 0); if (g < 14) v.Lights |= CarLights.Right; } if (g < 1.6f && v.V < 2.5f) { PullIn(v, e, dt); return; } }
+            else
+            {
+                // Nobody drops out of the picture in the middle of town: they fade as they drive, and are gone by the end of the road.
+                if (v.Fade <= 0 && v.Fire == null && !(v.Way == 0 ? e.B : e.A).Outside && v.S >= line - 1 - v.V * 1.2f) { v.Fade = 0.01f; v.Rolls = true; v.FadeWhy = "the trip ends here"; } if (v.S >= e.Length - 2) { GiveBay(v); v.Gone = true; Quit(v); return; }
+            }
         }
         else if (v.Line is { Kind: TransitKind.Streetcar } && v.T.Edges[(v.I + 1) % v.T.Edges.Length] == v.Edge)
         {
@@ -171,7 +179,17 @@ public partial class Life
         if (v.Wait > 120 && !halt && v.Line == null && v.Fire == null && (lead == null || lead.Tail - v.Nose > 9) && !_gates.Any(x => x.Road == e && x.Gate > 0.05f)) { Calm(v); Vanish(v); return; }
         float lat = Side(e, v.Way, v.Lane, v.S), was = v.Lat; if (v.Turn < -3 && !last && !e.T.Divided && line - v.S < 11) lat = Math.Max(lat, Math.Min(e.T.Asphalt - 1.25f, lat + 1.3f)); /* swings out before it turns back */ if (v.Urgent && !e.T.Divided && !e.T.OneWay) lat *= 0.35f; else if (_urgent.Count > 0 && !v.Urgent) foreach (var u in _urgent) if (!u.Crossing && u.Edge == v.Edge && u.Way == v.Way && u.S < v.S + 4 && v.S - u.S < 45) { lat += Math.Min(0.9f, e.T.Parking * 0.4f); }
         if (v.Line is { Kind: TransitKind.Streetcar }) lat = v.Lat = was = Side(e, v.Way, 0, v.S); /* rails don't give way to anybody */ else v.Lat = Mathf.MoveToward(v.Lat, lat, Math.Min(1.7f, v.V * 0.2f) * dt + ds * 0.02f); v.Between = MathF.Abs(v.Lat - lat) > 0.5f; var pd = v.Dir; v.Pos = Place(e, v.Way, v.S, v.Lat, out var dir); if (ds > 0.001f) { var r = new Vector3(-dir.Z, 0, dir.X); dir = (dir + r * Math.Clamp((v.Lat - was) / Math.Max(ds, 0.01f), -0.35f, 0.35f)).Normalized(); }
-        v.Dir = pd.Lerp(dir, Math.Min(1, dt * 12)).Normalized(); SteerFrom(v, pd, ds, dt);
+        v.Dir = pd.Lerp(dir, Math.Min(1, dt * 12)).Normalized(); if (e.T.Divided && v.Line is not { Kind: TransitKind.Streetcar })
+        {
+            // Beside a median a long vehicle straightens out as it gets there, or its nose or its tail would hang over the kerb.
+            Place(e, v.Way, v.S, 0, out var go); var r = new Vector3(-go.Z, 0, go.X); float most = Math.Max(0.004f, (v.Lat - e.T.MedianHalf - VehicleRenderer.Info(v.Kind).Width * 0.5f - 0.05f) / (v.Len * 0.5f)), x = v.Dir.Dot(r); if (MathF.Abs(x) > most) v.Dir = (go * MathF.Sqrt(1 - Math.Min(1, most * most)) + r * most * MathF.Sign(x)).Normalized();
+        }
+        SteerFrom(v, pd, ds, dt);
+    }
+    /// <summary>Turning in or out, a car swings its tail the other way. Beside a median it keeps that much further out.</summary>
+    static void OffMedian(Car v, RoadEdge e, float share = 1)
+    {
+        if (!e.T.Divided) return; var p = Flat(v.Pos); float s = e.C.Closest(p, out _); if (s < 0.1f || s > e.Length - 0.1f) return; int sg = v.Way == 0 ? 1 : -1; var r = e.C.Right(s) * sg; var f = Flat(v.Dir).Normalized(); float lat = (p - e.C.At(s)).Dot(r), sin = MathF.Abs(f.Dot(r)), w = VehicleRenderer.Info(v.Kind).Width * 0.5f, over = e.T.MedianHalf + 0.05f - (lat - sin * v.Len * 0.5f - w * MathF.Sqrt(Math.Max(0, 1 - sin * sin))); if (lat > 0 && over > 0 && over < 3) v.Pos += new Vector3(r.X, 0, r.Y) * over * share;
     }
     /// <summary>How fast people take a curve of this radius without holding on to anything.</summary>
     static float TurnSpeed(float r, bool circle = false) => Math.Clamp(MathF.Sqrt(2.6f * Math.Max(3, r)), circle ? 6.2f : 3.6f, 14); // a circle is built to be driven through, not around a corner
@@ -192,9 +210,11 @@ public partial class Life
     int PickLane(Car v, RoadEdge e)
     {
         int n = e.T.Lanes(v.Way), open = e.CarLanes(v.Way); v.Turn = TurnAhead(v); if (v.Line is { Kind: TransitKind.Streetcar }) return 0; if (v.Line != null && MathF.Abs(v.Turn) < 0.6f) return n - 1; /* buses keep to the kerb */ if (v.Turn < -0.6f && Lanes.Pocket(e, v.Way)) return -1; if (n <= 1) return 0; bool bus = v.Kind == VehicleKind.Bus || v.Urgent; if (bus && open < n) return n - 1;
-        if (v.Turn > 0.6f) return n - 1; if (v.Turn < -0.6f) return 0; if (Junctions.Ring(e)) return v.I + 2 < v.T.Edges.Length && _c.Net.Edges.TryGetValue(v.T.Edges[v.I + 1], out var f) && Junctions.Ring(f) ? 0 : n - 1;
+        if (v.Turn > 0.6f) return n - 1; if (v.Turn < -0.6f) return 0; if (Arrives(v, e)) return open - 1; if (Junctions.Ring(e)) return v.I + 2 < v.T.Edges.Length && _c.Net.Edges.TryGetValue(v.T.Edges[v.I + 1], out var f) && Junctions.Ring(f) ? 0 : n - 1;
         if (v.Kind == VehicleKind.SemiTruck) return open - 1; int best = v.P.Seed % open, load = 99; for (int i = 0; i < open; i++) { int c = Queue(e.Id, v.Way, i).Count * 2 + (i == best ? 0 : 1); if (c < load) { load = c; best = i; } } return best;
     }
+    /// <summary>On the road where it will stop, with the kerb on its right to turn to: then the outer lane is the one to be in.</summary>
+    bool Arrives(Car v, RoadEdge e) => v.I == v.T.Edges.Length - 1 && v.Line == null && v.Fire == null && v.End > 0 && !e.T.OneWay && (e.T.Divided || _c.Buildings.TryGetValue(v.T.To, out var b) && b.Edge == e && b.EdgeSide > 0 == (v.Way == 0));
     /// <summary>Moves over one lane when there is room beside us. Nobody squeezes in.</summary>
     void Shift(Car v, RoadEdge e, int want)
     {
@@ -289,7 +309,7 @@ public partial class Life
     /// <summary>Somebody near here just cleared the way: the others wait and see whether that was enough. So of two cars that block each other only one gives up.</summary>
     void Calm(Car v) { foreach (var c in Cars) if (c != v && c.Pos.DistanceSquaredTo(v.Pos) < 6400) { c.Stuck = Math.Min(c.Stuck, 6); c.Ask = Math.Min(c.Ask, 4); } }
     /// <summary>The last way out of a jam: the car fades away where it stands, as if it had arrived.</summary>
-    static void Vanish(Car v) { v.V = 0; if (v.Fade <= 0) v.Fade = 0.01f; }
+    static void Vanish(Car v, [System.Runtime.CompilerServices.CallerMemberName] string by = "", [System.Runtime.CompilerServices.CallerLineNumber] int line = 0) { v.V = 0; if (v.Fade <= 0) { v.Fade = 0.01f; v.FadeWhy = $"{by} {line}"; } }
 
     /// <summary>First in line and nothing moves: takes another way out of the junction, straight on if possible. Where there is none the car leaves the picture, so that the line behind it doesn't have to. True when it did something.</summary>
     bool GiveUp(Car v, RoadEdge e, RoadNode n, float dt)
@@ -327,8 +347,8 @@ public partial class Life
     {
         int next = v.I + 1 < v.T.Edges.Length ? v.I + 1 : 0; var f = _c.Net.Edges.GetValueOrDefault(v.T.Edges[next]); if (f == null) { v.Gone = true; Quit(v); return true; } int w2 = v.T.Dirs[next];
         // A streetcar at the end of its line never gets here: see StartTurn.
-        v.NextLane = LaneInto(f, w2, v); WayOver(v, e, f, w2, v.NextLane, out var a, out var da, out var b, out var c, out var d, out _); if (a.DistanceTo(d) < 0.7f && EmptyIn(f, w2, v.NextLane) < v.Len * 0.5f + 1) return false;
-        Quit(v); Bend4(v, a, b, c, d); v.Stuck = 0; if (v.Creep) v.HoldU = MiddleOf(v, da); v.Node = n; v.From = LegOf(n, e, v.Way == 1); v.To = LegOf(n, f, w2 == 0); v.Stopped = false; v.Hold = 0; v.Wait = 0; v.Crossing = true; if (v.L < v.Len) v.Creep = false; if (!_inside.TryGetValue(n.Id, out var l)) _inside[n.Id] = l = new(); l.Add(v); if (v.L < 0.7f) { l.Remove(v); Leave(v, f, w2, next); } return true;
+        v.NextLane = LaneInto(f, w2, v); WayOver(v, e, f, w2, v.NextLane, out var a, out var da, out var b, out var c, out var d, out _); float keep = v.Lat; bool on = n.Shape == JunctionShape.Through && MathF.Abs(v.Turn) < 0.3f && e.T.MedianHalf == f.T.MedianHalf && v.Line is not { Kind: TransitKind.Streetcar }; if (on) { /* halfway from one lane to the next: that goes on behind the joint, nobody hops sideways */ var same = Place(f, w2, CutIn(f, w2), keep, out _); if (on = a.DistanceTo(same) < 0.7f) { d = same; b = a.Lerp(d, 0.33f); c = a.Lerp(d, 0.67f); } } if (a.DistanceTo(d) < 0.7f && EmptyIn(f, w2, v.NextLane) < v.Len * 0.5f + 1) return false;
+        Quit(v); Bend4(v, a, b, c, d); v.Stuck = 0; if (v.Creep) v.HoldU = MiddleOf(v, da); v.Node = n; v.From = LegOf(n, e, v.Way == 1); v.To = LegOf(n, f, w2 == 0); v.Stopped = false; v.Hold = 0; v.Wait = 0; v.Crossing = true; if (v.L < v.Len) v.Creep = false; if (!_inside.TryGetValue(n.Id, out var l)) _inside[n.Id] = l = new(); l.Add(v); if (v.L < 0.7f) { l.Remove(v); if (Leave(v, f, w2, next) && on) v.Lat = keep; } return true;
     }
     /// <summary>How far a car turning left may roll before its nose is in the way of the oncoming lanes.</summary>
     static float MiddleOf(Car v, Vector3 da) { var r = new Vector3(-da.Z, 0, da.X); var o = v.A - r * v.Lat; for (int i = 1; i <= 16; i++) { float t = i / 16f; if ((Bez(v.A, v.B, v.C, v.D, t) - o).Dot(r) < 0.9f) return Math.Max(0.1f, (i - 1) / 16f * v.L - v.Len * 0.5f); } return v.L * 0.3f; }
@@ -357,6 +377,6 @@ public partial class Life
         float s = 1.4f + v.V + v.V * (v.V - lv) / 4.9f, a = Math.Clamp(2.4f * (1 - MathF.Pow(v.V / v0, 4) - (gap < 60 ? MathF.Pow(s / Math.Max(gap, 0.3f), 2) : 0)), -7, 2.4f); v.V = Math.Max(0, v.V + a * dt); float ds = Math.Min(v.V * dt, Math.Max(0, gap - 0.7f)); if (ds < v.V * dt) v.V = ds / Math.Max(dt, 1e-3f); v.U += ds; v.Odo += ds; if (MathF.Abs(v.Turn) > 0.45f) v.Lights |= v.Turn > 0 ? CarLights.Right : CarLights.Left; if (ds < 0.005f) v.Lights |= CarLights.Brake;
         // Whoever can't get out of the middle blocks everybody: first another way out, then out of the picture.
         if (ds >= 0.005f) { if (v.V > 1) v.Stuck = 0; } else if (v.Line == null && v.Fire == null) { v.Stuck += dt; if (v.Stuck > (v.Creep ? SignalPhase.State(v.Node, v.From) != 0 ? 8 : 45 : 20) && (_tick + v.P.Seed) % 9 == 0) { if (v.Gave < 3 && Swerve(v)) { v.Gave++; Calm(v); return; } if (v.Stuck > 50) { Calm(v); Vanish(v); return; } } }
-        if (v.U >= v.L) { float past = Math.Min(v.U - v.L, 0.6f); v.U = v.L; if (Leave(v, f, w2, next)) { v.S += past; v.Pos = Place(f, w2, v.S, v.Lat, out v.Dir); return; } v.V = 0; } float t = v.U / v.L; var pd = v.Dir; v.Pos = Bez(v.A, v.B, v.C, v.D, t); var q = Bez(v.A, v.B, v.C, v.D, Math.Min(1, t + 0.04f)) - Bez(v.A, v.B, v.C, v.D, Math.Max(0, t - 0.04f)); if (q.LengthSquared() > 1e-6f) v.Dir = q.Normalized(); SteerFrom(v, pd, ds, dt);
+        if (v.U >= v.L) { float past = Math.Min(v.U - v.L, 0.6f); v.U = v.L; if (Leave(v, f, w2, next)) { v.S += past; v.Pos = Place(f, w2, v.S, v.Lat, out v.Dir); return; } v.V = 0; } float t = v.U / v.L; var pd = v.Dir; v.Pos = Bez(v.A, v.B, v.C, v.D, t); var q = Bez(v.A, v.B, v.C, v.D, Math.Min(1, t + 0.04f)) - Bez(v.A, v.B, v.C, v.D, Math.Max(0, t - 0.04f)); if (q.LengthSquared() > 1e-6f) v.Dir = q.Normalized(); if (v.Turn > 0.6f && v.U < v.Len * 0.6f && _c.Net.Edges.TryGetValue(v.Edge, out var off)) OffMedian(v, off, Math.Min(1, 2 - v.U / (v.Len * 0.3f))); /* a right turn swings the tail to the left */ SteerFrom(v, pd, ds, dt);
     }
 }

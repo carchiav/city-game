@@ -336,8 +336,8 @@ public sealed partial class City
         int stage = Math.Clamp(1 + (int)((bs - 0.38f) * 15f), s0, Math.Max(s0, cap));
         if (cap < s0 && zone is Zone.ResHigh or Zone.ComHigh or Zone.IndHigh or Zone.ResTower or Zone.ComTower) stage = s0;
         if (zone is Zone.ResTower or Zone.ComTower) stage = Math.Max(stage, Math.Min(s1, s0 + (int)(bs * 3)));
-        // With a center set, distance from it decides how high Downtown builds.
-        if (zone == Zone.ComHigh && SkylineAt(best.C, Flats()) is { } sky) stage = Math.Clamp((int)MathF.Round(sky + (float)_rng.NextDouble() * 0.7f - 0.35f), s0, Math.Min(s1, StageCap(Population) + 2));
+        // With a center set, distance from it decides how tall every high-rise zone builds.
+        if (HighRise(zone) && SkylineAt(best.C, Flats()) is { } sky) stage = Math.Clamp((int)MathF.Round(sky + (float)_rng.NextDouble() * 0.7f - 0.35f), s0, Math.Max(s0, Math.Min(s1, StageCap(Population) + 2)));
         float Flats() { var (f0, f1) = Lots.Stages(Zone.ResHigh); return Math.Clamp(1 + (int)((bs - 0.38f) * 15f), f0, Math.Max(f0, Math.Min(f1, StageCap(Population)))); }
         // Without parking, transit or fire cover nobody lends money for anything tall. Zones that are only for towers stay empty.
         int roof = Ceiling(st.E.Hood, out _); if (roof < stage) { if (roof < s0 && zone is Zone.ResTower or Zone.ComTower) { if (roof < s0) return; } stage = Math.Max(Math.Min(stage, roof), s0); }
