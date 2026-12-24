@@ -283,7 +283,7 @@ public static class Settings
     public static void Load()
     {
         var f = new ConfigFile(); bool has = f.Load(File) == Error.Ok; bool small = RenderingServer.GetVideoAdapterType() != RenderingDevice.DeviceType.DiscreteGpu;
-        Gfx.Preset = has ? (GfxPreset)(int)f.GetValue("video", "preset", 1) : small ? GfxPreset.Medium : Strong ? GfxPreset.Ultra : GfxPreset.High; Gfx.Scale = (float)f.GetValue("video", "scale", 0f); Sfx.Volume = (float)f.GetValue("sound", "volume", 0.6f); UiScale = (float)f.GetValue("ui", "scale", 1f); People = (int)f.GetValue("city", "people", 0);
+        Gfx.Preset = has ? (GfxPreset)(int)f.GetValue("video", "preset", 1) : small ? GfxPreset.Medium : Strong ? GfxPreset.Ultra : GfxPreset.High; Gfx.Scale = (float)f.GetValue("video", "scale", 0f); Sfx.Volume = (float)f.GetValue("sound", "volume", 0.6f); UiScale = (float)f.GetValue("ui", "scale", 1f); People = (int)f.GetValue("city", "people", 0); Units.Metric = (bool)f.GetValue("ui", "metric", false);
     }
-    public static void Save(Game g) { var f = new ConfigFile(); f.SetValue("video", "preset", (int)Gfx.Preset); f.SetValue("video", "scale", Gfx.Scale); f.SetValue("sound", "volume", Sfx.Volume); f.SetValue("ui", "scale", UiScale); f.SetValue("city", "people", People); f.SetValue("ui", "edge", g.Rig.EdgeScroll); f.SetValue("ui", "daycycle", g.DayCycle); f.Save(File); }
+    public static void Save(Game g) { var f = new ConfigFile(); f.SetValue("video", "preset", (int)Gfx.Preset); f.SetValue("video", "scale", Gfx.Scale); f.SetValue("sound", "volume", Sfx.Volume); f.SetValue("ui", "scale", UiScale); f.SetValue("city", "people", People); f.SetValue("ui", "metric", Units.Metric); f.SetValue("ui", "edge", g.Rig.EdgeScroll); f.SetValue("ui", "daycycle", g.DayCycle); f.Save(File); }
 }

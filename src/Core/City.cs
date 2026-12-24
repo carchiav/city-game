@@ -192,7 +192,7 @@ public sealed partial class City
         var now = Net.Nearest(c.At(c.Length / 2), 1.5f, out _); if (now != null) AfterRoads(new[] { now }, u);
         return true;
     }
-    public static float UpgradeCost(RoadEdge e, RoadType t) => e.T == t ? 0 : Math.Max(0.35f * t.CostPerM, t.CostPerM - e.T.CostPerM * 0.6f) * e.Length;
+    public static float UpgradeCost(RoadEdge e, RoadType t) => e.T == t ? 0 : e.T.Shape == t.Shape || e.T.Wider == t.Kind || t.Wider == e.T.Kind ? 260 * e.Length * RoadType.Of(RoadKind.Road).CostPerM / 7200 : /* only paint and signs */ Math.Max(0.35f * t.CostPerM, t.CostPerM - e.T.CostPerM * 0.6f) * e.Length;
 
     // ------------------------------------------------------------ roundabouts
 

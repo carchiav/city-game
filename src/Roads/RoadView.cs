@@ -67,7 +67,7 @@ public partial class RoadView : Node3D
     }
 
     /// <summary>Redraws the lights of junctions whose timing changed.</summary>
-    public void Refresh(IEnumerable<RoadNode> nodes) { foreach (var n in nodes) _dirty.Add(ChunkOf(n.P)); }
+    public void Refresh(IEnumerable<RoadNode> nodes) { foreach (var n in nodes) if (_lamps.TryGetValue(n.Id, out var l)) foreach (var (m, at, leg) in l) if (IsInstanceValid(m) && at < m.InstanceCount && leg < n.Legs.Length) m.SetInstanceCustomData(at, Timing(n, leg)); }
     public void SetTrafficView(float v) => _mat.SetShaderParameter("traffic_view", v);
 
     /// <summary>Per-road data for the shader: congestion (0..1.5 mapped to 0..1), volume and highlight.</summary>
@@ -82,7 +82,7 @@ public partial class RoadView : Node3D
 
     void Rebuild(int chunk)
     {
-        var buf = new RoadBuf(); var far = new RoadBuf { Far = true }; bool shade = false; var props = new List<Transform3D>[(int)Prop.Count]; var custom = new List<Color>();
+        _lampOf.Clear(); var buf = new RoadBuf(); var far = new RoadBuf { Far = true }; bool shade = false; var props = new List<Transform3D>[(int)Prop.Count]; var custom = new List<Color>();
         for (int i = 0; i < props.Length; i++) props[i] = new();
         var area = new Rect2(chunk % N * Chunk, chunk / N * Chunk, Chunk, Chunk);
         var nodes = new HashSet<RoadNode>();
@@ -123,7 +123,7 @@ public partial class RoadView : Node3D
             for (int i = 0; i < props[p].Count; i++)
             {
                 var t = props[p][i]; t.Origin -= origin; m.SetInstanceTransform(i, t);
-                if (p == (int)Prop.Signal) m.SetInstanceCustomData(i, custom[i]);
+                if (p == (int)Prop.Signal) { m.SetInstanceCustomData(i, custom[i]); var (node, leg) = _lampOf[i]; if (!_lamps.TryGetValue(node, out var ll)) _lamps[node] = ll = new(); ll.RemoveAll(x => x.leg == leg); ll.Add((m, i, leg)); }
             }
             mm.Multimesh = m;
         }
@@ -200,6 +200,9 @@ public partial class RoadView : Node3D
         return false;
     }
 
+    /// <summary>What a lamp needs to know, small enough for its four numbers: where in the round we are, how long it is, its green (negative for the side road), and both arrows.</summary>
+    static Color Timing(RoadNode n, int leg) => new(n.Offset, n.Cycle, SignalPhase.GreenOf(n, 0) * (SignalPhase.Group(n, leg) == 0 ? 1 : -1), n.Left0 * 32 + n.Left1);
+    readonly List<(int node, int leg)> _lampOf = new(); readonly Dictionary<int, List<(MultiMesh m, int at, int leg)>> _lamps = new();
     void NodeProps(RoadNode n, List<Transform3D>[] props, List<Color> signalData)
     {
         if (n.Control == NodeControl.None) return;
@@ -213,7 +216,7 @@ public partial class RoadView : Node3D
             if (n.Control == NodeControl.Signals)
             {
                 props[(int)Prop.Signal].Add(new Transform3D(basis, pos));
-                signalData.Add(new Color(SignalPhase.Offset(n), SignalPhase.Group(n, i), n.Green, 0));
+                signalData.Add(Timing(n, i)); _lampOf.Add((n.Id, i));
             }
             else props[(int)Prop.StopSign].Add(new Transform3D(basis, pos));
         }
@@ -279,7 +282,9 @@ public partial class RoadView : Node3D
             Box(a, p + new Vector3(0, 0, -0.10f), new(0.52f, 1.25f, 0.02f), new Color(0.03f, 0.03f, 0.03f, 1));
             for (int q = 0; q < 3; q++) Box(a, p + new Vector3(0, 0.33f - q * 0.33f, 0.115f), new(0.22f, 0.22f, 0.03f), new Color(q == 0 ? 1 : q == 1 ? 1 : 0.1f, q == 0 ? 0.08f : q == 1 ? 0.6f : 1, q == 2 ? 0.45f : 0.02f, 0.6f - q * 0.1f));
         }
-        Head(new(-3.9f, 5.55f, 0)); Head(new(-0.02f, 3.4f, 0.15f));
+        Head(new(-3.0f, 5.62f, 0)); Head(new(-0.02f, 3.4f, 0.15f));
+        // The arrow for cars turning left hangs over the inner lane. Its lenses are marked a little darker, and it hides where there is no arrow.
+        Box(a, new(-4.45f, 5.50f, 0), new(0.36f, 1.05f, 0.22f), new Color(0.05f, 0.05f, 0.05f, 0.95f)); for (int q = 0; q < 3; q++) { var c = new Color(q == 0 ? 1 : q == 1 ? 1 : 0.1f, q == 0 ? 0.08f : q == 1 ? 0.6f : 1, q == 2 ? 0.45f : 0.02f, 0.38f - q * 0.04f); float y = 5.83f - q * 0.33f; Box(a, new(-4.43f, y, 0.115f), new(0.15f, 0.05f, 0.03f), c); Box(a, new(-4.51f, y + 0.035f, 0.115f), new(0.05f, 0.11f, 0.03f), c); Box(a, new(-4.51f, y - 0.035f, 0.115f), new(0.05f, 0.11f, 0.03f), c); }
         _propMesh[(int)Prop.Signal] = End(a);
 
         a = St();
@@ -329,28 +334,5 @@ public partial class RoadView : Node3D
         Box(a, new(-3.6f, 0.45f, 0), new(1.5f, 0.9f, 1.6f), concrete); Box(a, new(3.6f, 0.45f, 0), new(1.5f, 0.9f, 1.6f), concrete);
         Box(a, new(0, 0.95f, 0), new(13f, 0.10f, 1.9f), concrete);
         _propMesh[(int)Prop.Pier] = End(a);
-    }
-}
-
-/// <summary>Signal timing shared by the lamp shader and the vehicles: two groups take turns.</summary>
-public static class SignalPhase
-{
-    public const float Cycle = 32f, Yellow = 2.5f, Red = 0.5f; /// <summary>Seconds of green to share out in each cycle.</summary>
-    public const float Greens = Cycle - 2 * (Yellow + Red);
-    /// <summary>Seconds of real time driving the lights; pushed to the shaders as signal_time.</summary>
-    public static float Time;
-    public static float Offset(RoadNode n) => n.Id * 7.31f % Cycle;
-    public static int Group(RoadNode n, int leg)
-    {
-        // Legs that face each other share a green. The busiest road type defines group 0.
-        int main = 0; for (int i = 1; i < n.Legs.Length; i++) if (n.Legs[i].E.T.Rank > n.Legs[main].E.T.Rank) main = i;
-        float d = MathF.Abs(MathF.Cos(n.Legs[leg].Angle - n.Legs[main].Angle));
-        return d > 0.7f ? 0 : 1;
-    }
-    /// <summary>0 green, 1 yellow, 2 red.</summary>
-    public static int State(RoadNode n, int leg)
-    {
-        float g0 = n.Green * Greens; bool side = Group(n, leg) == 1; float t = Mathf.PosMod(Time + Offset(n) - (side ? g0 + Yellow + Red : 0), Cycle), g = side ? Greens - g0 : g0;
-        return t < g ? 0 : t < g + Yellow ? 1 : 2;
     }
 }

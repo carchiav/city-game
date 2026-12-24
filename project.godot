@@ -50,6 +50,10 @@ night={
 "type": "float",
 "value": 0.0
 }
+map_view={
+"type": "float",
+"value": 0.0
+}
 data_view={
 "type": "float",
 "value": 0.0

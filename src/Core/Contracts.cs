@@ -85,6 +85,10 @@ public enum Look : byte
     // more businesses
     GasStation, Convenience, FastFood, CoffeeDrive, Grocery, BigBox, Pharmacy, BankBranch, AutoRepair, CarWash, CarDealer, Gym, Cinema, BowlingAlley, Taproom, PatioRestaurant,
     FoodHall, Showroom, BoutiqueRow, Flagship, DepartmentStore, Motel, SelfStorage, MedicalPlaza,
+    // added later; always at the end, because saves store the number
+    GardenApartment,    // two-storey flats in a big lawn with their own parking: the lightest kind of apartment
+    OfficeWarehouse,    // half office, half warehouse: glass office front, truck docks at the side or back
+    TrainTransfer,      // station where two railways cross at different heights
     Count
 }
 

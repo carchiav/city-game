@@ -21,7 +21,9 @@ public sealed class RoadTool : ITool
     public float Elevation; public int BlockCols = 14, BlockRows = 14; // grid mode block size in cells, road to road
     public float RingRadius = 24f; public int Variant;
     /// <summary>What Extras adds or takes away, and what Junctions sets (0 automatic, otherwise 1 + NodeControl; 9 turn lanes).</summary>
-    public RoadOpt Extra = RoadOpt.BusLane; public byte Control;
+    public RoadOpt Extra = RoadOpt.BusLane; public byte Control; /// <summary>Extras repaints for one more lane each way instead of parking.</summary>
+    public bool Widen;
+    bool Has(RoadEdge e) => Widen ? e.T.IsWide || e.T.Kind == RoadKind.OneWay3 : City.HasExtra(e, Extra);
     /// <summary>Height of the surface under the pointer. Set by the game before each Hover.</summary>
     public float? Aim;
     public event Action Changed;
@@ -166,8 +168,8 @@ public sealed class RoadTool : ITool
     }
     void ApplyExtra(bool first)
     {
-        var e = _up; if (e == null || _touched.Contains(e.Id)) return; if (first) _adding = !e.Has(Extra); if (e.Has(Extra) == _adding) return; var mid = e.C.At(e.Length / 2);
-        if (!_c.SetExtra(e, Extra, _adding, out var why)) { if (first) { _toast(why, 2); Sfx.Play("deny"); } return; } Touched(mid);
+        var e = _up; if (e == null || _touched.Contains(e.Id)) return; if (first) _adding = !Has(e); if (Has(e) == _adding) return; var mid = e.C.At(e.Length / 2);
+        if (!(Widen ? _c.SetLanes(e, _adding, out var why) : _c.SetExtra(e, Extra, _adding, out why))) { if (first) { _toast(why, 2); Sfx.Play("deny"); } return; } Touched(mid);
     }
     void Touched(Vector2 mid) { var now = _c.Net.Nearest(mid, 2, out _); if (now != null) _touched.Add(now.Id); Sfx.Play("road"); _key = ""; }
     void ApplyControl()
@@ -199,7 +201,7 @@ public sealed class RoadTool : ITool
     Vector2? Along(Anchor a, Vector2 v, bool leaving)
     {
         bool Runs(RoadEdge e) => T.IsRail || T.Fast && e.T.Fast; float Sign(float x) => x >= 0 ? 1 : -1;
-        if (a.Edge is { } e) { var t = e.C.Dir(a.S); if (Runs(e)) return e.T.OneWay ? t : t * Sign(t.Dot(v)); var r = Curve2.RightOf(t); return r * Sign(r.Dot(v)); }
+        if (a.Edge is { } e) { var t = e.C.Dir(a.S); if (Runs(e)) return e.T.OneWay ? t : T.Merges && !e.T.Merges ? t * Sign(t.Cross(leaving ? v : -v)) /* a ramp leaves and joins on the right-hand side of its own direction */ : t * Sign(t.Dot(v)); var r = Curve2.RightOf(t); return r * Sign(r.Dot(v)); }
         if (a.Node is not { } n) return null; Vector2? best = null; float bd = -2;
         foreach (var l in n.AnyLegs)
         {
@@ -402,7 +404,7 @@ public sealed class RoadTool : ITool
         }
         if (Mode is RoadMode.Upgrade or RoadMode.Extras && _up != null)
         {
-            var t = Mode == RoadMode.Upgrade ? T : _up.T; var pl = new RoadPlan { Type = t, Length = _up.Length, Y = _up.Y, Bridge = _up.Bridge }; pl.Pieces.Add(_up.C); Ghost(pl, Mode == RoadMode.Extras ? _up.Has(Extra) ? new Color(1f, 0.6f, 0.3f, 0.5f) : ok : _up.T.Kind == Kind && !T.OneWay ? new Color(0.7f, 0.7f, 0.7f, 0.5f) : ok);
+            var t = Mode == RoadMode.Upgrade ? T : _up.T; var pl = new RoadPlan { Type = t, Length = _up.Length, Y = _up.Y, Bridge = _up.Bridge }; pl.Pieces.Add(_up.C); Ghost(pl, Mode == RoadMode.Extras ? Has(_up) ? new Color(1f, 0.6f, 0.3f, 0.5f) : ok : _up.T.Kind == Kind && !T.OneWay ? new Color(0.7f, 0.7f, 0.7f, 0.5f) : ok);
         }
     }
 
@@ -428,32 +430,32 @@ public sealed class RoadTool : ITool
         {
             var at = new Vector3(_hover.P.X, Y(_hover), _hover.P.Y); o.Ring(at, _hover.Node != null || _hover.Axis != null ? 5.5f : _hover.Edge != null ? 4.5f : 3f, _hover.Tied ? Gold : Blue, 2.2f);
             // From this height down to the ground, so it is clear what is being joined.
-            if (_hover.Tied && at.Y - Y(_hover.P) > 2) { o.Line3(at, V(_hover.P), new Color(Gold, 0.6f), 1.5f, true); o.Label(at, $"joins at +{at.Y - Y(_hover.P):0} m", White, new Vector2(18, 14), 13); }
+            if (_hover.Tied && at.Y - Y(_hover.P) > 2) { o.Line3(at, V(_hover.P), new Color(Gold, 0.6f), 1.5f, true); o.Label(at, $"joins at +{Units.Size(at.Y - Y(_hover.P))}", White, new Vector2(18, 14), 13); }
         }
         if (_plan != null)
         {
             var col = _plan.Ok ? Blue : Red; DrawPlan(o, _plan, col);
-            var at = _plan.At(_plan.Length, out _); string txt = $"{_plan.Length:0} m    {City.Usd(_plan.Cost)}";
-            if (_plan.MaxGrade > 0.02f) txt += $"    {_plan.MaxGrade * 100:0.0}%"; if (Elevation > 0 && !_hover.Tied) txt += $"    +{Elevation:0} m"; if (_plan.Bridge.Any(b => b)) txt += "    bridge"; if (_plan.Level.Count > 0) txt += $"    {_plan.Level.Count} level crossing{(_plan.Level.Count == 1 ? "" : "s")}"; if (_plan.Demolished > 0) txt += $"    clears {_plan.Demolished}";
+            var at = _plan.At(_plan.Length, out _); string txt = $"{Units.Len(_plan.Length)}    {City.Usd(_plan.Cost)}";
+            if (_plan.MaxGrade > 0.02f) txt += $"    {_plan.MaxGrade * 100:0.0}%"; if (Elevation > 0 && !_hover.Tied) txt += $"    +{Units.Size(Elevation)}"; if (_plan.Bridge.Any(b => b)) txt += "    bridge"; if (_plan.Level.Count > 0) txt += $"    {_plan.Level.Count} level crossing{(_plan.Level.Count == 1 ? "" : "s")}"; if (_plan.Demolished > 0) txt += $"    clears {_plan.Demolished}";
             o.Label(new Vector3(at.X, _plan.HeightAt(_plan.Length) + 2, at.Y), _plan.Ok ? txt : _plan.Error, _plan.Ok ? White : Red, new Vector2(18, -30));
             // Curve radius and turn.
-            if (_plan.Pieces.Count < 5) foreach (var c in _plan.Pieces) if (c.IsArc && MathF.Abs(c.Sweep) > 0.1f) { var m = c.At(c.Length / 2); float sg = MathF.Sign(c.Sweep); var ip = m + c.Right(c.Length / 2) * sg * Math.Min(c.R * 0.45f, 22); o.Label(V(ip), $"{MathF.Abs(c.Sweep) * 180 / MathF.PI:0}°  R {c.R:0} m", new Color(1, 1, 1, 0.8f), Vector2.Zero, 13); }
+            if (_plan.Pieces.Count < 5) foreach (var c in _plan.Pieces) if (c.IsArc && MathF.Abs(c.Sweep) > 0.1f) { var m = c.At(c.Length / 2); float sg = MathF.Sign(c.Sweep); var ip = m + c.Right(c.Length / 2) * sg * Math.Min(c.R * 0.45f, 22); o.Label(V(ip), $"{MathF.Abs(c.Sweep) * 180 / MathF.PI:0}°  R {Units.Len(c.R)}", new Color(1, 1, 1, 0.8f), Vector2.Zero, 13); }
             Angles(o, White);
         }
         else if (_start != null && Mode != RoadMode.Grid) o.Ring(new Vector3(_start.Value.P.X, Y(_start.Value), _start.Value.P.Y), 4, Blue, 2);
         if (_bend is { } bend) { o.Line3(V(_start.Value.P), V(bend), new Color(Blue, 0.6f), 1.5f, true); o.Line3(V(bend), V(_hover.P), new Color(Blue, 0.6f), 1.5f, true); o.Ring(V(bend), 3, Blue, 2); }
         if (_inking && _ink.Count > 2) o.Poly3(_ink.Select(V).ToList(), new Color(1, 1, 1, 0.35f), 1.5f);
-        if (_many.Count > 0) { double cost = _many.Where(m => m.Ok).Sum(m => m.Cost); foreach (var m in _many) DrawPlan(o, m, m.Ok ? Blue : Red, false); o.Label(V(_hover.P), $"{_many.Count} roads    {City.Usd(cost)}    blocks {BlockCols * 8} m", White, new Vector2(18, -30)); }
-        if (Mode == RoadMode.Roundabout) o.Label(V(_hover.P), _ringError ?? $"{_ring * 2:0} m across{(_ring != RingRadius ? ", to fit" : "")}    {City.Usd(City.RingCost(_ring))}", _ringError == null ? White : Red, new Vector2(18, -30));
+        if (_many.Count > 0) { double cost = _many.Where(m => m.Ok).Sum(m => m.Cost); foreach (var m in _many) DrawPlan(o, m, m.Ok ? Blue : Red, false); o.Label(V(_hover.P), $"{_many.Count} roads    {City.Usd(cost)}    blocks {Units.Len(BlockCols * 8)}", White, new Vector2(18, -30)); }
+        if (Mode == RoadMode.Roundabout) o.Label(V(_hover.P), _ringError ?? $"{Units.Len(_ring * 2)} across{(_ring != RingRadius ? ", to fit" : "")}    {City.Usd(City.RingCost(_ring))}", _ringError == null ? White : Red, new Vector2(18, -30));
         if (_up == null) return; var mid = _up.C.At(_up.Length / 2); var spot = new Vector3(mid.X, _up.HeightAt(_up.Length / 2) + 2, mid.Y);
         if (Mode == RoadMode.Upgrade) o.Label(spot, _up.T.Kind == Kind ? T.OneWay ? $"{_up.Name}: click to flip direction" : $"{_up.Name} is already a {T.Name.ToLower()}" : $"{_up.Name}: {_up.T.Name} to {T.Name.ToLower()}    {City.Usd(City.UpgradeCost(_up, T))}", White, new Vector2(18, -30));
-        else if (Mode == RoadMode.Extras) o.Label(spot, _up.Has(Extra) ? $"{_up.Name}: click to remove" : _c.WhyNoExtra(_up, Extra) ?? $"{_up.Name}    {City.Usd(_c.ExtraCost(_up, Extra))}", White, new Vector2(18, -30));
+        else if (Mode == RoadMode.Extras) o.Label(spot, Has(_up) ? $"{_up.Name}: click to {(Widen ? "bring the parking back" : "remove")}" : Widen ? _up.T.Wider is { } wk ? $"{_up.Name}: {RoadType.Of(wk).Fwd} lanes each way, no parking    {City.Usd(City.UpgradeCost(_up, RoadType.Of(wk)))}" : "No room for more lanes here" : _c.WhyNoExtra(_up, Extra) ?? $"{_up.Name}    {City.Usd(_c.ExtraCost(_up, Extra))}", White, new Vector2(18, -30));
     }
 
     /// <summary>What a junction can take, arm by arm, against what arrives at this hour.</summary>
     void DrawJunction(Overlay o)
     {
-        if (_node is not { } n) return; var c = new Vector3(n.P.X, n.Y + 0.6f, n.P.Y); o.Ring(c, n.Legs.Max(l => l.Cut) + 3, Heat(n.Factor), 3); string now = n.Control switch { NodeControl.Signals => "Traffic lights", NodeControl.Stop => "Stop signs", NodeControl.AllStop => "All-way stop", _ => "Right of way" };
+        if (_node is not { } n) return; var c = new Vector3(n.P.X, n.Y + 0.6f, n.P.Y); o.Ring(c, n.Legs.Max(l => l.Cut) + 3, Heat(n.Factor), 3); string now = n.Control switch { NodeControl.Signals => "Traffic lights", NodeControl.Stop => "Stop signs", NodeControl.AllStop => "All-way stop", NodeControl.RightOnly => "Right turns only", _ => "Right of way" };
         o.Label(c + Vector3.Up * 5, $"{now}{(n.Set == 0 ? " (automatic)" : "")}    {n.Factor:0.00} full", White, new Vector2(18, -34));
         foreach (var l in n.Legs) { if (!l.CanArrive) continue; int w = l.Way; var p = l.At(l.Cut + 10); o.Label(new Vector3(p.X, l.Y(l.Cut + 10) + 1.5f, p.Y), $"{l.E.Fill[w]:0.00}{(l.E.Queue[w] > 1 ? $"    {l.E.Queue[w]:0} waiting" : "")}", Heat(l.E.Fill[w]), Vector2.Zero, 13); }
         if (Control == 9) o.Label(c + Vector3.Up * 5, HasPockets(n) ? "Click to remove the turn lanes" : $"Add left-turn lanes    {City.Usd(_c.PocketCost(n))}", White, new Vector2(18, -8), 13); else if (Control != n.Set) o.Label(c + Vector3.Up * 5, $"Change it    {City.Usd(_c.ControlCost(Control))}", White, new Vector2(18, -8), 13);

@@ -5,10 +5,10 @@ using Godot;
 
 namespace CityGame;
 
-public enum RoadKind : byte { Street, Road, OneWay, Avenue, Highway, Ramp, Path, Road4, OneWay3, Boulevard, HighwayWide, Rail, Monorail, Angled, AngledOneWay, Count }
+public enum RoadKind : byte { Street, Road, OneWay, Avenue, Highway, Ramp, Path, Road4, OneWay3, Boulevard, HighwayWide, Rail, Monorail, Angled, AngledOneWay, RoadWide, AvenueWide, Road4Wide, BoulevardWide, Highway1, Highway2, Count }
 
 /// <summary>What the player has added to a stretch of road. Saved with it, and drawn by the road shader.</summary>
-[Flags] public enum RoadOpt : byte { None = 0, BusLane = 1, Tram = 2, NoParking = 4, TurnA = 8, TurnB = 16, NoTrucks = 32 }
+[Flags] public enum RoadOpt : byte { None = 0, BusLane = 1, Tram = 2, NoParking = 4, TurnA = 8, TurnB = 16, NoTrucks = 32, /* what grows beside the lanes: trees when neither is set, both together are shrubs */ Grass = 64, Paved = 128, Verge = 192 }
 
 /// <summary>Cross-section, capacity and cost of a road. All widths in metres from the centre line.</summary>
 public sealed class RoadType
@@ -29,7 +29,12 @@ public sealed class RoadType
     public int Rank;
     public bool OneWay => Back == 0;
     public bool IsPath => Kind == RoadKind.Path;
-    public bool Fast => Kind is RoadKind.Highway or RoadKind.Ramp or RoadKind.HighwayWide;
+    public bool Fast => Kind is RoadKind.Highway or RoadKind.Ramp or RoadKind.HighwayWide or RoadKind.Highway1 or RoadKind.Highway2; /// <summary>One-way highways and ramps: traffic joins and leaves in motion, nobody ever stops.</summary>
+    public bool Merges => Fast && OneWay; /// <summary>The road this one is a repainted version of. Same width, same kerbs, one more lane each way instead of parking.</summary>
+    public RoadKind Shape => Kind switch { RoadKind.RoadWide => RoadKind.Road, RoadKind.AvenueWide => RoadKind.Avenue, RoadKind.Road4Wide => RoadKind.Road4, RoadKind.BoulevardWide => RoadKind.Boulevard, _ => Kind };
+    /// <summary>The version with an extra lane each way where cars used to park, or null when there is no room for one.</summary>
+    public RoadKind? Wider => Kind switch { RoadKind.Road => RoadKind.RoadWide, RoadKind.Avenue => RoadKind.AvenueWide, RoadKind.Road4 => RoadKind.Road4Wide, RoadKind.Boulevard => RoadKind.BoulevardWide, RoadKind.OneWay => RoadKind.OneWay3, _ => null };
+    public bool IsWide => Shape != Kind;
     public bool IsRail => Kind is RoadKind.Rail or RoadKind.Monorail;
     public bool Divided => MedianHalf > 0;
     public int Lanes(int way) => way == 0 ? Fwd : Back;
@@ -41,7 +46,7 @@ public sealed class RoadType
     public float Stall => Slant ? 3.0f : 6.2f;
     public float WalkW => Half - Asphalt;
     /// <summary>Middle of the walkway, measured from the centre line.</summary>
-    public float WalkOffset => IsPath ? 0.62f : Asphalt + (Kind is RoadKind.Avenue or RoadKind.Boulevard ? 3.2f : Kind == RoadKind.Road4 ? 2.4f : 1.95f);
+    public float WalkOffset => IsPath ? 0.62f : Asphalt + (Shape is RoadKind.Avenue or RoadKind.Boulevard ? 3.2f : Shape == RoadKind.Road4 ? 2.4f : 1.95f);
 
     /// <summary>Lateral offset (right positive, seen along the travel direction) of a lane. Lane 0 is the innermost.</summary>
     public float LaneOffset(int lane)
@@ -82,11 +87,23 @@ public sealed class RoadType
             Half = 12, Asphalt = 8.9f, LaneW = 3.6f, Parking = 5.3f, Fwd = 1, Back = 1, SpeedKmh = 40, Capacity = 2900, MaxGrade = 0.10f, Zonable = true, HasWalk = true, Trees = true, Rank = 2 },
         new() { Kind = RoadKind.AngledOneWay, Name = "Angled one-way", Blurb = "Two lanes one way with angled parking on both sides.",
             Half = 12, Asphalt = 8.8f, LaneW = 3.5f, Parking = 5.3f, Fwd = 2, Back = 0, SpeedKmh = 40, Capacity = 6000, MaxGrade = 0.10f, Zonable = true, HasWalk = true, Trees = true, Rank = 2 },
+        new() { Kind = RoadKind.RoadWide, Name = "Road, extra lanes", Blurb = "A road repainted with two narrow lanes each way instead of parking.",
+            Half = 8, Asphalt = 5.6f, LaneW = 2.8f, Fwd = 2, Back = 2, SpeedKmh = 50, Capacity = 6000, MaxGrade = 0.16f, Zonable = true, HasWalk = true, Rank = 3 },
+        new() { Kind = RoadKind.AvenueWide, Name = "Avenue, extra lanes", Blurb = "An avenue repainted with three lanes each way instead of parking.",
+            Half = 16, Asphalt = 11f, MedianHalf = 2f, LaneW = 3.0f, Fwd = 3, Back = 3, SpeedKmh = 65, Capacity = 11400, MaxGrade = 0.12f, Zonable = true, HasWalk = true, Trees = true, Rank = 5 },
+        new() { Kind = RoadKind.Road4Wide, Name = "Four-lane road, extra lanes", Blurb = "Three narrow lanes each way instead of two and parking.",
+            Half = 12, Asphalt = 8.4f, LaneW = 2.8f, Fwd = 3, Back = 3, SpeedKmh = 55, Capacity = 9600, MaxGrade = 0.14f, Zonable = true, HasWalk = true, Trees = true, Rank = 4 },
+        new() { Kind = RoadKind.BoulevardWide, Name = "Boulevard, extra lanes", Blurb = "Four lanes each way instead of three and parking.",
+            Half = 20, Asphalt = 14.2f, MedianHalf = 2f, LaneW = 3.05f, Fwd = 4, Back = 4, SpeedKmh = 70, Capacity = 15600, MaxGrade = 0.10f, Zonable = true, HasWalk = true, Trees = true, Rank = 6 },
+        new() { Kind = RoadKind.Highway1, Name = "Two-lane highway", Blurb = "One fast lane each way on a single road, with shoulders. For long links through open country. Side roads meet it at a stop sign or lights, ramps join on the right.",
+            Half = 8, Asphalt = 6.3f, LaneW = 3.7f, Fwd = 1, Back = 1, SpeedKmh = 90, Capacity = 7600, MaxGrade = 0.10f, Rank = 6 },
+        new() { Kind = RoadKind.Highway2, Name = "Four-lane highway", Blurb = "Two fast lanes each way with a barrier between them, built as one road. Ramps join on the right, bigger roads can cross it at lights.",
+            Half = 12, Asphalt = 10.8f, MedianHalf = 1.2f, LaneW = 3.6f, Fwd = 2, Back = 2, SpeedKmh = 105, Capacity = 16500, MaxGrade = 0.09f, Rank = 7 },
     };
     public static RoadType Of(RoadKind k) => All[(int)k];
 }
 
-public enum NodeControl : byte { None, Stop, Signals, AllStop }
+public enum NodeControl : byte { None, Stop, Signals, AllStop, /* the main road runs through, the others may only turn right in and right out */ RightOnly }
 
 public sealed class RoadNode
 {
@@ -106,6 +123,15 @@ public sealed class RoadNode
     public NodeControl Control;
     /// <summary>The player's own choice of control: 0 automatic, otherwise 1 + NodeControl.</summary>
     public byte Set;
+    /// <summary>The two arms of the road that runs through, where the others may only turn right, and which of its two directions every other arm belongs to.</summary>
+    public int MainA = -1, MainB = -1; public byte[] SideOf = Array.Empty<byte>();
+    /// <summary>Such a junction is really two that never meet, one for each direction of the main road. Which of the two a vehicle is in.</summary>
+    public int Half(int leg, bool leaving) => Control != NodeControl.RightOnly || leg < 0 || leg >= SideOf.Length ? 0 : leg == MainA ? leaving ? 1 : 0 : leg == MainB ? leaving ? 0 : 1 : SideOf[leg];
+    public int Half(RoadEdge e, bool atStart, bool leaving) => Control != NodeControl.RightOnly ? 0 : Half(Array.FindIndex(Legs, l => l.E == e && l.AtStart == atStart), leaving);
+    /// <summary>Whether traffic may go from one arm to another.</summary>
+    public bool May(int from, int to) => from != to && (Control != NodeControl.RightOnly || Half(from, false) == Half(to, true));
+    /// <summary>Seconds in a full round of the lights, seconds of left arrow before each of the two greens, and when the round starts.</summary>
+    public float Cycle = 40, Left0, Left1, Offset;
     /// <summary>Share of the green time that goes to the main road. Follows the traffic.</summary>
     public float Green = 0.5f, GreenWant = 0.5f;
     /// <summary>How full the junction is: 1 is all it can take, above that queues grow. Worst arm, updated through the day.</summary>
@@ -381,7 +407,7 @@ public sealed class RoadNetwork
     /// <summary>Extras this kind of road can carry.</summary>
     public static RoadOpt Allowed(RoadType t, RoadOpt o)
     {
-        if (!t.HasWalk || t.IsPath) return o & RoadOpt.NoTrucks; if (Math.Max(t.Fwd, t.Back) < 2) o &= ~RoadOpt.BusLane; if (!t.CanPocket) o &= ~(RoadOpt.TurnA | RoadOpt.TurnB | RoadOpt.NoParking); return o;
+        if (!t.HasWalk || t.IsPath) return o & RoadOpt.NoTrucks; if (t.Parking <= 0) o &= ~RoadOpt.NoParking; if (Math.Max(t.Fwd, t.Back) < 2) o &= ~RoadOpt.BusLane; if (!t.CanPocket) o &= ~(RoadOpt.TurnA | RoadOpt.TurnB); return o;
     }
     public void SetOpt(RoadEdge e, RoadOpt o) { e.Opt = Allowed(e.T, o); Touch(e); }
     public void SetControl(RoadNode n, byte set) { n.Set = set; _dirtyN.Add(n); foreach (var e in n.Edges) Touch(e); }
@@ -455,7 +481,7 @@ public sealed class RoadNetwork
         if (P.Length == 0) return;
         if (n.Legs.Length == 0) { LayoutPaths(n, P); return; }
         for (int i = 0; i < P.Length; i++) P[i].Cut = Clear(n, P[i]);
-        n.Zebra = n.Legs.Length == 2 && !n.Legs.Any(l => l.E.T.Fast);
+        n.Zebra = n.Legs.Length == 2 && !n.Legs.Any(l => l.E.T.Fast); 
     }
 
     /// <summary>How far along a path it leaves the footprint of the road it joins.</summary>
@@ -572,15 +598,33 @@ public sealed class RoadNetwork
         for (int i = 0; i < k; i++) L[i].Cut = Math.Max(L[i].Cut, 1.5f);
         SetWalkCorners(n, L);
 
+        n.MainA = n.MainB = -1; if (k >= 3) (n.MainA, n.MainB) = Through(L);
+        if (k >= 3 && n.MainA >= 0)
+        {
+            // Which direction of the main road each of the others lies beside: 0 for the one from A to B.
+            var d = L[n.MainB].Dir(0); n.SideOf = new byte[k]; for (int i = 0; i < k; i++) n.SideOf[i] = (byte)(d.Cross(L[i].Dir(Math.Min(6, L[i].E.Length * 0.5f))) > 0 ? 0 : 1);
+            // Ramps can only ever join a two-way road on its right-hand side.
+            bool two = !L[n.MainA].E.T.OneWay, ramps = false, all = true; for (int i = 0; i < k; i++) if (i != n.MainA && i != n.MainB) { ramps |= L[i].E.T.Merges; all &= L[i].E.T.Merges; }
+            if (two && (ramps && all || n.Set == 1 + (int)NodeControl.RightOnly && !ramps)) { n.Control = NodeControl.RightOnly; SetCrossings(n, L); return; }
+        }
         if (k >= 3 && n.Shape == JunctionShape.Junction)
         {
             int big = 0, med = 0;
             foreach (var l in L) { if (l.E.T.Rank >= 3) big++; else if (l.E.T.Rank == 2) med++; }
             bool ring = L.Count(l => l.E.T.OneWay && l.E.C.IsArc) >= 2;
-            if (!L.Any(l => l.E.T.Fast) && !ring) n.Control = n.Set > 0 ? (NodeControl)(n.Set - 1) : big > 0 || med >= 3 ? NodeControl.Signals : NodeControl.Stop;
+            if (!L.Any(l => l.E.T.Merges) && !ring) n.Control = n.Set is > 0 and <= 1 + (int)NodeControl.AllStop ? (NodeControl)(n.Set - 1) : big > 0 && !(L.Any(l => l.E.T.Kind == RoadKind.Highway1) && big <= 2) || med >= 3 ? NodeControl.Signals : NodeControl.Stop;
         }
         SetCrossings(n, L);
     }
+
+    /// <summary>The two arms that make one straight road of a single kind, the biggest if there are several.</summary>
+    static (int a, int b) Through(Leg[] L)
+    {
+        int ba = -1, bb = -1; float best = 0; for (int i = 0; i < L.Length; i++) for (int j = i + 1; j < L.Length; j++) { if (L[i].E.T.Half != L[j].E.T.Half || L[i].E.T.Divided != L[j].E.T.Divided || L[i].E.T.OneWay != L[j].E.T.OneWay || L[i].E.T.Merges) continue; float d = -L[i].Dir(0).Dot(L[j].Dir(0)); if (d < 0.93f) continue; d += L[i].E.T.Rank; if (d > best) { best = d; ba = i; bb = j; } }
+        return (ba, bb);
+    }
+    /// <summary>Whether this junction could be made right turns only.</summary>
+    public static bool CanBeRightOnly(RoadNode n) => n.Legs.Length > 2 && n.MainA >= 0 && !n.Legs[n.MainA].E.T.OneWay;
 
     /// <summary>Who has to stop, and where people cross.</summary>
     static void SetCrossings(RoadNode n, Leg[] L)
@@ -592,6 +636,7 @@ public sealed class RoadNetwork
             L[i].CrossS = Math.Clamp(Math.Max(a, b), 1f, Math.Max(1f, L[i].Cut));
         }
         if (n.Control == NodeControl.None) return;
+        if (n.Control == NodeControl.RightOnly) { for (int i = 0; i < k; i++) if (i != n.MainA && i != n.MainB && !L[i].E.T.Merges) { L[i].Stop = true; L[i].Crosswalk = L[i].E.T.HasWalk; } return; }
         // The through road of a junction keeps its right of way unless every road is equal and there are four arms.
         int m1 = -1, m2 = -1; float best = -0.9f;
         for (int i = 0; i < k; i++) for (int j = i + 1; j < k; j++)

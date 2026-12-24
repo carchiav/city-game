@@ -88,7 +88,7 @@ public partial class Life : Node3D
         foreach (var w in Walkers) { if (w.Seg < 0) continue; var e = _c.Net.Nearest(Flat(w.Pos), 20, out _); if (e == null) continue; var q = _count.GetValueOrDefault(e.Id); q.w++; _count[e.Id] = q; }
         foreach (var e in _c.Net.EdgesIn(new Rect2(at, Vector2.Zero).Grow(reach)))
         {
-            e.C.Closest(at, out float d); if (d > reach) continue; float L = e.Length, walk = d < feet && e.T.HasWalk ? Math.Min((e.Walkers[0] + e.Walkers[1]) * foot / 3600 * 3.4f * L / 1.35f, L / 3f) : 0;
+            e.C.Closest(at, out float d); if (d > reach) continue; if (_on.TryGetValue(e.Id, out var road)) road.Coarse = d > 240 * Math.Clamp(Gfx.Reach, 1, 2.2f); float L = e.Length, walk = d < feet && e.T.HasWalk ? Math.Min((e.Walkers[0] + e.Walkers[1]) * foot / 3600 * 3.4f * L / 1.35f, L / 3f) : 0;
             if (e.T.IsPath) { _near.Add(new Need { E = e, Walk = walk }); continue; }
             for (int w = 0; w < (e.T.OneWay ? 1 : 2); w++)
             {
@@ -198,8 +198,9 @@ public partial class Life : Node3D
             if (k < 2 || corner < 0) { s2 = 1; if (!e2.T.IsPath && leg2 >= 0) { Port(n, e2, dir2 > 0, 1, out var pa); Port(n, e2, dir2 > 0, -1, out var pb); s2 = pa.DistanceSquaredTo(inP) <= pb.DistanceSquaredTo(inP) ? 1 : -1; } Port(n, e2, dir2 > 0, s2, out outP); if (k == 0 && n.PathLegs.Length > 2) Add(n.P.Lerp((inP + outP) / 2, 0.5f), n.Y + K); }
             else
             {
-                int c1 = Port(n, e2, dir2 > 0, 1, out var pa), c2 = e2.T.IsPath ? c1 : Port(n, e2, dir2 > 0, -1, out _); int Turns(int a, int b) { int f = Mathf.PosMod(b - a, k); return f <= k - f ? f : f - k; }
-                int t1 = Turns(corner, c1), t2 = Turns(corner, c2); bool one = Math.Abs(t1) < Math.Abs(t2) || (Math.Abs(t1) == Math.Abs(t2) && side == 1); if (i + 1 == last && tb?.Edge == e2 && !e2.T.IsPath && k > 2 && !Quiet(e2)) one = tb.EdgeSide == 1; /* be on the right side before the last block */ int go = one ? t1 : t2; s2 = one ? 1 : -1; Port(n, e2, dir2 > 0, s2, out outP); int c = corner;
+                int c1 = Port(n, e2, dir2 > 0, 1, out var pa), c2 = e2.T.IsPath ? c1 : Port(n, e2, dir2 > 0, -1, out _); int Over(int a, int step) { int cost = 0; for (int c = a, left = Math.Abs(step); left > 0; left--) { int leg = step > 0 ? (c + 1) % k : c; var l = n.Legs[leg]; cost += l.Crosswalk || Quiet(l.E) || !l.E.T.HasWalk ? 1 : 20; c = Mathf.PosMod(c + Math.Sign(step), k); } return cost; } /* bigger roads only where there is a crosswalk */
+                int Turns(int a, int b) { int f = Mathf.PosMod(b - a, k), g = f - k; return f == 0 ? 0 : Over(a, f) <= Over(a, g) ? f : g; }
+                int t1 = Turns(corner, c1), t2 = Turns(corner, c2); int o1 = Over(corner, t1), o2 = Over(corner, t2); bool one = o1 < o2 || (o1 == o2 && side == 1); if (i + 1 == last && tb?.Edge == e2 && !e2.T.IsPath && k > 2 && !Quiet(e2) && (tb.EdgeSide == 1 ? o1 : o2) < 20) one = tb.EdgeSide == 1; /* be on the right side before the last block */ int go = one ? t1 : t2; s2 = one ? 1 : -1; Port(n, e2, dir2 > 0, s2, out outP); int c = corner;
                 for (; go != 0; go -= Math.Sign(go))
                 {
                     // Corner c lies between leg c and leg c+1: forward crosses leg c+1, backward leg c.
@@ -214,7 +215,7 @@ public partial class Life : Node3D
         // To the nearest corner with a crosswalk, over the road there, and back along the other side.
         bool Detour(RoadEdge e, ref float at, int sd, float goal)
         {
-            RoadNode best = null; float bd = 1e9f; foreach (var x in new[] { e.A, e.B }) { if (x.Legs.Length == 2) continue; float d = x == e.A ? at + goal : 2 * e.Length - at - goal; if (d < bd) { bd = d; best = x; } } if (best == null) return false; bool a = best == e.A; Port(best, e, a, sd, out var p1); Port(best, e, a, -sd, out var p2); float s1 = e.C.Closest(p1, out _), s2 = e.C.Closest(p2, out _);
+            RoadNode best = null; float bd = 1e9f; foreach (var x in new[] { e.A, e.B }) { if (x.Legs.Length == 2 || x.Legs.Length > 2 && LegOf(x, e, x == e.A) is var lx && (lx < 0 || !x.Legs[lx].Crosswalk)) continue; float d = x == e.A ? at + goal : 2 * e.Length - at - goal; if (d < bd) { bd = d; best = x; } } if (best == null) return false; bool a = best == e.A; Port(best, e, a, sd, out var p1); Port(best, e, a, -sd, out var p2); float s1 = e.C.Closest(p1, out _), s2 = e.C.Closest(p2, out _);
             void Strip(float f0, float f1, int d) { int steps = Math.Max(1, (int)(MathF.Abs(f1 - f0) / (e.C.IsArc ? 2.5f : 9f))); for (int q = 0; q <= steps; q++) { float s = Mathf.Lerp(f0, f1, q / (float)steps); Add(e.C.Offset(s, e.T.WalkOffset * d), e.HeightAt(s) + K); } }
             Strip(at, s1, sd); Add(p1, best.Y + K); int leg = LegOf(best, e, a), i0 = Math.Max(0, pts.Count - 1); var u = (p2 - p1).Normalized(); float w = p1.DistanceTo(p2), step = Math.Min(2.1f, w * 0.2f); Add(p1 + u * step, best.Y + 0.02f); Add(p2 - u * step, best.Y + 0.02f); Add(p2, best.Y + K); if (best.Legs.Length > 2) cross.Add((i0, best.Id, leg)); at = s2; return true;
         }
@@ -258,9 +259,9 @@ public partial class Life : Node3D
         if (node < 0)
         {
             // Across a quiet street between junctions: look both ways first.
-            if (!_c.Net.Edges.TryGetValue(-node, out var e)) return true; float s = leg / 10f; for (int w = 0; w < 2; w++) for (int ln = -1; ln < e.T.Lanes(w); ln++) foreach (var v in Queue(e.Id, w, ln)) { float d = (w == 0 ? s : e.Length - s) - v.Nose; if (d > -v.Len - 1.5f && d < (tired ? 4 : v.V * 2.4f + 4) && (v.V > 0.4f || d < 1.5f)) return false; } return true;
+            if (!_c.Net.Edges.TryGetValue(-node, out var e)) return true; float s = leg / 10f; for (int w = 0; w < 2; w++) for (int ln = -1; ln < e.T.Lanes(w); ln++) foreach (var v in Queue(e.Id, w, ln)) { float d = (w == 0 ? s : e.Length - s) - v.Nose; if (d > -v.Len - 1.5f && d < (tired ? 3 : v.V * v.V / 5.5f + 3.5f) && (v.V > 0.4f || d < 1.5f)) return false; } return true; // they step out once a driver could still stop, and drivers do
         }
-        if (!_c.Net.Nodes.TryGetValue(node, out var n) || leg >= n.Legs.Length) return true; if (n.Control == NodeControl.Signals) return SignalPhase.State(n, leg) == 2; if (tired) return true; var l = n.Legs[leg]; byte way = (byte)(l.AtStart ? 1 : 0); float end = l.E.Length - (l.AtStart ? l.E.CutA : l.E.CutB);
+        if (!_c.Net.Nodes.TryGetValue(node, out var n) || leg >= n.Legs.Length) return true; if (n.Control == NodeControl.Signals) { if (SignalPhase.State(n, leg) != 2 || SignalPhase.Arrow(n, leg) != 2) return false; float over = n.Legs[leg].E.T.Asphalt * 2 / 1.35f; return SignalPhase.UntilGreen(n, leg) > Math.Min(over, 7); } if (tired) return true; var l = n.Legs[leg]; byte way = (byte)(l.AtStart ? 1 : 0); float end = l.E.Length - (l.AtStart ? l.E.CutA : l.E.CutB);
         for (int ln = -1; ln < l.E.T.Lanes(way); ln++) foreach (var v in Queue(l.E.Id, way, ln)) { float d = end - v.S; if (v.V > 2.5f && d > -4 && d < v.V * 1.6f + 4) return false; }
         foreach (var v in InNode(node)) if (v.To == leg && v.U < v.L * 0.8f) return false; return true;
     }

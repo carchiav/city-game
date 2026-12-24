@@ -22,15 +22,16 @@ varying vec4 v_c;
 varying vec3 v_w;
 varying float v_top;
 
-// Indexed by RoadKind: street, road, one-way, avenue, highway, ramp, path, four-lane road, wide one-way, boulevard, wide highway, rail, monorail, angled parking, one-way angled parking.
-const float ASPH[15] = float[](4.8, 5.6, 5.6, 11.0, 7.3, 3.3, 1.5, 8.4, 5.2, 14.2, 9.1, 4.6, 3.1, 8.9, 8.8);
-const float PARK[15] = float[](1.9, 2.2, 2.2, 2.4, 0.0, 0.0, 0.0, 2.0, 0.0, 2.3, 0.0, 0.0, 0.0, 5.3, 5.3);
-const float LANEW[15] = float[](2.9, 3.4, 3.4, 3.3, 3.6, 3.8, 1.5, 3.2, 3.3, 3.3, 3.6, 4.4, 4.6, 3.6, 3.5);
-const float MEDH[15] = float[](0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-const int LANES[15] = int[](1, 1, 2, 2, 3, 1, 1, 2, 3, 3, 4, 1, 1, 1, 2); // each way, or all of them on one-way roads
-const int ONEW[15] = int[](0, 0, 1, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0, 1);
+// Indexed by RoadKind: street, road, one-way, avenue, highway, ramp, path, four-lane road, wide one-way, boulevard, wide highway, rail, monorail, angled parking, one-way angled parking,
+// then road, avenue, four-lane road and boulevard with an extra lane each way instead of parking, two-lane highway, four-lane highway.
+const float ASPH[21] = float[](4.8, 5.6, 5.6, 11.0, 7.3, 3.3, 1.5, 8.4, 5.2, 14.2, 9.1, 4.6, 3.1, 8.9, 8.8, 5.6, 11.0, 8.4, 14.2, 6.3, 10.8);
+const float PARK[21] = float[](1.9, 2.2, 2.2, 2.4, 0.0, 0.0, 0.0, 2.0, 0.0, 2.3, 0.0, 0.0, 0.0, 5.3, 5.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+const float LANEW[21] = float[](2.9, 3.4, 3.4, 3.3, 3.6, 3.8, 1.5, 3.2, 3.3, 3.3, 3.6, 4.4, 4.6, 3.6, 3.5, 2.8, 3.0, 2.8, 3.05, 3.7, 3.6);
+const float MEDH[21] = float[](0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 2.0, 0.0, 1.2);
+const int LANES[21] = int[](1, 1, 2, 2, 3, 1, 1, 2, 3, 3, 4, 1, 1, 1, 2, 2, 3, 3, 4, 1, 2); // each way, or all of them on one-way roads
+const int ONEW[21] = int[](0, 0, 1, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0);
 // Flags on a stretch of road
-const int F_STOP_A = 1, F_STOP_B = 2, F_JUNCTION = 4, F_BUS = 8, F_TRAM = 16, F_NOPARK = 32, F_TURN_A = 64, F_TURN_B = 128, F_NOTRUCK = 256;
+const int F_STOP_A = 1, F_STOP_B = 2, F_JUNCTION = 4, F_BUS = 8, F_TRAM = 16, F_NOPARK = 32, F_TURN_A = 64, F_TURN_B = 128, F_NOTRUCK = 256, F_RIGHT_A = 512, F_RIGHT_B = 1024, F_GRASS = 2048, F_PAVED = 4096;
 const float POCKET = 40.0, TAPER = 12.0; // length of a turn pocket and of the bit where it opens; the same numbers steer the cars (Lanes.cs)
 void vertex() {
 	v_surf = UV2;
@@ -69,7 +70,7 @@ float arrow(vec2 p, float turn) {
 }
 
 // One side of the road seen by the traffic on it: x across (right positive), d metres to the stop line, n lanes.
-void approach(int t, float x, float s, float d, float fx, float fs, bool stop, bool pocket, inout float white, inout float yellow) {
+void approach(int t, float x, float s, float d, float fx, float fs, bool stop, bool pocket, bool only_right, inout float white, inout float yellow) {
 	float as = ASPH[t], lw = LANEW[t], med = MEDH[t]; int n = LANES[t]; bool one = ONEW[t] == 1;
 	float k = pocket ? smoothstep(POCKET + TAPER, POCKET, d) : 0.0;
 	// Where lanes start and how wide they are, without and with the pocket.
@@ -82,7 +83,8 @@ void approach(int t, float x, float s, float d, float fx, float fs, bool stop, b
 	if (stop) {
 		float lo = (one ? mix(-(as - PARK[t] * step(0.1, PARK[t]) * (1.0 - k)), -as, k) : med > 0.0 ? med : mix(0.0, left1, k)) + 0.25;
 		white = max(white, step(lo, x) * step(x, as - 0.4) * span(d, 0.5, 0.95, fs));
-		if (d > 5.0 && d < 9.4 && (n > 1 || pocket)) {
+		if (only_right && d > 5.0 && d < 9.4) { white = max(white, arrow(vec2(x - left0 - (float(n) - 0.5) * lw, 9.0 - d), 1.0)); }
+		else if (d > 5.0 && d < 9.4 && (n > 1 || pocket)) {
 			float w = mix(lw, w1, step(0.5, k)), l0 = mix(left0, left1, step(0.5, k)); int m = n + (k > 0.5 ? 1 : 0);
 			for (int i = 0; i < m; i++) white = max(white, arrow(vec2(x - l0 - (float(i) + 0.5) * w, 9.0 - d), i == 0 ? -1.0 : 0.0));
 		}
@@ -98,23 +100,27 @@ void paint(int t, float x, float s, float d0, float d1, int fl, out float white,
 		for (int i = 1; i < n; i++) white = max(white, stripe(x, (float(i) - 0.5 * float(n)) * lw, 0.065, fx) * dashes(s, 3.5, 12.0, fs));
 		white = max(white, stripe(x, e, 0.08, fx)); yellow = stripe(x, -e, 0.08, fx); return;
 	}
+	if (t >= 19) { // two-way highways: a solid line at the shoulder, yellow in the middle or beside the barrier
+		float m = MEDH[t]; for (int i = 1; i < n; i++) white = max(white, stripe(ax, m + float(i) * lw, 0.065, fx) * dashes(s, 3.5, 12.0, fs)); white = max(white, stripe(ax, m + float(n) * lw + 0.12, 0.08, fx));
+		yellow = m > 0.0 ? stripe(ax, m - 0.14, 0.08, fx) : max(stripe(x, -0.13, 0.055, fx), stripe(x, 0.13, 0.055, fx)); if (stopB && x > m) white = max(white, span(d1, 0.5, 0.95, fs) * step(x, m + float(n) * lw)); if (stopA && x < -m) white = max(white, span(d0, 0.5, 0.95, fs) * step(-x, m + float(n) * lw)); return;
+	}
 	if (t == 5) { white = stripe(x, 2.05, 0.08, fx); yellow = stripe(x, -2.05, 0.08, fx); return; }
 	bool one = ONEW[t] == 1; float gone = 0.0; // how far the pockets have pushed the middle line aside
 	if (!one && pocketB) gone = max(gone, smoothstep(POCKET + TAPER, POCKET, d1)); if (!one && pocketA) gone = max(gone, smoothstep(POCKET + TAPER, POCKET, d0));
 	if (MEDH[t] > 0.0) yellow = stripe(ax, MEDH[t] + 0.28, 0.055, fx);
 	else if (!one && gone < 0.02) yellow = t == 0 ? stripe(x, 0.0, 0.05, fx) * dashes(s, 3.0, 9.0, fs) * 0.8 : max(stripe(x, -0.13, 0.05, fx), stripe(x, 0.13, 0.05, fx));
-	if (one) approach(t, x, s, d1, fx, fs, stopB, pocketB, white, yellow);
+	if (one) approach(t, x, s, d1, fx, fs, stopB, pocketB, (fl & F_RIGHT_B) != 0, white, yellow);
 	else {
 		// Each half belongs to the traffic arriving at its end, except where a pocket reaches across the middle.
 		float w1 = 2.0 * as / float(2 * n + 1), cut = MEDH[t] > 0.0 ? 0.0 : -as + float(n) * w1 - 0.4;
 		bool nearB = d1 < d0; float mid = nearB && pocketB && gone > 0.02 ? cut * gone : !nearB && pocketA && gone > 0.02 ? -cut * gone : 0.0;
-		if (x > mid) approach(t, x, s, d1, fx, fs, stopB, pocketB, white, yellow); else approach(t, -x, s, d0, fx, fs, stopA, pocketA, white, yellow);
+		if (x > mid) approach(t, x, s, d1, fx, fs, stopB, pocketB, (fl & F_RIGHT_B) != 0, white, yellow); else approach(t, -x, s, d0, fx, fs, stopA, pocketA, (fl & F_RIGHT_A) != 0, white, yellow);
 	}
 	if (pk > 0.0) {
 		// Parking lane with a tick for every bay, kept clear of junctions and turn pockets.
 		float a = pocketA ? d0 - POCKET - TAPER + 9.0 : d0, b = pocketB ? d1 - POCKET - TAPER + 9.0 : d1, keep = smoothstep(9.0, 9.4, min(a, b));
 		float in_bay = step(as - pk, ax), ticks;
-		if (t >= 13) {
+		if (t == 13 || t == 14) {
 			// Slanted bays: the line runs forwards as it nears the kerb, for the traffic on that side.
 			float way = t == 14 || x > 0.0 ? 1.0 : -1.0, along = s - way * (ax - (as - pk)) * 0.577; ticks = stripe(mod(along, 3.0), 1.5, 0.058, max(fs, fx * 0.577)) * in_bay; white = max(white, ticks * 0.85 * keep);
 		} else { ticks = stripe(mod(s + 3.0, 6.2), 3.1, 0.05, fs) * in_bay; white = max(white, max(stripe(ax, as - pk, 0.045, fx) * 0.8, ticks * 0.75) * keep); }
@@ -132,8 +138,10 @@ vec3 heat(float v) {
 
 void fragment() {
 	int surf = int(v_surf.x + 0.5);
-	int type = clamp(int(v_c.x + 0.5), 0, 14);
+	int type = clamp(int(v_c.x + 0.5), 0, 20);
 	int fl = int(v_c.w + 0.5);
+	// What the player chose for the strip beside the kerb: grass where there was paving, or paving where there was grass.
+	if (surf == 2 && (fl & F_GRASS) != 0 && abs(UV.x) < ASPH[type] + 1.45) surf = 4; if (surf == 4 && (fl & F_PAVED) != 0) surf = 2;
 	bool junction = (fl & 4) != 0;
 	float x = UV.x, s = UV.y;
 	vec2 w = v_w.xz;
@@ -143,7 +151,7 @@ void fragment() {
 	if (surf == 0 || surf == 1 || surf == 7) {
 		vec3 tex = texture(asphalt_col, w * 0.21).rgb;
 		float g = dot(tex, vec3(0.333));
-		float age = type == 0 ? 1.18 : (type == 4 || type == 5 || type == 10 ? 0.86 : 1.0);
+		float age = type == 0 ? 1.18 : (type == 4 || type == 5 || type == 10 || type >= 19 ? 0.86 : 1.0);
 		alb = mix(vec3(g), tex, 0.4) * vec3(0.98, 0.97, 0.96) * age * mix(0.82, 1.12, macro);
 		nrm = texture(asphalt_nrm, w * 0.21).rgb; nd = 0.7;
 		rough = 0.88;

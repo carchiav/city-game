@@ -60,7 +60,7 @@ public static class RoadMesher
 {
     // Surface ids understood by road.gdshaderinc.
     public const float SAsphalt = 0, SPlain = 1, SWalk = 2, SKerb = 3, SGreen = 4, SConcrete = 5, SCross = 7, SPath = 8, SBallast = 9, SRail = 10;
-    public const int FStopA = 1, FStopB = 2, FJunction = 4, FBus = 8, FTram = 16, FNoPark = 32, FTurnA = 64, FTurnB = 128, FNoTruck = 256;
+    public const int FStopA = 1, FStopB = 2, FJunction = 4, FBus = 8, FTram = 16, FNoPark = 32, FTurnA = 64, FTurnB = 128, FNoTruck = 256, FRightA = 512, FRightB = 1024, FGrass = 2048, FPaved = 4096;
     const float KerbH = 0.14f;
 
     readonly record struct Strip(float X0, float H0, float X1, float H1, float Surf, float Sgn = 0);
@@ -90,7 +90,12 @@ public static class RoadMesher
                 foreach (float x in new[] { -RailSizes.MonoGap / 2, RailSizes.MonoGap / 2 }) { l.Add(new(x - 0.4f, 0, x + 0.4f, 0, SConcrete)); l.Add(new(x - 0.4f, -1.4f, x - 0.4f, 0, SConcrete, -1)); l.Add(new(x + 0.4f, 0, x + 0.4f, -1.4f, SConcrete, 1)); l.Add(new(x - 0.4f, -1.4f, x + 0.4f, -1.4f, SConcrete, -2)); }
                 all[(int)t.Kind] = l.ToArray(); continue;
             }
-            if (t.MedianHalf > 0)
+            if (t.Kind == RoadKind.Highway2)
+            {
+                // A concrete barrier down the middle of one wide carriageway.
+                l.Add(new(-a, 0, a, 0, SAsphalt)); for (int sd = -1; sd <= 1; sd += 2) { l.Add(new(sd * 0.32f, 0, sd * 0.20f, 0.30f, SConcrete)); l.Add(new(sd * 0.20f, 0.30f, sd * 0.12f, 0.86f, SConcrete)); } l.Add(new(-0.12f, 0.86f, 0.12f, 0.86f, SConcrete));
+            }
+            else if (t.MedianHalf > 0)
             {
                 float m = t.MedianHalf;
                 l.Add(new(-a, 0, -m, 0, SAsphalt)); l.Add(new(m, 0, a, 0, SAsphalt));
@@ -103,7 +108,7 @@ public static class RoadMesher
             {
                 if (t.HasWalk)
                 {
-                    float green = t.Kind switch { RoadKind.Street => 1.15f, RoadKind.Avenue => 1.6f, RoadKind.Road4 or RoadKind.Angled or RoadKind.AngledOneWay => 1.0f, RoadKind.Boulevard => 2.0f, _ => 0 };
+                    float green = t.Shape switch { RoadKind.Street => 1.15f, RoadKind.Avenue => 1.6f, RoadKind.Road4 or RoadKind.Angled or RoadKind.AngledOneWay => 1.0f, RoadKind.Boulevard => 2.0f, _ => 0 };
                     float w0 = a + 0.2f + green;
                     l.Add(new(sd * a, 0, sd * a, KerbH, SKerb)); l.Add(new(sd * a, KerbH, sd * (a + 0.2f), KerbH, SKerb));
                     if (green > 0) l.Add(new(sd * (a + 0.2f), KerbH - 0.01f, sd * w0, KerbH - 0.01f, SGreen));
@@ -152,7 +157,7 @@ public static class RoadMesher
         Sweep(m, e.C, e.T, s0, s1, e.HeightAt, e.BridgeAt, e.Slot, flags, 0);
     }
 
-    public static void Sweep(RoadBuf m, in Curve2 c, RoadType t, float s0, float s1, Func<float, float> height, Func<float, bool> bridge, int slot, int flags, float sShift)
+    public static void Sweep(RoadBuf m, in Curve2 c, RoadType t, float s0, float s1, Func<float, float> height, Func<float, bool> bridge, int slot, int flags, float sShift, bool core = false, int edge = 0)
     {
         var st = Steps(c, s0, s1, m.Far); if (!c.IsArc) st = Thin(st, height, bridge, m.Far ? 0.10f : 0.004f); int n = st.Count;
         var pos = new Vector2[n]; var right = new Vector2[n]; var y = new float[n]; var br = new bool[n]; var up = new Vector3[n];
@@ -185,7 +190,9 @@ public static class RoadMesher
                 b0 = a; prevOn = o;
             }
         }
-        foreach (var sp in Sections[(int)t.Kind]) Emit(sp, null);
+        // The core is what lies between the kerbs: a main road that runs on through a junction.
+        foreach (var sp in Sections[(int)t.Kind]) { if (edge != 0 && (MathF.Sign(sp.X0) != edge || MathF.Max(MathF.Abs(sp.X0), MathF.Abs(sp.X1)) < t.Asphalt + 0.01f)) continue; if (core && (Math.Max(MathF.Abs(sp.X0), MathF.Abs(sp.X1)) > t.Asphalt + 0.01f || sp.X0 == sp.X1 && MathF.Abs(sp.X0) > t.Asphalt - 0.01f)) continue; Emit(sp, null); }
+        if (core || edge != 0) return;
         if (!anyBridge || t.Kind == RoadKind.Monorail) return;
         float h = t.Half;
         for (int sd = -1; sd <= 1; sd += 2)
@@ -214,7 +221,9 @@ public static class RoadMesher
 
     public static int EdgeFlags(RoadEdge e)
     {
-        int f = (e.Has(RoadOpt.BusLane) ? FBus : 0) | (e.Has(RoadOpt.Tram) ? FTram : 0) | (e.Has(RoadOpt.NoParking) ? FNoPark : 0) | (e.Has(RoadOpt.NoTrucks) ? FNoTruck : 0) | (Lanes.Pocket(e, 0) ? FTurnB : 0) | (Lanes.Pocket(e, 1) ? FTurnA : 0);
+        int f = (e.Has(RoadOpt.BusLane) ? FBus : 0) | (e.Has(RoadOpt.Tram) ? FTram : 0) | (e.Has(RoadOpt.NoParking) ? FNoPark : 0) | (e.Has(RoadOpt.NoTrucks) ? FNoTruck : 0) | (Lanes.Pocket(e, 0) ? FTurnB : 0) | (Lanes.Pocket(e, 1) ? FTurnA : 0); var verge = e.Opt & RoadOpt.Verge; if (verge == RoadOpt.Paved) f |= FPaved; else if (verge != 0) f |= FGrass;
+        if (e.A.Control == NodeControl.RightOnly) { int i = Array.FindIndex(e.A.Legs, l => l.E == e && l.AtStart); if (i >= 0 && i != e.A.MainA && i != e.A.MainB && e.A.Legs[i].CanArrive && !e.T.Merges) f |= FRightA; }
+        if (e.B.Control == NodeControl.RightOnly) { int i = Array.FindIndex(e.B.Legs, l => l.E == e && !l.AtStart); if (i >= 0 && i != e.B.MainA && i != e.B.MainB && e.B.Legs[i].CanArrive && !e.T.Merges) f |= FRightB; }
         if (e.Length - e.CutA - e.CutB < 9) return f;
         foreach (var l in e.A.Legs) if (l.E == e && l.AtStart && l.Stop && l.CanArrive) f |= FStopA;
         foreach (var l in e.B.Legs) if (l.E == e && !l.AtStart && l.Stop && l.CanArrive) f |= FStopB;
@@ -233,15 +242,18 @@ public static class RoadMesher
         const float F = FJunction;
         int Flat(Vector2 p, float y, float surf, Vector3 nn, float type = 0) => m.Add(V(p, y), nn, p.X - n.P.X, p.Y - n.P.Y, surf, -1, type, 99, 99, F);
         float kind = 0; foreach (var l in L) kind = Math.Max(kind, (float)l.E.T.Kind);
+        // Right turns only: the main road, its median and its lanes run straight on, and the side road ends at its edge.
+        bool right = n.Control == NodeControl.RightOnly; if (right) foreach (int i in new[] { n.MainA, n.MainB }) { var l = L[i]; var e = l.E; float a = l.AtStart ? 0 : e.Length - l.Cut, b = l.AtStart ? l.Cut : e.Length; if (b - a > 0.05f) Sweep(m, e.C, e.T, a, b, e.HeightAt, null, e.Slot, EdgeFlags(e) & (FBus | FTram | FNoTruck) | FNoPark, 0, true); }
+        bool Main(int i) => right && (i == n.MainA || i == n.MainB);
 
         if (n.Shape == JunctionShape.Merge)
         {
-            foreach (var l in L)
+            for (int li = 0; li < k; li++)
             {
-                int prev = -1; int c = Math.Max(1, (int)(l.Cut / 4f));
+                if (Main(li)) continue; var l = L[li]; float under = right ? 0.03f : 0; int prev = -1; int c = Math.Max(1, (int)(l.Cut / 4f));
                 for (int i = 0; i <= c; i++)
                 {
-                    float s = l.Cut * i / c, a = l.E.T.Asphalt, y = l.Y(s);
+                    float s = l.Cut * i / c, a = l.E.T.Asphalt, y = l.Y(s) - under * (1 - i / (float)c);
                     int v = Flat(l.Off(s, -a), y, SPlain, Vector3.Up, kind); Flat(l.Off(s, a), y, SPlain, Vector3.Up, kind);
                     if (prev >= 0) m.Quad(prev, prev + 1, v + 1, v);
                     prev = v;
@@ -255,7 +267,12 @@ public static class RoadMesher
             var kerb = new List<(Vector2 p, float y)>(); var outer = new List<(Vector2 p, float y)>();
             Corner(n, li, lj, kerb, outer, m.Far, out bool square);
             // Road surface: a fan from the middle of the junction.
-            if (n.Shape != JunctionShape.Merge)
+            if (n.Shape != JunctionShape.Merge && right)
+            {
+                // The side road opens onto the edge of the main road.
+                bool mi = Main(i), mj = Main((i + 1) % k); if (!(mi && mj)) { var main = mi ? li : mj ? lj : L[n.MainA]; var d = L[n.MainB].Dir(0); var o = Curve2.RightOf(d); var side = mi ? lj : li; if (side.Dir(0).Dot(o) < 0) o = -o; int c = Flat(n.P + o * main.E.T.Asphalt, n.Y, SPlain, Vector3.Up, kind), prev = -1; if (!mi) prev = Flat(li.At(li.Cut), li.Y(li.Cut), SPlain, Vector3.Up, kind); foreach (var (p, y) in kerb) { int v = Flat(p, y, SPlain, Vector3.Up, kind); if (prev >= 0) m.Tri(c, prev, v); prev = v; } if (!mj) { int v = Flat(lj.At(lj.Cut), lj.Y(lj.Cut), SPlain, Vector3.Up, kind); m.Tri(c, prev, v); } }
+            }
+            else if (n.Shape != JunctionShape.Merge)
             {
                 int c = Flat(n.P, n.Y, SPlain, Vector3.Up, kind);
                 int prev = Flat(li.At(li.Cut), li.Y(li.Cut), SPlain, Vector3.Up, kind);
@@ -263,6 +280,28 @@ public static class RoadMesher
                 int last = Flat(lj.At(lj.Cut), lj.Y(lj.Cut), SPlain, Vector3.Up, kind); m.Tri(c, prev, last);
             }
             bool walk = li.E.T.HasWalk || lj.E.T.HasWalk;
+            if (right && !walk && Main(i) && Main((i + 1) % k))
+            {
+                // Nothing joins on this side: the barrier of the highway simply goes on.
+                foreach (var (l, s) in new[] { (li, li.AtStart ? 1 : -1), (lj, lj.AtStart ? -1 : 1) }) { float a = l.AtStart ? 0 : l.E.Length - l.Cut, b = l.AtStart ? l.Cut : l.E.Length; if (b - a > 0.05f) Sweep(m, l.E.C, l.E.T, a, b, l.E.HeightAt, null, l.E.Slot, 0, 0, false, s); } continue;
+            }
+            if (n.Shape == JunctionShape.Merge && li.Gap >= 2.85f && kerb.Count > 1)
+            {
+                // Arms that part slowly leave a sliver between themselves and the kerb that curves past both.
+                float all = li.Cut + lj.Cut; int prev = -1; for (int q = 0; q < kerb.Count; q++)
+                {
+                    float at = all * q / (kerb.Count - 1); var (p, y) = kerb[q]; var inner = at <= li.Cut ? li.At(li.Cut - at) : lj.At(at - li.Cut); int v = Flat(inner, y - 0.012f, SPlain, Vector3.Up, kind); Flat(p, y - 0.012f, SPlain, Vector3.Up, kind); if (prev >= 0) m.Quad(prev, prev + 1, v + 1, v); prev = v;
+                }
+            }
+            if (!walk && !li.HasFillet)
+            {
+                // The same concrete barrier as beside the highway itself, bent around.
+                int last = -1; var pr = new (float x, float h)[] { (0, 0), (0.18f, 0.32f), (0.26f, 0.82f), (0.44f, 0.82f), (1, -0.15f), (1, -1.3f) }; for (int q = 0; q < kerb.Count; q++)
+                {
+                    var (p, y) = kerb[q]; var (o, _) = outer[q]; float w = Math.Max(0.6f, p.DistanceTo(o)); var u = (o - p).Normalized(); int first = -1; for (int z = 0; z + 1 < pr.Length; z++) { var (x0, h0) = pr[z]; var (x1, h1) = pr[z + 1]; if (z >= 3) x1 = w; if (z >= 4) x0 = w; var nn = new Vector3(0, x1 - x0, 0) - V(u, 0) * (h1 - h0); nn = nn.LengthSquared() < 1e-6f ? Vector3.Up : nn.Normalized(); int v = m.Add(V(p + u * x0, y + h0), nn, x0, 0, SConcrete, -1, 0, 99, 99, F); m.Add(V(p + u * x1, y + h1), nn, x1, 0, SConcrete, -1, 0, 99, 99, F); if (first < 0) first = v; if (last >= 0) m.Quad(last + z * 2, last + z * 2 + 1, v + 1, v); } last = first;
+                }
+                continue;
+            }
             float top = walk ? KerbH : 0.02f, surf = walk ? SWalk : SPlain;
             // Kerb face and pavement.
             int pk = -1, pt = -1, po = -1;

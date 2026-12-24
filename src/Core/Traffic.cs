@@ -48,7 +48,7 @@ public sealed partial class City
 
     sealed class Snap
     {
-        public int Nodes, Edges; public int[] A, B, Id; public float[] Len, T0, T1; public bool[] OneWay, Bus, Walk, Path; public Vector2[] Mid; public float[] Free, Link, D0, D1, Tr0, Tr1, CapA0, CapA1, CapP0, CapP1, P0, P1, Search; public float[][][] Wave; public bool Fresh; public bool[] NoTruck;
+        public int Nodes, Edges; public int[] A, B, Id; /* where each direction of a road leaves from and arrives at. A junction with right turns only counts as two, one for each side of its main road */ public int[] A0, A1, B0, B1; public int Tail(int e, int dir) => dir == 0 ? A0[e] : B1[e]; public int Head_(int e, int dir) => dir == 0 ? B0[e] : A1[e]; public float[] Len, T0, T1; public bool[] OneWay, Bus, Walk, Path; public Vector2[] Mid; public float[] Free, Link, D0, D1, Tr0, Tr1, CapA0, CapA1, CapP0, CapP1, P0, P1, Search; public float[][][] Wave; public bool Fresh; public bool[] NoTruck;
         public int[] LegA, LegB, NodeAt, NodeLegs, NodeId; public int TurnSize; public float[] Bays, Own, Cars_, BusV; public (int id, Vector2 p, float bays)[] Lots; public TransitMap Stops; public int[][] Near; public float[][] NearFeet;
         public int[] WHead, WNext, WTo, WEdge; public byte[] WDir; public int WArcs;    // the same for people on foot, always both ways
         public int[] Head, Next, To, ArcEdge; public byte[] ArcDir; public int Arcs;      // outgoing arcs
@@ -108,12 +108,13 @@ public sealed partial class City
     {
         var edges = Net.Edges.Values.ToArray(); int m = edges.Length; var nodes = Net.Nodes.Values.ToArray();
         for (int i = 0; i < nodes.Length; i++) nodes[i].Index = i;
+        var twin = new Dictionary<int, int>(); int all = nodes.Length; foreach (var n in nodes) if (n.Control == NodeControl.RightOnly) twin[n.Index] = all++; int At(RoadNode n, RoadEdge e, bool atStart, bool leaving) => n.Half(e, atStart, leaving) == 1 && twin.TryGetValue(n.Index, out int q) ? q : n.Index;
         var depots = Buildings.Values.Where(b => b.Look == Look.BusDepot && b.State == BuildState.Active && b.Powered).ToArray();
         var s = new Snap
         {
-            Nodes = nodes.Length, Edges = m, A = new int[m], B = new int[m], Id = new int[m], Len = new float[m], T0 = new float[m], T1 = new float[m], P0 = new float[m], P1 = new float[m], CapA0 = new float[m], CapA1 = new float[m], CapP0 = new float[m], CapP1 = new float[m], Search = new float[m], NoTruck = new bool[m], LegA = new int[m], LegB = new int[m], Bays = new float[m], Own = new float[m], Cars_ = new float[m], BusV = new float[m], NodeAt = new int[nodes.Length], NodeLegs = new int[nodes.Length], NodeId = nodes.Select(n => n.Id).ToArray(), OneWay = new bool[m], Bus = new bool[m], Walk = new bool[m], Path = new bool[m], WHead = new int[nodes.Length], WNext = new int[m * 2], WTo = new int[m * 2], WEdge = new int[m * 2], WDir = new byte[m * 2], Mid = new Vector2[m],
+            Nodes = all, Edges = m, A = new int[m], B = new int[m], A0 = new int[m], A1 = new int[m], B0 = new int[m], B1 = new int[m], Id = new int[m], Len = new float[m], T0 = new float[m], T1 = new float[m], P0 = new float[m], P1 = new float[m], CapA0 = new float[m], CapA1 = new float[m], CapP0 = new float[m], CapP1 = new float[m], Search = new float[m], NoTruck = new bool[m], LegA = new int[m], LegB = new int[m], Bays = new float[m], Own = new float[m], Cars_ = new float[m], BusV = new float[m], NodeAt = new int[all], NodeLegs = new int[all], NodeId = nodes.Select(n => n.Id).ToArray(), OneWay = new bool[m], Bus = new bool[m], Walk = new bool[m], Path = new bool[m], WHead = new int[all], WNext = new int[m * 2], WTo = new int[m * 2], WEdge = new int[m * 2], WDir = new byte[m * 2], Mid = new Vector2[m],
             Work = new[] { null, new float[m], new float[m], new float[m] }, JobsW = new[] { null, new float[m], new float[m], new float[m] }, Shop = new float[m], Park = new float[m], Goods = new float[m], Res = new float[m],
-            Blds = new List<(int, int, byte, bool, float, float, float)>[m], Dist = new int[m], Kids = new float[m], Seat = new float[m], Fill = new float[m * 4], Head = new int[nodes.Length], Next = new int[m * 2], To = new int[m * 2], ArcEdge = new int[m * 2], ArcDir = new byte[m * 2], OutJobs = OutsideJobs(), Seed = (int)(Day * Beats) * 31 + 7, BalPrev = new float[m * 4], Free = new float[m], Link = new float[m], D0 = new float[m], D1 = new float[m], Tr0 = new float[m], Tr1 = new float[m], Wave = new float[6][][]
+            Blds = new List<(int, int, byte, bool, float, float, float)>[m], Dist = new int[m], Kids = new float[m], Seat = new float[m], Fill = new float[m * 4], Head = new int[all], Next = new int[m * 2], To = new int[m * 2], ArcEdge = new int[m * 2], ArcDir = new byte[m * 2], OutJobs = OutsideJobs(), Seed = (int)(Day * Beats) * 31 + 7, BalPrev = new float[m * 4], Free = new float[m], Link = new float[m], D0 = new float[m], D1 = new float[m], Tr0 = new float[m], Tr1 = new float[m], Wave = new float[6][][]
         };
         // What every arm of every junction can take in the morning and in the evening, with the traffic there was last time.
         float[] qa = new float[16], qp = new float[16], ca = new float[16], cp = new float[16]; var arm = new Dictionary<(int, int), (float a, float p)>(m * 2);
@@ -121,18 +122,19 @@ public sealed partial class City
         {
             var n = nodes[i]; int k = Math.Min(16, n.Legs.Length); s.NodeAt[i] = s.TurnSize; s.NodeLegs[i] = n.Legs.Length; s.TurnSize += n.Legs.Length * n.Legs.Length; if (k == 0 || n.Legs.Length > 16) continue;
             for (int j = 0; j < k; j++) { var l = n.Legs[j]; qa[j] = l.CanArrive ? Junctions.Flow(l.E, l.Way, Junctions.Am + 0.5f) : 0; qp[j] = l.CanArrive ? Junctions.Flow(l.E, l.Way, Junctions.Pm + 0.5f) : 0; }
-            Junctions.Capacity(n, qa, ca); Junctions.Capacity(n, qp, cp); for (int j = 0; j < k; j++) if (n.Legs[j].CanArrive) { float open = 1 - 0.8f * n.Legs[j].E.Blocked[n.Legs[j].Way]; arm[(n.Legs[j].E.Id, n.Legs[j].Way)] = (ca[j] * open, cp[j] * open); }
+            Junctions.Capacity(n, qa, ca, true); Junctions.Capacity(n, qp, cp, true); for (int j = 0; j < k; j++) if (n.Legs[j].CanArrive) { float open = 1 - 0.8f * n.Legs[j].E.Blocked[n.Legs[j].Way]; arm[(n.Legs[j].E.Id, n.Legs[j].Way)] = (ca[j] * open, cp[j] * open); }
         }
+        foreach (var (real, q) in twin) { s.NodeAt[q] = s.NodeAt[real]; s.NodeLegs[q] = s.NodeLegs[real]; }
         Array.Fill(s.Head, -1); Array.Fill(s.WHead, -1); var index = new Dictionary<int, int>(m);
-        float Delay(RoadNode n, RoadEdge e) { if (n.Shape is JunctionShape.Through or JunctionShape.Bend) return 0; if (n.Control == NodeControl.Signals) return 9; if (n.Control == NodeControl.AllStop) return 6; if (n.Control == NodeControl.Stop) foreach (var l in n.Legs) if (l.E == e) return l.Stop ? 5 : 1; return 1; }
+        float Delay(RoadNode n, RoadEdge e) { if (n.Shape is JunctionShape.Through or JunctionShape.Bend) return 0; if (n.Control == NodeControl.Signals) return 9; if (n.Control == NodeControl.AllStop) return 6; if (n.Control == NodeControl.RightOnly) { int me = Array.FindIndex(n.Legs, l => l.E == e); return me == n.MainA || me == n.MainB ? 0 : e.T.Merges ? 1 : 4; } if (n.Control == NodeControl.Stop) foreach (var l in n.Legs) if (l.E == e) return l.Stop ? 5 : 1; return 1; }
         for (int i = 0; i < m; i++)
         {
-            var e = edges[i]; index[e.Id] = i; s.Id[i] = e.Id; s.A[i] = e.A.Index; s.B[i] = e.B.Index; s.Len[i] = e.Length; s.D0[i] = Delay(e.B, e); s.D1[i] = Delay(e.A, e); s.Free[i] = e.FreeTime * (1 + 0.35f * e.Wear); s.Link[i] = Junctions.Sat * Math.Max(1, e.CarLanes(0)) * (e.Crash > 0 ? 0.45f : 1); (s.CapA0[i], s.CapP0[i]) = arm.GetValueOrDefault((e.Id, 0), (1e6f, 1e6f)); (s.CapA1[i], s.CapP1[i]) = arm.GetValueOrDefault((e.Id, 1), (1e6f, 1e6f)); if (e.B.Legs.Length < 3) s.CapA0[i] = s.CapP0[i] = 1e6f; if (e.A.Legs.Length < 3) s.CapA1[i] = s.CapP1[i] = 1e6f;
+            var e = edges[i]; index[e.Id] = i; s.Id[i] = e.Id; s.A[i] = e.A.Index; s.B[i] = e.B.Index; s.A0[i] = At(e.A, e, true, true); s.A1[i] = At(e.A, e, true, false); s.B0[i] = At(e.B, e, false, false); s.B1[i] = At(e.B, e, false, true); s.Len[i] = e.Length; s.D0[i] = Delay(e.B, e); s.D1[i] = Delay(e.A, e); s.Free[i] = e.FreeTime * (1 + 0.35f * e.Wear); s.Link[i] = Junctions.Sat * (e.T.Kind == RoadKind.Street ? 0.6f : 1) * Math.Max(1, e.CarLanes(0)) * (e.Crash > 0 ? 0.45f : 1); (s.CapA0[i], s.CapP0[i]) = arm.GetValueOrDefault((e.Id, 0), (1e6f, 1e6f)); (s.CapA1[i], s.CapP1[i]) = arm.GetValueOrDefault((e.Id, 1), (1e6f, 1e6f)); if (e.B.Legs.Length < 3) s.CapA0[i] = s.CapP0[i] = 1e6f; if (e.A.Legs.Length < 3) s.CapA1[i] = s.CapP1[i] = 1e6f;
             s.Search[i] = e.ParkSearch; s.NoTruck[i] = e.Has(RoadOpt.NoTrucks); s.LegA[i] = Array.FindIndex(e.A.Legs, l => l.E == e && l.AtStart); s.LegB[i] = Array.FindIndex(e.B.Legs, l => l.E == e && !l.AtStart); s.Bays[i] = KerbBays(e); s.BusV[i] = e.Has(RoadOpt.BusLane) ? 1 : 0; s.Tr0[i] = e.Trucks[0] * 2; s.Tr1[i] = e.Trucks[1] * 2;
             s.OneWay[i] = e.T.OneWay; s.Walk[i] = e.T.HasWalk; s.Path[i] = e.T.IsPath; s.Mid[i] = e.C.At(e.Length / 2); s.Dist[i] = e.Hood?.Index ?? 0; s.Blds[i] = new();
             foreach (var d in depots) if (e.T.Zonable && d.Center.DistanceTo(s.Mid[i]) < d.Civic.Radius * (0.5f + 0.5f * Fund(d.Civic))) s.Bus[i] = true;
             e.Bus = s.Bus[i];
-            if (!e.T.IsPath) { Arc(e.A.Index, e.B.Index, i, 0); if (!e.T.OneWay) Arc(e.B.Index, e.A.Index, i, 1); }
+            if (!e.T.IsPath) { Arc(s.A0[i], s.B0[i], i, 0); if (!e.T.OneWay) Arc(s.B1[i], s.A1[i], i, 1); }
             if (e.T.HasWalk) { Foot(e.A.Index, e.B.Index, i, 0); Foot(e.B.Index, e.A.Index, i, 1); }
             for (int w = 1; w <= 3; w++) { s.BalPrev[i * 4 + w] = _balance.GetValueOrDefault(e.Id * 4 + w, 1); s.Fill[i * 4 + w] = _fill.GetValueOrDefault(e.Id * 4 + w, 1); }
         }
@@ -204,7 +206,7 @@ public sealed partial class City
         s.Stops.Solve(); int m = s.Edges, S = s.Stops.Count; var r = new TrafficResult { EdgeId = s.Id, Commute = new float[m], Freight = new float[m], Jobless = new float[m], JobsNear = new float[m], NodeId = s.NodeId, NodeAt = s.NodeAt, NodeLegs = s.NodeLegs, StopId = s.Stops.Id, LotId = s.Lots.Select(l => l.id).ToArray() }; Array.Fill(r.Jobless, -1);
         // Reverse adjacency gives paths towards an origin, needed because of one-way roads.
         var rHead = new int[s.Nodes]; Array.Fill(rHead, -1); var rNext = new int[s.Arcs]; var rTo = new int[s.Arcs];
-        for (int a = 0; a < s.Arcs; a++) { int e = s.ArcEdge[a]; int from = s.ArcDir[a] == 0 ? s.A[e] : s.B[e], to = s.To[a]; rTo[a] = from; rNext[a] = rHead[to]; rHead[to] = a; }
+        for (int a = 0; a < s.Arcs; a++) { int from = s.Tail(s.ArcEdge[a], s.ArcDir[a]), to = s.To[a]; rTo[a] = from; rNext[a] = rHead[to]; rHead[to] = a; }
         var dests = Enumerable.Range(0, m).Where(i => s.JobsW[1][i] + s.JobsW[2][i] + s.JobsW[3][i] > 0.5f || s.Shop[i] > 0 || s.Park[i] > 0 || s.Seat[i] > 0).ToArray();
         var origins = Enumerable.Range(0, m).Where(i => s.Res[i] > 0.5f).ToArray();
         int threads = Math.Clamp(System.Environment.ProcessorCount / 3, 1, 8); var parts = new Part[threads];
@@ -238,20 +240,20 @@ public sealed partial class City
             for (int oi = th; oi < group.Length; oi += threads)
             {
                 int o = group[oi], who = s.Id[o];
-                go.Clear(); go.Seed(s.B[o], s.T0[o] * 0.5f, s.Len[o] * 0.5f); if (!s.OneWay[o]) go.Seed(s.A[o], s.T1[o] * 0.5f, s.Len[o] * 0.5f); go.Run(s, s.Head, s.Next, s.To, who, s.T0, s.T1);
-                back.Clear(); back.Seed(s.A[o], s.P0[o] * 0.5f, s.Len[o] * 0.5f); if (!s.OneWay[o]) back.Seed(s.B[o], s.P1[o] * 0.5f, s.Len[o] * 0.5f); back.Run(s, rHead, rNext, rTo, who, s.P0, s.P1);
+                go.Clear(); go.Seed(s.B0[o], s.T0[o] * 0.5f, s.Len[o] * 0.5f); if (!s.OneWay[o]) go.Seed(s.A1[o], s.T1[o] * 0.5f, s.Len[o] * 0.5f); go.Run(s, s.Head, s.Next, s.To, who, s.T0, s.T1);
+                back.Clear(); back.Seed(s.A0[o], s.P0[o] * 0.5f, s.Len[o] * 0.5f); if (!s.OneWay[o]) back.Seed(s.B1[o], s.P1[o] * 0.5f, s.Len[o] * 0.5f); back.Run(s, rHead, rNext, rTo, who, s.P0, s.P1);
                 feet.Clear(); feet.Seed(s.A[o], s.Len[o] * 0.5f, s.Len[o] * 0.5f); feet.Seed(s.B[o], s.Len[o] * 0.5f, s.Len[o] * 0.5f); feet.RunFoot(s, 2600);
                 // Buses follow the same way as the cars.
-                bool anyBus = s.Bus[o]; if (anyBus) for (int k = 0; k < go.Count; k++) { int n = go.Order[k], a = go.Pred[n]; if (a < 0) { acc[n] = 20; continue; } int e = s.ArcEdge[a]; acc[n] = acc[s.ArcDir[a] == 0 ? s.A[e] : s.B[e]] + (s.ArcDir[a] == 0 ? bus0[e] : bus1[e]); }
+                bool anyBus = s.Bus[o]; if (anyBus) for (int k = 0; k < go.Count; k++) { int n = go.Order[k], a = go.Pred[n]; if (a < 0) { acc[n] = 20; continue; } int e = s.ArcEdge[a]; acc[n] = acc[s.Tail(e, s.ArcDir[a])] + (s.ArcDir[a] == 0 ? bus0[e] : bus1[e]); }
                 bool anyRail = S > 0 && s.Near[o].Length > 0; if (anyRail) for (int j = 0; j < S; j++) { float best = 1e9f; int at = -1; for (int q = 0; q < s.Near[o].Length; q++) { int a = s.Near[o][q]; if (a == j) continue; float t = s.NearFeet[o][q] / 1.35f + s.Stops.Wait[a] + s.Stops.Time[a * S + j]; if (t < best) { best = t; at = a; } } p.Best[j] = best; p.From[j] = at; }
                 foreach (int d in dests)
                 {
                     wd[d] = d == o ? s.Len[d] * 0.33f : !s.Walk[d] ? 1e9f : Math.Min(1e9f, Math.Min(feet.T[s.A[d]], feet.T[s.B[d]]) + s.Len[d] * 0.5f); ride[d] = busT[d] = 1e9f;
                     if (anyRail && d != o) { var nd = s.Near[d]; for (int q = 0; q < nd.Length; q++) { float t = p.Best[nd[q]] + s.NearFeet[d][q] / 1.35f; if (t < ride[d]) { ride[d] = t; on[d] = p.From[nd[q]]; off[d] = nd[q]; } } }
                     if (s.Path[d]) { time[d] = float.MaxValue; dist[d] = 1e9f; continue; }
-                    float ta = go.T[s.A[d]] + s.T0[d] * 0.5f, tb = s.OneWay[d] ? float.MaxValue : go.T[s.B[d]] + s.T1[d] * 0.5f;
+                    float ta = go.T[s.A0[d]] + s.T0[d] * 0.5f, tb = s.OneWay[d] ? float.MaxValue : go.T[s.B1[d]] + s.T1[d] * 0.5f;
                     if (d == o) { time[d] = 15; dist[d] = s.Len[d] * 0.33f; }
-                    else if (ta <= tb) { time[d] = ta; dist[d] = go.D[s.A[d]] + s.Len[d] * 0.5f; if (anyBus && s.Bus[d]) busT[d] = 260 + acc[s.A[d]]; } else { time[d] = tb; dist[d] = go.D[s.B[d]] + s.Len[d] * 0.5f; if (anyBus && s.Bus[d]) busT[d] = 260 + acc[s.B[d]]; }
+                    else if (ta <= tb) { time[d] = ta; dist[d] = go.D[s.A0[d]] + s.Len[d] * 0.5f; if (anyBus && s.Bus[d]) busT[d] = 260 + acc[s.A0[d]]; } else { time[d] = tb; dist[d] = go.D[s.B1[d]] + s.Len[d] * 0.5f; if (anyBus && s.Bus[d]) busT[d] = 260 + acc[s.B1[d]]; }
                 }
                 Array.Clear(carW); Array.Clear(carO); Array.Clear(foot); Array.Clear(bus);
                 double comT = 0, comN = 0, idle = 0, force = 0; int od = s.Dist[o]; float near = 0; foreach (int d in dests) if (time[d] < 1e8f) near += (s.JobsW[1][d] + s.JobsW[2][d] + s.JobsW[3][d]) * MathF.Exp(-time[d] / 210f); r.JobsNear[o] = near;
@@ -268,7 +270,7 @@ public sealed partial class City
                         float f = ppl * wgt[d] / all; if (f <= 0) continue; p.Bal[d * 4 + w] += f; idle += f * (1 - s.Fill[d * 4 + w]); f *= s.Fill[d * 4 + w]; if (f <= 1e-6f) continue; comN += f; p.FlowW[od * s.H + s.Dist[d]] += f; p.FlowW[s.Dist[d] * s.H + od] += f;
                         Split(d, w, f, out float fw, out float fb, out float fr, out float fc); comT += fw * Math.Min(wd[d], 3000) * 0.42f + fb * busT[d] * 0.9f + fr * ride[d] * 0.8f + fc * (time[d] + 45 + s.Search[d]); foot[d] += fw; bus[d] += fb; carW[d] += fc / 1.15f; p.Arr[0][d] += fc / 1.15f; if (fr > 0) Board(d, fr);
                     }
-                    if (gx > 0) { float f = ppl * gx / all / 1.15f; comT += f * (te + 240); comN += f; Load(s, p, go, ex, f, o); p.Car += f; }
+                    if (gx > 0) { float f = ppl * gx / all / 1.15f; comT += f * (te + 240); comN += f; Load(s, p, go, ex, f, o, 0); Load(s, p, back, ex, f, o, 1); p.Car += f; }
                     if (pull > 0) Sample(w, Purpose.Work, ppl * pull / all, 1 + (ppl > 25 ? 1 : 0), pull);
                     if (gx > 0 && rng.NextDouble() < 0.5) MakeOut(w, ex, ppl * gx / all);
                 }
@@ -334,9 +336,9 @@ public sealed partial class City
                             float v = f[d]; if (v <= 0) continue; any = true; if (cars) p.Car += v * 0.5f; else p.Bus += v * 0.5f;
                             if (d == o) { f0[d] += v * 0.3f; (s.OneWay[d] ? f0 : f1)[d] += v * 0.3f; continue; }
                             bool viaA;
-                            if (dir == 0) viaA = s.OneWay[d] || tr.T[s.A[d]] + t0[d] * 0.5f <= tr.T[s.B[d]] + t1[d] * 0.5f;
-                            else viaA = !s.OneWay[d] && tr.T[s.A[d]] + t1[d] * 0.5f <= tr.T[s.B[d]] + t0[d] * 0.5f;
-                            int n = viaA ? s.A[d] : s.B[d]; if (tr.T[n] >= 1e8f) continue; acc[n] += v; if (cars) Turn(n, tr.Pred[n], d, viaA, v, dir);
+                            if (dir == 0) viaA = s.OneWay[d] || tr.T[s.A0[d]] + t0[d] * 0.5f <= tr.T[s.B1[d]] + t1[d] * 0.5f;
+                            else viaA = !s.OneWay[d] && tr.T[s.A1[d]] + t1[d] * 0.5f <= tr.T[s.B0[d]] + t0[d] * 0.5f;
+                            int n = dir == 0 ? viaA ? s.A0[d] : s.B1[d] : viaA ? s.A1[d] : s.B0[d]; if (tr.T[n] >= 1e8f) continue; acc[n] += v; if (cars) Turn(n, tr.Pred[n], d, viaA, v, dir);
                             // Driving away from A along the destination is A to B; coming back towards A is B to A.
                             ((dir == 0) == viaA ? f0 : f1)[d] += v * 0.6f;
                         }
@@ -344,16 +346,16 @@ public sealed partial class City
                         for (int k = tr.Count - 1; k >= 0; k--)
                         {
                             int n = tr.Order[k]; float v = acc[n]; if (v <= 0) continue; int a = tr.Pred[n];
-                            if (a < 0) { bool atB = n == s.B[o]; ((dir == 0) == atB ? f0 : f1)[o] += v * 0.6f; continue; }
-                            int e = s.ArcEdge[a]; (s.ArcDir[a] == 0 ? f0 : f1)[e] += v; int u = dir == 0 ? (s.ArcDir[a] == 0 ? s.A[e] : s.B[e]) : (s.ArcDir[a] == 0 ? s.B[e] : s.A[e]);
-                            acc[u] += v; if (cars) Turn(u, tr.Pred[u], e, s.A[e] == u && (s.A[e] != s.B[e] || (s.ArcDir[a] == 0) == (dir == 0)), v, dir);
+                            if (a < 0) { bool atB = n == (dir == 0 ? s.B0[o] : s.B1[o]); ((dir == 0) == atB ? f0 : f1)[o] += v * 0.6f; continue; }
+                            int e = s.ArcEdge[a]; (s.ArcDir[a] == 0 ? f0 : f1)[e] += v; int u = dir == 0 ? s.Tail(e, s.ArcDir[a]) : s.Head_(e, s.ArcDir[a]);
+                            acc[u] += v; if (cars) Turn(u, tr.Pred[u], e, (s.ArcDir[a] == 0) == (dir == 0), v, dir);
                         }
                     }
                 }
                 // Books traffic from one arm of a junction to another. "pred" is the arc nearer home, "far" the road on the other side.
                 void Turn(int n, int pred, int far, bool farAtA, float v, int dir)
                 {
-                    int k = s.NodeLegs[n]; if (k < 3) return; int homeLeg; if (pred < 0) homeLeg = n == s.B[o] ? s.LegB[o] : s.LegA[o]; else { int e = s.ArcEdge[pred]; bool endsAtB = (s.ArcDir[pred] == 0) == (dir == 0); homeLeg = endsAtB ? s.LegB[e] : s.LegA[e]; }
+                    int k = s.NodeLegs[n]; if (k < 3) return; int homeLeg; if (pred < 0) homeLeg = n == (dir == 0 ? s.B0[o] : s.B1[o]) ? s.LegB[o] : s.LegA[o]; else { int e = s.ArcEdge[pred]; bool endsAtB = (s.ArcDir[pred] == 0) == (dir == 0); homeLeg = endsAtB ? s.LegB[e] : s.LegA[e]; }
                     int farLeg = farAtA ? s.LegA[far] : s.LegB[far]; if (homeLeg < 0 || farLeg < 0) return; int i = dir == 0 ? homeLeg : farLeg, j = dir == 0 ? farLeg : homeLeg; p.Turns[s.NodeAt[n] + i * k + j] += v;
                 }
 
@@ -374,19 +376,19 @@ public sealed partial class City
                 void MakeOut(int w, int ex, float f)
                 {
                     int from = PickHome(o, w, out byte wealth); if (from == 0) return; var es = new List<int>(); var ds = new List<byte>(); int n = ex;
-                    while (go.Pred[n] >= 0) { int a = go.Pred[n]; es.Add(s.Id[s.ArcEdge[a]]); ds.Add(s.ArcDir[a]); n = s.ArcDir[a] == 0 ? s.A[s.ArcEdge[a]] : s.B[s.ArcEdge[a]]; }
-                    es.Add(s.Id[o]); ds.Add((byte)(n == s.B[o] ? 0 : 1)); es.Reverse(); ds.Reverse();
+                    while (go.Pred[n] >= 0) { int a = go.Pred[n]; es.Add(s.Id[s.ArcEdge[a]]); ds.Add(s.ArcDir[a]); n = s.Tail(s.ArcEdge[a], s.ArcDir[a]); }
+                    es.Add(s.Id[o]); ds.Add((byte)(n == s.B0[o] ? 0 : 1)); es.Reverse(); ds.Reverse();
                     p.Trips.Add(new Trip { From = from, To = 0, Wealth = wealth, Mode = Mode.Car, Purpose = Purpose.Work, Weight = f, Edges = es.ToArray(), Dirs = ds.ToArray(), Meters = go.D[ex], Seconds = go.T[ex] });
                 }
                 Trip Path(Tree tr, int oe, int d, bool ret)
                 {
                     if (d == oe) { byte dd = (byte)(s.OneWay[d] ? 0 : rng.Next(2)); return new Trip { Edges = new[] { s.Id[d] }, Dirs = new[] { dd } }; }
                     var es = new List<int>(); var ds = new List<byte>(); bool viaA;
-                    if (!ret) viaA = s.OneWay[d] || tr.T[s.A[d]] + s.T0[d] * 0.5f <= tr.T[s.B[d]] + s.T1[d] * 0.5f; else viaA = !s.OneWay[d] && tr.T[s.A[d]] + s.P1[d] * 0.5f <= tr.T[s.B[d]] + s.P0[d] * 0.5f;
-                    int n = viaA ? s.A[d] : s.B[d]; if (tr.T[n] >= 1e8f) return null;
+                    if (!ret) viaA = s.OneWay[d] || tr.T[s.A0[d]] + s.T0[d] * 0.5f <= tr.T[s.B1[d]] + s.T1[d] * 0.5f; else viaA = !s.OneWay[d] && tr.T[s.A1[d]] + s.P1[d] * 0.5f <= tr.T[s.B0[d]] + s.P0[d] * 0.5f;
+                    int n = !ret ? viaA ? s.A0[d] : s.B1[d] : viaA ? s.A1[d] : s.B0[d]; if (tr.T[n] >= 1e8f) return null;
                     es.Add(s.Id[d]); ds.Add((byte)(!ret == viaA ? 0 : 1));
-                    while (tr.Pred[n] >= 0) { int a = tr.Pred[n], e = s.ArcEdge[a]; es.Add(s.Id[e]); ds.Add(s.ArcDir[a]); n = !ret ? (s.ArcDir[a] == 0 ? s.A[e] : s.B[e]) : (s.ArcDir[a] == 0 ? s.B[e] : s.A[e]); }
-                    es.Add(s.Id[oe]); ds.Add((byte)((n == s.B[oe]) == !ret ? 0 : 1));
+                    while (tr.Pred[n] >= 0) { int a = tr.Pred[n], e = s.ArcEdge[a]; es.Add(s.Id[e]); ds.Add(s.ArcDir[a]); n = !ret ? s.Tail(e, s.ArcDir[a]) : s.Head_(e, s.ArcDir[a]); }
+                    es.Add(s.Id[oe]); ds.Add((byte)(!ret ? n == s.B0[oe] ? 0 : 1 : n == s.B1[oe] ? 1 : 0));
                     // The outbound tree was walked from the far end; the homebound one already runs the right way.
                     if (!ret) { es.Reverse(); ds.Reverse(); }
                     return new Trip { Edges = es.ToArray(), Dirs = ds.ToArray() };
@@ -414,34 +416,31 @@ public sealed partial class City
         // Freight: everything industrial ships to the nearest way off the map, or to the shops when there is none.
         // Shippers judge routes a little differently, and only some change their mind at a time. With one shared answer all
         // trucks would jump to the other of two equal roads at every update, and back again at the next.
-        bool exits = s.Exits.Count > 0; var fr = new Part(m, s.H, 0, s.TurnSize, 0); var rg = new Random(s.Seed); var trees = new Tree[Haulers]; var accs = new float[Haulers][];
-        Parallel.For(0, Haulers, new ParallelOptions { MaxDegreeOfParallelism = threads }, q =>
+        // They leave by one set of routes and arrive by another, because of one-way roads and junctions that only allow right turns.
+        bool exits = s.Exits.Count > 0; var fr = new Part(m, s.H, 0, s.TurnSize, 0); var rg = new Random(s.Seed); var trees = new Tree[Haulers * 2]; var accs = new float[Haulers * 2][];
+        Parallel.For(0, Haulers * 2, new ParallelOptions { MaxDegreeOfParallelism = threads }, q =>
         {
-            var tr = trees[q] = new Tree(s.Nodes); accs[q] = new float[s.Nodes]; tr.Clear(); foreach (int x in s.Exits) tr.Seed(x, 0, 0);
-            if (!exits) { int k = 0; foreach (int d in dests) if (s.Shop[d] > 0 && k++ < 40) { tr.Seed(s.A[d], s.T0[d], s.Len[d]); tr.Seed(s.B[d], s.T0[d], s.Len[d]); } }
-            tr.Run(s, rHead, rNext, rTo, 7919 * (q + 1), s.T0, s.T1, true);
+            bool ship = q < Haulers; var tr = trees[q] = new Tree(s.Nodes); accs[q] = new float[s.Nodes]; tr.Clear(); foreach (int x in s.Exits) tr.Seed(x, 0, 0);
+            if (!exits) { int k = 0; foreach (int d in dests) if (s.Shop[d] > 0 && k++ < 40) { if (ship) { tr.Seed(s.A0[d], s.T0[d], s.Len[d]); if (!s.OneWay[d]) tr.Seed(s.B1[d], s.T1[d], s.Len[d]); } else { tr.Seed(s.B0[d], s.T0[d], s.Len[d]); if (!s.OneWay[d]) tr.Seed(s.A1[d], s.T1[d], s.Len[d]); } } }
+            if (ship) tr.Run(s, rHead, rNext, rTo, 7919 * (q + 1), s.T0, s.T1, true); else tr.Run(s, s.Head, s.Next, s.To, 7919 * (q - Haulers + 1), s.P0, s.P1, true);
         });
         for (int e = 0; e < m; e++)
         {
-            int hq = (int)(((uint)s.Id[e] * 2654435761u) >> 9) % Haulers; var ft = trees[hq]; var acc2 = accs[hq]; float tb = ft.T[s.B[e]] + s.T0[e] * 0.5f, ta = s.OneWay[e] ? float.MaxValue : ft.T[s.A[e]] + s.T1[e] * 0.5f; float t = Math.Min(ta, tb); r.Freight[e] = exits && t < 1e8f ? 2 + t / 60f * 2.2f : 26;
-            float g = s.Goods[e] * s.Stops.Lorries; if (g <= 0.05f || t >= 1e8f) continue; bool viaB = tb <= ta; acc2[viaB ? s.B[e] : s.A[e]] += g; (viaB ? fr.C[0] : fr.C[1])[e] += g; if (!s.OneWay[e]) (viaB ? fr.C[1] : fr.C[0])[e] += g;
-            var src = s.Blds[e].Where(b => !b.home && b.n > 0).ToList(); if (src.Count == 0) continue;
+            int hq = (int)(((uint)s.Id[e] * 2654435761u) >> 9) % Haulers; r.Freight[e] = 26; float g = s.Goods[e] * s.Stops.Lorries; List<(int id, int n, byte wealth, bool home, float shop, float park, float seat)> src = null;
             for (int c = 0; c < 2; c++)
             {
-                var es = new List<int> { s.Id[e] }; var ds = new List<byte> { (byte)(viaB ? 0 : 1) }; int n = viaB ? s.B[e] : s.A[e]; bool ok = true; bool inbound = c == 1;
-                while (ft.Pred[n] >= 0) { int a = ft.Pred[n], x = s.ArcEdge[a]; if (inbound && s.OneWay[x]) ok = false; es.Add(s.Id[x]); ds.Add(s.ArcDir[a]); n = s.ArcDir[a] == 0 ? s.B[x] : s.A[x]; }
-                if (inbound) { if (!ok || s.OneWay[e]) continue; es.Reverse(); ds.Reverse(); for (int q = 0; q < ds.Count; q++) ds[q] ^= 1; }
-                int bid = src[rg.Next(src.Count)].id;
-                fr.Trips.Add(new Trip { From = inbound ? 0 : bid, To = inbound ? bid : 0, Wealth = 1, Mode = Mode.Truck, Purpose = Purpose.Freight, Weight = g, Edges = es.ToArray(), Dirs = ds.ToArray(), Seconds = t, Meters = 0, Back = inbound });
+                bool inbound = c == 1; var ft = trees[inbound ? hq + Haulers : hq]; var acc2 = accs[inbound ? hq + Haulers : hq]; int nb = inbound ? s.B1[e] : s.B0[e], na = inbound ? s.A0[e] : s.A1[e];
+                // Out: by the end the road leads to. In: whichever end a truck gets to first.
+                float tb = inbound && s.OneWay[e] ? float.MaxValue : ft.T[nb] + (inbound ? s.T1[e] : s.T0[e]) * 0.5f, ta = !inbound && s.OneWay[e] ? float.MaxValue : ft.T[na] + (inbound ? s.T0[e] : s.T1[e]) * 0.5f, t = Math.Min(ta, tb); if (!inbound && exits && t < 1e8f) r.Freight[e] = 2 + t / 60f * 2.2f;
+                if (g <= 0.05f || t >= 1e8f) continue; bool viaB = tb <= ta; int n = viaB ? nb : na; acc2[n] += g; (viaB != inbound ? fr.C[0] : fr.C[1])[e] += g; src ??= s.Blds[e].Where(b => !b.home && b.n > 0).ToList(); if (src.Count == 0) continue;
+                var es = new List<int> { s.Id[e] }; var ds = new List<byte> { (byte)(viaB != inbound ? 0 : 1) }; while (ft.Pred[n] >= 0) { int a = ft.Pred[n], x = s.ArcEdge[a]; es.Add(s.Id[x]); ds.Add(s.ArcDir[a]); n = inbound ? s.Tail(x, s.ArcDir[a]) : s.Head_(x, s.ArcDir[a]); } if (inbound) { es.Reverse(); ds.Reverse(); }
+                int bid = src[rg.Next(src.Count)].id; fr.Trips.Add(new Trip { From = inbound ? 0 : bid, To = inbound ? bid : 0, Wealth = 1, Mode = Mode.Truck, Purpose = Purpose.Freight, Weight = g, Edges = es.ToArray(), Dirs = ds.ToArray(), Seconds = t, Meters = 0, Back = inbound });
             }
         }
-        for (int hq = 0; hq < Haulers; hq++) for (int k = trees[hq].Count - 1; k >= 0; k--)
+        for (int hq = 0; hq < Haulers * 2; hq++) for (int k = trees[hq].Count - 1; k >= 0; k--)
         {
-            var ft = trees[hq]; var acc2 = accs[hq];
-            int n = ft.Order[k]; float v = acc2[n]; int a = ft.Pred[n]; if (v <= 0 || a < 0) continue; int e = s.ArcEdge[a]; (s.ArcDir[a] == 0 ? fr.C[0] : fr.C[1])[e] += v; if (!s.OneWay[e]) (s.ArcDir[a] == 0 ? fr.C[1] : fr.C[0])[e] += v;
-            acc2[s.ArcDir[a] == 0 ? s.B[e] : s.A[e]] += v;
-        }
-        if (!s.Fresh) for (int i = 0; i < m; i++) { fr.C[0][i] = s.Tr0[i] * 0.5f + (fr.C[0][i] - s.Tr0[i] * 0.5f) * 0.3f; fr.C[1][i] = s.Tr1[i] * 0.5f + (fr.C[1][i] - s.Tr1[i] * 0.5f) * 0.3f; }
+            var ft = trees[hq]; var acc2 = accs[hq]; int n = ft.Order[k]; float v = acc2[n]; int a = ft.Pred[n]; if (v <= 0 || a < 0) continue; int e = s.ArcEdge[a]; (s.ArcDir[a] == 0 ? fr.C[0] : fr.C[1])[e] += v; acc2[hq < Haulers ? s.Head_(e, s.ArcDir[a]) : s.Tail(e, s.ArcDir[a])] += v;
+        }        if (!s.Fresh) for (int i = 0; i < m; i++) { fr.C[0][i] = s.Tr0[i] * 0.5f + (fr.C[0][i] - s.Tr0[i] * 0.5f) * 0.3f; fr.C[1][i] = s.Tr1[i] * 0.5f + (fr.C[1][i] - s.Tr1[i] * 0.5f) * 0.3f; }
 
         // How long it takes from the middle of each neighborhood to every other.
         int nh = s.HoodNode.Length; r.HoodAt = s.HoodAt; r.HoodTime = new float[nh * nh]; r.HoodExit = new float[nh]; Parallel.For(0, nh, new ParallelOptions { MaxDegreeOfParallelism = threads }, () => new Tree(s.Nodes), (i, _, tr) => { tr.Clear(); tr.Seed(s.HoodNode[i], 0, 0); tr.Run(s, s.Head, s.Next, s.To, 0, s.T0, s.T1); for (int j = 0; j < nh; j++) r.HoodTime[i * nh + j] = tr.T[s.HoodNode[j]]; float te = 3600; foreach (int x in s.Exits) te = Math.Min(te, tr.T[x]); r.HoodExit[i] = te; return tr; }, _ => { });
@@ -487,25 +486,22 @@ public sealed partial class City
         Trip Done(List<RoadEdge> es, List<byte> ds, float m, float s) => new() { From = from.Id, To = to.Id, Mode = mode, Purpose = why, Back = back, Weight = 1, Wealth = (byte)from.Wealth, Edges = es.Select(e => e.Id).ToArray(), Dirs = ds.ToArray(), Meters = m, Seconds = s };
         if (from.Edge == to.Edge && (foot || !from.Edge.T.OneWay || to.EdgeS > from.EdgeS)) { float m = MathF.Abs(to.EdgeS - from.EdgeS); return Done(new() { from.Edge }, new() { (byte)(to.EdgeS >= from.EdgeS ? 0 : 1) }, m, foot ? m / 1.35f : m / 10); }
         float Cost(RoadEdge e, int d) => foot ? e.Length : (e.Time[d] + 3) * TasteOf(from.Id, e.Id);
-        var best = new Dictionary<int, float>(); var prev = new Dictionary<int, (RoadEdge e, byte d)>(); var done = new HashSet<int>(); var q = new PriorityQueue<RoadNode, float>();
-        void Seed(RoadNode n, float c, byte d) { if (best.TryGetValue(n.Id, out float o) && o <= c) return; best[n.Id] = c; prev[n.Id] = (from.Edge, d); q.Enqueue(n, c); }
-        float f = from.EdgeS / Math.Max(1, from.Edge.Length); Seed(from.Edge.B, Cost(from.Edge, 0) * (1 - f), 0); if (foot || !from.Edge.T.OneWay) Seed(from.Edge.A, Cost(from.Edge, 1) * f, 1);
-        float g = to.EdgeS / Math.Max(1, to.Edge.Length), end = float.MaxValue; RoadNode last = null; byte lastD = 0;
+        // A place is a junction and, where only right turns are allowed, one of its two sides.
+        var best = new Dictionary<int, float>(); var prev = new Dictionary<int, (RoadEdge e, byte d)>(); var done = new HashSet<int>(); var q = new PriorityQueue<(RoadNode n, int half), float>();
+        int Into(RoadEdge e, int d) => foot ? 0 : (d == 0 ? e.B : e.A).Half(e, d == 1, false); int OutOf(RoadEdge e, int d) => foot ? 0 : (d == 0 ? e.A : e.B).Half(e, d == 0, true); static int Key(RoadNode n, int h) => n.Id * 2 + h;
+        void Reach(RoadEdge e, byte d, float c) { var n = d == 0 ? e.B : e.A; int h = Into(e, d), k = Key(n, h); if (done.Contains(k) || best.TryGetValue(k, out float o) && o <= c) return; best[k] = c; prev[k] = (e, d); q.Enqueue((n, h), c); }
+        float f = from.EdgeS / Math.Max(1, from.Edge.Length); Reach(from.Edge, 0, Cost(from.Edge, 0) * (1 - f)); if (foot || !from.Edge.T.OneWay) Reach(from.Edge, 1, Cost(from.Edge, 1) * f);
+        float g = to.EdgeS / Math.Max(1, to.Edge.Length), end = float.MaxValue; int last = -1; byte lastD = 0;
         while (q.TryDequeue(out var u, out float cu))
         {
-            if (cu >= end) break; if (!done.Add(u.Id)) continue;
-            if (to.Edge.A == u && cu + Cost(to.Edge, 0) * g < end) { end = cu + Cost(to.Edge, 0) * g; last = u; lastD = 0; }
-            if (to.Edge.B == u && (foot || !to.Edge.T.OneWay) && cu + Cost(to.Edge, 1) * (1 - g) < end) { end = cu + Cost(to.Edge, 1) * (1 - g); last = u; lastD = 1; }
-            foreach (var e in u.Edges)
-            {
-                if (!Ok(e)) continue; byte d = (byte)(e.A == u ? 0 : 1); if (!foot && d == 1 && e.T.OneWay) continue; var v = e.Other(u); float c = cu + Cost(e, d);
-                if (done.Contains(v.Id) || (best.TryGetValue(v.Id, out float o) && o <= c)) continue; best[v.Id] = c; prev[v.Id] = (e, d); q.Enqueue(v, c);
-            }
+            int ku = Key(u.n, u.half); if (cu >= end) break; if (!done.Add(ku)) continue;
+            if (to.Edge.A == u.n && OutOf(to.Edge, 0) == u.half && cu + Cost(to.Edge, 0) * g < end) { end = cu + Cost(to.Edge, 0) * g; last = ku; lastD = 0; }
+            if (to.Edge.B == u.n && (foot || !to.Edge.T.OneWay) && OutOf(to.Edge, 1) == u.half && cu + Cost(to.Edge, 1) * (1 - g) < end) { end = cu + Cost(to.Edge, 1) * (1 - g); last = ku; lastD = 1; }
+            foreach (var e in u.n.Edges) { if (!Ok(e)) continue; byte d = (byte)(e.A == u.n ? 0 : 1); if (!foot && (d == 1 && e.T.OneWay || OutOf(e, d) != u.half)) continue; Reach(e, d, cu + Cost(e, d)); }
         }
-        if (last == null) return null;
-        var path = new List<RoadEdge> { to.Edge }; var dirs = new List<byte> { lastD }; var at = last; float len = to.Edge.Length * 0.5f;
-        for (int guard = 0; guard < 4000; guard++) { var (e, d) = prev[at.Id]; path.Add(e); dirs.Add(d); len += e.Length; if (e == from.Edge) break; at = d == 0 ? e.A : e.B; }
-        path.Reverse(); dirs.Reverse(); return Done(path, dirs, len, foot ? len / 1.35f : end);
+        if (last < 0) return null;
+        var path = new List<RoadEdge> { to.Edge }; var dirs = new List<byte> { lastD }; int at = last; float len = to.Edge.Length * 0.5f;
+        for (int guard = 0; guard < 4000; guard++) { var (e, d) = prev[at]; path.Add(e); dirs.Add(d); len += e.Length; if (e == from.Edge) break; at = Key(d == 0 ? e.A : e.B, OutOf(e, d)); }        path.Reverse(); dirs.Reverse(); return Done(path, dirs, len, foot ? len / 1.35f : end);
     }
 
     /// <summary>Another way to the same place for someone already on the road.</summary>
@@ -521,13 +517,13 @@ public sealed partial class City
     }
 
     /// <summary>People who work beyond the map: out in the morning, home in the evening.</summary>
-    static void Load(Snap s, Part p, Tree tr, int node, float f, int o)
+    static void Load(Snap s, Part p, Tree tr, int node, float f, int o, int dir)
     {
-        int n = node, before = -1; while (tr.Pred[n] >= 0)
+        if (tr.T[node] >= 1e8f) return; var f0 = p.C[dir == 0 ? 0 : 2]; var f1 = p.C[dir == 0 ? 1 : 3]; int n = node, before = -1; while (tr.Pred[n] >= 0)
         {
-            int a = tr.Pred[n], e = s.ArcEdge[a]; bool d0 = s.ArcDir[a] == 0; p.C[d0 ? 0 : 1][e] += f; if (!s.OneWay[e]) p.C[d0 ? 3 : 2][e] += f; int here = d0 ? s.LegB[e] : s.LegA[e], k = s.NodeLegs[n]; if (before >= 0 && here >= 0 && k > 2) { p.Turns[s.NodeAt[n] + here * k + before] += f; p.Turns[s.NodeAt[n] + before * k + here] += f; }
-            before = d0 ? s.LegA[e] : s.LegB[e]; n = d0 ? s.A[e] : s.B[e];
+            int a = tr.Pred[n], e = s.ArcEdge[a]; bool d0 = s.ArcDir[a] == 0, nearB = d0 == (dir == 0); (d0 ? f0 : f1)[e] += f; int here = nearB ? s.LegB[e] : s.LegA[e], k = s.NodeLegs[n]; if (before >= 0 && here >= 0 && k > 2) p.Turns[s.NodeAt[n] + (dir == 0 ? here * k + before : before * k + here)] += f;
+            before = nearB ? s.LegA[e] : s.LegB[e]; n = dir == 0 ? s.Tail(e, s.ArcDir[a]) : s.Head_(e, s.ArcDir[a]);
         }
-        p.C[n == s.B[o] ? 0 : 1][o] += f * 0.6f; if (!s.OneWay[o]) p.C[n == s.B[o] ? 3 : 2][o] += f * 0.6f;
+        bool atB = n == (dir == 0 ? s.B0[o] : s.B1[o]); ((dir == 0) == atB ? f0 : f1)[o] += f * 0.6f;
     }
 }

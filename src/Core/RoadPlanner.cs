@@ -364,7 +364,7 @@ public sealed class RoadPlanner
                     if (MathF.Abs(dy) >= ClearHeight) { if (MathF.Abs(dy) < (dy > 0 == rail ? 5.4f : 6.4f)) plan.Error ??= "Needs a little more height to clear"; continue; }
                     var road = rail ? e.T : plan.Type; if (road.Fast) { plan.Error ??= "Highways and tracks can only cross on a bridge (PgUp)"; continue; }
                     if (MathF.Abs(c.Dir(sa).Dot(e.C.Dir(sb))) > 0.78f) plan.Error ??= "Cross the tracks closer to a right angle"; float room = rail ? Math.Min(sb, e.Length - sb) : Math.Min(s, plan.Length - s);
-                    if (room < (rail && (sb < e.Length / 2 ? e.A : e.B).Legs.Length <= 2 || road.IsPath ? 2 : 15)) plan.Error ??= rail ? "Too close to a junction. Cross further along, or go over it (PgUp)" : "Junctions have to keep 15 m from the tracks";
+                    if (room < (rail && (sb < e.Length / 2 ? e.A : e.B).Legs.Length <= 2 || road.IsPath ? 2 : 15)) plan.Error ??= rail ? "Too close to a junction. Cross further along, or go over it (PgUp)" : $"Junctions have to keep {Units.Len(15)} from the tracks";
                     plan.Level.Add((s, rail ? oy - 0.40f : oy + 0.40f, e, sb));
                 }
             }

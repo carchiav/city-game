@@ -37,7 +37,7 @@ public sealed partial class City
         if (k == 1 || n.Outside) { foreach (var l in L) { if (l.CanLeave) l.E.Inflow[l.AtStart ? 0 : 1] = Junctions.Flow(l.E, l.AtStart ? 0 : 1, h); if (l.CanArrive) { l.E.Queue[l.Way] = 0; l.E.Fill[l.Way] = l.E.Inflow[l.Way] / (Junctions.Sat * Math.Max(1, l.E.CarLanes(l.Way))); } } return; }
         for (int i = 0; i < k; i++) { bool a = L[i].CanArrive; _q[i] = a ? L[i].E.Inflow[L[i].Way] : 0; _dem[i] = a ? Junctions.Flow(L[i].E, L[i].Way, h) : 0; }
         // Who goes where, from the routes; the split of what leaves when no route is known yet.
-        bool known = n.Turn.Length == k * k; for (int i = 0; i < k; i++) { float s = 0; for (int j = 0; j < k; j++) { float t = i == j || !L[j].CanLeave ? 0 : known && k > 2 ? n.Turn[i * k + j] : 0; _sh[i * k + j] = t; s += t; } if (s <= 0.01f) { s = 0; for (int j = 0; j < k; j++) if (i != j && L[j].CanLeave) { float t = 1 + Junctions.Flow(L[j].E, L[j].AtStart ? 0 : 1, h); _sh[i * k + j] = t; s += t; } } for (int j = 0; j < k && s > 0; j++) _sh[i * k + j] /= s; }
+        bool known = n.Turn.Length == k * k; for (int i = 0; i < k; i++) { float s = 0; for (int j = 0; j < k; j++) { float t = i == j || !L[j].CanLeave || !n.May(i, j) ? 0 : known && k > 2 ? n.Turn[i * k + j] : 0; _sh[i * k + j] = t; s += t; } if (s <= 0.01f) { s = 0; for (int j = 0; j < k; j++) if (i != j && L[j].CanLeave && n.May(i, j)) { float t = 1 + Junctions.Flow(L[j].E, L[j].AtStart ? 0 : 1, h); _sh[i * k + j] = t; s += t; } } for (int j = 0; j < k && s > 0; j++) _sh[i * k + j] /= s; }
         Junctions.Capacity(n, _q, _cap); float worst = 0;
         for (int i = 0; i < k; i++)
         {
@@ -55,18 +55,6 @@ public sealed partial class City
             L[j].E.Inflow[w] = Math.Max(0, want - through) + came;
         }
     }
-
-    /// <summary>Greens follow the busier of the two rushes, and lean towards the road that needs them.</summary>
-    void Retime()
-    {
-        var late = new List<RoadNode>(); foreach (var n in Net.Nodes.Values)
-        {
-            if (n.Control != NodeControl.Signals) continue; float y0 = 0.02f, y1 = 0.02f; for (int i = 0; i < n.Legs.Length; i++) { var l = n.Legs[i]; if (!l.CanArrive) continue; float f = Math.Max(Junctions.Flow(l.E, l.Way, Junctions.Am + 0.5f), Junctions.Flow(l.E, l.Way, Junctions.Pm + 0.5f)) / (Junctions.Sat * Lanes.AtLine(l.E, l.Way)); if (SignalPhase.Group(n, i) == 0) y0 = Math.Max(y0, f); else y1 = Math.Max(y1, f); }
-            float want = Math.Clamp(y0 / (y0 + y1), 0.24f, 0.76f); if (y0 + y1 < 0.12f) want = 0.5f; n.GreenWant += (want - n.GreenWant) * 0.4f; if (MathF.Abs(n.GreenWant - n.Green) > 0.05f) { n.Green = n.GreenWant; late.Add(n); }
-        }
-        if (late.Count > 0) SignalsRetimed?.Invoke(late);
-    }
-    public event Action<List<RoadNode>> SignalsRetimed;
 
     // ------------------------------------------------------------ parking
 

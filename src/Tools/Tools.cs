@@ -82,7 +82,7 @@ public sealed class CenterTool : ITool
     }
     public void DrawOverlay(Overlay o)
     {
-        Circles(o, _c, _at); if (_down && _at >= 0) o.Label(Up(_c, _c.Centers[_at].P, 3), $"{_c.Centers[_at].R:0} m", Colors.White, new Vector2(18, -26)); else if (_c.CenterNear(_p, Math.Max(26, Overlay.MetresPerPixel * 24)) < 0) o.Ring(Up(_c, _p, 0.6f), 8, new Color(0.6f, 0.75f, 1f), 2);
+        Circles(o, _c, _at); if (_down && _at >= 0) o.Label(Up(_c, _c.Centers[_at].P, 3), Units.Len(_c.Centers[_at].R), Colors.White, new Vector2(18, -26)); else if (_c.CenterNear(_p, Math.Max(26, Overlay.MetresPerPixel * 24)) < 0) o.Ring(Up(_c, _p, 0.6f), 8, new Color(0.6f, 0.75f, 1f), 2);
     }
     static Vector3 Up(City c, Vector2 p, float by) => new(p.X, Math.Max(c.Hf.Sample(p.X, p.Y), 0) + by, p.Y);
     public static void Circles(Overlay o, City c, int lit)
@@ -90,7 +90,7 @@ public sealed class CenterTool : ITool
         for (int i = 0; i < c.Centers.Count; i++)
         {
             var (q, r) = c.Centers[i]; var col = i == lit ? new Color(1f, 0.86f, 0.35f) : new Color(0.55f, 0.70f, 1f); foreach (float k in new[] { 1f, 0.66f, 0.33f }) { var l = new List<Vector3>(); for (int s = 0; s <= 72; s++) l.Add(Up(c, q + Curve2.Unit(s * MathF.Tau / 72) * r * k, 0.8f)); o.Poly3(l, new Color(col, k == 1 ? 0.95f : 0.35f), k == 1 ? 2.4f : 1.2f); }
-            o.Ring(Up(c, q, 1), 9, col, 3); o.Label(Up(c, q, 14), $"City center, {r:0} m", Colors.White, Vector2.Zero, 13);
+            o.Ring(Up(c, q, 1), 9, col, 3); o.Label(Up(c, q, 14), $"City center, {Units.Len(r)}", Colors.White, Vector2.Zero, 13);
         }
     }
 }
@@ -178,8 +178,8 @@ public sealed class AssetTool : ITool
     public void DrawOverlay(Overlay o)
     {
         if (!_ok) return; float y = Math.Max(_c.Hf.Sample(_p.X, _p.Y), 0) + 0.4f; var at = new Vector3(_p.X, y, _p.Y); var col = new Color(0.72f, 0.62f, 1f);
-        if (What == Kind.Building) { var (w, d) = Size(); var q = City.FreeQuad(_p, _snapped, w, d); o.Poly3(q.Append(q[0]).Select(v => new Vector3(v.X, Math.Max(_c.Hf.Sample(v.X, v.Y), 0) + 0.5f, v.Y)).ToList(), col, 2); o.Label(at + Vector3.Up * 4, $"{(CivicDef.Of(Look)?.Name ?? People.Words(Look))}    {w * 8} x {d * 8} m{(CivicDef.Of(Look) == null ? $"    size {Stage}" : "")}", Colors.White, new Vector2(18, -26)); }
-        else if (What == Kind.Tree) { o.Ring(at, 2.5f, col, 1.6f); o.Label(at, $"{TreeHeight:0.#} m", Colors.White, new Vector2(18, -26)); }
+        if (What == Kind.Building) { var (w, d) = Size(); var q = City.FreeQuad(_p, _snapped, w, d); o.Poly3(q.Append(q[0]).Select(v => new Vector3(v.X, Math.Max(_c.Hf.Sample(v.X, v.Y), 0) + 0.5f, v.Y)).ToList(), col, 2); o.Label(at + Vector3.Up * 4, $"{(CivicDef.Of(Look)?.Name ?? People.Words(Look))}    {Units.Size(w * 8, d * 8)}{(CivicDef.Of(Look) == null ? $"    size {Stage}" : "")}", Colors.White, new Vector2(18, -26)); }
+        else if (What == Kind.Tree) { o.Ring(at, 2.5f, col, 1.6f); o.Label(at, Units.Size(TreeHeight), Colors.White, new Vector2(18, -26)); }
         else { var f = new Vector3(MathF.Cos(Turn), 0, MathF.Sin(Turn)); o.Ring(at, What == Kind.Car ? 2.4f : 0.8f, col, 1.6f); o.Line3(at, at + f * (What == Kind.Car ? 4 : 1.6f), col, 2); }
     }
 }

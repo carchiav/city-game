@@ -29,9 +29,9 @@ public static class Junctions
     public static float Flow(RoadEdge e, int way, float hour) => e.Why[way] * At(Out, hour) + e.Why[2 + way] * At(Home, hour) + e.Why[4 + way] * At(Other, hour) + e.Trucks[way] * 2 * At(Lorry, hour);
 
     /// <summary>Capacity of each arriving arm, given what arrives on every arm (vehicles an hour).</summary>
-    public static void Capacity(RoadNode n, float[] q, float[] cap)
+    public static void Capacity(RoadNode n, float[] q, float[] cap, bool plan = false)
     {
-        var L = n.Legs; int k = L.Length; float shut = 0;
+        var L = n.Legs; int k = L.Length; float shut = 0; var (cycle, green, left0, left1) = plan && n.Control == NodeControl.Signals && k > 2 ? SignalPhase.Plan(n, q) : (n.Cycle, n.Green, n.Left0, n.Left1); float greens = cycle - left0 - left1 - 2 * (SignalPhase.Yellow + SignalPhase.Red);
         for (int i = 0; i < k; i++)
         {
             cap[i] = 0; if (!L[i].CanArrive) continue; var e = L[i].E; int w = L[i].Way, lanes = Math.Max(1, e.CarLanes(w)); bool pocket = Lanes.Pocket(e, w); shut = e.Crash > 0 ? 0.45f : 1;
@@ -41,11 +41,17 @@ public static class Junctions
             {
                 case NodeControl.Signals:
                 {
-                    float g = (SignalPhase.Group(n, i) == 0 ? n.Green : 1 - n.Green) * SignalPhase.Greens / SignalPhase.Cycle, gaps = Math.Clamp(1 - 0.85f * opp / (Sat * g * Math.Max(1, lanes)), 0.12f, 1);
+                    int grp = SignalPhase.Group(n, i); float arrow = Sat * Math.Max(0, (grp == 0 ? left0 : left1) - 1.5f) / cycle, sneak = 2 * 3600 / cycle * 0.42f; /* two always slip through on yellow */ float g = ((grp == 0 ? green : 1 - green) * greens + 2) / cycle, gaps = Math.Clamp(1 - 0.85f * opp / (Sat * g * Math.Max(1, lanes)), 0.12f, 1);
                     // Turning left means waiting for a gap. Without a lane of its own, everyone behind waits as well.
-                    if (pocket) { float through = Sat * g * lanes / Math.Max(0.05f, 1 - left), turn = (Sat * g * gaps + 95) / Math.Max(0.02f, left); cap[i] = Math.Min(through, turn); }
-                    else { float inner = Math.Min(1, left * lanes), slow = Sat * g / (1 + inner * (1 / gaps - 1)); cap[i] = Sat * g * (lanes - 1) + slow; }
+                    if (pocket) { float through = Sat * g * lanes / Math.Max(0.05f, 1 - left), turn = (Sat * g * gaps + sneak + arrow) / Math.Max(0.02f, left); cap[i] = Math.Min(through, turn); }
+                    else { float inner = Math.Min(1, left * lanes), slow = Sat * g / (1 + inner * (1 / gaps - 1)); cap[i] = Sat * g * (lanes - 1) + Math.Max(slow, Math.Min(Sat * g, (sneak + arrow) / Math.Max(0.05f, inner))) + arrow * 0.6f * Math.Min(1, left * lanes * 2); }
                     break;
+                }
+                case NodeControl.RightOnly:
+                {
+                    // The main road never stops. Everyone else needs a gap in the one stream they turn into.
+                    if (i == n.MainA || i == n.MainB) { cap[i] = Sat * lanes; break; } float by = 0; for (int j = 0; j < k; j++) if ((j == n.MainA || j == n.MainB) && L[j].CanArrive && n.Half(j, false) == n.Half(i, false)) by += q[j]; by /= 0.42f * Math.Max(1, L[n.MainA].E.T.Fwd) * 0.8f; float v = by / 3600; bool ramp = e.T.Merges; float gap = ramp ? 3.6f : 5.2f, next = ramp ? 2.2f : 3.0f;
+                    cap[i] = 0.42f * (v < 1e-4f ? 3600 / next : 3600 * v * MathF.Exp(-v * gap) / (1 - MathF.Exp(-v * next))); break;
                 }
                 case NodeControl.AllStop: cap[i] = 0.42f * 520 * MathF.Pow(lanes, 0.6f) * (1 + 0.2f * (4 - k)); break;
                 default:
@@ -70,7 +76,7 @@ public static class Junctions
     public static bool Ring(RoadEdge e) => e.T.OneWay && !e.T.Fast && e.C.IsArc && e.C.R < 62;
 
     /// <summary>Share of an arm's traffic that turns left, and what comes the other way.</summary>
-    static float LeftShare(RoadNode n, int i, out float opposing, float[] q)
+    public static float LeftShare(RoadNode n, int i, out float opposing, float[] q)
     {
         var L = n.Legs; int k = L.Length; opposing = 0; var d = -L[i].Dir(0); float left = 0, all = 0; bool known = n.Turn.Length == k * k;
         for (int j = 0; j < k; j++)

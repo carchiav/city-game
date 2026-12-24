@@ -10,25 +10,33 @@ public sealed partial class City
 {
     // ------------------------------------------------------------ extras on a road
 
-    static double PerMetre(RoadOpt o) => o switch { RoadOpt.BusLane => 700, RoadOpt.Tram => 12000, RoadOpt.NoParking => 60, _ => 25 };
+    static double PerMetre(RoadOpt o) => o switch { RoadOpt.BusLane => 700, RoadOpt.Tram => 12000, RoadOpt.NoParking => 60, RoadOpt.Grass or RoadOpt.Paved or RoadOpt.Verge => 90, _ => 25 };
     public double ExtraCost(RoadEdge e, RoadOpt o) => e.Length * PerMetre(o) * Here.Build * Prices;
     /// <summary>Why this road can't have it, or null when it can.</summary>
     public string WhyNoExtra(RoadEdge e, RoadOpt o) => e.T.IsPath ? "Not on a foot path" : o switch
     {
-        RoadOpt.BusLane when Math.Max(e.T.Fwd, e.T.Back) < 2 => "Needs two lanes in one direction", RoadOpt.BusLane or RoadOpt.Tram when e.T.Fast => "Not on a highway", RoadOpt.NoParking when e.T.Parking <= 0 => "Nobody can park here anyway", _ => null
+        RoadOpt.BusLane when Math.Max(e.T.Fwd, e.T.Back) < 2 => "Needs two lanes in one direction", RoadOpt.BusLane or RoadOpt.Tram when e.T.Fast => "Not on a highway", RoadOpt.NoParking when e.T.Parking <= 0 => "Nobody can park here anyway", RoadOpt.Grass or RoadOpt.Paved or RoadOpt.Verge when !e.T.HasWalk => "Nothing grows beside a highway", _ => null
     };
     public bool SetExtra(RoadEdge e, RoadOpt o, bool on, out string why)
     {
         why = on ? WhyNoExtra(e, o) : null; if (why != null) return false; double cost = on ? ExtraCost(e, o) : ExtraCost(e, o) * 0.1; if (Purse < cost) { why = "Not enough money"; return false; }
-        var u = Begin("upgrade", e.C.Bounds(60)); Spend(u, cost); Net.SetOpt(e, on ? e.Opt | o : e.Opt & ~o); Net.Commit(); return true;
+        var u = Begin("upgrade", e.C.Bounds(60)); Spend(u, cost); bool verge = (o & RoadOpt.Verge) != 0; Net.SetOpt(e, verge ? e.Opt & ~RoadOpt.Verge | (on ? o : 0) : on ? e.Opt | o : e.Opt & ~o); Net.Commit(); return true;
+    }
+    /// <summary>Whether a road has exactly this extra. The three kinds of verge share two switches.</summary>
+    public static bool HasExtra(RoadEdge e, RoadOpt o) => (o & RoadOpt.Verge) != 0 ? (e.Opt & RoadOpt.Verge) == o : e.Has(o);
+
+    /// <summary>Repaints a road with one more lane each way where cars used to park, or gives the parking back.</summary>
+    public bool SetLanes(RoadEdge e, bool on, out string why)
+    {
+        var to = on ? e.T.Wider : e.T.IsWide ? e.T.Shape : e.T.Kind == RoadKind.OneWay3 ? RoadKind.OneWay : null; why = e.T.IsPath || e.T.Fast ? "Only on ordinary roads" : e.T.Kind == RoadKind.Street ? "Too narrow for more lanes. Change it into a road first" : e.T.Slant ? "This street is all about its parking. Change it into a four-lane road instead" : "It already works that way"; return to is { } k && UpgradeRoad(e, RoadType.Of(k), false, out why);
     }
 
     // ------------------------------------------------------------ junctions
 
-    public double ControlCost(byte set) => (set switch { 0 => 0, 1 + (int)NodeControl.Signals => 600000, 1 + (int)NodeControl.None => 2000, _ => 8000 }) * Here.Build * Prices;
+    public double ControlCost(byte set) => (set switch { 0 => 0, 1 + (int)NodeControl.Signals => 600000, 1 + (int)NodeControl.None => 2000, 1 + (int)NodeControl.RightOnly => 45000, _ => 8000 }) * Here.Build * Prices;
     public string SetControl(RoadNode n, byte set)
     {
-        if (n.Set == set) return "It already works that way"; if (n.Legs.Any(l => l.E.T.Fast)) return "Traffic merges here, it can't stop"; double cost = ControlCost(set); if (Purse < cost) return "Not enough money";
+        if (n.Set == set) return "It already works that way"; if (n.Legs.Any(l => l.E.T.Merges)) return "Traffic merges here, it can't stop"; if (set == 1 + (int)NodeControl.RightOnly && !RoadNetwork.CanBeRightOnly(n)) return "Needs a two-way road that runs straight through"; if (set == 1 + (int)NodeControl.RightOnly && n.Legs.Any(l => (l.AtStart ? l.E.B : l.E.A) is { Legs.Length: 1, Outside: false })) return "Somebody would have no way back out of the dead end there"; double cost = ControlCost(set); if (Purse < cost) return "Not enough money";
         var u = Begin("upgrade", new Rect2(n.P, Vector2.Zero).Grow(60)); Spend(u, cost); Net.SetControl(n, set); Net.Commit(); return null;
     }
     static IEnumerable<Leg> Arms(RoadNode n) => n.Legs.Where(l => l.CanArrive && l.E.T.CanPocket);
