@@ -295,12 +295,31 @@ public sealed partial class City
 
     // ------------------------------------------------------------ placed buildings
 
-    public sealed class Placement { public Vector2[] Quad; public float Y; public string Error; public int Lost; public double Cost, Buy; public RoadEdge Edge; public CivicDef Def; }
+    public sealed class Placement { public Vector2[] Quad; public float Y; public string Error; public int Lost; public double Cost, Buy; public RoadEdge Edge; public CivicDef Def; /// <summary>The building that is being moved here, if it already stands somewhere.</summary>
+        public Building From; }
 
-    public Placement PlanCivic(CivicDef def, Vector2 at)
+    /// <summary>Taking a building down and putting it up again costs a fifth of a new one.</summary>
+    public const double MoveShare = 0.2;
+    public static bool CanMove(Building b) => b != null && b.State != BuildState.Abandoned && (b.Civic != null || b.Fixed);
+    public Placement PlanMove(Building b, Vector2 at) => PlanCivic(b.Civic, at, b);
+    /// <summary>The same building on another lot: it keeps its name, its people and, for a station, a track of its own.</summary>
+    public Building Move(Placement pl)
+    {
+        if (pl.Error != null || pl.From is not { } b || !Buildings.ContainsKey(b.Id)) return null; var u = Begin("move", Poly.Bounds(pl.Quad, 60).Merge(b.Box.Grow(60))); Spend(u, pl.Cost); u.Removed.Add(b); Unregister(b); if (b.Civic.Stop is { } kind) { var t = Rail.Nearest(TrackPoint(b), 4, out _, x => x.T.Kind == kind); if (t != null && t.A.Edges.Count == 1 && t.B.Edges.Count == 1) { Rail.Remove(t); Rail.Commit(); } }
+        foreach (var o in BuildingsIn(Poly.Bounds(pl.Quad)).ToList()) if (Poly.Penetration(o.Ground, pl.Quad) > 0.4f) { u.Removed.Add(o); Unregister(o); } var nb = Copy(b); nb.State = Free ? BuildState.Active : BuildState.Construction; nb.Progress = Free ? 1 : 0.35f; nb.Y = pl.Y; nb.SetGround(pl.Quad); LevelLot(nb, u); Attach(nb); Register(nb); u.Added.Add(nb); if (b.Civic.Stop is { } track) LayStationTrack(nb, track); ServicesDirty = true; Moved?.Invoke(b, nb); return nb;
+    }
+    /// <summary>Dev mode: moves anything that was put down by hand to any spot, turned any way.</summary>
+    public Building MoveFree(Building b, Vector2 at, float angle)
+    {
+        if (!Free || !Buildings.ContainsKey(b.Id)) return null; var q = FreeQuad(at, angle, b.Spec.WidthCells, b.Spec.DepthCells); var u = Begin("move", Poly.Bounds(q, 60).Merge(b.Box.Grow(60))); Spend(u, 0); u.Removed.Add(b); Unregister(b); var nb = Copy(b); nb.State = b.State; nb.Progress = b.Progress; nb.Y = FreeHeight(q); nb.SetGround(q); var e = Net.Nearest(nb.FrontMid, 14, out float s, x => x.T.Zonable); if (e != null) nb.Y = e.HeightAt(s) + 0.08f; LevelLot(nb, u); Attach(nb); Register(nb); u.Added.Add(nb); ServicesDirty = true; Moved?.Invoke(b, nb); return nb;
+    }
+    public event Action<Building, Building> Moved;
+    static Building Copy(Building b) { var n = new Building { Spec = b.Spec, Zone = b.Zone, Dev = b.Dev, Civic = b.Civic, Capacity = b.Capacity, Occupancy = b.Occupancy, Homes = b.Homes, Name = b.Name, Fixed = b.Fixed, Gift = b.Gift, Level = b.Level, Stage0 = b.Stage0, Growth = b.Growth, Desirability = b.Desirability, Education = b.Education, Commute = b.Commute, Age = b.Age, Users = b.Users, Places = b.Places }; b.Schooled.CopyTo(n.Schooled, 0); b.Taught.CopyTo(n.Taught, 0); return n; }
+
+    public Placement PlanCivic(CivicDef def, Vector2 at, Building from = null)
     {
         var (w, d) = CivicSize(def.Look); float W2 = w * W.Cell, D = d * W.Cell;
-        var pl = new Placement { Def = def };
+        var pl = new Placement { Def = def, From = from };
         var e = Net.Nearest(at, D + 40, out float s, x => Fronts(def, x));
         if (e == null)
         {
@@ -322,7 +341,7 @@ public sealed partial class City
         pl.Y = e.HeightAt(s) + 0.08f;
         if (e.BridgeAt(s)) pl.Error = "Can't build beside a bridge";
         CheckSite(pl);
-        pl.Cost = PriceOf(def) + pl.Buy; if (Purse < pl.Cost) pl.Error ??= "Not enough money";
+        pl.Cost = PriceOf(def) * (from != null ? MoveShare : 1) + pl.Buy; if (Purse < pl.Cost) pl.Error ??= "Not enough money";
         return pl;
     }
 
@@ -350,8 +369,8 @@ public sealed partial class City
             {
                 if (Poly.Contains(pl.Quad, e.C.At(s), e.T.Half - 0.6f) && InsideDeep(pl.Quad, e, s)) { pl.Error ??= "A road is in the way"; break; }
             }
-        foreach (var e in Rail.EdgesIn(box)) if (e.T.Kind == RoadKind.Rail || pl.Def.Stop == RoadKind.Monorail) for (float s = 0; s <= e.Length; s += 4) if (Poly.Contains(pl.Quad, e.C.At(s), e.T.Half - 1)) { pl.Error ??= "A track is in the way. Place the station first, then join its track"; break; }
-        foreach (var b in BuildingsIn(box)) if (Poly.Penetration(b.Ground, pl.Quad) > 0.4f) { if (b.Civic != null) pl.Error ??= "Another placed building is in the way"; else { pl.Lost++; pl.Buy += BuyOut(b); } }
+        var mine = pl.From?.Civic?.Stop != null ? Rail.Nearest(TrackPoint(pl.From), 4, out _, x => x.T.Kind == pl.From.Civic.Stop) : null; foreach (var e in Rail.EdgesIn(box)) if (e != mine && (e.T.Kind == RoadKind.Rail || pl.Def.Stop == RoadKind.Monorail)) for (float s = 0; s <= e.Length; s += 4) if (Poly.Contains(pl.Quad, e.C.At(s), e.T.Half - 1)) { pl.Error ??= "A track is in the way. Place the station first, then join its track"; break; }
+        foreach (var b in BuildingsIn(box)) if (b != pl.From && Poly.Penetration(b.Ground, pl.Quad) > 0.4f) { if (b.Civic != null) pl.Error ??= "Another placed building is in the way"; else { pl.Lost++; pl.Buy += BuyOut(b); } }
     }
     static bool InsideDeep(Vector2[] q, RoadEdge e, float s) =>
         Poly.Contains(q, e.C.Offset(s, e.T.Half - 0.5f), -0.2f) || Poly.Contains(q, e.C.Offset(s, -e.T.Half + 0.5f), -0.2f) || Poly.Contains(q, e.C.At(s), -0.2f);
@@ -440,7 +459,7 @@ public sealed partial class City
             foreach (var c in Zones.CellsIn(area.Grow(60))) if (c.Zone != Zone.None) _group.Zoned.Add((c.C, c.Zone));
             return _group;
         }
-        var u = new UndoStep { What = what, Area = area, Roads = what is "road" or "upgrade" or "bulldoze" or "roundabout" ? Net.Take() : null, Tracks = what is "rail" or "building" or "bulldoze" ? Rail.Take() : null };
+        var u = new UndoStep { What = what, Area = area, Roads = what is "road" or "upgrade" or "bulldoze" or "roundabout" ? Net.Take() : null, Tracks = what is "rail" or "building" or "bulldoze" or "move" ? Rail.Take() : null };
         if (zones) foreach (var c in Zones.CellsIn(area.Grow(60))) if (c.Zone != Zone.None) u.Zoned.Add((c.C, c.Zone));
         Keep(u);
         return u;

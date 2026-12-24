@@ -187,3 +187,33 @@ public sealed class AssetTool : ITool
         else { var f = new Vector3(MathF.Cos(Turn), 0, MathF.Sin(Turn)); o.Ring(at, What == Kind.Car ? 2.4f : 0.8f, col, 1.6f); o.Line3(at, at + f * (What == Kind.Car ? 4 : 1.6f), col, 2); }
     }
 }
+
+/// <summary>Picks up a building the player placed and puts it down somewhere else.</summary>
+public sealed class MoveTool : ITool
+{
+    readonly City _c; readonly BuildingView _v; readonly Action<string, int> _toast; Building _over, _b; City.Placement _pl; Vector2 _p; float _turn; bool _ok; public MoveTool(City c, BuildingView v, Action<string, int> toast) { _c = c; _v = v; _toast = toast; }
+    bool Loose => _b != null && (_b.Civic == null || _c.Free && Input.IsKeyPressed(Godot.Key.Shift));
+    public string Hint => _b == null ? "Click a building you placed to pick it up" : _b.Civic == null ? "Click to put it down     [ ]  turn     right-click  put it back" : "Move along a road and click to put it down     right-click  put it back";
+    /// <summary>Starts with this building already in hand.</summary>
+    public void Take(Building b) { _b = City.CanMove(b) ? b : null; _over = null; if (_b != null) _turn = MathF.Atan2(_b.Front.Y, _b.Front.X); _v.Highlight(_b); }
+    public void Enter() { } public void Exit() { Drop(); _v.Highlight(null); _over = null; } void Drop() { _b = null; _pl = null; _v.Ghost(null, null, 0, false); _v.GhostAny(null, 0, null, 0); }
+    public bool Cancel() { if (_b == null) return false; Drop(); _v.Highlight(null); return true; }
+    public bool Key(Key k) { if (_b == null || k is not (Godot.Key.Bracketleft or Godot.Key.Bracketright)) return false; _turn += (k == Godot.Key.Bracketleft ? -1 : 1) * MathF.PI / 12; return true; }
+    public void Hover(Vector2 p, bool overUi)
+    {
+        _ok = !overUi; _p = p; if (_b != null && !_c.Buildings.ContainsKey(_b.Id)) Drop(); if (overUi) { _v.Ghost(null, null, 0, false); _v.GhostAny(null, 0, null, 0); _pl = null; return; }
+        if (_b == null) { var o = _c.BuildingAt(p); if (!City.CanMove(o)) o = null; if (o != _over) { _over = o; _v.Highlight(o); } return; }
+        if (Loose) { _pl = null; var q = City.FreeQuad(p, _turn, _b.Spec.WidthCells, _b.Spec.DepthCells); _v.GhostAny(_b.Spec, _c.FreeHeight(q), q, 1); return; } _pl = _c.PlanMove(_b, p); _v.Ghost(_b.Civic, _pl.Quad, _pl.Y, _pl.Error == null);
+    }
+    public void Click(Vector2 p, bool pressed)
+    {
+        if (!pressed || !_ok) return; if (_b == null) { if (_over != null) { Take(_over); Sfx.Play("click"); Hover(p, false); } return; } if (Loose) { if (_c.MoveFree(_b, p, _turn) == null) { _toast("Only in dev mode", 2); Sfx.Play("deny"); return; } Sfx.Play("build"); Drop(); _v.Highlight(null); return; }
+        if (_pl == null) return; if (_pl.Error != null) { _toast(_pl.Error, 2); Sfx.Play("deny"); return; } _c.Move(_pl); Sfx.Play("build"); Drop(); _v.Highlight(null);
+    }
+    public void DrawOverlay(Overlay o)
+    {
+        if (_b == null) { if (_over != null && _ok) o.Label(new Vector3(_p.X, Math.Max(_c.Hf.Sample(_p.X, _p.Y), 0) + 1, _p.Y), $"{People.PlaceName(_c, _over)}    move for {(_over.Civic != null ? City.Usd(_c.PriceOf(_over.Civic) * City.MoveShare) : "free")}", Colors.White, new Vector2(18, -26)); return; }
+        var was = new Vector3(_b.Center.X, _b.Y + 1, _b.Center.Y); o.Line3(was, new Vector3(_p.X, Math.Max(_c.Hf.Sample(_p.X, _p.Y), 0) + 1, _p.Y), new Color(1, 1, 1, 0.5f), 1.5f, true); if (_pl == null) return; bool ok = _pl.Error == null; var col = ok ? new Color(0.45f, 0.80f, 1f) : new Color(1f, 0.42f, 0.34f); o.Poly3(_pl.Quad.Append(_pl.Quad[0]).Select(q => new Vector3(q.X, Math.Max(_pl.Y, _c.Hf.Sample(q.X, q.Y)) + 0.4f, q.Y)).ToList(), col, 2);
+        var c = (_pl.Quad[0] + _pl.Quad[2]) / 2; var at = new Vector3(c.X, _pl.Y + 0.5f, c.Y); if (_b.Civic.Radius > 0 && _b.Civic.Group is "Safety" or "Health" or "Education" or "Parks") o.Ring(at, _b.Civic.Radius, new Color(col, 0.55f), 1.5f); o.Label(at + Vector3.Up * 6, ok ? $"{_b.Name ?? _b.Civic.Name}    {City.Usd(_pl.Cost)}" + (_pl.Lost > 0 ? $"    buys out {_pl.Lost}" : "") : _pl.Error, ok ? Colors.White : new Color(1, 0.6f, 0.5f), new Vector2(18, -26));
+    }
+}
