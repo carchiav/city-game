@@ -1,0 +1,396 @@
+using System;
+using System.Collections.Generic;
+using Godot;
+
+namespace CityGame;
+
+/// <summary>Growable vertex buffer for road geometry.</summary>
+public sealed class RoadBuf
+{
+    public readonly List<Vector3> P = new(), N = new();
+    public readonly List<Vector2> Uv = new(), Uv2 = new();
+    public readonly List<float> C0 = new();
+    public readonly List<int> I = new();
+    public int Count => P.Count;
+
+    public int Add(Vector3 p, Vector3 n, float u, float v, float surf, float slot, float type, float d0, float d1, float flags)
+    {
+        P.Add(p); N.Add(n); Uv.Add(new Vector2(u, v)); Uv2.Add(new Vector2(surf, slot));
+        C0.Add(type); C0.Add(d0); C0.Add(d1); C0.Add(flags);
+        return P.Count - 1;
+    }
+    /// <summary>Adds a triangle facing the way its first vertex normal points (Godot front faces are clockwise).</summary>
+    public void Tri(int a, int b, int c)
+    {
+        var g = (P[b] - P[a]).Cross(P[c] - P[a]);
+        I.Add(a); if (g.Dot(N[a]) > 0) { I.Add(c); I.Add(b); } else { I.Add(b); I.Add(c); }
+    }
+    public void Quad(int a, int b, int c, int d) { Tri(a, b, c); Tri(a, c, d); }
+
+    public void Append(RoadBuf o)
+    {
+        int b = P.Count;
+        P.AddRange(o.P); N.AddRange(o.N); Uv.AddRange(o.Uv); Uv2.AddRange(o.Uv2); C0.AddRange(o.C0);
+        foreach (int i in o.I) I.Add(b + i);
+    }
+
+    public ArrayMesh ToMesh(Material mat)
+    {
+        var m = new ArrayMesh();
+        if (I.Count == 0) return m;
+        var a = new Godot.Collections.Array(); a.Resize((int)Mesh.ArrayType.Max);
+        a[(int)Mesh.ArrayType.Vertex] = P.ToArray(); a[(int)Mesh.ArrayType.Normal] = N.ToArray();
+        a[(int)Mesh.ArrayType.TexUV] = Uv.ToArray(); a[(int)Mesh.ArrayType.TexUV2] = Uv2.ToArray();
+        a[(int)Mesh.ArrayType.Custom0] = C0.ToArray(); a[(int)Mesh.ArrayType.Index] = I.ToArray();
+        var fmt = (Mesh.ArrayFormat)((long)Mesh.ArrayCustomFormat.RgbaFloat << (int)Mesh.ArrayFormat.FormatCustom0Shift);
+        m.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, a, null, null, fmt);
+        m.SurfaceSetMaterial(0, mat);
+        return m;
+    }
+}
+
+/// <summary>Turns road edges and junctions into geometry. Pure functions, safe on any thread.</summary>
+public static class RoadMesher
+{
+    // Surface ids understood by road.gdshaderinc.
+    public const float SAsphalt = 0, SPlain = 1, SWalk = 2, SKerb = 3, SGreen = 4, SConcrete = 5, SCross = 7, SPath = 8;
+    public const int FStopA = 1, FStopB = 2, FJunction = 4;
+    const float KerbH = 0.14f;
+
+    readonly record struct Strip(float X0, float H0, float X1, float H1, float Surf, float Sgn = 0);
+    static readonly Strip[][] Sections = BuildSections();
+
+    static Strip[][] BuildSections()
+    {
+        var all = new Strip[(int)RoadKind.Count][];
+        foreach (var t in RoadType.All)
+        {
+            var l = new List<Strip>(); float a = t.Asphalt, h = t.Half;
+            if (t.IsPath)
+            {
+                l.Add(new(-a, KerbH, a, KerbH, SPath));
+                for (int sd = -1; sd <= 1; sd += 2) { l.Add(new(sd * a, KerbH, sd * (a + 0.1f), KerbH + 0.01f, SKerb)); l.Add(new(sd * (a + 0.1f), KerbH + 0.01f, sd * h, KerbH - 0.04f, SGreen)); l.Add(new(sd * h, KerbH - 0.04f, sd * (h + 0.9f), -0.45f, SGreen)); }
+                all[(int)t.Kind] = l.ToArray(); continue;
+            }
+            if (t.MedianHalf > 0)
+            {
+                float m = t.MedianHalf;
+                l.Add(new(-a, 0, -m, 0, SAsphalt)); l.Add(new(m, 0, a, 0, SAsphalt));
+                l.Add(new(-m, 0, -m, KerbH, SKerb)); l.Add(new(-m, KerbH, -m + 0.2f, KerbH, SKerb));
+                l.Add(new(-m + 0.2f, KerbH - 0.01f, m - 0.2f, KerbH - 0.01f, SGreen));
+                l.Add(new(m - 0.2f, KerbH, m, KerbH, SKerb)); l.Add(new(m, KerbH, m, 0, SKerb));
+            }
+            else l.Add(new(-a, 0, a, 0, SAsphalt));
+            for (int sd = -1; sd <= 1; sd += 2)
+            {
+                if (t.HasWalk)
+                {
+                    float green = t.Kind == RoadKind.Street ? 1.15f : t.Kind == RoadKind.Avenue ? 1.6f : 0;
+                    float w0 = a + 0.2f + green;
+                    l.Add(new(sd * a, 0, sd * a, KerbH, SKerb)); l.Add(new(sd * a, KerbH, sd * (a + 0.2f), KerbH, SKerb));
+                    if (green > 0) l.Add(new(sd * (a + 0.2f), KerbH - 0.01f, sd * w0, KerbH - 0.01f, SGreen));
+                    l.Add(new(sd * w0, KerbH, sd * h, KerbH, SWalk));
+                    l.Add(new(sd * h, KerbH, sd * h, -1.3f, SKerb));
+                }
+                else
+                {
+                    l.Add(new(sd * a, 0, sd * (a + 0.18f), 0.32f, SConcrete)); l.Add(new(sd * (a + 0.18f), 0.32f, sd * (a + 0.26f), 0.82f, SConcrete));
+                    l.Add(new(sd * (a + 0.26f), 0.82f, sd * (a + 0.44f), 0.82f, SConcrete)); l.Add(new(sd * (a + 0.44f), 0.82f, sd * h, -0.15f, SConcrete));
+                    l.Add(new(sd * h, -0.15f, sd * h, -1.3f, SConcrete));
+                }
+            }
+            all[(int)t.Kind] = l.ToArray();
+        }
+        return all;
+    }
+
+    /// <summary>Distances along a stretch where vertices are needed.</summary>
+    static List<float> Steps(in Curve2 c, float s0, float s1, Func<float, bool> bridge)
+    {
+        float len = s1 - s0; float step = c.IsArc ? Math.Clamp(c.R * 0.075f, 1.6f, 7f) : 7f;
+        int n = Math.Max(1, (int)MathF.Ceiling(len / step));
+        var l = new List<float>(n + 1);
+        for (int i = 0; i <= n; i++) l.Add(s0 + len * i / n);
+        return l;
+    }
+
+    public static void Edge(RoadBuf m, RoadEdge e, int flags)
+    {
+        float s0 = e.CutA, s1 = e.Length - e.CutB;
+        if (s1 - s0 < 0.05f) return;
+        Sweep(m, e.C, e.T, s0, s1, e.HeightAt, e.BridgeAt, e.Slot, flags, 0);
+    }
+
+    public static void Sweep(RoadBuf m, in Curve2 c, RoadType t, float s0, float s1, Func<float, float> height, Func<float, bool> bridge, int slot, int flags, float sShift)
+    {
+        var st = Steps(c, s0, s1, bridge); int n = st.Count;
+        var pos = new Vector2[n]; var right = new Vector2[n]; var y = new float[n]; var br = new bool[n]; var up = new Vector3[n];
+        bool anyBridge = false;
+        for (int i = 0; i < n; i++) { pos[i] = c.At(st[i]); right[i] = c.Right(st[i]); y[i] = height(st[i]); br[i] = bridge != null && bridge(st[i]); anyBridge |= br[i]; }
+        for (int i = 0; i < n; i++)
+        {
+            int a = Math.Max(0, i - 1), b = Math.Min(n - 1, i + 1);
+            float g = (y[b] - y[a]) / Math.Max(0.01f, st[b] - st[a]); var d = c.Dir(st[i]);
+            up[i] = new Vector3(-d.X * g, 1, -d.Y * g).Normalized();
+        }
+        void Emit(Strip sp, Func<int, bool> on)
+        {
+            float dx = sp.X1 - sp.X0, dh = sp.H1 - sp.H0; float len = MathF.Sqrt(dx * dx + dh * dh);
+            int b0 = -1; bool prevOn = false;
+            for (int i = 0; i < n; i++)
+            {
+                bool o = on == null || on(i);
+                var r = new Vector3(right[i].X, 0, right[i].Y);
+                // Normal of the strip: rotate its cross direction a quarter turn so it points up or outwards.
+                var nn = (up[i] * (MathF.Abs(dx) / len) + r * (dx == 0 ? 0 : -dh * MathF.Sign(dx) / len));
+                if (MathF.Abs(dx) < 1e-4f) nn = r * (sp.Sgn != 0 ? sp.Sgn : OutSign(sp, t));
+                nn = nn.Normalized();
+                var p0 = new Vector3(pos[i].X + right[i].X * sp.X0, y[i] + sp.H0, pos[i].Y + right[i].Y * sp.X0);
+                var p1 = new Vector3(pos[i].X + right[i].X * sp.X1, y[i] + sp.H1, pos[i].Y + right[i].Y * sp.X1);
+                float d0 = st[i] - s0, d1 = s1 - st[i];
+                int a = m.Add(p0, nn, sp.X0, st[i] + sShift, sp.Surf, slot, (float)t.Kind, d0, d1, flags);
+                m.Add(p1, nn, sp.X1 + (dx == 0 ? dh : 0), st[i] + sShift, sp.Surf, slot, (float)t.Kind, d0, d1, flags);
+                if (i > 0 && (o || prevOn)) m.Quad(b0, b0 + 1, a + 1, a);
+                b0 = a; prevOn = o;
+            }
+        }
+        foreach (var sp in Sections[(int)t.Kind]) Emit(sp, null);
+        if (!anyBridge) return;
+        float h = t.Half;
+        for (int sd = -1; sd <= 1; sd += 2)
+        {
+            Emit(new Strip(sd * h, KerbH, sd * (h + 0.35f), KerbH, SConcrete), i => br[i]);
+            Emit(new Strip(sd * (h + 0.35f), KerbH, sd * (h + 0.35f), -0.55f, SConcrete), i => br[i]);
+            Emit(new Strip(sd * (h + 0.35f), -0.55f, sd * (h - 1.6f), -1.5f, SConcrete), i => br[i]);
+            if (!t.HasWalk) continue;
+            Emit(new Strip(sd * (h + 0.02f), KerbH, sd * (h + 0.02f), 1.05f, SConcrete, -sd), i => br[i]);
+            Emit(new Strip(sd * (h + 0.02f), 1.05f, sd * (h + 0.26f), 1.05f, SConcrete), i => br[i]);
+            Emit(new Strip(sd * (h + 0.26f), 1.05f, sd * (h + 0.26f), KerbH, SConcrete), i => br[i]);
+        }
+        Emit(new Strip(-(h - 1.6f), -1.5f, h - 1.6f, -1.5f, SConcrete), i => br[i]);
+    }
+
+    static float OutSign(Strip sp, RoadType t)
+    {
+        // Kerbs face the carriageway, outer walls face away from the road.
+        float s = MathF.Sign(sp.X0);
+        bool outer = MathF.Abs(sp.X0) >= t.Half - 0.01f;
+        bool median = t.MedianHalf > 0 && MathF.Abs(MathF.Abs(sp.X0) - t.MedianHalf) < 0.01f;
+        return outer || median ? s : -s;
+    }
+
+    static Vector3 V(Vector2 p, float y) => new(p.X, y, p.Y);
+
+    public static int EdgeFlags(RoadEdge e)
+    {
+        int f = 0;
+        if (e.Length - e.CutA - e.CutB < 9) return 0;
+        foreach (var l in e.A.Legs) if (l.E == e && l.AtStart && l.Stop && l.CanArrive) f |= FStopA;
+        foreach (var l in e.B.Legs) if (l.E == e && !l.AtStart && l.Stop && l.CanArrive) f |= FStopB;
+        return f;
+    }
+
+    public static void Node(RoadBuf m, RoadNode n)
+    {
+        var L = n.Legs; int k = L.Length;
+        if (k == 0) { PathNode(m, n); return; }
+        if (n.Zebra) Zebra(m, n);
+        if (n.Shape == JunctionShape.Through) return;
+        if (k == 1) { if (!n.Outside) Cap(m, n); return; }
+        if (n.Shape == JunctionShape.Bend) { Bend(m, n); return; }
+
+        const float F = FJunction;
+        int Flat(Vector2 p, float y, float surf, Vector3 nn, float type = 0) => m.Add(V(p, y), nn, p.X - n.P.X, p.Y - n.P.Y, surf, -1, type, 99, 99, F);
+        float kind = 0; foreach (var l in L) kind = Math.Max(kind, (float)l.E.T.Kind);
+
+        if (n.Shape == JunctionShape.Merge)
+        {
+            foreach (var l in L)
+            {
+                int prev = -1; int c = Math.Max(1, (int)(l.Cut / 4f));
+                for (int i = 0; i <= c; i++)
+                {
+                    float s = l.Cut * i / c, a = l.E.T.Asphalt, y = l.Y(s);
+                    int v = Flat(l.Off(s, -a), y, SPlain, Vector3.Up, kind); Flat(l.Off(s, a), y, SPlain, Vector3.Up, kind);
+                    if (prev >= 0) m.Quad(prev, prev + 1, v + 1, v);
+                    prev = v;
+                }
+            }
+        }
+
+        for (int i = 0; i < k; i++)
+        {
+            var li = L[i]; var lj = L[(i + 1) % k];
+            var kerb = new List<(Vector2 p, float y)>(); var outer = new List<(Vector2 p, float y)>();
+            Corner(n, li, lj, kerb, outer, out bool square);
+            // Road surface: a fan from the middle of the junction.
+            if (n.Shape != JunctionShape.Merge)
+            {
+                int c = Flat(n.P, n.Y, SPlain, Vector3.Up, kind);
+                int prev = Flat(li.At(li.Cut), li.Y(li.Cut), SPlain, Vector3.Up, kind);
+                foreach (var (p, y) in kerb) { int v = Flat(p, y, SPlain, Vector3.Up, kind); m.Tri(c, prev, v); prev = v; }
+                int last = Flat(lj.At(lj.Cut), lj.Y(lj.Cut), SPlain, Vector3.Up, kind); m.Tri(c, prev, last);
+            }
+            bool walk = li.E.T.HasWalk || lj.E.T.HasWalk;
+            float top = walk ? KerbH : 0.02f, surf = walk ? SWalk : SPlain;
+            // Kerb face and pavement.
+            int pk = -1, pt = -1, po = -1;
+            for (int q = 0; q < kerb.Count; q++)
+            {
+                var (p, y) = kerb[q]; var (o, oy) = outer[q];
+                var side = V((p - o).Normalized(), 0);
+                int a = m.Add(V(p, y), side, 0, 0, SKerb, -1, 0, 99, 99, F), b = m.Add(V(p, y + top), side, 0, top, SKerb, -1, 0, 99, 99, F);
+                int t0 = Flat(p, y + top, surf, Vector3.Up), t1 = Flat(o, oy + top, surf, Vector3.Up);
+                int s0 = m.Add(V(o, oy + top), -side, 0, 0, SKerb, -1, 0, 99, 99, F), s1 = m.Add(V(o, oy - 1.3f), -side, 0, 1.4f, SKerb, -1, 0, 99, 99, F);
+                if (q > 0) { m.Quad(pk, pk + 1, b, a); m.Quad(pt, pt + 1, t1, t0); m.Quad(po, po + 1, s1, s0); }
+                pk = a; pt = t0; po = s0;
+            }
+        }
+
+        for (int i = 0; i < k; i++)
+            {
+                if (!L[i].Crosswalk) continue;
+                float cs = L[i].CrossS, wo = L[i].E.T.WalkOffset;
+                var a = L[i].Off(cs, -wo); var b = L[i].Off(cs, wo);
+                float len = a.DistanceTo(b); if (len < 6) continue;
+                var d = (b - a) / len; var r = Curve2.RightOf(d) * 1.35f;
+                float trim = L[i].E.T.WalkOffset - L[i].E.T.Asphalt - 0.4f, y = n.Y + 0.012f;
+                var p0 = a + d * trim; var p1 = b - d * trim; float w = p0.DistanceTo(p1);
+                int v = m.Add(V(p0 - r, y), Vector3.Up, 0, -1.35f, SCross, -1, w, 99, 99, F); m.Add(V(p0 + r, y), Vector3.Up, 0, 1.35f, SCross, -1, w, 99, 99, F);
+                m.Add(V(p1 + r, y), Vector3.Up, w, 1.35f, SCross, -1, w, 99, 99, F); m.Add(V(p1 - r, y), Vector3.Up, w, -1.35f, SCross, -1, w, 99, 99, F);
+                m.Quad(v, v + 1, v + 2, v + 3);
+            }
+    }
+
+    static void Zebra(RoadBuf m, RoadNode n)
+    {
+        var t = n.Legs[0].E.T; var r = n.Legs[0].Right(0); var d = n.Legs[0].Dir(0) * 1.5f; float y = n.Y + 0.014f, a = t.Asphalt - 0.35f, w = 2 * a; const float F = FJunction;
+        var p0 = n.P - r * a; var p1 = n.P + r * a;
+        int v = m.Add(V(p0 - d, y), Vector3.Up, 0, -1.5f, SCross, -1, w, 99, 99, F); m.Add(V(p0 + d, y), Vector3.Up, 0, 1.5f, SCross, -1, w, 99, 99, F);
+        m.Add(V(p1 + d, y), Vector3.Up, w, 1.5f, SCross, -1, w, 99, 99, F); m.Add(V(p1 - d, y), Vector3.Up, w, -1.5f, SCross, -1, w, 99, 99, F); m.Quad(v, v + 1, v + 2, v + 3);
+    }
+
+    /// <summary>Where only foot paths meet: a small paved patch with rounded grass edges.</summary>
+    static void PathNode(RoadBuf m, RoadNode n)
+    {
+        var L = n.PathLegs; int k = L.Length; if (k == 0 || n.Shape == JunctionShape.Through || (k == 1 && n.Outside)) return; const float F = FJunction, T = (float)RoadKind.Path; float y = n.Y + KerbH;
+        int At(Vector2 p, float h, float surf) => m.Add(V(p, h), Vector3.Up, p.X - n.P.X, p.Y - n.P.Y, surf, -1, T, 99, 99, F);
+        var pts = new List<Vector2>(); var outs = new List<Vector2>();
+        if (k == 1)
+        {
+            var od = -L[0].Dir(0); var r = Curve2.RightOf(L[0].Dir(0)); float a = L[0].E.T.Asphalt;
+            for (int i = 0; i <= 8; i++) { float q = MathF.PI * i / 8; var u = r * MathF.Cos(q) + od * MathF.Sin(q); pts.Add(n.P + u * a); outs.Add(n.P + u * (a + 0.5f)); }
+        }
+        else
+            for (int i = 0; i < k; i++)
+            {
+                var li = L[i]; var lj = L[(i + 1) % k]; float ai = li.E.T.Asphalt, hi = li.E.T.Half; var p0 = li.Off(li.Cut, ai); var p3 = lj.Off(lj.Cut, -ai); var q0 = li.Off(li.Cut, hi); var q3 = lj.Off(lj.Cut, -hi);
+                pts.Add(li.Off(li.Cut, -ai)); outs.Add(li.Off(li.Cut, -ai)); float hk = p0.DistanceTo(p3) * 0.36f; var d0 = -li.Dir(li.Cut); var d3 = -lj.Dir(lj.Cut);
+                for (int q = 0; q <= 6; q++) { pts.Add(Bez(p0, p0 + d0 * hk, p3 + d3 * hk, p3, q / 6f)); outs.Add(Bez(q0, q0 + d0 * hk * 0.8f, q3 + d3 * hk * 0.8f, q3, q / 6f)); }
+            }
+        int c = At(n.P, y, SPath), cnt = pts.Count, loop = k == 1 ? cnt - 1 : cnt;
+        for (int i = 0; i < loop; i++)
+        {
+            int j = (i + 1) % cnt; int a = At(pts[i], y, SPath), b = At(pts[j], y, SPath); m.Tri(c, a, b);
+            if (outs[i] == pts[i] || outs[j] == pts[j]) continue;
+            int g0 = At(pts[i], y, SGreen), g1 = At(pts[j], y, SGreen), g2 = At(outs[j], y - 0.04f, SGreen), g3 = At(outs[i], y - 0.04f, SGreen); m.Quad(g0, g1, g2, g3);
+            var e0 = outs[i] + (outs[i] - pts[i]).Normalized() * 0.9f; var e1 = outs[j] + (outs[j] - pts[j]).Normalized() * 0.9f;
+            int h0 = At(outs[i], y - 0.04f, SGreen), h1 = At(outs[j], y - 0.04f, SGreen), h2 = At(e1, n.Y - 0.45f, SGreen), h3 = At(e0, n.Y - 0.45f, SGreen); m.Quad(h0, h1, h2, h3);
+        }
+    }
+
+    /// <summary>Kerb line and property line around the corner from leg i (its right side) to leg j (its left side).</summary>
+    static void Corner(RoadNode n, in Leg li, in Leg lj, List<(Vector2, float)> kerb, List<(Vector2, float)> outer, out bool square)
+    {
+        float ai = li.E.T.Asphalt, aj = lj.E.T.Asphalt, hi = li.E.T.Half, hj = lj.E.T.Half;
+        float yi = li.Y(li.Cut), yj = lj.Y(lj.Cut); square = false;
+        if (li.HasFillet)
+        {
+            Follow(li, li.Cut, li.FilletSi, ai, hi, kerb, outer);
+            var ti = li.Off(li.FilletSi, ai); var tj = lj.Off(lj.E == li.E && lj.AtStart == li.AtStart ? li.FilletSi : li.FilletSj, -aj);
+            float r = li.Radius; var c = li.Fillet;
+            float a0 = MathF.Atan2(ti.Y - c.Y, ti.X - c.X), a1 = MathF.Atan2(tj.Y - c.Y, tj.X - c.X), sw = Mathf.Wrap(a1 - a0, -MathF.PI, MathF.PI);
+            RoadNetwork.SolveCorner(li, lj, hi, hj, out float osi, out float osj, out var po);
+            const int N = 9; float y0 = li.Y(li.FilletSi), y1 = lj.Y(li.FilletSj);
+            var oi = li.Off(li.FilletSi, hi); var oj = lj.Off(li.FilletSj, -hj);
+            for (int q = 0; q <= N; q++)
+            {
+                float f = q / (float)N, y = Mathf.Lerp(y0, y1, f);
+                kerb.Add((c + Curve2.Unit(a0 + sw * f) * r, y));
+                // The property line runs square into the corner so lots meet it exactly.
+                outer.Add((f <= 0.5f ? oi.Lerp(po, f * 2) : po.Lerp(oj, f * 2 - 1), y));
+            }
+            FollowOut(lj, li.FilletSj, lj.Cut, aj, hj, kerb, outer);
+            square = true; return;
+        }
+        if (li.Gap < 2.85f && n.Shape == JunctionShape.Merge)
+        {
+            Follow(li, li.Cut, li.FilletSi > 0 ? li.FilletSi : li.Cut, ai, ai + 0.7f, kerb, outer);
+            int c0 = kerb.Count; Follow(lj, lj.Cut, li.FilletSj > 0 ? li.FilletSj : lj.Cut, -aj, -aj - 0.7f, kerb, outer);
+            kerb.Reverse(c0, kerb.Count - c0); outer.Reverse(c0, outer.Count - c0);
+            return;
+        }
+        var p0 = li.Off(li.Cut, ai); var p3 = lj.Off(lj.Cut, -aj); var q0 = li.Off(li.Cut, hi); var q3 = lj.Off(lj.Cut, -hj);
+        var d0 = -li.Dir(li.Cut); var d3 = -lj.Dir(lj.Cut);
+        const int M = 12; float hk = p0.DistanceTo(p3) * 0.38f, hq = q0.DistanceTo(q3) * 0.38f;
+        for (int q = 0; q <= M; q++)
+        {
+            float f = q / (float)M, y = Mathf.Lerp(yi, yj, f);
+            kerb.Add((Bez(p0, p0 + d0 * hk, p3 + d3 * hk, p3, f), y)); outer.Add((Bez(q0, q0 + d0 * hq, q3 + d3 * hq, q3, f), y));
+        }
+    }
+
+    static Vector2 Bez(Vector2 a, Vector2 b, Vector2 c, Vector2 d, float t) { float u = 1 - t; return a * (u * u * u) + b * (3 * u * u * t) + c * (3 * u * t * t) + d * (t * t * t); }
+
+    static void Follow(in Leg l, float from, float to, float kerbOff, float outOff, List<(Vector2, float)> kerb, List<(Vector2, float)> outer)
+    {
+        if (from - to < 0.05f) return;
+        int c = Math.Max(1, (int)((from - to) / 4f));
+        for (int i = 0; i < c; i++) { float s = Mathf.Lerp(from, to, i / (float)c); kerb.Add((l.Off(s, kerbOff), l.Y(s))); outer.Add((l.Off(s, outOff), l.Y(s))); }
+    }
+    static void FollowOut(in Leg l, float from, float to, float a, float h, List<(Vector2, float)> kerb, List<(Vector2, float)> outer)
+    {
+        if (to - from < 0.05f) return;
+        int c = Math.Max(1, (int)((to - from) / 4f));
+        for (int i = 1; i <= c; i++) { float s = Mathf.Lerp(from, to, i / (float)c); kerb.Add((l.Off(s, -a), l.Y(s))); outer.Add((l.Off(s, -h), l.Y(s))); }
+    }
+
+    /// <summary>The arc a two-road corner is swept along, going from leg 0 inwards to leg 1 outwards.</summary>
+    public static Curve2 BendArc(RoadNode n, out Leg from, out Leg to)
+    {
+        bool swap = n.Legs[0].E.T.OneWay ? !n.Legs[0].CanArrive : n.Legs[0].AtStart && !n.Legs[1].AtStart;
+        from = n.Legs[swap ? 1 : 0]; to = n.Legs[swap ? 0 : 1];
+        var p = from.At(from.Cut); var d = -from.Dir(from.Cut); var d2 = to.Dir(to.Cut);
+        float th = MathF.Atan2(d.X * d2.Y - d.Y * d2.X, d.Dot(d2)), a = Math.Max(0.02f, MathF.Abs(th));
+        var q = to.At(to.Cut);
+        // Radius from the chord keeps both ends exact even when the legs differ slightly.
+        float r = p.DistanceTo(q) / (2 * MathF.Sin(a / 2));
+        return Curve2.ArcFrom(p, d, r, MathF.Sign(th) * a);
+    }
+
+    static void Bend(RoadBuf m, RoadNode n)
+    {
+        var c = BendArc(n, out var from, out var to);
+        float y0 = from.Y(from.Cut), y1 = to.Y(to.Cut), len = c.Length;
+        Sweep(m, c, from.E.T, 0, len, s => Mathf.Lerp(y0, y1, s / len), null, from.E.Slot, 0, 0);
+    }
+
+    static void Cap(RoadBuf m, RoadNode n)
+    {
+        var l = n.Legs[0]; var t = l.E.T; var outD = -l.Dir(0); var r = Curve2.RightOf(l.Dir(0));
+        const float F = FJunction; const int N = 14; float bulge = t.HasWalk ? Math.Min(4.2f, t.Asphalt * 0.7f) : 0.4f, y = n.Y;
+        int c = m.Add(V(n.P, y), Vector3.Up, 0, 0, SPlain, -1, (float)t.Kind, 99, 99, F); int pa = -1, pk = -1, pt = -1, po = -1;
+        for (int i = 0; i <= N; i++)
+        {
+            float a = MathF.PI * i / N, cs = MathF.Cos(a), sn = MathF.Sin(a);
+            var k = r * (t.Asphalt * cs) + outD * (bulge * sn); var o = r * (t.Half * cs) + outD * ((bulge + t.WalkW) * sn);
+            var side = V((k - o).Normalized(), 0); float top = t.HasWalk ? KerbH : 0.5f, surf = t.HasWalk ? SWalk : SConcrete;
+            int v = m.Add(V(n.P + k, y), Vector3.Up, k.X, k.Y, SPlain, -1, (float)t.Kind, 99, 99, F);
+            int k0 = m.Add(V(n.P + k, y), side, 0, 0, SKerb, -1, 0, 99, 99, F); m.Add(V(n.P + k, y + top), side, 0, top, SKerb, -1, 0, 99, 99, F);
+            int t0 = m.Add(V(n.P + k, y + top), Vector3.Up, k.X, k.Y, surf, -1, 0, 99, 99, F); m.Add(V(n.P + o, y + top), Vector3.Up, o.X, o.Y, surf, -1, 0, 99, 99, F);
+            int s0 = m.Add(V(n.P + o, y + top), -side, 0, 0, SKerb, -1, 0, 99, 99, F); m.Add(V(n.P + o, y - 1.3f), -side, 0, 1.4f, SKerb, -1, 0, 99, 99, F);
+            if (i > 0) { m.Tri(c, pa, v); m.Quad(pk, pk + 1, k0 + 1, k0); m.Quad(pt, pt + 1, t0 + 1, t0); m.Quad(po, po + 1, s0 + 1, s0); }
+            pa = v; pk = k0; pt = t0; po = s0;
+        }
+    }
+}

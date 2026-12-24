@@ -1,0 +1,141 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+
+namespace CityGame;
+
+/// <summary>
+/// People and work as linked equations. Ages decide who studies and who works; schools with a limited number of seats
+/// decide who gets educated; education decides which jobs people can fill; jobs, vacancies and wages decide who moves in,
+/// what shops sell and what the city collects. Nothing here is a scripted number: each step feeds the next.
+///
+///   ages       a[k] moves up by 1/width a year, plus births, deaths and newcomers
+///   labour     L = people x (working age + 0.45 college age) x participation
+///   schools    enrolled = children x seats in reach, shared by distance; crowding lowers what they learn
+///   skills     diploma = 1 / (1 + e^-((EQ-42)/14)),  degree = 0.75 / (1 + e^-((EQ-92)/20))
+///   matching   degree holders take degree jobs first, the rest compete one step down; what is left over is unemployment,
+///              jobs nobody can fill are vacancies
+///   wages      dW = 7.5% x vacancies - 6% x (unemployment over 5%) - 2% x (W - 1), each month and skill
+///   Work, wages, spending and demand are worked out for each neighborhood (Hoods.cs), streets by the traffic model:
+///   places     commuters from o to d = workers(o) x jobs(d) e^(-time/210 s) / sum over all d, balanced so no place is over-filled
+/// </summary>
+public sealed partial class City
+{
+    // ------------------------------------------------------------ ages
+
+    public static readonly string[] AgeName = { "Under 5", "Elementary age, 5 to 13", "High school age, 14 to 17", "College age, 18 to 22", "Working age, 23 to 64", "65 and over" };
+    static readonly float[] AgeYears = { 5, 9, 4, 5, 42, 0 }, Newcomers = { .075f, .115f, .045f, .125f, .575f, .065f };
+    /// <summary>Share of residents in each age group.</summary>
+    public readonly float[] Ages = { .070f, .115f, .048f, .085f, .572f, .110f }; int _popBefore;
+    /// <summary>Share of working-age people who have or want a job. Falls when people give up looking.</summary>
+    public float Participation = 0.80f;
+    /// <summary>Share of all residents in the labour force.</summary>
+    public float WorkShare => (Ages[4] + Ages[3] * 0.45f) * Participation;
+
+    void AgeMonth()
+    {
+        int pop = Population; if (pop < 1) { _popBefore = 0; return; } const float m = 1 / 12f; var a = Ages; var n = new float[6]; float life = 70 + 14 * Health / 100f;
+        for (int k = 0; k < 5; k++) { float up = a[k] / AgeYears[k] * m; n[k] -= up; n[k + 1] += up; } n[0] += a[4] * 0.0235f * (0.7f + 0.6f * Health / 100f) * m; n[5] -= a[5] / Math.Max(6, life - 65) * m;
+        float g = Math.Clamp((pop - _popBefore) / (float)pop, 0, 0.6f), sum = 0; _popBefore = pop; for (int k = 0; k < 6; k++) { a[k] = Math.Max(0.004f, a[k] + n[k]) * (1 - g) + Newcomers[k] * g; sum += a[k]; } for (int k = 0; k < 6; k++) a[k] /= sum;
+        float want = 0.80f * (0.94f + 0.06f * WageAvg) * (1 - 0.35f * Math.Max(0, Unemployment - 0.06f)); Participation += (want - Participation) * 0.15f;
+    }
+
+    /// <summary>Families with children look for houses, singles and couples for flats.</summary>
+    static float KidFactor(Look l) => l switch { Look.House or Look.Mansion or Look.CottageLow => 1.35f, Look.RowHouse or Look.Duplex or Look.Triplex => 1.2f, Look.Fourplex => 0.95f, Look.CottageCourt or Look.LiveWork => 0.6f, Look.ApartmentTower => 0.6f, _ => 0.8f };
+    float _kidNorm = 1;
+    /// <summary>Children or students of a school level (0 elementary, 1 high school, 2 college) living in a building.</summary>
+    public float Pupils(Building b, int level) => b.IsHome ? level < 2 ? b.Count * Ages[1 + level] * KidFactor(b.Look) / _kidNorm : b.Count * Ages[3] * Diploma(b.Education) * (b.Wealth == 1 ? 0.45f : b.Wealth == 2 ? 0.70f : 0.95f) : 0;
+
+    // ------------------------------------------------------------ schools
+
+    public static readonly string[] SchoolName = { "Elementary school", "High school", "College" };
+    /// <summary>Children of school age, places and pupils by level, for the whole city.</summary>
+    public readonly float[] SchoolAge = new float[3], Seats = new float[3], Enrolled = new float[3];
+    public float EnrollmentRate(int level) => SchoolAge[level] < 0.5f ? 0 : Math.Min(1, Enrolled[level] / SchoolAge[level]);
+    static float SeatsOf(CivicDef d, int level) => (level == 0 ? d.School : level == 1 ? d.High : d.College) > 0 ? d.Students : 0;
+
+    /// <summary>
+    /// Shares pupils out over the schools they can reach. A school pulls with its seats and closeness, and loses pull while
+    /// it is over-full; what still does not fit stays home. Crowding and thin funding cut how much is learned.
+    /// </summary>
+    void Enroll()
+    {
+        var homes = _grown.Where(b => b.IsHome && b.State == BuildState.Active && b.Count > 0).ToArray(); double fam = 0, ppl = 0; foreach (var b in homes) { fam += b.Count * KidFactor(b.Look); ppl += b.Count; } _kidNorm = ppl > 0 ? (float)(fam / ppl) : 1;
+        for (int lv = 0; lv < 3; lv++)
+        {
+            var sch = Buildings.Values.Where(b => b.Civic != null && b.State == BuildState.Active && SeatsOf(b.Civic, lv) > 0).ToArray(); int S = sch.Length; var seats = new float[S]; var bal = new float[S]; var app = new float[S]; Array.Fill(bal, 1); float total = 0;
+            for (int s = 0; s < S; s++) { seats[s] = SeatsOf(sch[s].Civic, lv) * Math.Min(1.05f, 0.35f + 0.65f * Fund(sch[s].Civic)) * (sch[s].Powered ? 1 : 0.3f) * SchoolStaff; total += seats[s]; }
+            Seats[lv] = total; SchoolAge[lv] = 0; Enrolled[lv] = 0; var kids = new float[homes.Length]; for (int h = 0; h < kids.Length; h++) { kids[h] = Pupils(homes[h], lv); SchoolAge[lv] += kids[h]; }
+            if (S == 0) { foreach (var b in homes) { b.Schooled[lv] = 0; b.Taught[lv] = 0; } continue; }
+            var w = new float[S];
+            for (int it = 0; it < 4; it++)
+            {
+                Array.Clear(app); bool last = it == 3; if (last) Array.Clear(_seatUse = new float[S]);
+                for (int h = 0; h < homes.Length; h++)
+                {
+                    var b = homes[h]; float sum = 0, near = 1; for (int s = 0; s < S; s++) { float x = b.Center.DistanceTo(sch[s].Center) / sch[s].Civic.Radius; w[s] = x < 1.25f ? seats[s] * bal[s] * MathF.Exp(-2.2f * x * x) : 0; sum += w[s]; near = Math.Min(near, x); }
+                    // Some stay away: distance, poverty and, for teenagers, a home without work.
+                    float go = sum <= 0 ? 0 : Math.Clamp(1 - 0.03f - 0.30f * near * near - (b.Wealth == 1 ? lv == 0 ? 0.03f : 0.12f : 0) - (lv == 1 ? 0.25f * (b.Edge?.Jobless ?? 0) : 0), 0, 1); float got = 0, q = 0;
+                    if (sum > 0) for (int s = 0; s < S; s++) { if (w[s] <= 0) continue; float a = kids[h] * go * w[s] / sum; app[s] += a; if (last) { float fit = Math.Min(1, _fit[s]); got += a * fit; q += a * fit * _teach[s]; } }
+                    if (last) { b.Schooled[lv] = kids[h] > 0.01f ? got / kids[h] : go; b.Taught[lv] = got > 0.01f ? q / got : 0; Enrolled[lv] += got; }
+                }
+                _fit = new float[S]; _teach = new float[S]; for (int s = 0; s < S; s++) { float over = app[s] / Math.Max(1, seats[s]); _fit[s] = 1.2f / Math.Max(1.2f, over); _teach[s] = Math.Clamp(1.12f - 0.45f * Math.Max(0, Math.Min(over, 1.2f) - 0.85f) / 0.35f, 0.5f, 1) * (0.55f + 0.45f * Math.Min(1.1f, Fund(sch[s].Civic))); if (!last) bal[s] *= MathF.Pow(1 / Math.Max(0.4f, over), 0.7f); else { sch[s].Users = Math.Min(app[s], seats[s] * 1.2f); sch[s].Places = seats[s]; } }
+            }
+        }
+    }
+    float[] _fit = Array.Empty<float>(), _teach = Array.Empty<float>(), _seatUse = Array.Empty<float>();
+    /// <summary>1 normally; drops while teachers are on strike.</summary>
+    public float SchoolStaff = 1;
+
+    /// <summary>What the children of a home learn, in education points, given the schools they really attend.</summary>
+    float LearnsTo(Building b, int i) => 34 + Math.Clamp(((HoodOf(b)?.Education ?? Education) - Education) * 0.12f, -6, 8) + 52 * b.Schooled[0] * b.Taught[0] + 44 * b.Schooled[1] * b.Taught[1] + 40 * b.Schooled[2] * b.Taught[2] + 14 * CovCulture[i] + (b.Wealth - 1) * 10;
+
+    // ------------------------------------------------------------ skills
+
+    public enum Skill { None, Diploma, Degree }
+    public static readonly string[] SkillName = { "No diploma", "High school diploma", "College degree" };
+    /// <summary>Share of adults who finished high school, and who hold a degree, at a given education level.</summary>
+    public static float Diploma(float eq) => 1 / (1 + MathF.Exp(-(eq - 42) / 14)); public static float Degree(float eq) => 0.75f / (1 + MathF.Exp(-(eq - 92) / 20));
+
+    static readonly float[][] Needs =
+    {
+        null, null, null, new[] { .85f, .15f, 0 }, new[] { .60f, .35f, .05f }, new[] { .35f, .50f, .15f }, new[] { .10f, .50f, .40f }, new[] { .05f, .30f, .65f },
+        new[] { .90f, .10f, 0 }, new[] { .75f, .25f, 0 }, new[] { .40f, .50f, .10f }, new[] { .08f, .37f, .55f }
+    };
+    static readonly float[] NeedsTeach = { .10f, .25f, .65f }, NeedsCare = { .15f, .40f, .45f }, NeedsGuard = { .10f, .70f, .20f }, NeedsOther = { .50f, .40f, .10f }, NeedsAway = { .45f, .40f, .15f };
+    public static float[] NeedsOf(Building b) => b.Civic == null ? Needs[(int)b.Dev] : b.Civic.Group switch { "Education" => NeedsTeach, "Health" => NeedsCare, "Safety" => NeedsGuard, _ => NeedsOther };
+
+    // ------------------------------------------------------------ the labour market
+
+    /// <summary>By skill: people in the labour force, jobs offered in the city, jobs filled, and the rates that follow.</summary>
+    public readonly float[] Workers = new float[3], Offered = new float[3], Filled = new float[3], SkillJobless = new float[3], Vacant = new float[3], Wage = { 1, 1, 1 };
+    public float LabourForce, Employed, OpenJobs, InCommuters, OutCommuters, WageAvg = 1;
+    /// <summary>How well each kind of business can fill its jobs, 0 to 1.</summary>
+    public readonly float[] Staffed = Enumerable.Repeat(1f, (int)Dev.Count).ToArray();
+    public float JoblessOf(int wealth) => wealth == 1 ? .8f * SkillJobless[0] + .2f * SkillJobless[1] : wealth == 2 ? .7f * SkillJobless[1] + .3f * SkillJobless[2] : SkillJobless[2];
+    public float WageOf(int wealth) => wealth == 1 ? .8f * Wage[0] + .2f * Wage[1] : wealth == 2 ? .7f * Wage[1] + .3f * Wage[2] : Wage[2];
+
+    /// <summary>People from beyond the map who would take a job here, by how well the city is connected.</summary>
+    float OutsideWorkers() => Connections * 130;
+
+    // ------------------------------------------------------------ the region
+
+    /// <summary>The economy beyond the map: 1 is normal, booms go to about 1.15 and slumps to 0.75.</summary>
+    public float Region = 1; public float Shock; float _drift;
+    void RegionMonth()
+    {
+        _drift = Math.Clamp(_drift * 0.96f + ((float)_rng.NextDouble() - 0.5f) * 0.018f, -0.05f, 0.05f); Shock *= 0.93f; if (MathF.Abs(Shock) < 0.004f) Shock = 0;
+        float want = 1 + 0.07f * MathF.Sin((float)(Day / 365.0 * Math.Tau / 7.5)) + _drift + Shock; Region += (Math.Clamp(want, 0.68f, 1.2f) - Region) * 0.4f;
+    }
+
+    // ------------------------------------------------------------ crowding of other services
+
+    /// <summary>How many people a police station, clinic and so on can look after before the service thins out.</summary>
+    static float Serves(CivicDef d) => d.Look switch { Look.PoliceStation => 9000, Look.FireStation => 11000, Look.Clinic => 3500, Look.Hospital => 26000, Look.Library => 9000, Look.Museum => 60000, _ => 0 };
+    float Load(Building b)
+    {
+        float cap = Serves(b.Civic); if (cap <= 0) return 1; float ppl = 0; foreach (var h in BuildingsIn(new Rect2(b.Center, Vector2.Zero).Grow(b.Civic.Radius * 0.75f))) if (h.IsHome && h.State == BuildState.Active && h.Center.DistanceTo(b.Center) < b.Civic.Radius * 0.75f) ppl += h.Count;
+        b.Users = ppl; b.Places = cap; return ppl <= cap ? 1 : MathF.Max(0.3f, MathF.Pow(cap / ppl, 0.8f));
+    }
+}

@@ -1,0 +1,258 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Godot;
+
+namespace CityGame;
+
+public enum DataView { None, Land, Air, Noise, Crime, Police, Fire, Health, School, Parks, Traffic, Zones, Jobs, Education, Flows }
+
+/// <summary>The running game: owns the city, everything that draws it, the tools and the interface.</summary>
+public partial class Game : Node3D
+{
+    public static Game I { get; private set; }
+    public City City; public CameraRig Rig; public SkyRig Sky; public Life Life; public RoadView Roads; public ZoneView Zones; public BuildingView Blds; public YardView Yards; public Hud Hud; public Overlay Ov;
+    public ITool Tool { get; private set; } public RoadTool RoadT; public ZoneTool ZoneT; public CivicTool CivicT; public BulldozeTool DozeT; public AssetTool AssetT;
+    TerrainView _terrain; Node3D _world; CanvasLayer _ui; Vector2 _hover; bool _hasHover; double _autosave, _push, _dataT; ImageTexture _dataTex; readonly byte[] _dataPx = new byte[W.SimN * W.SimN * 4];
+    public DataView View { get; private set; } public Building SelB { get; private set; } public RoadEdge SelE { get; private set; } public bool ShowRoutes = true; public event Action SelectionChanged, CityChanged;
+    public bool Playing, Busy; public bool DayCycle = true; public float Hour = 10; public double AutosaveMinutes = 5; public float FrameMs { get; private set; }
+    /// <summary>Tests hand in a city to open instead of the title screen.</summary>
+    public static Func<City> TestCity; public static Vector2? TestMouse;
+
+    public override void _Ready()
+    {
+        // CityGame.exe -- --selfcheck 1 --out <folder>: grows a town, takes pictures, saves, loads and quits.
+        if (TestCity == null && ShotRig.Arg("selfcheck") != "") { GetTree().Root.CallDeferred(Node.MethodName.AddChild, new Show()); QueueFree(); return; }
+        I = this; Settings.Load(); BuildingFactory.Init(); GetTree().AutoAcceptQuit = false;
+        Rig = new CameraRig(); AddChild(Rig); Sky = new SkyRig(); AddChild(Sky); GraphicsSettings.Apply(Gfx.Preset, GetViewport(), Sky); Gfx.Changed += Regrade; Sfx.Init(this);
+        _ui = new CanvasLayer { Layer = 5 }; AddChild(_ui); Ov = new Overlay { Paint = PaintOverlay }; _ui.AddChild(Ov); Hud = new Hud(this); _ui.AddChild(Hud); Scale(); GetViewport().SizeChanged += Scale;
+        if (TestCity != null) { Open(TestCity, true); return; }
+        // A quiet map turns behind the title.
+        int seed = (int)(Time.GetUnixTimeFromSystem() % 9999) + 1; Open(() => Fresh("New City", (MapKind)Locale.All[0].Maps[seed % 3].map, seed), false); Hud.ShowTitle(true);
+    }
+    public override void _ExitTree() { if (Hud == null) return; Gfx.Changed -= Regrade; BuildingFactory.Shutdown(); }
+    public override void _Notification(int what) { if (what == NotificationWMCloseRequest) Quit(); }
+    public async void Quit() { if (Playing && City != null && TestCity == null) { Hud.Loading("Saving"); await SaveGame.Save(City, City.Name + " (autosave)"); } GetTree().Quit(); }
+
+    void Scale() { var w = GetWindow(); w.ContentScaleFactor = Math.Clamp(MathF.Round(w.Size.Y / 1080f * 8) / 8f, 0.85f, 2.5f) * Settings.UiScale; }
+    public void Rescale() => Scale();
+    void Regrade() => GraphicsSettings.Apply(Gfx.Preset, GetViewport(), Sky);
+
+    public static City Fresh(string name, MapKind kind, int seed, Difficulty level = Difficulty.Hard, bool free = false) { var c = City.Founded(level, (int)kind); c.Name = name; c.Seed = seed; c.MapKindId = (int)kind; c.Free = free; c.Planner.NameSeed = seed; MapGenerator.Generate(seed, kind, c.Hf, c.Trees); return c; }
+
+    /// <summary>Makes or loads a city on another thread, then builds everything that shows it.</summary>
+    public async void Open(Func<City> make, bool play)
+    {
+        if (Busy) return; Busy = true; Hud.Loading("Shaping the land"); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); City c;
+        try { c = await Task.Run(make); } catch (Exception e) { GD.PushError(e.ToString()); Busy = false; Hud.Loading(null); Hud.Toast("That city could not be opened", 3); return; }
+        SetTool(null); Select(null, null); if (City != null) { Life?.Select(null); _world.Free(); _world = null; } // gone at once: the new sea looks for the ground in the scene and must not find the old one
+        City = c; BuildingFactory.Style = c.Here.Climate; EnvShared.SetRegion((MapKind)c.MapKindId); RenderingServer.GlobalShaderParameterSet("dry_land", (float)c.Here.Climate); c.Here.Apply(); c.CivicSize = BuildingFactory.CivicSize; c.NameMaker = Names.Make; if (c.Population == 0) c.Prepare();
+        _world = new Node3D { Name = "World" }; AddChild(_world); _terrain = new TerrainView(); _world.AddChild(_terrain); _terrain.Init(c.Hf); var water = new WaterView(); _world.AddChild(water); water.Init(c.Hf); var trees = new TreeView(); _world.AddChild(trees); trees.Init(c.Hf, c.Trees);
+        Roads = new RoadView(); _world.AddChild(Roads); Roads.Init(c.Net, c.Hf); Zones = new ZoneView(); _world.AddChild(Zones); Zones.Init(c.Zones, c.Hf); Blds = new BuildingView(); _world.AddChild(Blds); Blds.Init(c); Yards = new YardView(); _world.AddChild(Yards); Yards.Init(c); var pr = new PedRenderer(); _world.AddChild(pr); var vr = new VehicleRenderer(); _world.AddChild(vr); Life = new Life(); _world.AddChild(Life); Life.Init(c, pr, vr); Life.Yards = Yards;
+        RoadT = new RoadTool(c, Roads, _world, Hud.Toast); ZoneT = new ZoneTool(c, Zones, Hud.Toast) { Yaw = () => Rig.Yaw }; CivicT = new CivicTool(c, Blds, Hud.Toast); DozeT = new BulldozeTool(c, Blds, Roads); AssetT = new AssetTool(c, Blds); RoadT.Changed += Hud.RefreshTool;
+        c.Newsflash += Hud.News; c.DeskChanged += Hud.ShowDesk; c.GameOver += Hud.ShowDesk; c.TrafficUpdated += () => _push = 0; Life.SelectionChanged += () => { if (Life.Who != null) { SelB = null; SelE = null; Blds.Highlight(null); } SelectionChanged?.Invoke(); }; c.BuildingRemoved += b => { if (SelB == b) Select(null, null); };
+        Rig.Hf = c.Hf; Rig.Follow = null; Rig.Focus = Centre(c); Rig.Dist = play ? 750 : 1500; Rig.Pitch = play ? 0.75f : 0.35f; Rig.Jump(); SetView(DataView.None); Playing = play; c.Paused = !play; _autosave = 0; Busy = false; Hud.Loading(null); Hud.ShowTitle(!play); CityChanged?.Invoke(); if (play && c.Day < 1 && c.Desk.Count == 0) c.OpenBooks(); if (play) Hud.ShowDesk(); if (c.Net.Edges.Count > 0) c.StartTraffic();
+        Ov.Cam = Rig.Cam;
+    }
+
+    public static Vector3 Centre(City c)
+    {
+        if (c.Buildings.Count > 0) { var s = Vector2.Zero; foreach (var b in c.Buildings.Values) s += b.Center; s /= c.Buildings.Count; return new Vector3(s.X, 0, s.Y); }
+        // Start on flat land about a kilometre in from an edge that a road can reach: every city needs that link, and it is dear.
+        var best = new Vector3(4096, 0, 4096); float bs = 1e9f;
+        for (int side = 0; side < 4; side++) for (float along = 900; along <= W.Size - 900; along += 130) for (float deep = 750; deep <= 1250; deep += 250)
+        {
+            Vector2 In(float d) => side switch { 0 => new(d, along), 1 => new(W.Size - d, along), 2 => new(along, d), _ => new(along, W.Size - d) }; var p = In(deep); float lo = 1e9f, hi = -1e9f, road = 0, last = -1e9f;
+            for (int k = 0; k < 24; k++) { var q = p + Curve2.Unit(k * 0.262f) * (k % 3 * 170 + 90); float h = c.Hf.Sample(q.X, q.Y); lo = Math.Min(lo, h); hi = Math.Max(hi, h); }
+            for (float d = 0; d < deep; d += 40) { var q = In(d); float h = c.Hf.Sample(q.X, q.Y); if (h < 2) road += 60; if (last > -1e8f) road += Math.Max(0, MathF.Abs(h - last) / 40 - 0.10f) * 200; last = h; }
+            float s = (lo < 2 ? 200 : 0) + (hi - lo) + road + deep * 0.004f + MathF.Abs(along - W.Size / 2) * 0.0015f; if (s < bs) { bs = s; best = new Vector3(p.X, 0, p.Y); }
+        }
+        return best;
+    }
+
+    // ------------------------------------------------------------ frame
+
+    public override void _Process(double delta)
+    {
+        float dt = (float)delta; FrameMs = Mathf.Lerp(FrameMs, dt * 1000, 0.05f); if (City == null || Busy || Life == null) return;
+        Rig.Locked = !Playing || Hud.Typing; if (!Playing) { Rig.Yaw += dt * 0.02f; }
+        if (Life.Following) Rig.Follow = Life.WhereNow is { } at ? at + Vector3.Up * 1.1f : null; if (Rig.Follow == null) Life.Following = false; Rig.Step(dt);
+        if (DayCycle && !City.Paused) Hour = (Hour + dt * (Hour is > 21 or < 5 ? 0.050f : 0.016f)) % 24; Sky.TimeOfDay = View != DataView.None ? 11 : Hour; Sky.SetFocus(Rig.ShownFocus, Rig.Shown);
+        if (!City.Paused) { SignalPhase.Time += Math.Min(dt, 0.1f) * (City.Speed == 1 ? 1 : City.Speed == 2 ? 1.5f : 2.2f); RenderingServer.GlobalShaderParameterSet("signal_time", SignalPhase.Time); }
+        if (Playing && !City.Over) City.Tick(dt); Overlay.MetresPerPixel = 2 * Rig.Shown * MathF.Tan(Rig.Cam.Fov * MathF.PI / 360) / Math.Max(1, GetViewport().GetVisibleRect().Size.Y);
+        PointAtGround(); bool ui = OverUi; if (Tool != null) { Tool.Process(dt); if (_hasHover) Tool.Hover(_hover, ui); } bool grid = Tool is RoadTool or CivicTool && !ui && _hasHover; _terrain.SetGrid(grid ? 0.6f : 0, _hover, 160);
+        Life.Step(dt, Rig.ShownFocus, Rig.Cam.GlobalPosition, Rig.Shown, Gfx.Night);
+        if ((_push -= delta) <= 0) { _push = 2; PushRoads(); } if (View != DataView.None && (_dataT -= delta) <= 0) { _dataT = 1.2; PaintData(); }
+        if (Playing && TestCity == null && AutosaveMinutes > 0 && (_autosave += delta) > AutosaveMinutes * 60) { _autosave = 0; _ = SaveGame.Save(City, City.Name + " (autosave)"); Hud.Toast("Autosaved", 0); }
+    }
+
+    bool OverUi { get { var c = GetViewport().GuiGetHoveredControl(); return c != null && c != Ov; } }
+    void PointAtGround()
+    {
+        var m = TestMouse ?? GetViewport().GetMousePosition(); var o = Rig.Cam.ProjectRayOrigin(m); var d = Rig.Cam.ProjectRayNormal(m); _hasHover = City.Hf.Raycast(o, d, out var hit); if (!_hasHover) return;
+        // Over water the surface counts, not the bed.
+        if (hit.Y < 0 && d.Y < -0.001f) hit = o + d * (-o.Y / d.Y); _hover = new Vector2(hit.X, hit.Z);
+    }
+
+    void PushRoads()
+    {
+        int lit = SelE?.Slot ?? -1; foreach (var e in City.Net.Edges.Values) Roads.SetData(e.Slot, e.Congestion, MathF.Min(1, e.TotalCars / 9000f), e.Slot == lit ? 1 : 0); Roads.PushData();
+    }
+
+    // ------------------------------------------------------------ data maps
+
+    public void SetView(DataView v)
+    {
+        View = v; Sky.DataView = v is DataView.None or DataView.Zones ? 0 : 1; Roads?.SetTrafficView(v == DataView.Traffic ? 1 : 0); if (Tool is not ZoneTool) Zones?.Show(v == DataView.Zones || Tool is RoadTool, v == DataView.Zones); _dataT = 0; if (v is DataView.None or DataView.Traffic or DataView.Zones or DataView.Flows) _terrain?.SetOverlay(null, 0); Hud.RefreshView();
+    }
+    public static Color Ramp(float v, bool goodHigh) { v = Math.Clamp(v, 0, 1); if (!goodHigh) v = 1 - v; var a = new Color(0.82f, 0.16f, 0.13f); var b = new Color(0.97f, 0.78f, 0.24f); var c = new Color(0.17f, 0.66f, 0.33f); return v < 0.5f ? a.Lerp(b, v * 2) : b.Lerp(c, v * 2 - 1); }
+    void PaintData()
+    {
+        var (map, good) = View switch { DataView.Land => (City.LandValue, true), DataView.Air => (City.Air, false), DataView.Noise => (City.Noise, false), DataView.Crime => (City.Crime, false), DataView.Police => (City.CovPolice, true), DataView.Fire => (City.CovFire, true), DataView.Health => (City.CovHealth, true), DataView.School => (City.CovSchool, true), DataView.Parks => (City.CovPark, true), DataView.Jobs => (People_(b => Math.Min(1, (b.Edge?.Jobless ?? 0) * 3.5f)), false), DataView.Education => (People_(b => b.Education / 130f), true), _ => (null, true) }; if (map == null) return;
+        bool homes = View is DataView.Jobs or DataView.Education, cover = View is >= DataView.Police and <= DataView.Parks, high = View == DataView.School;
+        Parallel.For(0, W.SimN, z => { for (int x = 0; x < W.SimN; x++) { int i = z * W.SimN + x; float v = high ? Math.Max(map[i], City.CovHigh[i]) : map[i], a = homes ? Math.Min(0.88f, _mapW[i] * 3) : cover ? Math.Min(0.86f, v * 6) : View == DataView.Land ? 0.8f : Math.Min(0.86f, 0.12f + v * 5); var c = Ramp(v, good); int k = i * 4; _dataPx[k] = (byte)(c.R * 255); _dataPx[k + 1] = (byte)(c.G * 255); _dataPx[k + 2] = (byte)(c.B * 255); _dataPx[k + 3] = (byte)(a * 255); } });
+        var img = Image.CreateFromData(W.SimN, W.SimN, false, Image.Format.Rgba8, _dataPx); if (_dataTex == null) _dataTex = ImageTexture.CreateFromImage(img); else _dataTex.Update(img); _terrain.SetOverlay(_dataTex, 0.9f);
+    }
+
+    readonly float[] _mapV = new float[W.SimN * W.SimN], _mapW = new float[W.SimN * W.SimN];
+    /// <summary>Spreads a value that belongs to homes over the ground around them.</summary>
+    float[] People_(Func<Building, float> f)
+    {
+        Array.Clear(_mapV); Array.Clear(_mapW); foreach (var b in City.Buildings.Values) if (b.IsHome && b.State == BuildState.Active) { float v = f(b); int cx = (int)(b.Center.X / 16), cz = (int)(b.Center.Y / 16); for (int z = Math.Max(0, cz - 3); z <= Math.Min(W.SimN - 1, cz + 3); z++) for (int x = Math.Max(0, cx - 3); x <= Math.Min(W.SimN - 1, cx + 3); x++) { float w = Math.Max(0, 1 - ((x - cx) * (x - cx) + (z - cz) * (z - cz)) / 11f); if (w <= 0) continue; int i = z * W.SimN + x; _mapV[i] += v * w; _mapW[i] += w; } }
+        for (int i = 0; i < _mapV.Length; i++) if (_mapW[i] > 0) _mapV[i] /= _mapW[i]; return _mapV;
+    }
+
+    // ------------------------------------------------------------ tools and selection
+
+    public void SetTool(ITool t)
+    {
+        if (Tool == t) { if (t != null) { t.Exit(); t.Enter(); } return; } Tool?.Exit(); Tool = t; t?.Enter(); if (t != null) { Select(null, null); Life?.Select(null); }
+        if (Tool is not ZoneTool) Zones?.Show(View == DataView.Zones || t is RoadTool, View == DataView.Zones); Hud.RefreshTool();
+    }
+    public void Select(Building b, RoadEdge e) { SelB = b; SelE = e; if (Blds != null) { Blds.Highlight(b); PushRoads(); } if ((b != null || e != null) && Life?.Who != null) Life.Select(null); SelectionChanged?.Invoke(); }
+
+    void Pick()
+    {
+        var m = TestMouse ?? GetViewport().GetMousePosition(); var o = Rig.Cam.ProjectRayOrigin(m); var d = Rig.Cam.ProjectRayNormal(m); float far = City.Hf.Raycast(o, d, out var hit) ? o.DistanceTo(hit) : 9000; var b = PickBuilding(o, d, far, out float bt); var a = Life.PickAt(o, d, b != null ? bt : far); Sfx.Play("click");
+        if (a != null) { Select(null, null); Life.Select(a); return; } if (b != null) { Select(b, null); return; }
+        var e = _hasHover ? City.Net.Nearest(_hover, 18, out _) : null; if (e != null) { e.C.Closest(_hover, out float dd); if (dd > e.T.Half + 0.5f) e = null; } Life.Select(null); Select(_hasHover && e == null ? City.BuildingAt(_hover) : null, e);
+    }
+    Building PickBuilding(Vector3 o, Vector3 d, float far, out float best)
+    {
+        best = far; Building hit = null; var a = new Vector2(o.X, o.Z); var end = o + d * Math.Min(far, 3000);
+        foreach (var b in City.BuildingsIn(new Rect2(a, Vector2.Zero).Expand(new Vector2(end.X, end.Z)).Grow(2)))
+        {
+            // The lot as an upright prism: clip the ray against its sides, then against ground and roof.
+            float t0 = 0, t1 = best, h = Math.Max(2, BuildingFactory.HeightFor(b.Look, b.Spec.Stage)) * (b.State == BuildState.Construction ? Math.Max(0.1f, b.Progress) : 1), s = MathF.Sign(Poly.SignedArea(b.Ground)); bool ok = true;
+            for (int i = 0; i < 4 && ok; i++) { var p = b.Ground[i]; var e = b.Ground[(i + 1) % 4] - p; var n = new Vector2(-e.Y, e.X) * s; float dn = d.X * n.X + d.Z * n.Y, pn = (a - p).Dot(n); if (MathF.Abs(dn) < 1e-6f) { ok = pn >= 0; continue; } float t = -pn / dn; if (dn > 0) t0 = Math.Max(t0, t); else t1 = Math.Min(t1, t); ok = t0 < t1; }
+            if (!ok) continue; if (MathF.Abs(d.Y) > 1e-5f) { float u = (b.Y - 0.5f - o.Y) / d.Y, v = (b.Y + h * 0.85f - o.Y) / d.Y; t0 = Math.Max(t0, Math.Min(u, v)); t1 = Math.Min(t1, Math.Max(u, v)); } if (t0 < t1 && t0 < best) { best = t0; hit = b; }
+        }
+        return hit;
+    }
+
+    // ------------------------------------------------------------ input
+
+    bool _orbit, _pan; float _moved;
+    public override void _UnhandledInput(InputEvent ev)
+    {
+        if (!Playing || City == null || Busy) return;
+        switch (ev)
+        {
+            case InputEventMouseButton mb:
+                if (mb.ButtonIndex == MouseButton.WheelUp && mb.Pressed) Rig.Zoom(mb.Factor > 0 ? mb.Factor : 1, _hasHover ? new Vector3(_hover.X, 0, _hover.Y) : null); else if (mb.ButtonIndex == MouseButton.WheelDown && mb.Pressed) Rig.Zoom(-(mb.Factor > 0 ? mb.Factor : 1), null);
+                else if (mb.ButtonIndex == MouseButton.Right) { if (mb.Pressed) { _orbit = true; _moved = 0; } else if (_orbit) { _orbit = false; if (_moved < 7) Back(); } } else if (mb.ButtonIndex == MouseButton.Middle) _pan = mb.Pressed;
+                else if (mb.ButtonIndex == MouseButton.Left) { PointAtGround(); if (Tool != null) { if (_hasHover || !mb.Pressed) { if (mb.Pressed) Tool.Hover(_hover, false); Tool.Click(_hover, mb.Pressed); Hud.RefreshTool(); } } else if (mb.Pressed) Pick(); }
+                break;
+            case InputEventMouseMotion mm: if (_orbit) { _moved += mm.Relative.Length(); if (_moved > 5) Rig.Orbit(mm.Relative); } else if (_pan) { Rig.Follow = null; Life.Following = false; Rig.Pan(mm.Relative); } break;
+            case InputEventMagnifyGesture g: Rig.Zoom((g.Factor - 1) * 8, null); break; case InputEventPanGesture g: Rig.Zoom(-g.Delta.Y, null); break;
+            case InputEventKey { Pressed: true } k: if (OnKey(k)) GetViewport().SetInputAsHandled(); break;
+        }
+    }
+    public override void _Input(InputEvent ev) { if (ev is InputEventMouseButton { Pressed: false } mb) { if (mb.ButtonIndex == MouseButton.Middle) _pan = false; if (mb.ButtonIndex == MouseButton.Left && Tool != null && OverUi) Tool.Click(_hover, false); } }
+
+    /// <summary>One step back: stop the road, put the tool away, drop the selection, open the menu.</summary>
+    void Back(bool menu = false)
+    {
+        if (Hud.CloseWindow()) return; if (Tool != null) { if (!Tool.Cancel()) SetTool(null); Hud.RefreshTool(); return; } if (Life.Who != null || SelB != null || SelE != null) { Life.Select(null); Select(null, null); return; } if (View != DataView.None) { SetView(DataView.None); return; } if (menu) Hud.OpenMenu();
+    }
+
+    bool OnKey(InputEventKey k)
+    {
+        if (k.CtrlPressed) { if (k.Keycode == Key.Z && !k.Echo) { Undo(); return true; } if (k.Keycode == Key.S && !k.Echo) { SaveNow(City.Name); return true; } return false; }
+        if (Tool != null && Tool.Key(k.Keycode)) { Hud.RefreshTool(); return true; } if (k.Echo) return false;
+        switch (k.Keycode)
+        {
+            case Key.Escape: Back(true); return true; case Key.Space: City.Paused = !City.Paused; return true; case Key.Key1: case Key.Key2: case Key.Key3: City.Paused = false; City.Speed = (int)(k.Keycode - Key.Key0); return true;
+            case Key.B: SetTool(Tool == DozeT ? null : DozeT); return true; case Key.R: Hud.OpenGroup("Roads"); return true; case Key.Z: Hud.OpenGroup("Zones"); return true; case Key.P: Hud.OpenGroup("Parks"); return true; case Key.F: ToggleFollow(); return true; case Key.H: Hud.Visible = !Hud.Visible; return true;
+            case Key.T: Hour = (Hour + 3) % 24; return true; case Key.F5: SaveNow(City.Name); return true; case Key.F12: Shot(); return true; case Key.F10: ToggleDev(); return true;
+        }
+        return false;
+    }
+    public void ToggleDev() { City.Free = !City.Free; if (!City.Free) { City.Boost = false; if (Tool == AssetT) SetTool(null); } else if (City.Over) { City.Over = false; City.RedMonths = 0; City.Desk.Clear(); } Hud.Toast(City.Free ? "Dev mode on. Money is unlimited and Assets places anything anywhere" : "Dev mode off", 1); Hud.DevChanged(); }
+    public void Undo() { SelB = null; SelE = null; string w = City.Undo(); if (w == null) Hud.Toast("Nothing to undo", 0); else { Hud.Toast("Undone", 0); Sfx.Play("click"); } SelectionChanged?.Invoke(); }
+    public void ToggleFollow() { if (Life.Who == null) return; Life.Following = !Life.Following; if (Life.Following) { Rig.Dist = Math.Min(Rig.Dist, 26); Rig.Pitch = Math.Min(Rig.Pitch, 0.42f); Rig.Follow = Life.WhereNow; } else Rig.Follow = null; Hud.RefreshTool(); }
+    public async void SaveNow(string name) { City.Name = name; await SaveGame.Save(City, name); Hud.Toast("Saved", 1); Hud.RefreshSaves(); }
+    void Shot() { string d = ProjectSettings.GlobalizePath("user://screenshots"); System.IO.Directory.CreateDirectory(d); GetViewport().GetTexture().GetImage().SavePng(System.IO.Path.Combine(d, $"{City.Name} {DateTime.Now:yyyy-MM-dd HHmmss}.png")); Hud.Toast("Picture saved", 0); }
+
+    // ------------------------------------------------------------ lines and labels in the scene
+
+    readonly List<Vector3> _line = new();
+    void PaintOverlay(Overlay o)
+    {
+        if (City == null || Busy || Life == null) return; if (Tool != null) Tool.DrawOverlay(o);
+        if (Life.Selected is { } a)
+        {
+            _line.Clear(); a.Ahead(City, _line); for (int i = 0; i < _line.Count; i++) _line[i] += Vector3.Up * 0.25f; o.Poly3(_line, new Color(0.40f, 0.80f, 1f, 0.85f), 3); if (_line.Count > 1) o.Ring(_line[^1], 2.2f, new Color(1f, 0.86f, 0.35f), 2.5f);
+            if (!Life.Following) o.Label(a.Pos + Vector3.Up * (a is Walker ? 2.3f : 2.6f), a.P.Name, Colors.White, new Vector2(0, -16), 14);
+        }
+        else if (Life.Inside != null && Life.WhereNow is { } w) o.Label(w + Vector3.Up * 3, Life.Who.Name, Colors.White, new Vector2(0, -16), 14);
+        if (SelE != null && ShowRoutes && City.Net.Edges.ContainsKey(SelE.Id)) Routes(o);
+        if (View == DataView.Flows) Flows(o); if (Tool == null && Rig.Shown < 1400) Troubles(o);
+    }
+
+    double _flowAt = -99; List<Hood> _dist = new();
+    /// <summary>Trips a day between neighborhoods, as the gravity equations give them.</summary>
+    void Flows(Overlay o)
+    {
+        if (Math.Abs(City.Day - _flowAt) > 3) { _flowAt = City.Day; _dist = City.Hoods.Where(h => h.People + h.Jobs > 8).ToList(); } Vector3 At(Hood d) => new(d.Center.X, Math.Max(City.Hf.Sample(d.Center.X, d.Center.Y), 0) + 6, d.Center.Y); float max = 1; for (int i = 0; i < _dist.Count; i++) for (int j = i + 1; j < _dist.Count; j++) max = Math.Max(max, City.Flow(_dist[i], _dist[j]) + City.Flow(_dist[j], _dist[i]));
+        for (int i = 0; i < _dist.Count; i++) for (int j = i + 1; j < _dist.Count; j++)
+        {
+            float f = City.Flow(_dist[i], _dist[j]) + City.Flow(_dist[j], _dist[i]); if (f < max * 0.03f || f < 4) continue; var a = At(_dist[i]); var b = At(_dist[j]); float t = f / max; _line.Clear(); for (int k = 0; k <= 16; k++) { float u = k / 16f; _line.Add(a.Lerp(b, u) + Vector3.Up * (4 * u * (1 - u)) * a.DistanceTo(b) * 0.16f); } o.Poly3(_line, new Color(0.35f + 0.6f * t, 0.72f - 0.25f * t, 1f - 0.65f * t, 0.45f + 0.5f * t), 1.5f + 9 * MathF.Sqrt(t)); if (t > 0.22f) o.Label(_line[8], $"{f:N0} a day", Colors.White, Vector2.Zero, 12);
+        }
+        foreach (var d in _dist) if (d.People + d.Jobs > 40) o.Label(At(d) + Vector3.Up * 14, $"{d.Name}    {d.People:N0} people, {d.Jobs:N0} jobs", Colors.White, new Vector2(0, -8), 13);
+    }
+
+    /// <summary>Who uses this road, and where they come from and go to.</summary>
+    void Routes(Overlay o)
+    {
+        int n = 0; foreach (var t in City.TripsOn(SelE.Id))
+        {
+            if (n++ > 60) break; var c = t.Mode switch { Mode.Walk => new Color(0.55f, 0.95f, 0.55f, 0.35f), Mode.Bus => new Color(1f, 0.6f, 0.9f, 0.4f), Mode.Truck => new Color(1f, 0.66f, 0.3f, 0.4f), _ => new Color(0.45f, 0.75f, 1f, 0.35f) };
+            _line.Clear(); for (int k = 0; k < t.Edges.Length; k++) { if (!City.Net.Edges.TryGetValue(t.Edges[k], out var e)) break; int q = e.C.IsArc ? 5 : 1; for (int i = 0; i <= q; i++) { float s = e.Length * i / q; if (t.Dirs[k] == 1) s = e.Length - s; _line.Add(e.Pos(s) + Vector3.Up * 0.5f); } } o.Poly3(_line, c, 2);
+        }
+    }
+    void Troubles(Overlay o)
+    {
+        // One tag for a cluster, with how many it stands for, so they never pile up.
+        float reach = Math.Min(900, Rig.Shown * 1.6f); var at = new Vector2(Rig.ShownFocus.X, Rig.ShownFocus.Z); var tags = new List<(Vector2 s, Vector3 p, string t, int n)>();
+        foreach (var b in City.BuildingsIn(new Rect2(at, Vector2.Zero).Grow(reach))) { if (b.State == BuildState.Construction) continue; string t = b.State == BuildState.Abandoned ? "Abandoned" : !b.Powered ? "No power" : !b.Watered && b.Spec.Stage > 1 ? "No water" : null; if (t == null) continue; var p = new Vector3(b.Center.X, b.Y + BuildingFactory.HeightFor(b.Look, b.Spec.Stage) + 2, b.Center.Y); if (Rig.Cam.IsPositionBehind(p)) continue; var s = Rig.Cam.UnprojectPosition(p); int k = tags.FindIndex(x => x.t == t && MathF.Abs(x.s.X - s.X) < 150 && MathF.Abs(x.s.Y - s.Y) < 70); if (k >= 0) { var x = tags[k]; tags[k] = (x.s, x.p, x.t, x.n + 1); } else if (tags.Count < 40) tags.Add((s, p, t, 1)); }
+        foreach (var (_, p, t, n) in tags) o.Label(p, n > 1 ? $"{t}  {n}" : t, t == "Abandoned" ? new Color(1, 0.6f, 0.5f) : new Color(1, 0.85f, 0.4f), Vector2.Zero, 12);
+    }
+}
+
+/// <summary>Choices that belong to the player rather than to a city.</summary>
+public static class Settings
+{
+    const string File = "user://settings.cfg"; public static float UiScale = 1;
+    /// <summary>How many people the city remembers for good. 0 follows the graphics preset and the memory in this computer.</summary>
+    public static int People; public static int PeopleAuto => (int)((Gfx.Preset switch { GfxPreset.Low => 60, GfxPreset.Medium => 200, GfxPreset.High => 500, _ => 1500 }) * (OS.GetMemoryInfo()["physical"].AsInt64() switch { > 0 and < 9000000000L => 0.5f, > 45000000000L => 4, > 28000000000L => 2, _ => 1 }));
+    /// <summary>Cards that can carry Ultra: the upper end of recent generations.</summary>
+    static bool Strong => System.Text.RegularExpressions.Regex.IsMatch(RenderingServer.GetVideoAdapterName(), @"RTX (4070 Ti|4080|4090|50[789]0)|RX (7900|90[78]0)"); public static int PeopleLimit => People > 0 ? People : PeopleAuto;
+    public static void Load()
+    {
+        var f = new ConfigFile(); bool has = f.Load(File) == Error.Ok; bool small = RenderingServer.GetVideoAdapterType() != RenderingDevice.DeviceType.DiscreteGpu;
+        Gfx.Preset = has ? (GfxPreset)(int)f.GetValue("video", "preset", 1) : small ? GfxPreset.Medium : Strong ? GfxPreset.Ultra : GfxPreset.High; Gfx.Scale = (float)f.GetValue("video", "scale", 0f); Sfx.Volume = (float)f.GetValue("sound", "volume", 0.6f); UiScale = (float)f.GetValue("ui", "scale", 1f); People = (int)f.GetValue("city", "people", 0);
+    }
+    public static void Save(Game g) { var f = new ConfigFile(); f.SetValue("video", "preset", (int)Gfx.Preset); f.SetValue("video", "scale", Gfx.Scale); f.SetValue("sound", "volume", Sfx.Volume); f.SetValue("ui", "scale", UiScale); f.SetValue("city", "people", People); f.SetValue("ui", "edge", g.Rig.EdgeScroll); f.SetValue("ui", "daycycle", g.DayCycle); f.Save(File); }
+}

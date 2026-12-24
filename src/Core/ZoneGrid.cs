@@ -1,0 +1,388 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+
+namespace CityGame;
+
+/// <summary>Small convex polygon helpers on the ground plane.</summary>
+public static class Poly
+{
+    public static float SignedArea(IReadOnlyList<Vector2> p)
+    {
+        float a = 0; for (int i = 0; i < p.Count; i++) { var u = p[i]; var v = p[(i + 1) % p.Count]; a += u.X * v.Y - v.X * u.Y; }
+        return a * 0.5f;
+    }
+    public static float Area(IReadOnlyList<Vector2> p) => MathF.Abs(SignedArea(p));
+
+    public static Vector2 Centroid(IReadOnlyList<Vector2> p)
+    {
+        float a = 0; var c = Vector2.Zero; var o = p[0];
+        for (int i = 0; i < p.Count; i++)
+        {
+            var u = p[i] - o; var v = p[(i + 1) % p.Count] - o; float w = u.X * v.Y - v.X * u.Y;
+            a += w; c += (u + v) * w;
+        }
+        return MathF.Abs(a) < 1e-4f ? o : o + c / (3 * a);
+    }
+
+    /// <summary>Keeps the part where (p - point) . normal >= 0.</summary>
+    public static Vector2[] Clip(Vector2[] p, Vector2 point, Vector2 normal)
+    {
+        var r = new List<Vector2>(p.Length + 1);
+        for (int i = 0; i < p.Length; i++)
+        {
+            var a = p[i]; var b = p[(i + 1) % p.Length];
+            float da = (a - point).Dot(normal), db = (b - point).Dot(normal);
+            if (da >= 0) r.Add(a);
+            if (da >= 0 != db >= 0) r.Add(a + (b - a) * (da / (da - db)));
+        }
+        return r.ToArray();
+    }
+
+    /// <summary>How far two convex polygons overlap along the best separating axis; 0 or less when apart.</summary>
+    public static float Penetration(Vector2[] a, Vector2[] b)
+    {
+        float best = 1e9f;
+        for (int pass = 0; pass < 2; pass++)
+        {
+            var p = pass == 0 ? a : b;
+            for (int i = 0; i < p.Length; i++)
+            {
+                var e = p[(i + 1) % p.Length] - p[i]; float l = e.Length(); if (l < 0.02f) continue;
+                var n = new Vector2(-e.Y, e.X) / l;
+                float a0 = 1e9f, a1 = -1e9f, b0 = 1e9f, b1 = -1e9f;
+                foreach (var v in a) { float d = v.Dot(n); a0 = Math.Min(a0, d); a1 = Math.Max(a1, d); }
+                foreach (var v in b) { float d = v.Dot(n); b0 = Math.Min(b0, d); b1 = Math.Max(b1, d); }
+                best = Math.Min(best, Math.Min(a1 - b0, b1 - a0));
+                if (best <= 0) return best;
+            }
+        }
+        return best;
+    }
+
+    public static bool Contains(Vector2[] p, Vector2 q, float slack = 0)
+    {
+        float s = MathF.Sign(SignedArea(p));
+        for (int i = 0; i < p.Length; i++)
+        {
+            var e = p[(i + 1) % p.Length] - p[i]; float l = e.Length(); if (l < 0.02f) continue;
+            if ((e.X * (q.Y - p[i].Y) - e.Y * (q.X - p[i].X)) / l * s < -slack) return false;
+        }
+        return true;
+    }
+
+    /// <summary>Cuts obstacle b out of a, keeping the largest convex piece on one side of one of b's edges.</summary>
+    public static Vector2[] Subtract(Vector2[] a, Vector2[] b)
+    {
+        Vector2[] best = Array.Empty<Vector2>(); float area = 0; float s = MathF.Sign(SignedArea(b));
+        for (int i = 0; i < b.Length; i++)
+        {
+            var e = b[(i + 1) % b.Length] - b[i]; if (e.LengthSquared() < 0.01f) continue;
+            var r = Clip(a, b[i], new Vector2(e.Y, -e.X) * s);
+            if (r.Length < 3) continue;
+            float ar = Area(r); if (ar > area) { area = ar; best = r; }
+        }
+        return best;
+    }
+
+    public static Rect2 Bounds(IReadOnlyList<Vector2> p, float pad = 0)
+    {
+        var r = new Rect2(p[0], Vector2.Zero); for (int i = 1; i < p.Count; i++) r = r.Expand(p[i]);
+        return r.Grow(pad);
+    }
+}
+
+/// <summary>One plot of zonable land. Square on straight roads, a wedge on curves, a triangle or trapezoid at angled corners.</summary>
+public sealed class ZoneCell
+{
+    public Strip St; public int Col, Row; public Vector2[] P; public Vector2 C; public float Area;
+    public Zone Zone; public Building B;
+    /// <summary>1 when the cell kept its full shape.</summary>
+    public float Fullness;
+}
+
+/// <summary>The zonable band along one side of a road edge.</summary>
+public sealed class Strip
+{
+    public RoadEdge E; public int Side; public int Cols; public const int Rows = 6;
+    public ZoneCell[] Cells;
+    /// <summary>Column boundaries as distances along the road centre line.</summary>
+    public float[] S;
+    public ZoneCell At(int c, int r) => c < 0 || r < 0 || c >= Cols || r >= Rows ? null : Cells[c * Rows + r];
+}
+
+public sealed class ZoneGrid
+{
+    readonly RoadNetwork _net; readonly HeightField _hf;
+    public readonly Dictionary<int, Strip[]> Strips = new();
+    const float BS = 64f; const int BN = 128;
+    readonly List<ZoneCell>[] _hash = new List<ZoneCell>[BN * BN];
+    /// <summary>Buildings standing inside a rectangle. Set by the city.</summary>
+    public Func<Rect2, IEnumerable<Building>> BuildingsIn = _ => Array.Empty<Building>();
+    public event Action<Rect2> Changed;
+    public int Version { get; private set; }
+
+    public ZoneGrid(RoadNetwork net, HeightField hf)
+    {
+        _net = net; _hf = hf;
+        for (int i = 0; i < _hash.Length; i++) _hash[i] = new();
+    }
+
+    static void Range(Rect2 r, Action<int> f)
+    {
+        int x0 = Math.Clamp((int)(r.Position.X / BS), 0, BN - 1), x1 = Math.Clamp((int)(r.End.X / BS), 0, BN - 1);
+        int z0 = Math.Clamp((int)(r.Position.Y / BS), 0, BN - 1), z1 = Math.Clamp((int)(r.End.Y / BS), 0, BN - 1);
+        for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) f(z * BN + x);
+    }
+
+    public IEnumerable<ZoneCell> CellsIn(Rect2 r)
+    {
+        var l = new List<ZoneCell>();
+        Range(r.Grow(12), i => { foreach (var c in _hash[i]) if (r.Grow(8).HasPoint(c.C)) l.Add(c); });
+        return l;
+    }
+
+    public ZoneCell CellAt(Vector2 p)
+    {
+        ZoneCell hit = null;
+        Range(new Rect2(p, Vector2.Zero).Grow(14), i => { if (hit != null) return; foreach (var c in _hash[i]) if (Poly.Contains(c.P, p, 0.05f)) { hit = c; return; } });
+        return hit;
+    }
+
+    void Add(ZoneCell c) => _hash[HashOf(c.C)].Add(c);
+    static int HashOf(Vector2 p) => Math.Clamp((int)(p.Y / BS), 0, BN - 1) * BN + Math.Clamp((int)(p.X / BS), 0, BN - 1);
+    public void Touch(Rect2 r) { Version++; Changed?.Invoke(r); }
+
+    /// <summary>Rebuilds the plots around an edit, keeping zones and buildings where they were.</summary>
+    public void Rebuild(HashSet<int> removedEdges, Rect2 rect)
+    {
+        var area = rect.Grow(56);
+        var edges = _net.EdgesIn(area);
+        var old = new List<ZoneCell>();
+        void Drop(int id)
+        {
+            if (!Strips.Remove(id, out var ss)) return;
+            foreach (var s in ss) foreach (var c in s.Cells)
+                if (c != null) { _hash[HashOf(c.C)].Remove(c); if (c.B != null) c.B.Cells.Remove(c); if (c.Zone != Zone.None || c.B != null) old.Add(c); }
+        }
+        foreach (int id in removedEdges) Drop(id);
+        foreach (var e in edges) Drop(e.Id);
+
+        var cand = new List<ZoneCell>();
+        foreach (var e in edges.OrderBy(e => e.Id))
+        {
+            if (!e.T.Zonable) continue;
+            var pair = new Strip[2];
+            for (int k = 0; k < 2; k++) { pair[k] = MakeStrip(e, k == 0 ? 1 : -1); foreach (var c in pair[k].Cells) if (c != null) cand.Add(c); }
+            Strips[e.Id] = pair;
+        }
+        cand.Sort((a, b) => a.Row != b.Row ? a.Row.CompareTo(b.Row) : a.St.E.Id != b.St.E.Id ? a.St.E.Id.CompareTo(b.St.E.Id) : a.Col.CompareTo(b.Col));
+        var blds = BuildingsIn(area.Grow(60)).ToList();
+
+        // Only the buildings around each plot, so a road across a big city takes no longer per plot than one in a village.
+        const float G = 32; var around = new Dictionary<(int, int), List<int>>(); for (int i = 0; i < blds.Count; i++) { var r = blds[i].Box; for (int x = (int)MathF.Floor(r.Position.X / G); x <= (int)MathF.Floor(r.End.X / G); x++) for (int y = (int)MathF.Floor(r.Position.Y / G); y <= (int)MathF.Floor(r.End.Y / G); y++) { if (!around.TryGetValue((x, y), out var l)) around[(x, y)] = l = new(); l.Add(i); } }
+        var pick = new List<int>(); var mine = new List<Building>();
+        foreach (var c in cand)
+        {
+            float full = c.Area; bool ok = true; var pb = Poly.Bounds(c.P); pick.Clear(); mine.Clear();
+            for (int x = (int)MathF.Floor(pb.Position.X / G); x <= (int)MathF.Floor(pb.End.X / G); x++) for (int y = (int)MathF.Floor(pb.Position.Y / G); y <= (int)MathF.Floor(pb.End.Y / G); y++) if (around.TryGetValue((x, y), out var l)) foreach (int i in l) if (!pick.Contains(i)) pick.Add(i);
+            pick.Sort(); foreach (int i in pick) mine.Add(blds[i]);
+            Building owner = null;
+            foreach (var b in mine)
+            {
+                if (b.Ground.Length < 3 || !b.Box.Intersects(Poly.Bounds(c.P))) continue;
+                if (Poly.Contains(b.Ground, c.C)) { owner = b; break; }
+            }
+            if (owner == null)
+            {
+                foreach (var b in mine)
+                {
+                    if (!b.Box.Intersects(Poly.Bounds(c.P)) || Poly.Penetration(c.P, b.Ground) < 0.25f) continue;
+                    c.P = Poly.Subtract(c.P, b.Ground); if (!Good(c, full)) { ok = false; break; }
+                }
+                if (ok) ok = ClipRoads(c, full);
+                if (ok)
+                {
+                    var near = new List<ZoneCell>();
+                    Range(Poly.Bounds(c.P, 14), i => { foreach (var o in _hash[i]) if (o.St != c.St) near.Add(o); });
+                    foreach (var o in near)
+                    {
+                        if (o.B != null || Poly.Penetration(c.P, o.P) < 0.25f) continue;
+                        c.P = Poly.Subtract(c.P, o.P); if (!Good(c, full)) { ok = false; break; }
+                    }
+                }
+                if (ok) ok = GoodGround(c);
+            }
+            if (!ok) { c.St.Cells[c.Col * Strip.Rows + c.Row] = null; continue; }
+            c.Area = Poly.Area(c.P); c.C = Poly.Centroid(c.P); c.Fullness = Math.Clamp(c.Area / full, 0, 1);
+            c.B = owner; if (owner != null) { owner.Cells.Add(c); c.Zone = owner.Zone == Zone.Civic ? Zone.None : owner.Zone; }
+            Add(c);
+        }
+        // A strip one plot deep is a verge, not a building site.
+        foreach (var st in cand.Select(c => c.St).Distinct()) for (int i = 0; i < st.Cols; i++) if (st.At(i, 0) is { B: null } lone && st.At(i, 1) == null) { _hash[HashOf(lone.C)].Remove(lone); st.Cells[i * Strip.Rows] = null; }
+        // Carry zones over to whichever new plot now covers the old one.
+        if (old.Count > 0)
+        {
+            var byHash = old.GroupBy(o => HashOf(o.C)).ToDictionary(g => g.Key, g => g.ToList());
+            foreach (var c in cand)
+            {
+                if (c.St.At(c.Col, c.Row) != c || c.B != null) continue;
+                ZoneCell best = null; float bd = 6f;
+                Range(new Rect2(c.C, Vector2.Zero).Grow(6), i => { if (byHash.TryGetValue(i, out var l)) foreach (var o in l) { float d = o.C.DistanceTo(c.C); if (d < bd) { bd = d; best = o; } } });
+                if (best != null && best.Zone != Zone.Civic) c.Zone = best.Zone;
+            }
+        }
+        Touch(area);
+    }
+
+    static bool Good(ZoneCell c, float full)
+    {
+        if (c.P.Length < 3) return false;
+        float a = Poly.Area(c.P); if (a < 20f || a < full * 0.28f) return false;
+        c.C = Poly.Centroid(c.P); return true;
+    }
+
+    bool GoodGround(ZoneCell c)
+    {
+        float road = c.St.E.HeightAt(c.St.E.C.Closest(c.C, out _)), depth = (c.Row + 1) * W.Cell;
+        foreach (var p in c.P)
+        {
+            if (!W.Inside(p.X, p.Y, 4)) return false;
+            float h = _hf.Sample(p.X, p.Y);
+            if (h < W.Water + 0.35f || MathF.Abs(h - road) > 2.2f + depth * 0.20f) return false;
+        }
+        return true;
+    }
+
+    bool ClipRoads(ZoneCell c, float full)
+    {
+        foreach (var e in _net.EdgesIn(Poly.Bounds(c.P, 1)))
+        {
+            if (e == c.St.E) continue;
+            float s = e.C.Closest(c.C, out float d);
+            if (e.BridgeAt(s) && e.HeightAt(s) - _hf.Sample(c.C.X, c.C.Y) > 7f) continue;
+            var on = e.C.At(s); bool end = s < 0.01f || s > e.Length - 0.01f;
+            float lim = end && (s < 1 ? e.A : e.B).Edges.Count == 1 ? (e.T.IsPath ? 2f : 7.6f) : e.T.Half;
+            var n = end ? (c.C - on).Normalized() : e.C.Right(s) * MathF.Sign((c.C - on).Dot(e.C.Right(s)));
+            bool hit = false;
+            foreach (var p in c.P) { e.C.Closest(p, out float dp); if (dp < lim - 0.15f) { hit = true; break; } }
+            if (!hit && d >= lim - 0.15f) continue;
+            if (d < 0.5f) return false;
+            c.P = Poly.Clip(c.P, on + n * lim, n);
+            if (!Good(c, full)) return false;
+        }
+        return true;
+    }
+
+    // ------------------------------------------------------------ laying out one side of a road
+
+    /// <summary>Where a strip starts at a node: distance along the road, and how the boundary leans with depth (metres along per metre deep).</summary>
+    /// <summary>At a square corner one street owns the whole corner and the other starts behind its lots. Bigger roads win, then the one running closer to north-south.</summary>
+    static bool Yields(RoadNode n, Leg me, Leg other)
+    {
+        if (!other.E.T.Zonable || other.E.C.IsArc && other.E.C.R < 40) return false; if (me.E.T.Capacity != other.E.T.Capacity) return me.E.T.Capacity < other.E.T.Capacity; float a = MathF.Abs(me.Dir(2).X), b = MathF.Abs(other.Dir(2).X); return MathF.Abs(a - b) > 0.05f ? a > b : me.E.Id > other.E.Id;
+    }
+    const float CornerDepth = 4 * W.Cell;
+
+    static (float s, float lean) EndOf(RoadNode n, RoadEdge e, bool atStart, int side)
+    {
+        var L = n.Legs; int k = L.Length;
+        int me = Array.FindIndex(L, l => l.E == e && l.AtStart == atStart);
+        if (k <= 1 || me < 0 || n.Shape == JunctionShape.Through) return (0, 0);
+        if (n.Shape == JunctionShape.Merge) return (Math.Max(L[me].Cut, 8f), 0);
+        // Side as seen looking out from the node.
+        int look = atStart ? side : -side;
+        int corner = look > 0 ? me : (me + k - 1) % k; int other = look > 0 ? (me + 1) % k : corner;
+        float gap = L[corner].Gap, hm = e.T.Half, ho = L[other].E.T.Half;
+        if (MathF.Abs(gap - MathF.PI) < 0.3f) return (0, 0);
+        float so;
+        if (gap < 2.85f)
+        {
+            float si, sj; bool ok = look > 0 ? RoadNetwork.SolveCorner(L[me], L[other], hm, ho, out si, out sj, out _) : RoadNetwork.SolveCorner(L[other], L[me], ho, hm, out sj, out si, out _);
+            so = ok ? si : L[me].Cut;
+        }
+        else so = hm / MathF.Tan(gap / 2);
+        if (gap > 1.36f && gap < 1.79f) return (so + (Yields(n, L[me], L[other]) ? CornerDepth : 0), 0);
+        return (so, 1f / MathF.Tan(Math.Clamp(gap / 2, 0.2f, 2.6f)));
+    }
+
+    Strip MakeStrip(RoadEdge e, int side)
+    {
+        var st = new Strip { E = e, Side = side, Cells = Array.Empty<ZoneCell>(), S = new[] { 0f } };
+        float half = e.T.Half, len = e.Length; var c = e.C;
+        var (sa, la) = EndOf(e.A, e, true, side); var (sbR, lb) = EndOf(e.B, e, false, side);
+        float sb = len - sbR;
+        // Metres along the property line per metre along the centre line.
+        float inner = c.IsArc ? side * MathF.Sign(c.Sweep) : 0, ro = c.R - inner * half, k = c.IsArc ? ro / c.R : 1;
+        if (c.IsArc && ro < 6f) return st;
+        // Nobody builds on the island of a roundabout.
+        if (inner > 0 && e.T.OneWay && ro < 50f) return st;
+        float front = (sb - sa) * k;
+        if (front < 6f) return st;
+        int n = Math.Max(1, (int)(front / W.Cell)); if (front - n * W.Cell >= 4.2f) n++;
+        st.Cols = n; st.S = new float[n + 1]; st.Cells = new ZoneCell[n * Strip.Rows];
+        for (int i = 0; i <= n; i++) st.S[i] = sa + (sb - sa) * i / n;
+
+        Vector2 P(float s, float o)
+        {
+            // Beyond the ends the strip carries on straight, which only matters for leaning corners.
+            float cs = Math.Clamp(s, 0, len); var p = c.At(cs) + c.Right(cs) * side * (half + o);
+            return cs == s ? p : p + c.Dir(cs) * (s - cs);
+        }
+        for (int i = 0; i < n; i++)
+            for (int r = 0; r < Strip.Rows; r++)
+            {
+                float o0 = r * W.Cell, o1 = o0 + W.Cell;
+                if (inner > 0 && ro - o1 < ro * 0.45f) break;
+                float mid = (st.S[i] + st.S[i + 1]) * 0.5f;
+                if (e.BridgeAt(mid) || e.BridgeAt(st.S[i]) || e.BridgeAt(st.S[i + 1])) break;
+                float l0 = st.S[i], l1 = l0, r0 = st.S[i + 1], r1 = r0;
+                // Outside corners: the end plots fan out to meet the neighbour's.
+                if (i == 0 && la < 0) { l0 += la * o0; l1 += la * o1; }
+                if (i == n - 1 && lb < 0) { r0 -= lb * o0; r1 -= lb * o1; }
+                var poly = new[] { P(l0, o0), P(r0, o0), P(r1, o1), P(l1, o1) };
+                float full = Poly.Area(poly);
+                // Inside corners: cut along the line that splits the angle between the two roads.
+                if (la > 0) { var p0 = P(sa, 0); var d = (P(sa + la * 10, 10) - p0).Normalized(); poly = Poly.Clip(poly, p0, Toward(d, P(sa + 30 + la * 10, 10) - p0)); }
+                if (lb > 0 && poly.Length > 2) { var p0 = P(sb, 0); var d = (P(sb - lb * 10, 10) - p0).Normalized(); poly = Poly.Clip(poly, p0, Toward(d, P(sb - 30 - lb * 10, 10) - p0)); }
+                if (poly.Length < 3) continue;
+                var cell = new ZoneCell { St = st, Col = i, Row = r, P = poly, Area = full };
+                if (!Good(cell, full)) continue;
+                st.Cells[i * Strip.Rows + r] = cell;
+            }
+        return st;
+    }
+
+    static Vector2 Toward(Vector2 along, Vector2 inside) { var n = new Vector2(-along.Y, along.X); return n.Dot(inside) >= 0 ? n : -n; }
+
+    // ------------------------------------------------------------ lots
+
+    /// <summary>
+    /// The four ground corners (front-left, front-right, back-right, back-left as seen from the road) of a lot made of
+    /// whole columns c0..c1-1 and rows 0..depth-1. They always stay inside the plots, so neighbours never overlap.
+    /// Left and right are those of someone standing on the road facing the lot.
+    /// </summary>
+    public static bool LotQuad(Strip st, int c0, int c1, int depth, out Vector2[] quad)
+    {
+        quad = null; var pts = new List<Vector2>();
+        for (int c = c0; c < c1; c++) for (int r = 0; r < depth; r++) { var x = st.At(c, r); if (x == null) return false; pts.AddRange(x.P); }
+        float sm = (st.S[c0] + st.S[c1]) * 0.5f; var o = st.E.C.At(sm); var dir = st.E.C.Dir(sm); var outw = st.E.C.Right(sm) * st.Side;
+        // Someone on the road facing a lot on its right-hand side has the travel direction on their left.
+        var left = dir * st.Side; var right = -dir * st.Side;
+        Vector2 Pick(Vector2 w1, Vector2 w2)
+        {
+            Vector2 best = pts[0]; float b = -1e9f;
+            foreach (var p in pts) { var v = p - o; float t = v.Dot(w1) + v.Dot(w2) * 1.6f; if (t > b) { b = t; best = p; } }
+            return best;
+        }
+        var fl = Pick(left, -outw); var fr = Pick(right, -outw); var br = Pick(right, outw); var bl = Pick(left, outw);
+        quad = new[] { fl, fr, br, bl };
+        if (fl.DistanceTo(fr) < 5.5f) return false;
+        if (bl.DistanceTo(br) < 3.5f)
+        {
+            var m = (bl + br) * 0.5f; var h = (fr - fl).Normalized() * 1.8f; quad[2] = m + h; quad[3] = m - h;
+        }
+        return Poly.Area(quad) > 45f;
+    }
+}

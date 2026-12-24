@@ -1,0 +1,626 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+
+namespace CityGame;
+
+public enum RoadKind : byte { Street, Road, OneWay, Avenue, Highway, Ramp, Path, Count }
+
+/// <summary>Cross-section, capacity and cost of a road. All widths in metres from the centre line.</summary>
+public sealed class RoadType
+{
+    public RoadKind Kind; public string Name, Blurb;
+    /// <summary>Centre to property line. Always a multiple of 4 so zones line up with the 8 m grid.</summary>
+    public float Half;
+    /// <summary>Centre to kerb.</summary>
+    public float Asphalt;
+    public float MedianHalf, LaneW, Parking;
+    public int Fwd, Back;
+    public float SpeedKmh;
+    /// <summary>Vehicles per day each direction carries before it slows down badly.</summary>
+    public float Capacity;
+    public float CostPerM, UpkeepPerM, MaxGrade, RepavePerM;
+    public bool Zonable, HasWalk, Trees;
+    public bool OneWay => Back == 0;
+    public bool IsPath => Kind == RoadKind.Path;
+    public bool Fast => Kind is RoadKind.Highway or RoadKind.Ramp;
+    public float WalkW => Half - Asphalt;
+    /// <summary>Middle of the walkway, measured from the centre line.</summary>
+    public float WalkOffset => IsPath ? 0.62f : Asphalt + (Kind == RoadKind.Avenue ? 3.2f : 1.95f);
+
+    /// <summary>Lateral offset (right positive, seen along the travel direction) of a lane. Lane 0 is the innermost.</summary>
+    public float LaneOffset(int lane)
+    {
+        if (OneWay) return (lane - (Fwd - 1) * 0.5f) * LaneW;
+        return MedianHalf + (lane + 0.5f) * LaneW;
+    }
+
+    public static readonly RoadType[] All =
+    {
+        new() { Kind = RoadKind.Street, Name = "Street", Blurb = "Quiet two-lane street with trees and parking. Cheap, slow and low capacity.",
+            Half = 8, Asphalt = 4.8f, LaneW = 2.9f, Parking = 1.9f, Fwd = 1, Back = 1, SpeedKmh = 40, Capacity = 1500, CostPerM = 1.1f, UpkeepPerM = 0.010f, MaxGrade = 0.20f, Zonable = true, HasWalk = true, Trees = true },
+        new() { Kind = RoadKind.Road, Name = "Road", Blurb = "Two wider lanes with parking. The workhorse of the city.",
+            Half = 8, Asphalt = 5.6f, LaneW = 3.4f, Parking = 2.2f, Fwd = 1, Back = 1, SpeedKmh = 55, Capacity = 3400, CostPerM = 2.2f, UpkeepPerM = 0.020f, MaxGrade = 0.16f, Zonable = true, HasWalk = true },
+        new() { Kind = RoadKind.OneWay, Name = "One-way road", Blurb = "Two lanes in one direction. Good for grids and roundabouts.",
+            Half = 8, Asphalt = 5.6f, LaneW = 3.4f, Parking = 2.2f, Fwd = 2, Back = 0, SpeedKmh = 55, Capacity = 7000, CostPerM = 2.4f, UpkeepPerM = 0.020f, MaxGrade = 0.16f, Zonable = true, HasWalk = true },
+        new() { Kind = RoadKind.Avenue, Name = "Avenue", Blurb = "Four lanes with a planted median. Carries heavy traffic through the city.",
+            Half = 16, Asphalt = 11f, MedianHalf = 2f, LaneW = 3.3f, Parking = 2.4f, Fwd = 2, Back = 2, SpeedKmh = 65, Capacity = 8200, CostPerM = 5.0f, UpkeepPerM = 0.045f, MaxGrade = 0.12f, Zonable = true, HasWalk = true, Trees = true },
+        new() { Kind = RoadKind.Highway, Name = "Highway", Blurb = "Three fast one-way lanes. No zoning or walking alongside. Build one each way.",
+            Half = 8, Asphalt = 7.3f, LaneW = 3.6f, Fwd = 3, Back = 0, SpeedKmh = 110, Capacity = 21000, CostPerM = 9.0f, UpkeepPerM = 0.080f, MaxGrade = 0.09f },
+        new() { Kind = RoadKind.Ramp, Name = "Highway ramp", Blurb = "One-way single lane that joins highways to city roads.",
+            Half = 4, Asphalt = 3.3f, LaneW = 3.8f, Fwd = 1, Back = 0, SpeedKmh = 60, Capacity = 6000, CostPerM = 5.0f, UpkeepPerM = 0.040f, MaxGrade = 0.12f },
+        new() { Kind = RoadKind.Path, Name = "Foot path", Blurb = "For walking only. A short cut between streets gets people out of their cars, and parks can sit along it.",
+            Half = 2, Asphalt = 1.5f, LaneW = 1.5f, Fwd = 1, Back = 1, SpeedKmh = 5, Capacity = 1e6f, CostPerM = 0.35f, UpkeepPerM = 0.002f, MaxGrade = 0.25f, HasWalk = true },
+    };
+    public static RoadType Of(RoadKind k) => All[(int)k];
+}
+
+public enum NodeControl : byte { None, Stop, Signals }
+
+public sealed class RoadNode
+{
+    public int Id; public Vector2 P; public float Y;
+    public readonly List<RoadEdge> Edges = new();
+    public Vector3 Pos => new(P.X, Y, P.Y);
+    /// <summary>Road leaves the map here.</summary>
+    public bool Outside => !W.Inside(P.X, P.Y, 6f);
+    // Junction layout, rebuilt by RoadNetwork.Layout. Legs are sorted by angle; corner i lies between leg i and leg i+1.
+    public Leg[] Legs = Array.Empty<Leg>();
+    /// <summary>Foot paths that end here. Kept apart so they never change how a road junction works.</summary>
+    public Leg[] PathLegs = Array.Empty<Leg>();
+    public Leg[] AnyLegs => Legs.Length > 0 ? Legs : PathLegs;
+    /// <summary>A path meets the middle of a road here: zebra crossing, and cars give way.</summary>
+    public bool Zebra;
+    public JunctionShape Shape;
+    public NodeControl Control;
+    public int Index; // scratch for the traffic solver
+}
+
+public enum JunctionShape : byte { DeadEnd, Through, Bend, Taper, Junction, Merge }
+
+/// <summary>One road leaving a node, looking outwards from the node.</summary>
+public struct Leg
+{
+    public RoadEdge E; public bool AtStart; public float Angle, Cut;
+    /// <summary>Corner to the right of this leg (between it and the next leg): turning angle in radians and kerb fillet radius.</summary>
+    public float Gap, Radius;
+    public Vector2 Fillet; public float FilletSi, FilletSj; public bool HasFillet;
+    /// <summary>Where the walkways of this leg (right side) and the next leg (left side) meet.</summary>
+    public Vector2 WalkCorner;
+    /// <summary>Distance from the node where people cross this leg, and whether arriving traffic must stop here.</summary>
+    public float CrossS; public bool Stop, Crosswalk;
+    public Vector2 At(float s) => E.C.At(AtStart ? s : E.Length - s);
+    public Vector2 Dir(float s) => AtStart ? E.C.Dir(s) : -E.C.Dir(E.Length - s);
+    public Vector2 Right(float s) => Curve2.RightOf(Dir(s));
+    public float Y(float s) => E.HeightAt(AtStart ? s : E.Length - s);
+    public Vector2 Off(float s, float right) => At(s) + Right(s) * right;
+    public bool CanLeave => AtStart || !E.T.OneWay;
+    public bool CanArrive => !AtStart || !E.T.OneWay;
+}
+
+public sealed class RoadEdge
+{
+    public int Id; public RoadNode A, B; public RoadType T; public Curve2 C;
+    /// <summary>Heights at evenly spaced points from A to B.</summary>
+    public float[] Y; public bool[] Bridge;
+    public float CutA, CutB;
+    public string Name = "";
+    public float Length => C.Length;
+    public int Slot;
+    // Traffic results: index 0 is A to B, 1 is B to A.
+    public readonly float[] Cars = new float[2], Trucks = new float[2], Walkers = new float[2], Time = new float[2];
+    public float BusRiders;
+    /// <summary>Average commute from here (minutes), customers passing (0..1), minutes to ship goods off the map, and connected-network id.</summary>
+    public float CommuteMin = 10, Customers, FreightMin = 25, Jobless, JobsNear, Wear; public Hood Hood; /* homes, jobs and metres of frontage builders have already paid fees for */ public float PaidHomes, PaidJobs, PaidFront; public int Comp; public bool Bus;
+    public float TotalCars => Cars[0] + Cars[1] + Trucks[0] + Trucks[1];
+    public float Load(int d) => (Cars[d] + Trucks[d] * 2f) / T.Capacity;
+    public float Congestion => Math.Max(Load(0), T.OneWay ? 0 : Load(1));
+
+    public float HeightAt(float s)
+    {
+        int n = Y.Length - 1;
+        float f = Math.Clamp(s / Math.Max(Length, 0.01f), 0, 1) * n;
+        int i = Math.Min((int)f, n - 1); f -= i;
+        float p1 = Y[i], p2 = Y[i + 1], p0 = i > 0 ? Y[i - 1] : 2 * p1 - p2, p3 = i + 2 <= n ? Y[i + 2] : 2 * p2 - p1;
+        // Catmull-Rom keeps slopes smooth between samples.
+        return p1 + 0.5f * f * (p2 - p0 + f * (2 * p0 - 5 * p1 + 4 * p2 - p3 + f * (3 * (p1 - p2) + p3 - p0)));
+    }
+    public bool BridgeAt(float s)
+    {
+        int n = Bridge.Length - 1;
+        return Bridge[Math.Clamp((int)MathF.Round(s / Math.Max(Length, 0.01f) * n), 0, n)];
+    }
+    public Vector3 Pos(float s, float right = 0)
+    {
+        var p = C.Offset(s, right);
+        return new Vector3(p.X, HeightAt(s), p.Y);
+    }
+    public float Grade(float s) => (HeightAt(Math.Min(s + 2, Length)) - HeightAt(Math.Max(s - 2, 0))) / Math.Max(0.1f, Math.Min(s + 2, Length) - Math.Max(s - 2, 0));
+    public RoadNode Other(RoadNode n) => n == A ? B : A;
+    /// <summary>Free-flow travel time in seconds including a small delay at junctions.</summary>
+    public float FreeTime => Length / (T.SpeedKmh / 3.6f);
+    public bool AnyBridge { get { foreach (var b in Bridge) if (b) return true; return false; } }
+}
+
+/// <summary>The road graph: nodes joined by straight or arc edges with their own height profiles.</summary>
+public sealed class RoadNetwork
+{
+    public readonly Dictionary<int, RoadNode> Nodes = new();
+    public readonly Dictionary<int, RoadEdge> Edges = new();
+    int _nextNode = 1, _nextEdge = 1;
+    readonly Stack<int> _freeSlots = new(); int _slotTop;
+    public const int MaxSlots = 16384;
+    public int Version { get; private set; }
+
+    // Buckets of 128 m for quick lookups.
+    const float BucketSize = 128f; const int BN = 64;
+    readonly List<RoadEdge>[] _buckets = new List<RoadEdge>[BN * BN];
+
+    /// <summary>Raised after an edit is complete with everything whose shape changed.</summary>
+    public event Action<HashSet<RoadEdge>, HashSet<RoadNode>, HashSet<int>, Rect2> Changed;
+    readonly HashSet<RoadEdge> _dirtyE = new(); readonly HashSet<RoadNode> _dirtyN = new(); readonly HashSet<int> _removed = new();
+    Rect2? _dirtyRect;
+
+    public RoadNetwork() { for (int i = 0; i < _buckets.Length; i++) _buckets[i] = new(); }
+
+    // ------------------------------------------------------------ building blocks
+
+    public RoadNode AddNode(Vector2 p, float y, int id = 0)
+    {
+        var n = new RoadNode { Id = id > 0 ? id : _nextNode, P = p, Y = y };
+        _nextNode = Math.Max(_nextNode, n.Id + 1);
+        Nodes[n.Id] = n; _dirtyN.Add(n);
+        return n;
+    }
+
+    public RoadEdge AddEdge(RoadNode a, RoadNode b, RoadType t, Curve2 c, float[] y, bool[] bridge, string name, int id = 0)
+    {
+        var e = new RoadEdge { Id = id > 0 ? id : _nextEdge, A = a, B = b, T = t, C = c, Y = y, Bridge = bridge, Name = name };
+        _nextEdge = Math.Max(_nextEdge, e.Id + 1);
+        e.Slot = _freeSlots.Count > 0 ? _freeSlots.Pop() : _slotTop++;
+        e.Time[0] = e.Time[1] = e.FreeTime;
+        Edges[e.Id] = e; a.Edges.Add(e); b.Edges.Add(e);
+        ForBuckets(c.Bounds(t.Half), l => l.Add(e));
+        Touch(e);
+        return e;
+    }
+
+    void Touch(RoadEdge e)
+    {
+        _dirtyE.Add(e); _dirtyN.Add(e.A); _dirtyN.Add(e.B);
+        var r = e.C.Bounds(e.T.Half + 60);
+        _dirtyRect = _dirtyRect is { } d ? d.Merge(r) : r;
+    }
+
+    void Drop(RoadEdge e)
+    {
+        Touch(e);
+        Edges.Remove(e.Id); e.A.Edges.Remove(e); e.B.Edges.Remove(e);
+        ForBuckets(e.C.Bounds(e.T.Half), l => l.Remove(e));
+        _dirtyE.Remove(e); _removed.Add(e.Id); _freeSlots.Push(e.Slot);
+    }
+
+    void DropNode(RoadNode n) { Nodes.Remove(n.Id); _dirtyN.Remove(n); }
+
+    static void ForBucketRange(Rect2 r, Action<int> f)
+    {
+        int x0 = Math.Clamp((int)(r.Position.X / BucketSize), 0, BN - 1), x1 = Math.Clamp((int)(r.End.X / BucketSize), 0, BN - 1);
+        int z0 = Math.Clamp((int)(r.Position.Y / BucketSize), 0, BN - 1), z1 = Math.Clamp((int)(r.End.Y / BucketSize), 0, BN - 1);
+        for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) f(z * BN + x);
+    }
+    void ForBuckets(Rect2 r, Action<List<RoadEdge>> f) => ForBucketRange(r, i => f(_buckets[i]));
+
+    public HashSet<RoadEdge> EdgesIn(Rect2 r)
+    {
+        var set = new HashSet<RoadEdge>();
+        ForBuckets(r, l => { foreach (var e in l) if (!set.Contains(e) && e.C.Bounds(e.T.Half).Intersects(r)) set.Add(e); });
+        return set;
+    }
+
+    public RoadEdge Nearest(Vector2 p, float maxDist, out float s, Func<RoadEdge, bool> filter = null)
+    {
+        RoadEdge best = null; float bestD = maxDist; s = 0;
+        foreach (var e in EdgesIn(new Rect2(p - Vector2.One * maxDist, Vector2.One * maxDist * 2)))
+        {
+            if (filter != null && !filter(e)) continue;
+            float t = e.C.Closest(p, out float d);
+            if (d < bestD) { bestD = d; best = e; s = t; }
+        }
+        return best;
+    }
+
+    public RoadNode NearestNode(Vector2 p, float maxDist, Func<RoadNode, bool> filter = null)
+    {
+        RoadNode best = null; float bd = maxDist;
+        foreach (var e in EdgesIn(new Rect2(p - Vector2.One * maxDist, Vector2.One * maxDist * 2)))
+            foreach (var n in new[] { e.A, e.B })
+            {
+                float d = n.P.DistanceTo(p);
+                if (d < bd && (filter == null || filter(n))) { bd = d; best = n; }
+            }
+        return best;
+    }
+
+    // ------------------------------------------------------------ edits
+
+    static (float[] y, bool[] b) SliceProfile(RoadEdge e, float s0, float s1)
+    {
+        float len = s1 - s0; int n = ProfileCount(len);
+        var y = new float[n]; var b = new bool[n];
+        for (int i = 0; i < n; i++) { float s = s0 + len * i / (n - 1); y[i] = e.HeightAt(s); b[i] = e.BridgeAt(s); }
+        return (y, b);
+    }
+    public static int ProfileCount(float len) => Math.Max(2, (int)MathF.Ceiling(len / 6f) + 1);
+
+    public RoadNode Split(RoadEdge e, float s)
+    {
+        if (s < 0.5f) return e.A;
+        if (s > e.Length - 0.5f) return e.B;
+        var (ya, ba) = SliceProfile(e, 0, s); var (yb, bb) = SliceProfile(e, s, e.Length);
+        var n = AddNode(e.C.At(s), e.HeightAt(s));
+        Drop(e);
+        var e1 = AddEdge(e.A, n, e.T, e.C.Sub(0, s), ya, ba, e.Name);
+        var e2 = AddEdge(n, e.B, e.T, e.C.Sub(s, e.Length), yb, bb, e.Name);
+        for (int d = 0; d < 2; d++)
+        {
+            e1.Cars[d] = e2.Cars[d] = e.Cars[d]; e1.Trucks[d] = e2.Trucks[d] = e.Trucks[d]; e1.Walkers[d] = e2.Walkers[d] = e.Walkers[d];
+            foreach (var x in new[] { e1, e2 }) { x.CommuteMin = e.CommuteMin; x.Customers = e.Customers; x.FreightMin = e.FreightMin; x.Jobless = e.Jobless; x.JobsNear = e.JobsNear; x.Wear = e.Wear; x.Hood = e.Hood; { float k = Math.Clamp(x.Length / Math.Max(1, e.Length), 0, 1); x.PaidHomes = e.PaidHomes * k; x.PaidJobs = e.PaidJobs * k; x.PaidFront = e.PaidFront * k; } x.Comp = e.Comp; x.Bus = e.Bus; }
+            e1.Time[d] = e.Time[d] * s / e.Length; e2.Time[d] = e.Time[d] * (1 - s / e.Length);
+        }
+        return n;
+    }
+
+    public void Remove(RoadEdge e, bool merge = true)
+    {
+        if (!Edges.ContainsKey(e.Id)) return;
+        Drop(e);
+        foreach (var n in new[] { e.A, e.B })
+        {
+            if (n.Edges.Count == 0) DropNode(n);
+            else if (merge) TryMerge(n);
+        }
+    }
+
+    /// <summary>Joins two edges into one where a node no longer does anything.</summary>
+    public bool TryMerge(RoadNode n)
+    {
+        if (n.Edges.Count != 2) return false;
+        var e = n.Edges[0]; var f = n.Edges[1];
+        if (e == f || e.T != f.T || e.C.IsArc != f.C.IsArc || e.Length + f.Length > 420) return false;
+        // Put them in order so that e ends at n and f starts there.
+        if (e.B != n) (e, f) = (f, e);
+        bool flipE = e.B != n, flipF = f.A != n;
+        if (e.T.OneWay && (flipE || flipF)) return false;
+        if (e.Other(n) == f.Other(n)) return false;
+        var ce = flipE ? e.C.Reversed() : e.C; var cf = flipF ? f.C.Reversed() : f.C;
+        if (ce.Dir(ce.Length).Dot(cf.Dir(0)) < 0.9999f) return false;
+        Curve2 c;
+        if (ce.IsArc)
+        {
+            if (ce.C.DistanceTo(cf.C) > 0.1f || MathF.Abs(ce.Sweep + cf.Sweep) > MathF.PI * 0.51f) return false;
+            c = Curve2.Arc(ce.C, ce.R, ce.A0, ce.Sweep + cf.Sweep);
+        }
+        else c = Curve2.Line(ce.A, cf.B);
+        int cnt = ProfileCount(c.Length); var y = new float[cnt]; var b = new bool[cnt];
+        for (int i = 0; i < cnt; i++)
+        {
+            float s = c.Length * i / (cnt - 1);
+            bool first = s <= e.Length; var g = first ? e : f; float t = first ? s : Math.Min(s - e.Length, f.Length);
+            if (first ? flipE : flipF) t = g.Length - t;
+            y[i] = g.HeightAt(t); b[i] = g.BridgeAt(t);
+        }
+        var a = e.Other(n); var z = f.Other(n); string name = e.Name;
+        var (cars0, cars1) = (e.Cars[flipE ? 1 : 0], e.Cars[flipE ? 0 : 1]);
+        Drop(e); Drop(f); DropNode(n);
+        var m = AddEdge(a, z, e.T, c, y, b, name);
+        m.Cars[0] = cars0; m.Cars[1] = cars1;
+        return true;
+    }
+
+    public void ChangeType(RoadEdge e, RoadType t, bool flip)
+    {
+        var (y, b) = (e.Y, e.Bridge); var c = e.C; var a = e.A; var z = e.B;
+        if (flip) { c = c.Reversed(); (a, z) = (z, a); y = y.Reverse().ToArray(); b = b.Reverse().ToArray(); }
+        Drop(e);
+        AddEdge(a, z, t, c, y, b, e.Name);
+    }
+
+    /// <summary>
+    /// Lays out junctions for everything touched and tells listeners. Call once at the end of an edit.
+    /// </summary>
+    public void Commit()
+    {
+        if (_dirtyE.Count == 0 && _dirtyN.Count == 0 && _removed.Count == 0) return;
+        Version++;
+        var nodes = new HashSet<RoadNode>(_dirtyN);
+        foreach (var n in nodes) FlattenAt(n);
+        foreach (var n in nodes) Layout(n);
+        var edges = new HashSet<RoadEdge>(_dirtyE);
+        foreach (var n in nodes) foreach (var e in n.Edges) edges.Add(e);
+        foreach (var e in edges) FixCuts(e);
+        var rect = _dirtyRect ?? new Rect2(); var removed = new HashSet<int>(_removed);
+        _dirtyE.Clear(); _dirtyN.Clear(); _removed.Clear(); _dirtyRect = null;
+        Changed?.Invoke(edges, nodes, removed, rect);
+    }
+
+    /// <summary>Keeps the road level through a junction so its surface is flat.</summary>
+    void FlattenAt(RoadNode n)
+    {
+        if (n.Edges.Count == 0) return;
+        int roads = n.Edges.Count(e => !e.T.IsPath);
+        float wide = n.Edges.Max(e => e.T.Half) + 5f;
+        foreach (var e in n.Edges)
+        {
+            // A path joining a road never flattens the road, only itself.
+            bool junction = roads == 0 ? n.Edges.Count > 2 : e.T.IsPath || roads > 2;
+            bool atA = e.A == n; int cnt = e.Y.Length;
+            float reach = Math.Min(wide, e.Length * 0.35f), fade = Math.Min(26f, e.Length * 0.3f);
+            for (int i = 0; i < cnt; i++)
+            {
+                float s = e.Length * i / (cnt - 1); if (!atA) s = e.Length - s;
+                float k = junction ? 1 - Mathf.SmoothStep(reach, reach + fade, s) : s < 0.01f ? 1 : 0;
+                if (k > 0) e.Y[i] = Mathf.Lerp(e.Y[i], n.Y, k);
+            }
+        }
+    }
+
+    static void FixCuts(RoadEdge e)
+    {
+        var la = e.T.IsPath ? e.A.PathLegs : e.A.Legs; var lb = e.T.IsPath ? e.B.PathLegs : e.B.Legs;
+        foreach (var l in la) if (l.E == e && l.AtStart) e.CutA = l.Cut;
+        foreach (var l in lb) if (l.E == e && !l.AtStart) e.CutB = l.Cut;
+        float sum = e.CutA + e.CutB, max = e.Length - 0.6f;
+        if (sum > max)
+        {
+            float k = Math.Max(0, max) / sum; e.CutA *= k; e.CutB *= k;
+            for (int i = 0; i < la.Length; i++) if (la[i].E == e && la[i].AtStart) la[i].Cut = e.CutA;
+            for (int i = 0; i < lb.Length; i++) if (lb[i].E == e && !lb[i].AtStart) lb[i].Cut = e.CutB;
+        }
+    }
+
+    // ------------------------------------------------------------ junction layout
+
+    public static void Layout(RoadNode n)
+    {
+        var legs = new List<Leg>(); var paths = new List<Leg>();
+        foreach (var e in n.Edges)
+        {
+            if (e.A == n) (e.T.IsPath ? paths : legs).Add(MakeLeg(e, true));
+            if (e.B == n) (e.T.IsPath ? paths : legs).Add(MakeLeg(e, false));
+        }
+        paths.Sort((a, b) => a.Angle.CompareTo(b.Angle)); var P = paths.ToArray(); n.PathLegs = P;
+        LayoutRoads(n, legs); n.Zebra = false;
+        if (P.Length == 0) return;
+        if (n.Legs.Length == 0) { LayoutPaths(n, P); return; }
+        for (int i = 0; i < P.Length; i++) P[i].Cut = Clear(n, P[i]);
+        n.Zebra = n.Legs.Length == 2 && !n.Legs.Any(l => l.E.T.Fast);
+    }
+
+    /// <summary>How far along a path it leaves the footprint of the road it joins.</summary>
+    static float Clear(RoadNode n, in Leg p)
+    {
+        float s = 0;
+        for (; s < p.E.Length - 0.5f; s += 0.25f)
+        {
+            var q = p.At(s); bool inside = false;
+            foreach (var l in n.Legs)
+            {
+                float es = l.E.C.Closest(q, out float d); bool end = l.AtStart ? es < 0.01f : es > l.E.Length - 0.01f;
+                if (n.Shape == JunctionShape.DeadEnd && end)
+                {
+                    // Rounded end of a dead-end street.
+                    var v = q - n.P; var od = -l.Dir(0); float a = v.Dot(od), b = v.Dot(Curve2.RightOf(od)), deep = Math.Min(4.2f, l.E.T.Asphalt * 0.7f) + l.E.T.WalkW, half = l.E.T.Half;
+                    if (a * a / (deep * deep) + b * b / (half * half) < 1) inside = true;
+                }
+                else if (d < l.E.T.Half - 0.02f) inside = true;
+            }
+            if (!inside) break;
+        }
+        return s;
+    }
+
+    static void LayoutPaths(RoadNode n, Leg[] P)
+    {
+        int k = P.Length; n.Shape = k == 1 ? JunctionShape.DeadEnd : k == 2 ? JunctionShape.Through : JunctionShape.Junction;
+        for (int i = 0; i < k; i++) { P[i].Gap = Mathf.PosMod(P[(i + 1) % k].Angle - P[i].Angle, MathF.Tau); if (k == 2 && i == 1) P[1].Gap = MathF.Tau - P[0].Gap; }
+        if (k == 1 || (k == 2 && MathF.Abs(P[0].Gap - MathF.PI) < 0.05f)) return;
+        n.Shape = JunctionShape.Junction;
+        for (int i = 0; i < k; i++)
+        {
+            int j = (i + 1) % k; if (P[i].Gap > 2.85f) continue; float hi = P[i].E.T.Half, hj = P[j].E.T.Half;
+            float si = 3, sj = 3; if (SolveCorner(P[i], P[j], hi, hj, out float a, out float b, out var f)) { si = Math.Min(a, 9); sj = Math.Min(b, 9); P[i].Fillet = f; P[i].HasFillet = true; }
+            P[i].Cut = Math.Max(P[i].Cut, si); P[j].Cut = Math.Max(P[j].Cut, sj);
+        }
+    }
+
+    static void LayoutRoads(RoadNode n, List<Leg> legs)
+    {
+        if (legs.Count > 2)
+            for (int i = 0; i < legs.Count; i++)
+            {
+                // Roads that leave in the same direction (ramps) sort by which way they curve away.
+                var l = legs[i]; float s = Math.Min(20, l.E.Length * 0.5f);
+                l.Angle += 0.05f * MathF.Atan2((l.At(s) - n.P).Dot(l.Right(0)), s); legs[i] = l;
+            }
+        legs.Sort((a, b) => a.Angle.CompareTo(b.Angle));
+        var L = legs.ToArray(); int k = L.Length;
+        n.Legs = L;
+        n.Shape = k switch { 0 or 1 => JunctionShape.DeadEnd, 2 => JunctionShape.Through, _ => JunctionShape.Junction };
+        n.Control = NodeControl.None;
+        if (k == 1) { L[0].WalkCorner = n.P; return; }
+        if (k == 0) return;
+
+        for (int i = 0; i < k; i++)
+        {
+            int j = (i + 1) % k;
+            float gap = Mathf.PosMod(L[j].Angle - L[i].Angle, MathF.Tau);
+            if (k == 2 && i == 1) gap = MathF.Tau - L[0].Gap;
+            L[i].Gap = gap;
+        }
+
+        if (k == 2)
+        {
+            float bend = MathF.Abs(L[0].Gap - MathF.PI);
+            bool same = L[0].E.T == L[1].E.T;
+            if (bend < 0.035f && same) { SetWalkCorners(n, L); return; }
+            if (same)
+            {
+                n.Shape = JunctionShape.Bend;
+                float cut = Math.Min(L[0].E.T.Half * 2.2f + 6f, Math.Min(L[0].E.Length, L[1].E.Length) * 0.45f);
+                L[0].Cut = L[1].Cut = cut;
+                SetWalkCorners(n, L); return;
+            }
+            n.Shape = JunctionShape.Taper;
+            if (bend < 0.3f) { L[0].Cut = Math.Min(7f, L[0].E.Length * 0.4f); L[1].Cut = Math.Min(7f, L[1].E.Length * 0.4f); SetWalkCorners(n, L); return; }
+        }
+
+        for (int i = 0; i < k; i++)
+        {
+            int j = (i + 1) % k; float gap = L[i].Gap;
+            if (gap > 2.85f) continue;
+            var ti = L[i].E.T; var tj = L[j].E.T;
+            float r = Math.Max(ti.WalkW, tj.WalkW) + 1.5f;
+            if (ti.Fast || tj.Fast) r = 5f;
+            L[i].Radius = r;
+            bool ok = false; float si = 0, sj = 0;
+            if (gap > 0.55f)
+            {
+                ok = SolveCorner(L[i], L[j], ti.Asphalt + r, tj.Asphalt + r, out si, out sj, out var f);
+                if (ok) { L[i].Fillet = f; L[i].FilletSi = si; L[i].FilletSj = sj; L[i].HasFillet = true; }
+            }
+            if (!ok)
+            {
+                // Shallow angle: walk outwards until the two carriageways separate.
+                n.Shape = JunctionShape.Merge;
+                float max = Math.Min(L[i].E.Length, L[j].E.Length) * 0.92f, s = 6;
+                for (; s < max; s += 1f)
+                {
+                    var p = L[i].Off(s, ti.Asphalt);
+                    L[j].E.C.Closest(p, out float d);
+                    float side = (p - L[j].At(s)).Dot(L[j].Right(s));
+                    if (d > tj.Asphalt + 0.6f && side < 0) break;
+                }
+                si = sj = s; L[i].HasFillet = false;
+            }
+            L[i].Cut = Math.Max(L[i].Cut, si); L[j].Cut = Math.Max(L[j].Cut, sj);
+        }
+        for (int i = 0; i < k; i++) L[i].Cut = Math.Max(L[i].Cut, 1.5f);
+        SetWalkCorners(n, L);
+
+        if (k >= 3 && n.Shape == JunctionShape.Junction)
+        {
+            int big = 0, med = 0;
+            foreach (var l in L) { if (l.E.T.Kind == RoadKind.Avenue) big++; else if (l.E.T.Kind is RoadKind.Road or RoadKind.OneWay) med++; }
+            bool ring = L.Count(l => l.E.T.OneWay && l.E.C.IsArc) >= 2;
+            if (!L.Any(l => l.E.T.Fast) && !ring) n.Control = big > 0 || med >= 3 ? NodeControl.Signals : NodeControl.Stop;
+        }
+        SetCrossings(n, L);
+    }
+
+    /// <summary>Who has to stop, and where people cross.</summary>
+    static void SetCrossings(RoadNode n, Leg[] L)
+    {
+        int k = L.Length;
+        for (int i = 0; i < k; i++)
+        {
+            float a = (L[(i + k - 1) % k].WalkCorner - n.P).Dot(L[i].Dir(0)), b = (L[i].WalkCorner - n.P).Dot(L[i].Dir(0));
+            L[i].CrossS = Math.Clamp(Math.Max(a, b), 1f, Math.Max(1f, L[i].Cut));
+        }
+        if (n.Control == NodeControl.None) return;
+        // The through road of a junction keeps its right of way unless every road is equal and there are four arms.
+        int m1 = -1, m2 = -1; float best = -0.9f;
+        for (int i = 0; i < k; i++) for (int j = i + 1; j < k; j++)
+        {
+            float d = L[i].Dir(0).Dot(L[j].Dir(0)) - 0.2f * ((int)L[i].E.T.Kind + (int)L[j].E.T.Kind);
+            if (L[i].Dir(0).Dot(L[j].Dir(0)) < -0.9f && d < best) { best = d; m1 = i; m2 = j; }
+        }
+        bool equal = L.All(l => l.E.T.Kind == L[0].E.T.Kind) && k >= 4;
+        for (int i = 0; i < k; i++)
+        {
+            bool main = !equal && (i == m1 || i == m2);
+            L[i].Stop = n.Control == NodeControl.Signals || !main;
+            L[i].Crosswalk = L[i].E.T.HasWalk && L[i].Stop;
+        }
+    }
+
+    static Leg MakeLeg(RoadEdge e, bool atStart)
+    {
+        var l = new Leg { E = e, AtStart = atStart };
+        var d = l.Dir(0); l.Angle = MathF.Atan2(d.Y, d.X);
+        return l;
+    }
+
+    /// <summary>Point at offset oi to the right of leg i and oj to the left of leg j, with distances along both.</summary>
+    public static bool SolveCorner(in Leg li, in Leg lj, float oi, float oj, out float si, out float sj, out Vector2 p)
+    {
+        si = sj = 0; p = default;
+        for (int it = 0; it < 7; it++)
+        {
+            float ci = Math.Clamp(si, 0, li.E.Length), cj = Math.Clamp(sj, 0, lj.E.Length);
+            var ti = li.Dir(ci); var tj = lj.Dir(cj);
+            var a = li.At(ci) + ti * (si - ci) + Curve2.RightOf(ti) * oi;
+            var b = lj.At(cj) + tj * (sj - cj) - Curve2.RightOf(tj) * oj;
+            var w = b - a; float den = ti.X * tj.Y - ti.Y * tj.X;
+            if (MathF.Abs(den) < 0.05f) return false;
+            float da = (w.X * tj.Y - w.Y * tj.X) / den, db = (w.X * ti.Y - w.Y * ti.X) / den;
+            si += da; sj += db; p = a + ti * da;
+            if (MathF.Abs(da) + MathF.Abs(db) < 0.01f) break;
+        }
+        return si > -0.01f && sj > -0.01f && si < Math.Min(li.E.Length, 90) && sj < Math.Min(lj.E.Length, 90);
+    }
+
+    static void SetWalkCorners(RoadNode n, Leg[] L)
+    {
+        for (int i = 0; i < L.Length; i++)
+        {
+            int j = (i + 1) % L.Length;
+            float wi = L[i].E.T.WalkOffset, wj = L[j].E.T.WalkOffset;
+            if (L[i].Gap < 2.85f && SolveCorner(L[i], L[j], wi, wj, out _, out _, out var p)) { L[i].WalkCorner = p; continue; }
+            var dir = L[i].Right(0) - L[j].Right(0);
+            dir = dir.LengthSquared() < 0.01f ? L[i].Right(0) : dir.Normalized();
+            float half = Mathf.Clamp(MathF.Cos((L[i].Gap - MathF.PI) * 0.5f), 0.5f, 1);
+            L[i].WalkCorner = n.P + dir * ((wi + wj) * 0.5f / half);
+        }
+    }
+
+    // ------------------------------------------------------------ snapshots (undo and saves)
+
+    public sealed class Snapshot
+    {
+        public List<(int id, Vector2 p, float y)> Nodes = new();
+        public List<(int id, int a, int b, byte kind, Curve2 c, float[] y, bool[] br, string name)> Edges = new();
+        public int NextNode, NextEdge;
+    }
+
+    public Snapshot Take()
+    {
+        var s = new Snapshot { NextNode = _nextNode, NextEdge = _nextEdge };
+        foreach (var n in Nodes.Values) s.Nodes.Add((n.Id, n.P, n.Y));
+        foreach (var e in Edges.Values) s.Edges.Add((e.Id, e.A.Id, e.B.Id, (byte)e.T.Kind, e.C, (float[])e.Y.Clone(), (bool[])e.Bridge.Clone(), e.Name));
+        return s;
+    }
+
+    /// <summary>Goes back to a snapshot, touching only what differs.</summary>
+    public void Restore(Snapshot s)
+    {
+        var want = new Dictionary<int, (int id, int a, int b, byte kind, Curve2 c, float[] y, bool[] br, string name)>();
+        foreach (var e in s.Edges) want[e.id] = e;
+        foreach (var e in Edges.Values.ToArray())
+            if (!want.TryGetValue(e.Id, out var w) || w.kind != (byte)e.T.Kind || w.a != e.A.Id || w.b != e.B.Id) Drop(e);
+        var keep = new HashSet<int>(); foreach (var n in s.Nodes) keep.Add(n.id);
+        foreach (var n in Nodes.Values.ToArray()) if (!keep.Contains(n.Id)) DropNode(n);
+        foreach (var n in s.Nodes)
+        {
+            if (Nodes.TryGetValue(n.id, out var old)) { if (old.Y != n.y) { old.Y = n.y; _dirtyN.Add(old); } }
+            else AddNode(n.p, n.y, n.id);
+        }
+        foreach (var w in s.Edges)
+        {
+            if (Edges.TryGetValue(w.id, out var e)) { if (!e.Y.AsSpan().SequenceEqual(w.y)) { e.Y = (float[])w.y.Clone(); e.Bridge = (bool[])w.br.Clone(); Touch(e); } }
+            else AddEdge(Nodes[w.a], Nodes[w.b], RoadType.All[w.kind], w.c, (float[])w.y.Clone(), (bool[])w.br.Clone(), w.name, w.id);
+        }
+        _nextNode = Math.Max(_nextNode, s.NextNode); _nextEdge = Math.Max(_nextEdge, s.NextEdge);
+        Commit();
+    }
+}

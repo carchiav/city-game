@@ -1,0 +1,329 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+
+namespace CityGame;
+
+/// <summary>Draws the road network in 256 m chunks, with lamps, signals, signs and bridge piers as instanced props.</summary>
+public partial class RoadView : Node3D
+{
+    const float Chunk = 256f; const int N = 32;
+    public const int DataW = 128;
+    RoadNetwork _net; HeightField _hf;
+    ShaderMaterial _mat; public ShaderMaterial GhostMat;
+    readonly Dictionary<int, MeshInstance3D> _meshes = new();
+    readonly Dictionary<(int chunk, int prop), MultiMeshInstance3D> _props = new();
+    readonly HashSet<int> _dirty = new();
+    Image _dataImg; ImageTexture _dataTex; readonly byte[] _data = new byte[DataW * DataW * 4];
+    Mesh[] _propMesh; Material _signalMat;
+    public const float LampStep = 36f;
+
+    enum Prop { Lamp, LampDouble, Signal, StopSign, Pier, PathLamp, Bench, Count }
+
+    void Again() { foreach (var e in _net.Edges.Values) _dirty.Add(ChunkOf(e.C.At(e.Length / 2))); }
+    public override void _ExitTree() => Gfx.Changed -= Again;
+    public void Init(RoadNetwork net, HeightField hf)
+    {
+        _net = net; _hf = hf;
+        _mat = Make("res://shaders/road.gdshader"); GhostMat = Make("res://shaders/road_ghost.gdshader");
+        _dataImg = Image.CreateFromData(DataW, DataW, false, Image.Format.Rgba8, _data);
+        _dataTex = ImageTexture.CreateFromImage(_dataImg);
+        _mat.SetShaderParameter("road_data", _dataTex); GhostMat.SetShaderParameter("road_data", _dataTex);
+        BuildPropMeshes();
+        net.Changed += OnChanged;
+        foreach (var e in net.Edges.Values) _dirty.Add(ChunkOf(e.C.At(e.Length / 2)));
+        foreach (var n in net.Nodes.Values) _dirty.Add(ChunkOf(n.P));
+        Gfx.Changed += Again;
+    }
+
+    static ShaderMaterial Make(string path)
+    {
+        var m = new ShaderMaterial { Shader = GD.Load<Shader>(path) };
+        m.SetShaderParameter("asphalt_col", GD.Load<Texture2D>("res://assets/textures/asphalt_a/color.jpg"));
+        m.SetShaderParameter("asphalt_nrm", GD.Load<Texture2D>("res://assets/textures/asphalt_a/normal.jpg"));
+        m.SetShaderParameter("concrete_col", GD.Load<Texture2D>("res://assets/textures/concrete/color.jpg"));
+        m.SetShaderParameter("grass_col", GD.Load<Texture2D>("res://assets/textures/grass_a/color.jpg"));
+        return m;
+    }
+
+    static int ChunkOf(Vector2 p) => Math.Clamp((int)(p.Y / Chunk), 0, N - 1) * N + Math.Clamp((int)(p.X / Chunk), 0, N - 1);
+
+    void OnChanged(HashSet<RoadEdge> edges, HashSet<RoadNode> nodes, HashSet<int> removed, Rect2 rect)
+    {
+        foreach (var e in edges) _dirty.Add(ChunkOf(e.C.At(e.Length / 2)));
+        foreach (var n in nodes) _dirty.Add(ChunkOf(n.P));
+        // Removed edges leave no reference, so refresh every chunk the edit touched.
+        int x0 = Math.Clamp((int)(rect.Position.X / Chunk), 0, N - 1), x1 = Math.Clamp((int)(rect.End.X / Chunk), 0, N - 1);
+        int z0 = Math.Clamp((int)(rect.Position.Y / Chunk), 0, N - 1), z1 = Math.Clamp((int)(rect.End.Y / Chunk), 0, N - 1);
+        for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) _dirty.Add(z * N + x);
+    }
+
+    public override void _Process(double delta)
+    {
+        if (_dirty.Count == 0) return;
+        foreach (int c in _dirty.Take(12).ToArray()) { Rebuild(c); _dirty.Remove(c); }
+    }
+
+    public void SetTrafficView(float v) => _mat.SetShaderParameter("traffic_view", v);
+
+    /// <summary>Per-road data for the shader: congestion (0..1.5 mapped to 0..1), volume and highlight.</summary>
+    public void SetData(int slot, float congestion, float volume, float highlight)
+    {
+        if (slot < 0 || slot >= DataW * DataW) return;
+        int i = slot * 4;
+        _data[i] = (byte)(Math.Clamp(congestion / 1.5f, 0, 1) * 255); _data[i + 1] = (byte)(Math.Clamp(volume, 0, 1) * 255); _data[i + 2] = (byte)(highlight * 255); _data[i + 3] = 255;
+    }
+    public void SetHighlight(int slot, float h) { if (slot >= 0 && slot < DataW * DataW) _data[slot * 4 + 2] = (byte)(h * 255); }
+    public void PushData() { _dataImg.SetData(DataW, DataW, false, Image.Format.Rgba8, _data); _dataTex.Update(_dataImg); }
+
+    void Rebuild(int chunk)
+    {
+        var buf = new RoadBuf(); var props = new List<Transform3D>[(int)Prop.Count]; var custom = new List<Color>();
+        for (int i = 0; i < props.Length; i++) props[i] = new();
+        var area = new Rect2(chunk % N * Chunk, chunk / N * Chunk, Chunk, Chunk);
+        var nodes = new HashSet<RoadNode>();
+        foreach (var e in _net.EdgesIn(area))
+        {
+            nodes.Add(e.A); nodes.Add(e.B);
+            if (ChunkOf(e.C.At(e.Length / 2)) != chunk) continue;
+            RoadMesher.Edge(buf, e, RoadMesher.EdgeFlags(e));
+            EdgeProps(e, props);
+        }
+        foreach (var n in nodes)
+        {
+            if (ChunkOf(n.P) != chunk) continue;
+            RoadMesher.Node(buf, n);
+            NodeProps(n, props, custom);
+        }
+        if (!_meshes.TryGetValue(chunk, out var mi))
+        {
+            if (buf.Count == 0 && !_props.Keys.Any(k => k.chunk == chunk)) return;
+            mi = new MeshInstance3D(); AddChild(mi); _meshes[chunk] = mi;
+        }
+        var origin = new Vector3(area.Position.X, 0, area.Position.Y);
+        for (int i = 0; i < buf.P.Count; i++) buf.P[i] -= origin;
+        mi.Position = origin; mi.Mesh = buf.Count > 0 ? buf.ToMesh(_mat) : null;
+
+        for (int p = 0; p < props.Length; p++)
+        {
+            var key = (chunk, p);
+            if (!_props.TryGetValue(key, out var mm))
+            {
+                if (props[p].Count == 0) continue;
+                mm = new MultiMeshInstance3D { VisibilityRangeEnd = p == (int)Prop.Pier ? 6000 : (p >= (int)Prop.PathLamp ? 420 : 750) * Gfx.Reach, VisibilityRangeEndMargin = 40, CastShadow = p == (int)Prop.StopSign ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On };
+                AddChild(mm); _props[key] = mm;
+            }
+            mm.Position = origin;
+            var m = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = p == (int)Prop.Signal, Mesh = _propMesh[p] };
+            m.InstanceCount = props[p].Count;
+            for (int i = 0; i < props[p].Count; i++)
+            {
+                var t = props[p][i]; t.Origin -= origin; m.SetInstanceTransform(i, t);
+                if (p == (int)Prop.Signal) m.SetInstanceCustomData(i, custom[i]);
+            }
+            mm.Multimesh = m;
+        }
+    }
+
+    static Basis Facing(Vector2 dir)
+    {
+        // Local -Z points along dir, +X to its right.
+        var f = new Vector3(dir.X, 0, dir.Y); var r = new Vector3(-dir.Y, 0, dir.X);
+        return new Basis(r, Vector3.Up, -f);
+    }
+
+    void EdgeProps(RoadEdge e, List<Transform3D>[] props)
+    {
+        var t = e.T; float len = e.Length;
+        if (t.IsPath)
+        {
+            for (float s = 14; s < len - e.CutB - 1; s += 28)
+            {
+                if (s < e.CutA + 1) continue;
+                props[(int)Prop.PathLamp].Add(new Transform3D(Facing(-e.C.Right(s)), e.Pos(s, 1.72f) + Vector3.Up * 0.08f));
+                float b = s + 9; if (((int)(s / 28) & 1) == 0 && b < len - e.CutB - 2 && !e.BridgeAt(b)) props[(int)Prop.Bench].Add(new Transform3D(Facing(e.C.Right(b)), e.Pos(b, -1.9f) + Vector3.Up * 0.1f));
+            }
+        }
+        else if (t.Kind != RoadKind.Ramp)
+            for (int k = 0; k * LampStep * 0.5f + 9f < len - e.CutB - 1.5f; k++)
+            {
+                float s = 9f + k * LampStep * 0.5f; if (s < e.CutA + 1.5f) continue;
+                bool rightSide = (k & 1) == 0;
+                if (t.Kind == RoadKind.Avenue)
+                {
+                    if (!rightSide) continue;
+                    props[(int)Prop.LampDouble].Add(new Transform3D(Facing(e.C.Dir(s)), e.Pos(s) + Vector3.Up * 0.1f)); continue;
+                }
+                float off = (t.HasWalk ? t.Asphalt + 0.55f : t.Asphalt + 0.5f) * (rightSide ? 1 : -1);
+                // The arm reaches over the road: local -Z looks from the pole towards the centre line.
+                var toward = e.C.Right(s) * (rightSide ? -1 : 1);
+                props[(int)Prop.Lamp].Add(new Transform3D(Facing(toward), e.Pos(s, off) + Vector3.Up * 0.1f));
+            }
+        if (e.AnyBridge)
+            for (float s = 14; s < len - 8; s += 28)
+            {
+                if (!e.BridgeAt(s)) continue;
+                var p = e.Pos(s); float g = _hf.Sample(p.X, p.Z), h = p.Y - 1.45f - g + 1.5f;
+                if (h < 2.2f) continue;
+                if (UnderRoad(e, new Vector2(p.X, p.Z), p.Y)) continue;
+                var b = Facing(e.C.Dir(s)); b = new Basis(b.X * (t.Half / 8f), b.Y * h, b.Z);
+                props[(int)Prop.Pier].Add(new Transform3D(b, new Vector3(p.X, g - 1.5f, p.Z)));
+            }
+    }
+
+    bool UnderRoad(RoadEdge self, Vector2 p, float y)
+    {
+        foreach (var e in _net.EdgesIn(new Rect2(p - Vector2.One * 4, Vector2.One * 8)))
+        {
+            if (e == self) continue; float s = e.C.Closest(p, out float d);
+            if (d < e.T.Half + 2 && e.HeightAt(s) < y - 3) return true;
+        }
+        return false;
+    }
+
+    void NodeProps(RoadNode n, List<Transform3D>[] props, List<Color> signalData)
+    {
+        if (n.Control == NodeControl.None) return;
+        for (int i = 0; i < n.Legs.Length; i++)
+        {
+            var l = n.Legs[i]; if (!l.CanArrive || !l.E.T.HasWalk || !l.Stop) continue;
+            // Arriving traffic keeps right, which is the left side of the leg seen from the node.
+            float s = Math.Min(l.Cut + 0.8f, l.E.Length * 0.5f);
+            var p = l.Off(s, -(l.E.T.Asphalt + 0.75f));
+            var basis = Facing(-l.Dir(s)); var pos = new Vector3(p.X, l.Y(s) + 0.1f, p.Y);
+            if (n.Control == NodeControl.Signals)
+            {
+                props[(int)Prop.Signal].Add(new Transform3D(basis, pos));
+                signalData.Add(new Color(SignalPhase.Offset(n), SignalPhase.Group(n, i), l.E.T.Kind == RoadKind.Avenue ? 1 : 0, 0));
+            }
+            else props[(int)Prop.StopSign].Add(new Transform3D(basis, pos));
+        }
+    }
+
+    // ------------------------------------------------------------ prop shapes
+
+    static void Box(SurfaceTool st, Vector3 c, Vector3 size, Color col)
+    {
+        var h = size * 0.5f;
+        var dirs = new[] { Vector3.Right, Vector3.Left, Vector3.Up, Vector3.Down, Vector3.Back, Vector3.Forward };
+        foreach (var d in dirs)
+        {
+            var u = MathF.Abs(d.Y) > 0.5f ? Vector3.Right : Vector3.Up; var v = d.Cross(u);
+            var o = c + d * h; var uu = u * h; var vv = v * h;
+            void P(Vector3 q) { st.SetColor(col); st.SetNormal(d); st.AddVertex(q); }
+            P(o - uu - vv); P(o - uu + vv); P(o + uu + vv); P(o - uu - vv); P(o + uu + vv); P(o + uu - vv);
+        }
+    }
+
+    static void Tube(SurfaceTool st, Vector3 a, Vector3 b, float ra, float rb, Color col, int n = 8)
+    {
+        var ax = (b - a).Normalized(); var u = MathF.Abs(ax.Y) > 0.9f ? Vector3.Right : Vector3.Up.Cross(ax).Normalized(); var v = ax.Cross(u);
+        for (int i = 0; i < n; i++)
+        {
+            float t0 = MathF.Tau * i / n, t1 = MathF.Tau * (i + 1) / n;
+            var d0 = u * MathF.Cos(t0) + v * MathF.Sin(t0); var d1 = u * MathF.Cos(t1) + v * MathF.Sin(t1);
+            void P(Vector3 q, Vector3 nn) { st.SetColor(col); st.SetNormal(nn); st.AddVertex(q); }
+            P(a + d0 * ra, d0); P(b + d1 * rb, d1); P(b + d0 * rb, d0); P(a + d0 * ra, d0); P(a + d1 * ra, d1); P(b + d1 * rb, d1);
+        }
+    }
+
+    void BuildPropMeshes()
+    {
+        _signalMat = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/road_props.gdshader") };
+        _propMesh = new Mesh[(int)Prop.Count];
+        // Vertex colour alpha picks the material: 1 painted metal, 0.8 lamp glass, 0.6/0.5/0.4 red/amber/green lens, 0.2 concrete.
+        var steel = new Color(0.20f, 0.22f, 0.24f, 1); var lamp = new Color(1, 0.9f, 0.7f, 0.8f); var concrete = new Color(0.62f, 0.61f, 0.58f, 0.2f);
+        SurfaceTool St() { var s = new SurfaceTool(); s.Begin(Mesh.PrimitiveType.Triangles); return s; }
+        ArrayMesh End(SurfaceTool s) { s.Index(); var m = s.Commit(); m.SurfaceSetMaterial(0, _signalMat); return m; }
+
+        var a = St();
+        Tube(a, Vector3.Zero, new(0, 0.6f, 0), 0.13f, 0.11f, steel); Tube(a, new(0, 0.6f, 0), new(0, 7.6f, 0), 0.085f, 0.055f, steel);
+        Tube(a, new(0, 7.5f, 0), new(0, 8.1f, -0.7f), 0.045f, 0.04f, steel, 6); Tube(a, new(0, 8.1f, -0.7f), new(0, 8.2f, -1.9f), 0.04f, 0.035f, steel, 6);
+        Box(a, new(0, 8.2f, -2.2f), new(0.24f, 0.10f, 0.75f), steel); Box(a, new(0, 8.14f, -2.2f), new(0.18f, 0.03f, 0.6f), lamp);
+        _propMesh[(int)Prop.Lamp] = End(a);
+
+        a = St();
+        Tube(a, Vector3.Zero, new(0, 0.7f, 0), 0.16f, 0.13f, steel); Tube(a, new(0, 0.7f, 0), new(0, 9.4f, 0), 0.10f, 0.065f, steel);
+        for (int sd = -1; sd <= 1; sd += 2)
+        {
+            Tube(a, new(0, 9.2f, 0), new(sd * 2.6f, 9.75f, 0), 0.05f, 0.04f, steel, 6);
+            Box(a, new(sd * 3.0f, 9.78f, 0), new(0.85f, 0.11f, 0.28f), steel); Box(a, new(sd * 3.0f, 9.71f, 0), new(0.7f, 0.03f, 0.2f), lamp);
+        }
+        _propMesh[(int)Prop.LampDouble] = End(a);
+
+        // Signal: pole with a mast arm over the arriving lanes. Local -Z is the driving direction, so -X points to the centre line.
+        a = St();
+        Tube(a, Vector3.Zero, new(0, 5.9f, 0), 0.12f, 0.085f, steel); Tube(a, new(0, 5.6f, 0), new(-4.6f, 6.0f, 0), 0.075f, 0.05f, steel, 6);
+        void Head(Vector3 p)
+        {
+            Box(a, p, new(0.36f, 1.05f, 0.22f), new Color(0.05f, 0.05f, 0.05f, 1));
+            Box(a, p + new Vector3(0, 0, -0.10f), new(0.52f, 1.25f, 0.02f), new Color(0.03f, 0.03f, 0.03f, 1));
+            for (int q = 0; q < 3; q++) Box(a, p + new Vector3(0, 0.33f - q * 0.33f, 0.115f), new(0.22f, 0.22f, 0.03f), new Color(q == 0 ? 1 : q == 1 ? 1 : 0.1f, q == 0 ? 0.08f : q == 1 ? 0.6f : 1, q == 2 ? 0.45f : 0.02f, 0.6f - q * 0.1f));
+        }
+        Head(new(-3.9f, 5.55f, 0)); Head(new(-0.02f, 3.4f, 0.15f));
+        _propMesh[(int)Prop.Signal] = End(a);
+
+        a = St();
+        Tube(a, Vector3.Zero, new(0, 2.7f, 0), 0.035f, 0.035f, new Color(0.55f, 0.56f, 0.57f, 1), 6);
+        var red = new Color(0.62f, 0.03f, 0.04f, 1); var white = new Color(0.85f, 0.85f, 0.85f, 1);
+        void Oct(float r, float z, Color c, Vector3 nn)
+        {
+            for (int i = 1; i < 7; i++)
+            {
+                Vector3 Q(int k) { float t = MathF.PI / 8 + k * MathF.PI / 4; return new Vector3(MathF.Cos(t) * r, 2.45f + MathF.Sin(t) * r, z); }
+                void P(Vector3 q) { a.SetColor(c); a.SetNormal(nn); a.AddVertex(q); }
+                if (nn.Z > 0) { P(Q(0)); P(Q(i + 1)); P(Q(i)); } else { P(Q(0)); P(Q(i)); P(Q(i + 1)); }
+            }
+        }
+        Oct(0.41f, 0.045f, white, Vector3.Back); Oct(0.37f, 0.052f, red, Vector3.Back); Oct(0.41f, 0.04f, new Color(0.5f, 0.5f, 0.5f, 1), Vector3.Forward);
+        // S T O P out of small bars: x, y, width, height in a 3 x 5 letter cell.
+        var bars = new (int l, float x, float y, float w, float h)[] {
+            (0, 0, 1, 1, 0.2f), (0, -0.4f, 0.5f, 0.2f, 1), (0, 0, 0, 1, 0.2f), (0, 0.4f, -0.5f, 0.2f, 1), (0, 0, -1, 1, 0.2f),
+            (1, 0, 1, 1, 0.2f), (1, 0, -0.1f, 0.22f, 2.1f),
+            (2, 0, 1, 1, 0.2f), (2, 0, -1, 1, 0.2f), (2, -0.4f, 0, 0.2f, 2), (2, 0.4f, 0, 0.2f, 2),
+            (3, 0, 1, 1, 0.2f), (3, 0, 0, 1, 0.2f), (3, -0.4f, 0, 0.2f, 2.2f), (3, 0.4f, 0.5f, 0.2f, 1) };
+        foreach (var (l, bx, by, bw, bh) in bars)
+            Box(a, new(-0.225f + l * 0.15f + bx * 0.105f, 2.45f + by * 0.095f, 0.056f), new(bw * 0.105f, bh * 0.095f, 0.004f), white);
+        _propMesh[(int)Prop.StopSign] = End(a);
+
+        a = St();
+        Tube(a, Vector3.Zero, new(0, 0.35f, 0), 0.08f, 0.06f, steel); Tube(a, new(0, 0.35f, 0), new(0, 3.3f, 0), 0.045f, 0.035f, steel, 6);
+        Tube(a, new(0, 3.3f, 0), new(0, 3.55f, 0), 0.13f, 0.17f, lamp); Tube(a, new(0, 3.55f, 0), new(0, 3.66f, 0), 0.24f, 0.05f, steel);
+        _propMesh[(int)Prop.PathLamp] = End(a);
+        // Bench: seat faces local -Z, towards the path.
+        a = St(); var wood = new Color(0.30f, 0.17f, 0.085f, 1);
+        for (int q = 0; q < 4; q++) Box(a, new(0, 0.45f, -0.18f + q * 0.115f), new(1.7f, 0.035f, 0.095f), wood);
+        for (int q = 0; q < 3; q++) Box(a, new(0, 0.58f + q * 0.13f, 0.24f + q * 0.03f), new(1.7f, 0.10f, 0.03f), wood);
+        for (int sd = -1; sd <= 1; sd += 2) { Box(a, new(sd * 0.68f, 0.22f, -0.16f), new(0.05f, 0.44f, 0.05f), steel); Box(a, new(sd * 0.68f, 0.45f, 0.24f), new(0.05f, 0.9f, 0.05f), steel); Box(a, new(sd * 0.68f, 0.42f, 0.03f), new(0.05f, 0.04f, 0.45f), steel); }
+        _propMesh[(int)Prop.Bench] = End(a);
+
+        // Pier: unit height, scaled per instance.
+        a = St();
+        Box(a, new(-3.6f, 0.45f, 0), new(1.5f, 0.9f, 1.6f), concrete); Box(a, new(3.6f, 0.45f, 0), new(1.5f, 0.9f, 1.6f), concrete);
+        Box(a, new(0, 0.95f, 0), new(13f, 0.10f, 1.9f), concrete);
+        _propMesh[(int)Prop.Pier] = End(a);
+    }
+}
+
+/// <summary>Signal timing shared by the lamp shader and the vehicles: two groups take turns.</summary>
+public static class SignalPhase
+{
+    public const float Cycle = 32f, Green = 13f, Yellow = 2.5f;
+    /// <summary>Seconds of real time driving the lights; pushed to the shaders as signal_time.</summary>
+    public static float Time;
+    public static float Offset(RoadNode n) => n.Id * 7.31f % Cycle;
+    public static int Group(RoadNode n, int leg)
+    {
+        // Legs that face each other share a green. The busiest road type defines group 0.
+        int main = 0; for (int i = 1; i < n.Legs.Length; i++) if (n.Legs[i].E.T.Kind > n.Legs[main].E.T.Kind && n.Legs[i].E.T.Kind == RoadKind.Avenue) main = i;
+        float d = MathF.Abs(MathF.Cos(n.Legs[leg].Angle - n.Legs[main].Angle));
+        return d > 0.7f ? 0 : 1;
+    }
+    /// <summary>0 green, 1 yellow, 2 red.</summary>
+    public static int State(RoadNode n, int leg)
+    {
+        float t = Mathf.PosMod(Time + Offset(n) - Group(n, leg) * Cycle * 0.5f, Cycle);
+        return t < Green ? 0 : t < Green + Yellow ? 1 : 2;
+    }
+}

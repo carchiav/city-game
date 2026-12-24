@@ -1,0 +1,6 @@
+# made again by the engine
+.godot/
+.import/
+bin/
+obj/
+*.tmp

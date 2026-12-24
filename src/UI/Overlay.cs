@@ -1,0 +1,69 @@
+using System;
+using System.Collections.Generic;
+using Godot;
+
+namespace CityGame;
+
+/// <summary>A tool the player can hold. World positions are (x, z) on the ground.</summary>
+public interface ITool
+{
+    string Hint { get; }
+    void Enter(); void Exit();
+    void Hover(Vector2 p, bool overUi);
+    void Click(Vector2 p, bool pressed);
+    bool Key(Key k) => false;
+    /// <summary>Right click or Escape. Returns true when there was something to cancel.</summary>
+    bool Cancel();
+    void DrawOverlay(Overlay o);
+    void Process(float dt) { }
+    void RightDrag(Vector2 p, bool pressed) { }
+}
+
+/// <summary>Crisp 2D drawing of guides, rings and labels on top of the 3D view.</summary>
+public partial class Overlay : Control
+{
+    public static float MetresPerPixel = 0.3f;
+    public Camera3D Cam; public Action<Overlay> Paint;
+    Font _font;
+
+    public override void _Ready() { MouseFilter = MouseFilterEnum.Ignore; SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect); _font = Theme_.Font; }
+    public override void _Process(double delta) => QueueRedraw();
+    public override void _Draw() { if (Cam != null) Paint?.Invoke(this); }
+
+    bool Project(Vector3 p, out Vector2 s) { if (Cam.IsPositionBehind(p)) { s = default; return false; } s = Cam.UnprojectPosition(p); return s.X > -4000 && s.X < 8000 && s.Y > -4000 && s.Y < 8000; }
+
+    public void Line3(Vector3 a, Vector3 b, Color c, float w, bool dashed = false)
+    {
+        // Cut the line at the camera plane so long guides stay visible.
+        var f = -Cam.GlobalBasis.Z; var o = Cam.GlobalPosition; float da = (a - o).Dot(f), db = (b - o).Dot(f); const float near = 1f;
+        if (da < near && db < near) return; if (da < near) a = a.Lerp(b, (near - da) / (db - da)); else if (db < near) b = b.Lerp(a, (near - db) / (da - db));
+        if (!Project(a, out var p) || !Project(b, out var q)) return;
+        if (dashed) DrawDashedLine(p, q, c, w, 9, true, true); else DrawLine(p, q, c, w, true);
+    }
+
+    public void Poly3(List<Vector3> pts, Color c, float w)
+    {
+        var run = new List<Vector2>();
+        foreach (var p in pts) { if (Project(p, out var s)) run.Add(s); else { if (run.Count > 1) DrawPolyline(run.ToArray(), c, w, true); run.Clear(); } }
+        if (run.Count > 1) DrawPolyline(run.ToArray(), c, w, true);
+    }
+
+    public void Fill3(IReadOnlyList<Vector3> pts, Color c)
+    {
+        var a = new Vector2[pts.Count]; for (int i = 0; i < a.Length; i++) if (!Project(pts[i], out a[i])) return;
+        float area = 0; for (int i = 0; i < a.Length; i++) area += a[i].Cross(a[(i + 1) % a.Length]); if (MathF.Abs(area) < 2) return;
+        DrawColoredPolygon(a, c);
+    }
+
+    public void Ring(Vector3 c, float r, Color col, float w)
+    {
+        var l = new List<Vector3>(); for (int i = 0; i <= 40; i++) l.Add(c + new Vector3(MathF.Cos(i * MathF.Tau / 40), 0, MathF.Sin(i * MathF.Tau / 40)) * r); Poly3(l, col, w);
+    }
+
+    public void Label(Vector3 at, string text, Color c, Vector2 offset, int size = 15)
+    {
+        if (string.IsNullOrEmpty(text) || !Project(at, out var s)) return; s += offset;
+        var sz = _font.GetStringSize(text, HorizontalAlignment.Left, -1, size); var box = new Rect2(s - new Vector2(offset == Vector2.Zero ? sz.X / 2 + 8 : 8, sz.Y * 0.5f + 5), sz + new Vector2(16, 8));
+        DrawStyleBox(Theme_.LabelBox, box); DrawString(_font, new Vector2(box.Position.X + 8, box.Position.Y + 4 + _font.GetAscent(size)), text, HorizontalAlignment.Left, -1, size, c);
+    }
+}

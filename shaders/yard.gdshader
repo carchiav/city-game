@@ -1,0 +1,22 @@
+shader_type spatial;
+render_mode cull_disabled, depth_draw_opaque;
+global uniform float data_view;
+global uniform float dry_land;
+uniform sampler2D grass_a : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D paving : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+varying vec3 wp;
+void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+void fragment() {
+	// COLOR.r kind (0 garden, 0.5 parking, 1 planted), COLOR.g tone, UV metres across and deep
+	vec3 g = texture(grass_a, wp.xz * 0.27).rgb; float mow = step(0.5, fract(UV.x / 1.6)); vec3 lawn = g * mix(vec3(0.62, 0.78, 0.46), vec3(0.78, 0.84, 0.52), COLOR.g) * (0.94 + 0.09 * mow);
+	vec3 a = texture(paving, wp.xz * 0.22).rgb * 0.62; float stripe = smoothstep(0.07, 0.03, abs(fract(UV.x / 2.6) * 2.6 - 1.3)) * step(0.4, UV.y) * step(UV.y, 5.2); a = mix(a, vec3(0.78), stripe * 0.75);
+	float patches = noise(wp.xz * 0.045) * 0.55 + noise(wp.xz * 0.17) * 0.3 + noise(wp.xz * 0.9) * 0.15;
+	vec3 wild = g * mix(vec3(0.60, 0.74, 0.42), vec3(0.88, 0.86, 0.56), patches);
+	// Dry country: lawns are thriftier and empty lots go back to straw and bare soil.
+	lawn = mix(lawn, mix(lawn, vec3(dot(lawn, vec3(0.45))) * vec3(1.45, 1.12, 0.62), 0.25 + 0.45 * COLOR.g * patches), dry_land);
+	wild = mix(wild, mix(vec3(0.225, 0.158, 0.078), vec3(0.345, 0.262, 0.140), smoothstep(0.3, 0.7, patches)) * (0.62 + 0.38 * dot(g, vec3(0.333)) / 0.14), dry_land);
+	vec3 c = COLOR.r < 0.25 ? lawn : COLOR.r < 0.75 ? a : wild; float edge = smoothstep(0.0, 0.22, COLOR.a);
+	ALBEDO = mix(c, vec3(0.72, 0.72, 0.70), data_view); ROUGHNESS = 0.95; SPECULAR = 0.2;
+}

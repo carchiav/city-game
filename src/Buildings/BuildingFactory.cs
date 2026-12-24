@@ -1,0 +1,221 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Threading;
+using Godot;
+
+namespace CityGame;
+
+/// <summary>
+/// Turns a BuildingSpec into finished meshes. Models are cached and shared: Seed is reduced to a few variants per look,
+/// and stage and wealth are rounded to the steps a look can show (see Reduce), which bounds memory.
+/// </summary>
+public static partial class BuildingFactory
+{
+    sealed class Entry { public volatile BuildingModel Model; public ParkingSpot[] Spots = Array.Empty<ParkingSpot>(); public int Started; public readonly ManualResetEventSlim Done = new(false); }
+
+    static readonly ConcurrentDictionary<BuildingSpec, Entry> Cache = new();
+    static readonly BlockingCollection<BuildingSpec> Queue = new(new ConcurrentQueue<BuildingSpec>());
+    static volatile int _style;
+    /// <summary>What local builders like: 0 = brick, siding and slate, 1 = San Diego stucco and clay tile. Changing it throws away finished models.</summary>
+    public static int Style { get => _style; set { if (_style == value) return; _style = value; Cache.Clear(); } }
+    static ShaderMaterial _mat;
+    static bool _stop;
+    [ThreadStatic] static MeshBuf _near, _far;
+
+    /// <summary>The one opaque material for all near and far meshes.</summary>
+    public static Material Material => _mat;
+
+    /// <summary>Number of finished models, and models waiting to be built.</summary>
+    public static int Ready { get { int n = 0; foreach (var e in Cache.Values) if (e.Model != null) n++; return n; } }
+    public static int Pending => Queue.Count;
+
+    /// <summary>Main thread: load textures, set up the material, start the builder threads.</summary>
+    public static void Init()
+    {
+        if (_mat != null) return;
+        _mat = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/bld_uber.gdshader") };
+        _mat.SetShaderParameter("tex_albedo", GD.Load<Texture2DArray>("res://assets/buildings/bld_albedo.res"));
+        _mat.SetShaderParameter("tex_normal", GD.Load<Texture2DArray>("res://assets/buildings/bld_normal.res"));
+        _mat.SetShaderParameter("tex_signs", GD.Load<Texture2D>("res://assets/buildings/bld_signs.res"));
+        _mat.SetShaderParameter("styles", FacadeStyles.Table());
+        _mat.SetShaderParameter("trims", FacadeStyles.Trims());
+        _mat.SetShaderParameter("layers", FacadeStyles.Layers());
+        _stop = false;
+        int threads = Math.Clamp(System.Environment.ProcessorCount / 4, 1, 3);
+        for (int i = 0; i < threads; i++) new Thread(Worker) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "buildings" + i }.Start();
+    }
+
+    /// <summary>Stop the builder threads before the game quits.</summary>
+    public static void Shutdown() { _stop = true; for (int i = 0; i < 4; i++) Queue.Add(default); }
+
+    static void Worker()
+    {
+        foreach (var spec in Queue.GetConsumingEnumerable()) { if (_stop) return; Build(spec, Cache.GetOrAdd(spec, _ => new Entry())); }
+    }
+
+    /// <summary>The finished model, or null while it is being built in the background.</summary>
+    public static BuildingModel Get(BuildingSpec spec)
+    {
+        spec = Reduce(spec);
+        if (Cache.TryGetValue(spec, out var e)) return e.Model;
+        if (Cache.TryAdd(spec, new Entry())) Queue.Add(spec);
+        return null;
+    }
+
+    /// <summary>The finished model; builds it on the calling thread if needed.</summary>
+    public static BuildingModel GetNow(BuildingSpec spec)
+    {
+        spec = Reduce(spec); var e = Cache.GetOrAdd(spec, _ => new Entry());
+        if (e.Model == null) { Build(spec, e); e.Done.Wait(); }
+        return e.Model;
+    }
+
+    /// <summary>Parked-car places on the lot (lot space), for a model that is ready.</summary>
+    public static ParkingSpot[] ParkingSpots(BuildingSpec spec) => Cache.TryGetValue(Reduce(spec), out var e) ? e.Spots : Array.Empty<ParkingSpot>();
+
+    static void Build(BuildingSpec spec, Entry e)
+    {
+        if (Interlocked.Exchange(ref e.Started, 1) != 0) return;
+        var near = _near ??= new MeshBuf(); var far = _far ??= new MeshBuf();
+        var lot = new Lot(spec, spec.Seed, near, far);
+        try { lot.Build(); }
+        catch (Exception ex) { GD.PushError($"building {spec}: {ex}"); }
+        float height = MathF.Max(lot.Top, near.Bounds().End.Y);
+        e.Spots = lot.Spots.ToArray();
+        var bounds = near.Bounds();
+        e.Model = new BuildingModel { Near = near.ToMesh(_mat, height), Far = far.ToMesh(_mat, height), Height = height, Bounds = bounds, Trees = lot.Trees.ToArray() };
+        e.Done.Set();
+    }
+
+    // ------------------------------------------------------------ variants
+
+    /// <summary>How many different models one look has per size, stage and wealth.</summary>
+    public static int Variants(Look look) => look switch
+    {
+        Look.CottageLow or Look.House or Look.RowHouse or Look.ShopSmall or Look.MixedUse or Look.WalkUp or Look.ApartmentSlab or Look.OfficeLow => 8,
+        >= Look.Duplex and <= Look.LiveWork => 8,
+        >= Look.CoalPlant and <= Look.BusDepot => 3,
+        >= Look.DogPark => 3,
+        _ => 6
+    };
+
+    /// <summary>Round a spec to one that is really built, so equal-looking lots share one model.</summary>
+    public static BuildingSpec Reduce(BuildingSpec s)
+    {
+        uint h = (uint)s.Seed * 2654435761u; h ^= h >> 15; int variant = (int)(h % (uint)Variants(s.Look));
+        int stage = Math.Clamp((int)s.Stage, 1, 8), wealth = Math.Clamp((int)s.Wealth, 1, 3);
+        switch (s.Look)
+        {
+            case Look.CottageLow: stage = stage < 5 ? 2 : 5; wealth = 1; break;
+            case Look.House: stage = stage < 4 ? 2 : 5; wealth = Math.Max(2, wealth); break;
+            case Look.Mansion: stage = stage < 4 ? 2 : 5; wealth = 3; break;
+            case >= Look.Duplex and <= Look.LiveWork: stage = stage <= 2 ? 2 : stage <= 4 ? 3 : 5; break;
+            case >= Look.OfficeSmall and <= Look.Distribution: stage = stage < 3 ? 2 : stage < 6 ? 4 : 7; wealth = 2; break;
+            case >= Look.CoalPlant: stage = 4; wealth = 2; break;
+            case >= Look.Farm: stage = stage < 3 ? 2 : stage < 6 ? 5 : 8; wealth = 2; break;
+            case Look.ShopSmall or Look.Diner or Look.StripMall: stage = stage < 5 ? 2 : 6; break;
+        }
+        return new BuildingSpec(s.Look, s.WidthCells, s.DepthCells, (byte)stage, (byte)wealth, variant);
+    }
+
+    // ------------------------------------------------------------ sizes
+
+    /// <summary>
+    /// Lot sizes that look right, in 8 m cells. Buildings keep a sensible depth; what is left becomes a yard, garden or parking court.
+    /// Sizes up to two cells beyond these limits are also built without errors (see the "sizes" test).
+    /// </summary>
+    public static (int minW, int maxW, int minD, int maxD) SizeRange(Look look) => look switch
+    {
+        Look.CottageLow => (2, 3, 3, 6),
+        Look.House => (2, 3, 3, 6),
+        Look.Mansion => (4, 6, 4, 6),
+        Look.RowHouse => (1, 1, 3, 6),
+        Look.WalkUp => (2, 4, 3, 6),
+        Look.ApartmentSlab => (3, 6, 3, 6),
+        Look.ApartmentTower => (3, 6, 4, 6),
+        Look.ShopSmall => (1, 3, 2, 6),
+        Look.Diner => (3, 5, 3, 6),
+        Look.StripMall => (5, 9, 4, 6),
+        Look.MixedUse => (1, 4, 2, 6),
+        Look.OfficeLow => (3, 5, 3, 6),
+        Look.OfficeMid => (3, 5, 3, 6),
+        Look.OfficeTower => (4, 6, 4, 6),
+        Look.Hotel => (3, 5, 3, 6),
+        Look.Farm => (6, 12, 6, 12),
+        Look.Workshop => (3, 5, 3, 6),
+        Look.Factory => (5, 10, 5, 9),
+        Look.Warehouse => (5, 9, 5, 8),
+        Look.Refinery => (7, 12, 7, 12),
+        Look.TechCampus => (5, 9, 5, 8),
+        Look.Duplex => (2, 2, 3, 6), Look.Triplex => (2, 2, 3, 6), Look.Fourplex => (2, 3, 3, 6), Look.CottageCourt => (4, 6, 4, 6), Look.CourtyardApartment => (4, 6, 4, 6), Look.LiveWork => (1, 1, 2, 6),
+        Look.OfficeSmall => (2, 3, 3, 6), Look.OfficePark => (5, 7, 4, 6), Look.LightFactory => (4, 7, 4, 6), Look.FlexIndustrial => (3, 6, 3, 6), Look.Distribution => (6, 9, 5, 6),
+        _ => (CivicSize(look).w, CivicSize(look).w, CivicSize(look).d, CivicSize(look).d)
+    };
+
+    /// <summary>Lot size of player-placed buildings, in 8 m cells.</summary>
+    public static (int w, int d) CivicSize(Look look) => look switch
+    {
+        Look.CoalPlant => (24, 20), Look.GasPlant => (14, 12), Look.WindTurbine => (3, 3), Look.SolarFarm => (14, 14),
+        Look.WaterPump => (4, 4), Look.WaterTower => (3, 3), Look.Landfill => (16, 16), Look.Incinerator => (12, 10),
+        Look.PoliceStation => (5, 5), Look.FireStation => (5, 5), Look.Clinic => (4, 4), Look.Hospital => (12, 10),
+        Look.ElementarySchool => (9, 8), Look.HighSchool => (13, 12), Look.College => (16, 14), Look.Library => (6, 5),
+        Look.SmallPark => (3, 3), Look.Playground => (3, 3), Look.LargePark => (12, 12), Look.Plaza => (5, 5), Look.SportsField => (10, 14),
+        Look.CityHall => (9, 8), Look.Museum => (9, 7), Look.Stadium => (24, 24), Look.BusDepot => (10, 9),
+        Look.DogPark => (4, 3), Look.CommunityGarden => (3, 3), Look.SportsCourts => (4, 4), Look.SkatePark => (4, 3), Look.LinearPark => (8, 2), Look.WaterfrontPark => (8, 4), Look.NatureReserve => (10, 8),
+        _ => (4, 4)
+    };
+
+    /// <summary>Storeys above ground for multi-storey looks (1..8 stage).</summary>
+    public static int Floors(Look look, int stage)
+    {
+        float t = Math.Clamp((stage - 1) / 7f, 0, 1); int L(float a, float b) => (int)MathF.Round(a + (b - a) * t);
+        return look switch
+        {
+            Look.RowHouse => stage < 3 ? 2 : stage < 7 ? 3 : 4,
+            Look.WalkUp => L(3, 5), Look.ApartmentSlab => L(6, 14), Look.ApartmentTower => L(15, 45),
+            Look.ShopSmall => stage < 5 ? 1 : 2, Look.MixedUse => L(3, 7),
+            Look.OfficeLow => L(3, 8), Look.OfficeMid => L(9, 20), Look.OfficeTower => L(20, 60), Look.Hotel => L(6, 25),
+            _ => 1
+        };
+    }
+
+    /// <summary>Typical height in metres, for planning views and shadows.</summary>
+    public static float HeightFor(Look look, int stage) => look switch
+    {
+        Look.CottageLow => 6.5f, Look.House => stage < 4 ? 7f : 9.5f, Look.Mansion => 13f,
+        Look.RowHouse => Floors(look, stage) * 3.1f + 3f,
+        Look.WalkUp => Floors(look, stage) * 3.1f + 2f, Look.ApartmentSlab => Floors(look, stage) * 3f + 5f, Look.ApartmentTower => Floors(look, stage) * 3.1f + 8f,
+        Look.ShopSmall => Floors(look, stage) * 3.6f + 1.5f, Look.MixedUse => 4.2f + (Floors(look, stage) - 1) * 3.2f + 2f,
+        Look.OfficeLow or Look.OfficeMid => Floors(look, stage) * 3.8f + 5f, Look.OfficeTower => Floors(look, stage) * 3.9f + 14f, Look.Hotel => Floors(look, stage) * 3.2f + 7f,
+        Look.Diner => 7f, Look.StripMall => 7f, Look.Farm => 12f, Look.Workshop => 8f, Look.Factory => 24f, Look.Warehouse => 12f, Look.Refinery => 45f, Look.TechCampus => 14f,
+        Look.CoalPlant => 120f, Look.GasPlant => 45f, Look.WindTurbine => 135f, Look.SolarFarm => 4f, Look.WaterPump => 8f, Look.WaterTower => 38f, Look.Landfill => 14f, Look.Incinerator => 70f,
+        Look.PoliceStation => 32f, Look.FireStation => 17f, Look.Clinic => 8f, Look.Hospital => 42f, Look.ElementarySchool => 11f, Look.HighSchool => 16f, Look.College => 30f, Look.Library => 16f,
+        Look.CityHall => 45f, Look.Museum => 22f, Look.Stadium => 38f, Look.BusDepot => 10f,
+        Look.Duplex => stage < 3 ? 7f : 9.5f, Look.Triplex => 11f, Look.Fourplex => 9.5f, Look.CottageCourt => 6.5f, Look.CourtyardApartment => (stage <= 2 ? 3 : stage <= 4 ? 4 : 5) * 3.05f + 2.5f, Look.LiveWork => 14f,
+        Look.OfficeSmall => 8f, Look.OfficePark => 15f, Look.LightFactory => 10f, Look.FlexIndustrial => 7f, Look.Distribution => 15f, _ => 5f
+    };
+
+    // ------------------------------------------------------------ bent lots
+
+    /// <summary>
+    /// Where a point of the rectangular lot ends up when its corners are moved. Same map as the WARP vertices in the shader.
+    /// front = (FL.x, FL.z, FR.x, FR.z), back = (BL.x, BL.z, BR.x, BR.z), offsets in metres.
+    /// </summary>
+    public static Vector3 WarpPoint(BuildingSpec spec, Vector4 front, Vector4 back, Vector3 local)
+    {
+        float w = spec.WidthCells * 8f, d = spec.DepthCells * 8f, u = local.X / w + 0.5f, v = local.Z / d + 0.5f;
+        var fl = new Vector2(-w / 2 + front.X, d / 2 + front.Y); var fr = new Vector2(w / 2 + front.Z, d / 2 + front.W);
+        var bl = new Vector2(-w / 2 + back.X, -d / 2 + back.Y); var br = new Vector2(w / 2 + back.Z, -d / 2 + back.W);
+        var p = bl.Lerp(br, u).Lerp(fl.Lerp(fr, u), v);
+        return new Vector3(p.X, local.Y, p.Y);
+    }
+
+    /// <summary>Bounds of a model on a bent lot. Give this to the instance as its custom AABB, or it may be culled too early.</summary>
+    public static Aabb WarpBounds(BuildingSpec spec, BuildingModel model, Vector4 front, Vector4 back)
+    {
+        var b = model.Bounds; var r = new Aabb(WarpPoint(spec, front, back, b.Position), Vector3.Zero);
+        for (int i = 1; i < 8; i++) r = r.Expand(WarpPoint(spec, front, back, b.GetEndpoint(i)));
+        return r.Grow(1f);
+    }
+}
