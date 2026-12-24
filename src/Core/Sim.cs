@@ -449,13 +449,13 @@ public sealed partial class City
             if (!b.Powered) s -= 0.35f; if (!b.Watered && b.Spec.Stage > 1) s -= 0.18f;
             b.Desirability += (s - b.Desirability) * 0.3f; if (b.Edge != null) b.Commute = b.Edge.CommuteMin;
             var hood = HoodOf(b); float dem = hood == null ? DemandBar[(int)b.Dev] : 0.4f * DemandBar[(int)b.Dev] + 0.6f * hood.Bar[(int)b.Dev];
-            if (b.Fixed) { b.Occupancy = Math.Max(b.Occupancy, 0.92f); if (b.IsHome) b.Education += (Math.Min(LearnsTo(b, i), 180) - b.Education) * 0.0045f; continue; }
+            if (b.Fixed && Free) { b.Occupancy = Math.Max(b.Occupancy, 0.92f); if (b.IsHome) b.Education += (Math.Min(LearnsTo(b, i), 180) - b.Education) * 0.0045f; continue; }
             float target = Math.Clamp(0.35f + b.Desirability * 0.85f + dem * 0.25f, 0, 1); if (!b.IsHome) target *= (0.55f + 0.45f * (hood?.Staffed[(int)b.Dev] ?? 1)) * Math.Min(1, 0.4f + 0.6f * Region);
             if (b.State == BuildState.Active)
             {
                 b.Occupancy += (target - b.Occupancy) * (target > b.Occupancy ? 0.22f : 0.14f);
                 b.Unhappy = b.Desirability < 0.26f || b.Occupancy < 0.34f ? b.Unhappy + 1 : Math.Max(0, b.Unhappy - 2);
-                if (b.Unhappy > 14) { b.State = BuildState.Abandoned; b.Occupancy = 0; BuildingChanged?.Invoke(b); }
+                if (b.Unhappy > 14 && !b.Fixed) { b.State = BuildState.Abandoned; b.Occupancy = 0; BuildingChanged?.Invoke(b); }
                 if (b.IsHome)
                 {
                     b.Education += (Math.Min(LearnsTo(b, i), 180) - b.Education) * 0.0045f;
@@ -502,7 +502,7 @@ public sealed partial class City
         {
             var r = b.Edge != null ? _ratio.GetValueOrDefault(b.Edge.Comp) : default; float h = (b.Id * 7919 % 1000) / 1000f;
             bool p = r.power >= 1 || (r.power > 0 && h < r.power) || b.Civic?.Power > 0 || b.Civic != null && r.power > 0.35f, w = r.water >= 1 || (r.water > 0 && h < r.water);
-            if (b.Fixed) p = w = true;
+            if (b.Fixed && Free) p = w = true;
             if (p != b.Powered || w != b.Watered) { b.Powered = p; b.Watered = w; BuildingChanged?.Invoke(b); if (b.Civic != null) ServicesDirty = true; }
         }
         // The county picks up what a small town throws away. Past about 700 people the city needs its own landfill.
@@ -522,7 +522,7 @@ public sealed partial class City
     void Advise()
     {
         int pop = Population;
-        while (_mile < Milestones.Length && pop >= Milestones[_mile]) { Say($"{Name} has grown to {Milestones[_mile]:N0} people.", 1); _mile++; }
+        while (_mile < Milestones.Length && pop >= Milestones[_mile]) { Say($"{Name} has grown to {Milestones[_mile]:N0} people.", 1); if (Day > 2) Print("City", $"{Name} passes {Milestones[_mile]:N0} people", "City Hall thanks everybody who came, and asks for patience with the traffic.", 1, 0.9f, 30); _mile++; }
         if (_noPower > 5 && PowerMade <= 0.1f) Tell("nopower", "Developers are waiting for electricity. Place a power plant beside a connected road.", 2, null, 45);
         _noPower = 0; if (_dear > 40 && Hoods.Sum(h => h.Room[(int)Dev.IM]) > 20) Tell("dear", "Factories want cheaper land than what is zoned for them. Zone industry further from parks, schools and downtown.", 0, null, 300); _dear = 0;
         if (PowerUsed > PowerMade * 0.98f && PowerMade > 0) Tell("power", "The grid is out of capacity. Homes are going dark.", 3, null, 60);

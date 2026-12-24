@@ -80,7 +80,7 @@ public sealed class RoadPlanner
 
     /// <summary>Roads that are about to go, and so are never in the way.</summary>
     public HashSet<RoadEdge> Ignore; bool Counts(RoadEdge e) => Ignore == null || !Ignore.Contains(e);
-    public RoadPlan Plan(List<Curve2> pieces, RoadType type, float elevStart, float elevEnd, Vector2? from = null, Vector2? to = null)
+    public RoadPlan Plan(List<Curve2> pieces, RoadType type, float elevStart, float elevEnd, Vector2? from = null, Vector2? to = null, float[] exact = null)
     {
         var plan = new RoadPlan { Type = type, From = from, To = to, Pieces = new List<Curve2>(pieces) };
         plan.Pieces.RemoveAll(p => p.Length < 0.05f);
@@ -94,9 +94,9 @@ public sealed class RoadPlanner
             if (p.IsArc && p.R < Math.Max(type.Half + 3.9f, type.MinRadius)) plan.Error ??= "Curve is too tight";
             if (!W.Inside(p.A.X, p.A.Y, -1) || !W.Inside(p.B.X, p.B.Y, -1)) plan.Error ??= "Outside the map";
         }
-        float[] ground; if (type.IsSubway) TunnelProfile(plan, out ground); else RawProfile(plan, elevStart, elevEnd, out ground);
+        float[] ground; if (exact != null) ExactProfile(plan, exact, out ground); else if (type.IsSubway) TunnelProfile(plan, out ground); else RawProfile(plan, elevStart, elevEnd, out ground);
         FindCrossings(plan); if (Other != null) MeetOther(plan); if (type.IsRail) Switches(plan);
-        FitProfile(plan, ground);
+        if (exact != null) FitExact(plan, ground); else FitProfile(plan, ground);
         CheckOverlap(plan);
         var (blocked, lost) = BuildingTest(plan);
         plan.Demolished = lost;
@@ -194,6 +194,25 @@ public sealed class RoadPlanner
         for (int i = n - 2; i >= 0; i--) lb[i] = Math.Max(lb[i], lb[i + 1] - g1);
         for (int i = 0; i < n; i++) y[i] = Math.Max(y[i], lb[i]);
         plan.Y = y; plan.Bridge = new bool[n]; _lb = lb;
+    }
+    /// <summary>Heights that come with the road, from a layout: kept as they are, up to where it meets what lies there already.</summary>
+    void ExactProfile(RoadPlan plan, float[] exact, out float[] ground)
+    {
+        int n = RoadNetwork.ProfileCount(plan.Length); float ds = plan.Length / (n - 1); ground = new float[n]; var y = new float[n]; _lb = new float[n];
+        for (int i = 0; i < n; i++) { var p = plan.At(ds * i, out var d); ground[i] = GroundAcross(p, Curve2.RightOf(d), plan.Type.Half * 0.7f); float f = i / (float)(n - 1) * (exact.Length - 1); int k = Math.Min((int)f, exact.Length - 2); _lb[i] = W.Water + 1.1f; y[i] = Math.Max(_lb[i], Mathf.Lerp(exact[k], exact[k + 1], f - k)); }
+        plan.Y = y; plan.Bridge = new bool[n];
+    }
+    void FitExact(RoadPlan plan, float[] ground)
+    {
+        int n = plan.Y.Length; float ds = plan.Length / (n - 1); var y = plan.Y; var pin = new List<(float s, float d)>(); foreach (var c in plan.Cross) if (!c.Over) pin.Add((c.S, (c.Node?.Y ?? c.E.HeightAt(c.ES)) - plan.HeightAt(c.S))); foreach (var l in plan.Level) pin.Add((l.s, l.y - plan.HeightAt(l.s))); pin.Sort((a, b) => a.s.CompareTo(b.s));
+        if (pin.Count > 0) for (int i = 0; i < n; i++)
+        {
+            float s = i * ds, d; int k = pin.FindIndex(p => p.s >= s); if (k == 0) d = pin[0].d * (1 - Mathf.SmoothStep(0, 120, pin[0].s - s)); else if (k < 0) d = pin[^1].d * (1 - Mathf.SmoothStep(0, 120, s - pin[^1].s)); else d = Mathf.Lerp(pin[k - 1].d, pin[k].d, Mathf.SmoothStep(0, 1, (s - pin[k - 1].s) / Math.Max(0.1f, pin[k].s - pin[k - 1].s))); y[i] += d;
+        }
+        // Streets of a town stand on filled ground over a dip, so there can be houses along them. Only over water or another road they are bridges.
+        float High(float s) => plan.Type.Zonable && !plan.Cross.Any(c => c.Over && MathF.Abs(c.S - s) < 60) ? 9 : 3.4f;
+        for (int i = 0; i < n; i++) plan.Bridge[i] = y[i] - ground[i] > High(i * ds) || ground[i] < W.Water - 0.4f; for (int i = 1; i < n - 1; i++) if (plan.Bridge[i - 1] && plan.Bridge[i + 1]) plan.Bridge[i] = true;
+        for (int i = 0; i < n; i++) { float dig = Math.Max(ground[i], W.Water) - y[i]; if (dig > 22) plan.Error ??= "The land is too steep here"; if (!plan.Bridge[i]) plan.Earth += ds * Math.Max(0, MathF.Abs(dig) - 1.5f); }
     }
     float[] _lb, _ub;
 

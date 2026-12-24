@@ -46,7 +46,7 @@ public sealed partial class City
             if (f.Fire <= 0) { Blazes.Remove(f); Say($"The fire {On(b)} is out.", 1, new Vector3(b.Center.X, b.Y, b.Center.Y)); BuildingChanged?.Invoke(b); FireOver?.Invoke(f, true); continue; }
             if (f.Burnt >= 1)
             {
-                Blazes.Remove(f); Say($"Fire destroyed {(b.IsHome ? $"a home on {b.Edge?.Name}" : b.Name ?? b.Civic?.Name ?? "a building")}.{(f.Station == null ? " There is no fire station in reach." : " The engines came too late.")}", 3, new Vector3(b.Center.X, b.Y, b.Center.Y)); FireOver?.Invoke(f, false); Unregister(b); ServicesDirty |= b.Civic != null; continue;
+                Blazes.Remove(f); Say($"Fire destroyed {(b.IsHome ? $"a home on {b.Edge?.Name}" : b.Name ?? b.Civic?.Name ?? "a building")}.{(f.Station == null ? " There is no fire station in reach." : " The engines came too late.")}", 3, new Vector3(b.Center.X, b.Y, b.Center.Y)); Print("Fire", $"Fire destroys {(b.IsHome ? $"a home on {b.Edge?.Name}" : b.Name ?? b.Civic?.Name ?? "a building")}", f.Station == null ? "There is no fire station in reach." : "The engines came too late.", 3, 1.5f, 25, new Vector3(b.Center.X, b.Y, b.Center.Y)); FireOver?.Invoke(f, false); Unregister(b); ServicesDirty |= b.Civic != null; continue;
             }
             // Flames jump to whatever stands close, much less once a crew is hosing down the walls.
             if (f.Fire > 0.65f && _rng.NextDouble() < dt * 0.007 * (f.Crew ? 0.15 : 1)) { var near = BuildingsIn(b.Box.Grow(9)).Where(o => o != b && o.State != BuildState.Construction && BlazeAt(o) == null && o.Burnt < 0.02f && o.Civic?.Group != "Parks" && Poly.Penetration(Grown(b.Ground, 7), o.Ground) > 0).ToList(); if (near.Count > 0) Ignite(near[_rng.Next(near.Count)]); }

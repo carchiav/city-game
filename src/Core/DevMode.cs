@@ -27,10 +27,26 @@ public sealed partial class City
 
     public Building PlaceFree(Look look, int stage, int wealth, int seed, Vector2 at, float angle, int w, int d, bool level)
     {
-        if (!Free) return null; var quad = FreeQuad(at, angle, w, d); var u = Begin("asset", Poly.Bounds(quad, 60)); Spend(u, 0); var civ = CivicDef.Of(look); var dev = civ != null ? Dev.CO2 : DevOf(look, wealth); float area = Poly.Area(quad); int wl = civ != null ? 2 : Lots.WealthOf(dev);
-        var b = new Building { Spec = new BuildingSpec(look, (byte)w, (byte)d, (byte)stage, (byte)wl, seed), Zone = Zone.Civic, Civic = civ, Dev = dev, State = BuildState.Active, Progress = 1, Occupancy = civ != null ? 1 : 0.92f, Capacity = civ?.Jobs ?? Lots.CapacityOf(look, dev, stage, area), Homes = civ != null ? 0 : Lots.HomesOf(look, stage, area, wl), Desirability = 0.8f, Education = Math.Max(45, Education), Fixed = true, Y = FreeHeight(quad), Name = IsHomeLook(look) ? null : NameMaker(new BuildingSpec(look, (byte)w, (byte)d, (byte)stage, (byte)wl, seed)) };
+        var quad = FreeQuad(at, angle, w, d); double cost = PlaceCost(look, stage, wealth, seed, at, w, d); if (Purse < cost) return null; var u = Begin("asset", Poly.Bounds(quad, 60)); Spend(u, cost); var civ = CivicDef.Of(look); var dev = civ != null ? Dev.CO2 : DevOf(look, wealth); float area = Poly.Area(quad); int wl = civ != null ? 2 : Lots.WealthOf(dev);
+        var b = new Building { Spec = new BuildingSpec(look, (byte)w, (byte)d, (byte)stage, (byte)wl, seed), Zone = Zone.Civic, Civic = civ, Dev = dev, State = BuildState.Active, Progress = 1, Occupancy = civ != null ? 1 : Free ? 0.92f : 0.35f, Capacity = civ?.Jobs ?? Lots.CapacityOf(look, dev, stage, area), Homes = civ != null ? 0 : Lots.HomesOf(look, stage, area, wl), Desirability = 0.8f, Education = Math.Max(45, Education), Fixed = true, Y = FreeHeight(quad), Name = IsHomeLook(look) ? null : NameMaker(new BuildingSpec(look, (byte)w, (byte)d, (byte)stage, (byte)wl, seed)) };
         b.SetGround(quad); var e = Net.Nearest(b.FrontMid, 14, out float s, x => x.T.Zonable); if (e != null) b.Y = e.HeightAt(s) + 0.08f; if (level) LevelLot(b, u); Attach(b); Register(b); u.Added.Add(b); ServicesDirty = true; return b;
     }
+    /// <summary>What the city pays to put up a building itself: most of what it would sell for here.</summary>
+    public double PlaceCost(Look look, int stage, int wealth, int seed, Vector2 at, int w, int d)
+    {
+        if (CivicDef.Of(look) is { } civ) return PriceOf(civ); var quad = FreeQuad(at, 0, w, d); var dev = DevOf(look, wealth); float area = Poly.Area(quad); int wl = Lots.WealthOf(dev);
+        var b = new Building { Spec = new BuildingSpec(look, (byte)w, (byte)d, (byte)stage, (byte)wl, seed), Zone = Zone.Civic, Dev = dev, State = BuildState.Active, Capacity = Lots.CapacityOf(look, dev, stage, area), Homes = Lots.HomesOf(look, stage, area, wl), Level = 1 }; b.SetGround(quad); return Worth(b) * 0.6;
+    }
+    /// <summary>Why a building can not stand here, or null.</summary>
+    public string PlaceError(Vector2[] q)
+    {
+        var box = Poly.Bounds(q); if (!W.Inside(box.Position.X, box.Position.Y, 4) || !W.Inside(box.End.X, box.End.Y, 4)) return "Outside the map"; foreach (var p in q.Append((q[0] + q[2]) / 2)) if (Hf.Sample(p.X, p.Y) < 0.2f) return "In the water";
+        foreach (var e in Net.EdgesIn(box)) for (float s = 0; s <= e.Length; s += 4) if (InsideDeep(q, e, s)) return "A road is in the way";
+        foreach (var e in Rail.EdgesIn(box)) if (!e.T.IsSubway) for (float s = 0; s <= e.Length; s += 4) if (InsideDeep(q, e, s)) return "Tracks are in the way";
+        foreach (var b in BuildingsIn(box)) if (Poly.Penetration(b.Ground, q) > 0.4f) return "Another building is in the way"; return null;
+    }
+    public const double TreePrice = 600; /// <summary>False when the city can not pay for one more.</summary>
+    public bool PayTree() { if (Free) return true; if (Money < TreePrice) return false; Money -= TreePrice; return true; }
     public void PlaceTree(int kind, Vector2 at, float height, float turn) => Trees.Add(new TreeInst { X = at.X, Z = at.Y, Kind = (byte)kind, Height = height, Rot = turn });
     public void PlaceProp(PropKind k, int type, int tint, Vector3 at, float turn) => Props.Add(new Prop { What = k, Type = (byte)type, Tint = (byte)tint, Pos = at, Turn = turn });
     public Prop PropAt(Vector2 p, float r) => Props.Where(q => new Vector2(q.Pos.X, q.Pos.Z).DistanceTo(p) < r).OrderBy(q => new Vector2(q.Pos.X, q.Pos.Z).DistanceSquaredTo(p)).FirstOrDefault();

@@ -10,9 +10,9 @@ public sealed class LineTool : ITool
 {
     readonly City _c; readonly Action<string, int> _toast; public TransitKind Kind = TransitKind.Bus; public MyLine Line; /* still drawing: new stops go to the end */ bool _drawing; Vector2 _p; LineStop _spot; string _why; int _over = -1, _drag = -1; bool _ui, _pulled; readonly List<Vector3> _pts = new();
     public LineTool(City c, Action<string, int> toast) { _c = c; _toast = toast; }
-    public string Hint => Line == null ? $"Click the first stop of the new {City.KindName(Kind).ToLower()} line" : _drawing ? "Click the next stop.  Click the first one again for a loop.  Enter or right-click when done, Backspace takes one back" : "Click to add a stop, click a stop to take it out, pull one to move it.  Right-click when done";
+    public string Hint => Line == null ? $"Click the first stop of the new {City.KindName(Kind).ToLower()} line.  {(_left.Count > 0 ? "Orange rings: the most people and jobs no stop reaches yet" : _c.Population > 100 ? "Everybody already has a stop near by" : "")}" : _drawing ? "Click the next stop.  Click the first one again for a loop.  Enter or right-click when done, Backspace takes one back" : "Click to add a stop, click a stop to take it out, pull one to move it.  Right-click when done";
     public void Start(TransitKind k) { Kind = k; Line = null; _drawing = false; } public void Edit(MyLine l) { Kind = l.Kind; Line = l; _drawing = false; }
-    public void Enter() { } public void Exit() { Finish(); } void Finish() { if (Line != null && Line.Stops.Count < 2) _c.DropLine(Line); Line = null; _drawing = false; _drag = -1; }
+    public void Enter() { Count(); } public void Exit() { Finish(); } void Finish() { if (Line != null && Line.Stops.Count < 2) _c.DropLine(Line); Line = null; _drawing = false; _drag = -1; }
     public bool Cancel() { if (Line == null) return false; bool done = Line.Stops.Count > 1; var l = Line; Finish(); if (done) _toast(l.Trouble == null ? $"{l.Name} runs, {l.Stops.Count} stops" : $"{l.Name}: {l.Trouble}", l.Trouble == null ? 1 : 2); return true; }
     public bool Key(Key k) { if (k is Godot.Key.Enter or Godot.Key.KpEnter && Line != null) { Cancel(); return true; } if (k == Godot.Key.Backspace && Line != null) { TakeBack(); return true; } return false; }
     public bool TakeBack() { if (Line == null || Line.Stops.Count == 0) return false; Line.Stops.RemoveAt(Line.Stops.Count - 1); if (Line.Stops.Count == 0) { _c.DropLine(Line); Line = null; _drawing = false; } else _c.LineChanged(); return true; }
@@ -31,13 +31,31 @@ public sealed class LineTool : ITool
     }
     /// <summary>Where in the order a new stop costs the least detour.</summary>
     int Slot(Vector2 p) { var s = Line.Stops; int best = s.Count; float bd = Line.Loop ? s[^1].P.DistanceTo(p) + p.DistanceTo(s[0].P) - s[^1].P.DistanceTo(s[0].P) : s[^1].P.DistanceTo(p); if (!Line.Loop && s[0].P.DistanceTo(p) < bd) { bd = s[0].P.DistanceTo(p); best = 0; } for (int i = 1; i < s.Count; i++) { float d = s[i - 1].P.DistanceTo(p) + p.DistanceTo(s[i].P) - s[i - 1].P.DistanceTo(s[i].P); if (d < bd) { bd = d; best = i; } } return best; }
+    /// <summary>People and jobs that no stop of any kind reaches on foot, in squares of 160 m, and who lives and works within reach of the line in hand.</summary>
+    readonly List<(Vector2 p, float n)> _left = new(); (int v, double t) _leftFor = (-1, -9); int _homes, _jobs, _more; string _countFor = "";
+    void Count()
+    {
+        if (_leftFor.v != _c.LinesVersion || Math.Abs(_c.Day - _leftFor.t) > 2)
+        {
+            _leftFor = (_c.LinesVersion, _c.Day); _left.Clear(); var at = new Dictionary<(int, int), (Vector2 s, float n)>(); var stops = _c.Stops.Select(s => (P: s.P, r: City.ReachOf(s.Kind))).Concat(_c.MyLines.SelectMany(l => l.Stops.Select(s => (P: s.P, r: City.ReachOf(l.Kind))))).ToArray();
+            foreach (var b in _c.Buildings.Values) { float n = b.Count; if (n < 1 || Array.Exists(stops, s => s.P.DistanceSquaredTo(b.Center) < s.r * s.r)) continue; var k = ((int)(b.Center.X / 160), (int)(b.Center.Y / 160)); var (sum, m) = at.GetValueOrDefault(k); at[k] = (sum + b.Center * n, m + n); }
+            foreach (var (s, n) in at.Values.OrderByDescending(v => v.n).Where(v => v.n > 25).Take(24)) _left.Add((s / n, n));
+        }
+        string key = $"{_c.LinesVersion}|{Line?.Id}|{Line?.Stops.Count}|{(_spot == null || _over >= 0 ? default : _spot.P)}"; if (key == _countFor) return; _countFor = key; _homes = _jobs = _more = 0; float r = City.ReachOf(Kind); r *= r; var own = Line?.Stops.Select(s => s.P).ToArray() ?? Array.Empty<Vector2>(); Vector2? next = _spot != null && _over < 0 ? _spot.P : null;
+        foreach (var b in _c.Buildings.Values) { int n = b.Count; if (n < 1) continue; if (Array.Exists(own, p => p.DistanceSquaredTo(b.Center) < r)) { if (b.IsHome) _homes += n; else _jobs += n; } else if (next is { } q && q.DistanceSquaredTo(b.Center) < r) _more += n; }
+    }
+    /// <summary>The round reach of a stop, laid on the ground.</summary>
+    void Reach(Overlay o, Vector2 p, Color col) { float r = City.ReachOf(Kind); var l = new List<Vector3>(); for (int i = 0; i <= 64; i++) { var q = p + Curve2.Unit(i * MathF.Tau / 64) * r; l.Add(new(q.X, Math.Max(_c.Hf.Sample(q.X, q.Y), 0) + 1, q.Y)); } o.Poly3(l, col, 1.4f); }
+
     public void DrawOverlay(Overlay o)
     {
+        Count(); foreach (var (p, n) in _left) o.Ring(new Vector3(p.X, Math.Max(_c.Hf.Sample(p.X, p.Y), 0) + 2, p.Y), Math.Clamp(MathF.Sqrt(n) * 2.6f, 18, 95), new Color(1f, 0.60f, 0.20f, 0.95f), 4); if (Line != null) foreach (var s in Line.Stops) Reach(o, s.P, new Color(1, 1, 1, 0.28f));
+        if (!_ui && _spot != null && _over < 0) { Reach(o, _spot.P, new Color(0.45f, 0.8f, 1f, 0.7f)); o.Label(new Vector3(_spot.P.X, _spot.Y + 3, _spot.P.Y), _more > 0 ? $"+{_more:N0} people and jobs in reach" : "Reaches nobody new", _more > 0 ? new Color(0.6f, 1f, 0.7f) : new Color(1, 0.8f, 0.7f), new Vector2(18, 16), 13); }
         Vector3 V(LineStop s, float up = 2) => new(s.P.X, s.Y + up, s.P.Y); var col = RailRenderer.LineColor(Line?.Paint ?? 0).Lightened(0.15f); if (Line != null)
         {
             for (int i = 0; i < Line.Stops.Count; i++) { var s = Line.Stops[i]; if (i == _drag && _pulled) continue; bool hot = i == _over; o.Ring(V(s), hot ? 13 : 10, s.Lost ? new Color(1, 0.4f, 0.3f) : hot ? Colors.White : col, 4); o.Label(V(s, 7), $"{i + 1}{(hot ? _drawing ? i == 0 && Line.Stops.Count > 2 ? "  close the loop" : "" : "  click to take out, pull to move" : "")}", Colors.White, new Vector2(0, -8), 13); }
             if (_drawing && _spot != null && _over < 0) o.Line3(V(Line.Stops[^1]), V(_spot), new Color(col, 0.7f), 3, true); if (_drag >= 0 && _pulled && _spot != null) o.Ring(V(_spot), 13, Colors.White, 4);
-            if (Line.Stops.Count > 0) { var at = V(Line.Stops[^1], 16); o.Label(at, Line.Trouble != null && Line.Stops.Count > 1 ? $"{Line.Name}: {Line.Trouble}" : Line.Runs is { } r ? $"{Line.Name}    {Units.Len(r.Length / (Line.Loop ? 1 : 2))}, {r.Vehicles} {(r.Vehicles == 1 ? "vehicle" : "vehicles")}, one every {Math.Max(1, r.Headway / 60):0} min" : Line.Name, Line.Trouble != null && Line.Stops.Count > 1 ? new Color(1, 0.7f, 0.6f) : Colors.White, Vector2.Zero, 13); }
+            if (Line.Stops.Count > 0) { var at = V(Line.Stops[^1], 16); o.Label(at, Line.Trouble != null && Line.Stops.Count > 1 ? $"{Line.Name}: {Line.Trouble}" : Line.Runs is { } r ? $"{Line.Name}    {Units.Len(r.Length / (Line.Loop ? 1 : 2))}, {r.Vehicles} {(r.Vehicles == 1 ? "vehicle" : "vehicles")}, one every {Math.Max(1, r.Headway / 60):0} min, round trip {r.Trip / 60:0} min" : Line.Name, Line.Trouble != null && Line.Stops.Count > 1 ? new Color(1, 0.7f, 0.6f) : Colors.White, new Vector2(20, -46), 13); if (Line.Stops.Count > 1) o.Label(at, $"{_homes:N0} people and {_jobs:N0} jobs in reach", new Color(0.6f, 1f, 0.7f), new Vector2(20, -20), 13); }
         }
         if (_ui || _over >= 0) return; if (_spot != null) { o.Ring(V(_spot), 11, Colors.White, 3); if (Kind is TransitKind.Train or TransitKind.Subway && _c.Buildings.TryGetValue(_spot.B, out var b)) o.Label(V(_spot, 10), b.Name ?? "Station", Colors.White, new Vector2(16, -20)); } else if (_why != null) o.Label(new Vector3(_p.X, Math.Max(_c.Hf.Sample(_p.X, _p.Y), 0) + 1, _p.Y), _why, new Color(1, 0.8f, 0.7f), new Vector2(18, -22), 13);
         // Places to call at, so nobody has to guess.
