@@ -45,7 +45,7 @@ uniform vec4 styles[192];   // 4 per facade style, see FacadeStyles.cs
 uniform vec4 trims[64];     // linear rgb, metalness
 uniform vec4 layers[32];    // 1/width, 1/height, normal strength, metalness
 
-const int K_SURFACE = 0, K_FACADE = 1, K_LAWN = 2, K_PARKING = 3, K_SIGN = 4, K_LAMP = 5, K_WATER = 6, K_BEACON = 7;
+const int K_SURFACE = 0, K_FACADE = 1, K_LAWN = 2, K_PARKING = 3, K_SIGN = 4, K_LAMP = 5, K_WATER = 6, K_BEACON = 7, K_WELL = 9; // well: stairs down below the street, seen through a flat opening
 
 // ---- BRANDS begin: signs and painted parts that show the business in this building (kind 8, see Brands.cs and LotSigns.cs).
 // Style byte: bits 0-2 what (0 sign, 1 square logo, 2 and 3 the same as loose letters on the wall, 4-6 plain surface in a brand colour, 7 neon), bits 3-5 pool. Floor byte: number of the shop in the building.
@@ -80,12 +80,12 @@ vec3 to_lin(vec3 c) { return c * (c * (c * 0.305306011 + 0.682171111) + 0.012522
 uvec4 luck() { uint h = floatBitsToUint(tint_seed); h = (h ^ (h >> 15u)) * 2654435761u; h = (h ^ (h >> 13u)) * 3266489917u; h ^= h >> 16u; return uvec4(h & 255u, (h >> 8u) & 255u, (h >> 16u) & 255u, h >> 24u); }
 #endif
 
-// Construction: everything above the current level is squashed onto it, loose props wait below ground.
+// Construction: everything above the current level is squashed onto it (a little stays of the order, so no two faces share a height). Loose props wait below ground and rise at the very end.
 void raise(float built, bool prop, bool level, float height, float floor_h, inout vec3 p, inout vec2 uv, inout vec2 g) {
-	if (prop) p.y = min(p.y, -1.5);
+	float last = smoothstep(0.84, 1.0, built); if (prop) p.y = last > 0.0 ? p.y * last - 0.06 * (1.0 - last) : min(p.y, -1.5);
 	else if (p.y > 0.12) {
 		float top = max(0.4, (height + 0.5) * smoothstep(0.02, 0.62, built));
-		if (p.y > top) { if (!level) { uv.y -= p.y - top; g.y -= (p.y - top) * 32.0 / max(floor_h, 1.0); } p.y = top; }
+		if (p.y > top) { if (!level) { uv.y -= p.y - top; g.y -= (p.y - top) * 32.0 / max(floor_h, 1.0); } p.y = top + (p.y - top) * 0.004; }
 	}
 }
 
@@ -422,6 +422,22 @@ void fragment() {
 		vec2 w = v_pos.xy; float t = TIME * 0.6;
 		nm = vec2(sin(w.x * 5.0 + t * 2.1 + sin(w.y * 3.0)), cos(w.y * 5.7 - t * 1.7 + sin(w.x * 2.3))) * 0.035 * exp(-dist * 0.01);
 		alb = v_tint.rgb * (0.85 + 0.3 * gc_noise(w * 1.5)); rough = 0.06; spec = 0.7; metal = 0.0;
+	} else if (kind == K_WELL) {
+		// uv2: metres down the stairs from the top step, metres across. Follows the view ray to the steps, the walls or the passage behind them.
+		vec2 g = v_uv.zw; float wide = v_mat.w, steep = 0.58, deep = 5.4, px = max(length(fwidth(g)) * 1.2, 0.002);
+		vec3 d = -vec3(dot(VIEW, B), -dot(VIEW, T), max(vts.z, 0.04)); d.y = abs(d.y) < 0.0001 ? 0.0001 : d.y;
+		float side = ((d.y > 0.0 ? wide : 0.0) - g.y) / d.y, fall = d.z + steep * d.x, steps = fall < -0.0001 ? -steep * g.x / fall : 1000.0, bottom = -deep / d.z, back = d.x > 0.0001 ? (v_mat.z + 4.0 - g.x) / d.x : 1000.0;
+		float t = min(min(side, back), min(steps, bottom)); vec3 h = vec3(g, 0.0) + d * t, col; float above = h.z + min(steep * h.x, deep);
+		if (t == side || t == back) {
+			float across = t == side ? h.x : h.y; col = vec3(0.60, 0.61, 0.58) * (1.0 - 0.35 * max(pulse(across / 0.6, px / 0.6, 0.0, 0.03), pulse(h.z / 0.3, px / 0.3, 0.0, 0.06)));
+			col = mix(col, v_tint.rgb * 1.3, line(above - 1.55, 0.16, px)); col = mix(col, vec3(0.09), line(above - 0.9, 0.035, px) * step(t, back - 0.001)); col = mix(col, vec3(0.44, 0.42, 0.38), step(-0.22, h.z));
+		} else if (t == steps) {
+			float edge = pulse(h.x / 0.3, px / 0.3, 0.80, 1.0), rise = pulse(h.x / 0.3, px / 0.3, 0.0, d.x < 0.0 ? 0.45 : 0.14);
+			col = mix(vec3(0.40, 0.39, 0.365), vec3(0.17, 0.165, 0.16), rise); col = mix(col, vec3(0.62, 0.52, 0.24), edge * 0.8);
+		} else col = vec3(0.36, 0.35, 0.33) * (1.0 - 0.25 * pulse(h.x / 0.6, px / 0.6, 0.0, 0.04));
+		float open = exp(h.z * 0.36) * mix(1.0, 0.35, smoothstep(v_mat.z - 1.0, v_mat.z + 2.0, h.x));
+		alb = col * max(open, 0.05) * (t == side ? 0.72 : 1.0); nm = vec2(0.0); rough = 0.85; metal = 0.0; spec = 0.2; ao = 1.0;
+		emit += col * vec3(1.0, 0.91, 0.76) * mix(0.10, 1.0, smoothstep(0.4, deep, -h.z)) * mix(0.30, 0.95, night) * alive;
 	}
 
 	if (frame_look) {
@@ -445,9 +461,9 @@ void fragment() {
 			metal = 0.0; rough = 0.85; emit += warm * 0.5 * night * step(0.93, hash2(floor(vec2(uv.x / 4.5, y / 3.4)))) * (1.0 - solid);
 		}
 		nm = vec2(0.0);
-	} else if (construct < 0.97 && y < 0.14 && abs(N.y) > 0.5) {
+	} else if (construct < 0.995 && y < 0.14 && abs(N.y) > 0.5) {
 		// building site: bare earth
-		alb = mix(vec3(0.17, 0.115, 0.07), vec3(0.26, 0.19, 0.125), gc_noise(v_pos.xy * 0.6)) * (0.6 + 1.1 * ca.g); metal = 0.0; rough = 0.95; nm *= 0.6;
+		float bare = 1.0 - smoothstep(0.78, 0.97, construct + 0.05 * (gc_noise(v_pos.xy * 0.8) - 0.5)); alb = mix(alb, mix(vec3(0.17, 0.115, 0.07), vec3(0.26, 0.19, 0.125), gc_noise(v_pos.xy * 0.6)) * (0.6 + 1.1 * ca.g), bare); metal *= 1.0 - bare; rough = mix(rough, 0.95, bare); nm *= 1.0 - 0.4 * bare;
 	}
 
 	if (decay > 0.01 && kind != K_LAWN) {

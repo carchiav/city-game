@@ -28,10 +28,17 @@ float skyline(vec3 wpos, vec3 r) {
 
 float hash1(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
 
+#ifdef FADE
+varying flat float v_fade; // 0 solid, 1 gone; comes in steps of 8 on top of the wheel angle
+#endif
+
 void vertex() {
+#ifdef FADE
+	v_fade = floor(INSTANCE_CUSTOM.y / 8.0) / 15.0;
+#endif
 	vec3 pivot = CUSTOM0.xyz; int spin = int(CUSTOM0.w + 0.5);
 	if (spin == 1 || spin == 2) {
-		float a = INSTANCE_CUSTOM.y, c = cos(a), s = sin(a);
+		float a = mod(INSTANCE_CUSTOM.y, 8.0), c = cos(a), s = sin(a);
 		vec3 p = VERTEX - pivot; p.yz = vec2(p.y * c - p.z * s, p.y * s + p.z * c); NORMAL.yz = vec2(NORMAL.y * c - NORMAL.z * s, NORMAL.y * s + NORMAL.z * c);
 		if (spin == 1) { float t = INSTANCE_CUSTOM.x, ct = cos(t), st = sin(t); p.xz = vec2(p.x * ct + p.z * st, p.z * ct - p.x * st); NORMAL.xz = vec2(NORMAL.x * ct + NORMAL.z * st, NORMAL.z * ct - NORMAL.x * st); }
 		VERTEX = p + pivot;
@@ -76,6 +83,9 @@ vec3 inside_cabin(vec3 p, vec3 dir, vec4 cab, float bus) {
 #endif
 
 void fragment() {
+#ifdef FADE
+	if (fract(52.9829189 * fract(dot(floor(FRAGCOORD.xy), vec2(0.06711056, 0.00583715)))) < v_fade) discard;
+#endif
 	int mat = v_id.x, view = v_id.y, kind = v_id.z;
 	bool on_head = (v_lights & 1) != 0, on_brake = (v_lights & 2) != 0;
 	bool blink = fract(TIME * 1.45 + v_seed) < 0.55;

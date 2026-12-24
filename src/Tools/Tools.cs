@@ -40,13 +40,14 @@ public sealed class ZoneTool : ITool
         // Whole plots of the grid under the first corner, whatever way it runs.
         var s = a - _o; var t = _p - _o; float ax = s.Dot(_u), ay = s.Dot(_w), bx = t.Dot(_u), by = t.Dot(_w); _x0 = MathF.Floor(Math.Min(ax, bx) / C8) * C8; _x1 = MathF.Ceiling(Math.Max(ax, bx) / C8) * C8; _y0 = MathF.Floor(Math.Min(ay, by) / C8) * C8; _y1 = MathF.Ceiling(Math.Max(ay, by) / C8) * C8;
         var r = new Rect2(At(_x0, _y0), Vector2.Zero).Expand(At(_x1, _y0)).Expand(At(_x1, _y1)).Expand(At(_x0, _y1));
-        return _c.Zones.CellsIn(r).Where(c => { var q = c.C - _o; float x = q.Dot(_u), y = q.Dot(_w); return x > _x0 && x < _x1 && y > _y0 && y < _y1 && Free(c); }).ToList();
+        var got = _c.Zones.CellsIn(r).Where(c => { var q = c.C - _o; float x = q.Dot(_u), y = q.Dot(_w); return x > _x0 && x < _x1 && y > _y0 && y < _y1 && Free(c); }).ToList();
+        foreach (var q in new[] { a, _p }) if (_c.Zones.CellAt(q) is { } on && Free(on) && !got.Contains(on)) got.Add(on); return got; // the plots under both corners always belong to it
     }
     Vector2 At(float x, float y) => _o + _u * x + _w * y;
     void Align(Vector2 p)
     {
         var c = _c.Zones.CellAt(p) ?? _c.Zones.CellsIn(new Rect2(p, Vector2.Zero).Grow(40)).OrderBy(q => q.C.DistanceSquaredTo(p)).FirstOrDefault();
-        if (c != null) { var e = c.St.E; float m = (c.St.S[c.Col] + c.St.S[c.Col + 1]) * 0.5f; _u = e.C.Dir(m); _w = e.C.Right(m) * c.St.Side; _o = e.C.At(m) + _w * e.T.Half - _u * C8 / 2; return; }
+        if (c != null) { var e = c.St.E; float m = RoadPlanner.Tip(e) != null ? 0 /* a rounded corner lies askew: go by the street it comes from */ : (c.St.S[c.Col] + c.St.S[c.Col + 1]) * 0.5f; _u = e.C.Dir(m); _w = e.C.Right(m) * c.St.Side; _o = e.C.At(m) + _w * e.T.Half - _u * C8 / 2; return; }
         // Open ground: in line with the nearest road, or square to the view when there is none.
         var near = _c.Net.Nearest(p, 260, out float s); _u = near != null ? near.C.Dir(s) : Curve2.Unit(-MathF.Round(Yaw() / (MathF.PI / 4)) * MathF.PI / 4); _w = Curve2.RightOf(_u); _o = near != null ? near.C.At(s) + _w * near.T.Half : p;
     }
@@ -114,28 +115,35 @@ public sealed class CivicTool : ITool
     public void DrawOverlay(Overlay o)
     {
         if (_pl == null) return; bool ok = _pl.Error == null; var col = ok ? new Color(0.45f, 0.80f, 1f) : new Color(1f, 0.42f, 0.34f); var l = _pl.Quad.Append(_pl.Quad[0]).Select(q => new Vector3(q.X, Math.Max(_pl.Y, _c.Hf.Sample(q.X, q.Y)) + 0.4f, q.Y)).ToList(); o.Poly3(l, col, 2);
-        var c = (_pl.Quad[0] + _pl.Quad[2]) / 2; var at = new Vector3(c.X, _pl.Y + 0.5f, c.Y); if (Def.Radius > 0 && (Def.Police + Def.Fire + Def.Health + Def.School + Def.High + Def.College + Def.Culture + Def.Park > 0 || Def.Air > 0 || Def.Look == Look.BusDepot)) o.Ring(at, Def.Radius, new Color(col, 0.55f), 1.5f);
+        if (Def.Stop == RoadKind.Subway && _c.PlatformOf(_pl) is { } deep) Below(o, _pl, deep.c, deep.y, col); var c = (_pl.Quad[0] + _pl.Quad[2]) / 2; var at = new Vector3(c.X, _pl.Y + 0.5f, c.Y); if (Def.Radius > 0 && (Def.Police + Def.Fire + Def.Health + Def.School + Def.High + Def.College + Def.Culture + Def.Park > 0 || Def.Air > 0 || Def.Look == Look.BusDepot)) o.Ring(at, Def.Radius, new Color(col, 0.55f), 1.5f);
         o.Label(at + Vector3.Up * 6, ok ? $"{Def.Name}    {City.Usd(_pl.Cost)}" + (_pl.Lost > 0 ? $"    buys out {_pl.Lost}" : "") : _pl.Error, ok ? Colors.White : new Color(1, 0.6f, 0.5f), new Vector2(18, -26));
+    }
+    /// <summary>The platform under a subway station that is not built yet, and the way down to it.</summary>
+    public static void Below(Overlay o, City.Placement pl, Curve2 c, float y, Color col)
+    {
+        Vector3 P(float s, float side, float up) { var q = c.Offset(s, side); return new(q.X, y + up, q.Y); } foreach (float up in new[] { 0f, 5f }) o.Poly3(new() { P(0, -6.5f, up), P(c.Length, -6.5f, up), P(c.Length, 6.5f, up), P(0, 6.5f, up), P(0, -6.5f, up) }, new Color(col, up == 0 ? 0.95f : 0.5f), up == 0 ? 2.4f : 1.5f); foreach (float s in new[] { 0, c.Length }) foreach (float side in new[] { -6.5f, 6.5f }) o.Line3(P(s, side, 0), P(s, side, 5), new Color(col, 0.6f), 1.5f);
+        float m = c.Length / 2; o.Line3(P(m, 0, 5), new Vector3(P(m, 0, 0).X, pl.Y, P(m, 0, 0).Z), new Color(1, 1, 1, 0.6f), 1.5f, true);
     }
 }
 
 /// <summary>Takes away buildings, roads, paths and trees. Click or drag.</summary>
 public sealed class BulldozeTool : ITool
 {
-    readonly City _c; readonly BuildingView _v; readonly RoadView _r; Building _b; RoadEdge _e, _t; bool _down; Vector2 _p; int _slot = -1; float _cool; public float? Aim;
+    readonly City _c; readonly BuildingView _v; readonly RoadView _r; Building _b; RoadEdge _e, _t; List<Building> _face = new(); int _faceFor; bool _down; Vector2 _p; int _slot = -1; float _cool; public float? Aim; /// <summary>The tunnel under the pointer, as if the ground were glass, and whether tunnels are in view. Set by the game before each Hover.</summary>
+    public RoadEdge Under; public bool Glass; bool _press; public bool Digs => _t is { T.IsSubway: true };
     public BulldozeTool(City c, BuildingView v, RoadView r) { _c = c; _v = v; _r = r; }
-    public string Hint => "Click or drag to demolish.  Ctrl+Z brings it back"; public void Enter() { } public void Exit() { Mark(null, null); _t = null; _down = false; } public bool Cancel() => false;
-    void Mark(Building b, RoadEdge e) { _b = b; _e = e; _v.Highlight(b); int s = e?.Slot ?? -1; if (s != _slot) { if (_slot >= 0) _r.SetHighlight(_slot, 0); if (s >= 0) _r.SetHighlight(s, 1); _slot = s; _r.PushData(); } }
+    public string Hint => "Click or drag to demolish.  Ctrl+Z brings it back" + (!_c.Rail.Edges.Values.Any(e => e.T.IsSubway) ? "" : Glass ? ".  Subway tunnels go first while the Transit view is on" : ".  For subway tunnels, turn on the Transit view"); public void Enter() { } public void Exit() { Mark(null, null); _t = null; _down = false; } public bool Cancel() => false;
+    void Mark(Building b, RoadEdge e) { _b = b; if (e != null && (e != _e || _faceFor != _c.Buildings.Count)) { _face = _c.Facing(e); _faceFor = _c.Buildings.Count; } _e = e; if (e != null) _v.HighlightAll(_face); else _v.Highlight(b); int s = e?.Slot ?? -1; if (s != _slot) { if (_slot >= 0) _r.SetHighlight(_slot, 0); if (s >= 0) _r.SetHighlight(s, 1); _slot = s; _r.PushData(); } }
     public void Hover(Vector2 p, bool overUi)
     {
         if (overUi) { Mark(null, null); _t = null; return; } _p = p; var e = _c.RoadAt(p, 20, Aim, out float s); if (e != null) { e.C.Closest(p, out float d); if (d > e.T.Half) e = null; }
         // Tracks run above roads, on them or beside them: whichever is at the height of the pointer.
-        _t = City.Pointed(_c.Rail, p, 6, Aim, out float ts); if (_t != null && e != null && Aim is { } y && MathF.Abs(_t.HeightAt(ts) - y) > MathF.Abs(e.HeightAt(s) - y) + 0.5f) _t = null; if (_t != null) { e = null; if (_t.T.Kind == RoadKind.Monorail && Aim is { } h && _t.HeightAt(ts) - h > 4) _t = null; } var b = e == null && _t == null ? _c.BuildingAt(p) : null; Mark(b, e); if (_down && _cool <= 0) Hit();
+        _t = City.Pointed(_c.Rail, p, 6, Aim, out float ts); if (_t != null && e != null && Aim is { } y && MathF.Abs(_t.HeightAt(ts) - y) > MathF.Abs(e.HeightAt(s) - y) + 0.5f) _t = null; if (_t != null) e = null; var b = e == null && _t == null ? _c.BuildingAt(p) : null; if (Under != null && (Glass || (_press || !_down) && b == null && e == null && _t == null && _c.PropAt(p, 2.6f) == null && !_c.TreesAt(p, 7))) { _t = Under; b = null; e = null; } Mark(b, e); if (_down && _cool <= 0) Hit();
     }
     public void Process(float dt) => _cool -= dt;
-    void Hit() { if (_b == null && _c.PropAt(_p, 2.6f) is { } prop) { _c.Props.Remove(prop); _cool = 0.18f; Sfx.Play("bulldoze"); return; } if (_b != null) { var b = _b; Mark(null, null); _c.Bulldoze(b); } else if (_t != null) { var t = _t; _t = null; _c.BulldozeTrack(t); } else if (_e != null) { var e = _e; Mark(null, null); _c.Bulldoze(e); } else { _c.BulldozeTrees(_p, 7); return; } _cool = 0.18f; Sfx.Play("bulldoze"); }
-    public void Click(Vector2 p, bool pressed) { _down = pressed; if (pressed) { _cool = 0; Hover(p, false); } }
-    public void DrawOverlay(Overlay o) { float y = Math.Max(_c.Hf.Sample(_p.X, _p.Y), 0) + 1; string t = _b != null ? People.PlaceName(_c, _b) + (_b.IsHome && _b.Count > 0 ? $"    {_b.Count} people move out" : "") + $"    {City.Usd(_c.BuyOut(_b))}" : _t != null ? $"{_t.Name}    {City.Usd(_c.TrackClearCost(_t))}" : _e != null ? $"{_e.Name}    {City.Usd(_c.ClearCost(_e))}" : null; if (_t != null) { var l = new List<Vector3>(); for (int i = 0; i <= 12; i++) l.Add(_t.Pos(_t.Length * i / 12) + Vector3.Up * 0.6f); o.Poly3(l, new Color(1, 0.4f, 0.3f), 4); } if (t != null) o.Label(new Vector3(_p.X, y, _p.Y), t, new Color(1, 0.75f, 0.7f), new Vector2(18, -26)); else o.Ring(new Vector3(_p.X, y, _p.Y), 7, new Color(1, 0.5f, 0.4f, 0.8f), 1.6f); }
+    void Hit() { if (_b == null && _t is not { T.IsSubway: true } && _c.PropAt(_p, 2.6f) is { } prop) { _c.Props.Remove(prop); _cool = 0.18f; Sfx.Play("bulldoze"); return; } if (_b != null) { var b = _b; Mark(null, null); _c.Bulldoze(b); } else if (_t != null) { var t = _t; _t = null; _c.BulldozeTrack(t); } else if (_e != null) { var e = _e; Mark(null, null); _c.Bulldoze(e); } else { _c.BulldozeTrees(_p, 7); return; } _cool = 0.18f; Sfx.Play("bulldoze"); }
+    public void Click(Vector2 p, bool pressed) { _down = pressed; if (pressed) { _cool = 0; _press = true; Hover(p, false); _press = false; } }
+    public void DrawOverlay(Overlay o) { float y = Math.Max(_c.Hf.Sample(_p.X, _p.Y), 0) + 1; string t = _b != null ? People.PlaceName(_c, _b) + (_b.IsHome && _b.Count > 0 ? $"    {_b.Count} people move out" : "") + $"    {City.Usd(_c.BuyOut(_b))}" : _t != null ? $"{_t.Name}    {City.Usd(_c.TrackClearCost(_t))}" : _e != null ? $"{_e.Name}{(_face.Count > 0 ? $" and {(_face.Count == 1 ? "1 building" : $"{_face.Count} buildings")} on it" : "")}    {City.Usd(_c.ClearCost(_e) + _face.Sum(_c.BuyOut))}" : null; if (_t != null) { var l = new List<Vector3>(); for (int i = 0; i <= 12; i++) l.Add(_t.Pos(_t.Length * i / 12) + Vector3.Up * 0.6f); o.Poly3(l, new Color(1, 0.4f, 0.3f), 4); if (_t.T.IsSubway) { y = _t.HeightAt(_t.C.Closest(_p, out _)) + 6; t = $"{_t.Name}, below the ground    {City.Usd(_c.TrackClearCost(_t))}"; } } if (t != null) o.Label(new Vector3(_p.X, y, _p.Y), t, new Color(1, 0.75f, 0.7f), new Vector2(18, -26)); else o.Ring(new Vector3(_p.X, y, _p.Y), 7, new Color(1, 0.5f, 0.4f, 0.8f), 1.6f); }
 }
 
 /// <summary>Dev mode: puts down any building, tree, car or person, anywhere.</summary>
@@ -191,7 +199,8 @@ public sealed class AssetTool : ITool
 /// <summary>Picks up a building the player placed and puts it down somewhere else.</summary>
 public sealed class MoveTool : ITool
 {
-    readonly City _c; readonly BuildingView _v; readonly Action<string, int> _toast; Building _over, _b; City.Placement _pl; Vector2 _p; float _turn; bool _ok; public MoveTool(City c, BuildingView v, Action<string, int> toast) { _c = c; _v = v; _toast = toast; }
+    readonly City _c; readonly BuildingView _v; readonly Action<string, int> _toast; Building _over, _b; City.Placement _pl; Vector2 _p; float _turn; bool _ok; /// <summary>The building in hand.</summary>
+    public Building Held => _b; public MoveTool(City c, BuildingView v, Action<string, int> toast) { _c = c; _v = v; _toast = toast; }
     bool Loose => _b != null && (_b.Civic == null || _c.Free && Input.IsKeyPressed(Godot.Key.Shift));
     public string Hint => _b == null ? "Click a building you placed to pick it up" : _b.Civic == null ? "Click to put it down     [ ]  turn     right-click  put it back" : "Move along a road and click to put it down     right-click  put it back";
     /// <summary>Starts with this building already in hand.</summary>
@@ -214,6 +223,6 @@ public sealed class MoveTool : ITool
     {
         if (_b == null) { if (_over != null && _ok) o.Label(new Vector3(_p.X, Math.Max(_c.Hf.Sample(_p.X, _p.Y), 0) + 1, _p.Y), $"{People.PlaceName(_c, _over)}    move for {(_over.Civic != null ? City.Usd(_c.PriceOf(_over.Civic) * City.MoveShare) : "free")}", Colors.White, new Vector2(18, -26)); return; }
         var was = new Vector3(_b.Center.X, _b.Y + 1, _b.Center.Y); o.Line3(was, new Vector3(_p.X, Math.Max(_c.Hf.Sample(_p.X, _p.Y), 0) + 1, _p.Y), new Color(1, 1, 1, 0.5f), 1.5f, true); if (_pl == null) return; bool ok = _pl.Error == null; var col = ok ? new Color(0.45f, 0.80f, 1f) : new Color(1f, 0.42f, 0.34f); o.Poly3(_pl.Quad.Append(_pl.Quad[0]).Select(q => new Vector3(q.X, Math.Max(_pl.Y, _c.Hf.Sample(q.X, q.Y)) + 0.4f, q.Y)).ToList(), col, 2);
-        var c = (_pl.Quad[0] + _pl.Quad[2]) / 2; var at = new Vector3(c.X, _pl.Y + 0.5f, c.Y); if (_b.Civic.Radius > 0 && _b.Civic.Group is "Safety" or "Health" or "Education" or "Parks") o.Ring(at, _b.Civic.Radius, new Color(col, 0.55f), 1.5f); o.Label(at + Vector3.Up * 6, ok ? $"{_b.Name ?? _b.Civic.Name}    {City.Usd(_pl.Cost)}" + (_pl.Lost > 0 ? $"    buys out {_pl.Lost}" : "") : _pl.Error, ok ? Colors.White : new Color(1, 0.6f, 0.5f), new Vector2(18, -26));
+        if (_b.Civic.Stop == RoadKind.Subway && _c.PlatformOf(_pl) is { } deep) CivicTool.Below(o, _pl, deep.c, deep.y, col); var c = (_pl.Quad[0] + _pl.Quad[2]) / 2; var at = new Vector3(c.X, _pl.Y + 0.5f, c.Y); if (_b.Civic.Radius > 0 && _b.Civic.Group is "Safety" or "Health" or "Education" or "Parks") o.Ring(at, _b.Civic.Radius, new Color(col, 0.55f), 1.5f); o.Label(at + Vector3.Up * 6, ok ? $"{_b.Name ?? _b.Civic.Name}    {City.Usd(_pl.Cost)}" + (_pl.Lost > 0 ? $"    buys out {_pl.Lost}" : "") : _pl.Error, ok ? Colors.White : new Color(1, 0.6f, 0.5f), new Vector2(18, -26));
     }
 }

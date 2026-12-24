@@ -20,7 +20,7 @@ sealed partial class Lot
     /// <summary>Path of even width along a smooth curve. closed: joins the last point to the first.</summary>
     void Ribbon(Vector2[] p, float w, Mat m, float y, bool closed = false)
     {
-        if (closed) { var q = new Vector2[p.Length + 1]; p.CopyTo(q, 0); q[^1] = p[0]; p = q; }
+        if (w > 1.7f) Wander(p, closed); if (closed) { var q = new Vector2[p.Length + 1]; p.CopyTo(q, 0); q[^1] = p[0]; p = q; }
         int seg = p.Length - 1; var n = Vector3.Up; const float e = 0.05f;
         for (int l = 0; l < 2; l++)
         {
@@ -78,7 +78,7 @@ sealed partial class Lot
     }
     void PicnicTable(float x, float z, float yaw) => Prop(x, z, yaw, () =>
     {
-        BoxC(0, 0.72f, 0, 1.8f, 0.06f, 0.8f, Timber, Side.All); for (int k = -1; k <= 1; k += 2) { BoxC(0, 0.42f, k * 0.7f, 1.8f, 0.05f, 0.28f, Timber, Side.All); for (int q = -1; q <= 1; q += 2) Bar(new(q * 0.65f, 0, k * 0.75f), new(q * 0.65f, 0.72f, k * 0.2f), 0.08f, 0.08f, DarkTimber); }
+        BoxC(0, 0.72f, 0, 1.8f, 0.06f, 0.8f, Timber, Side.All); for (int k = -1; k <= 1; k += 2) { BoxC(0, 0.42f, k * 0.7f, 1.8f, 0.05f, 0.28f, Timber, Side.All); for (int q = -1; q <= 1; q += 2) Bar(new(q * 0.65f, 0, k * 0.75f), new(q * 0.65f, 0.72f, k * 0.2f), 0.08f, 0.08f, DarkTimber); Sit(-0.33f, k * 0.71f, k > 0 ? 180 : 0, k > 0); Sit(0.33f, k * 0.71f, k > 0 ? 180 : 0, true); }
     });
     void SignBoard(string word, float x, float z, float yaw, uint col = 0x5A4430) => Prop(x, z, yaw, () =>
     {
@@ -189,12 +189,12 @@ sealed partial class Lot
             LampPost(sx * 10, sz * 10, 4.6f, true); Bench(sx * 9.6f, sz * 4, sx * -90); Bench(sx * 4, sz * 9.6f, sz > 0 ? 180 : 0);
         }
         Prop(-14.5f, 1, 90, () => { BoxC(0, 0, 0, 4f, 2.7f, 2.6f, M(Tex.Plank, 0x3E5A48, true)); BoxC(0, 2.7f, 0, 4.6f, 0.2f, 3.2f, DarkSteel, Side.All); Push(0, 0, 1.3f); Pane(-1.6f, 1.05f, 1.6f, 2.3f, 0.03f, Fac.WinShop, Trim.DarkGrey, 2); Box(-1.7f, 0.95f, 0, 1.7f, 1.03f, 0.45f, Timber, Side.All); Awning(-1.9f, 1.9f, 2.5f, 1.3f, 0x8E2F27, true, 0.5f); Sign("CAFE", 0, 3.25f, 2.4f, 0.6f, 0.05f, 0x3A2E24, Trim.Cream); Pop(); });
-        for (int i = 0; i < 5; i++) TableSet(-10.8f + i % 2 * 1.4f, -4.6f + i * 2.3f, i % 2 == 0, 0x8E2F27); FlowerBed(14.4f, 0, 2f, v == 0 ? 0x9A5A6Au : 0xC9A04Au); BikeRack(15, 6.4f, 90, 6); Bollards(-hw + 1.5f, hw - 1.5f, hd - 0.5f, 2.6f);
+        for (int i = 0; i < 5; i++) TableSet(-10.8f + i % 2 * 1.4f, -4.6f + i * 2.3f, i % 2 == 0, 0x8E2F27); FlowerBed(14.4f, 0, 2f, v == 0 ? 0x9A5A6Au : 0xC9A04Au); BikeRack(15, 6.4f, 90, 6); Bollards(-hw + 1.5f, hw - 1.5f, hd - 0.5f, 2.6f); Wander(new Vector2[] { new(-6.8f, hd - 1), new(-6.8f, -hd + 1) }); Wander(new Vector2[] { new(6.8f, hd - 1), new(6.8f, -hd + 1) }); Wander(new Vector2[] { new(-hw + 1, -7), new(hw - 1, -7) });
     }
 
     void SportsField()
     {
-        Base(Lawn, 0x7E7A70); float k = Var == 1 ? -1 : 1; uint team = Var switch { 0 => 0x2B4F86u, 1 => 0x8E2F27u, _ => 0x2F6A4Au }; float cx = -k * 8; TrackField(cx, 0, 23.6f, 48, 4, true); float bx = k * 21.6f; Rigid(bx, 0); Bleachers(bx, 0, -k * 90, 38, 6, team); Warped();
+        Base(Lawn, 0x7E7A70); float k = Var == 1 ? -1 : 1; uint team = Var switch { 0 => 0x2B4F86u, 1 => 0x8E2F27u, _ => 0x2F6A4Au }; float cx = -k * 8; TrackField(cx, 0, 23.6f, 48, 4, true); float bx = k * 21.6f; Rigid(bx, 0); Bleachers(bx, 0, -k * 90, 38, 6, team); Warped(); Wander(Lap(cx, 0, 26, 24), true);
         Rigid(k * 32, 32); Block(k * 32 - 5.5f, 25, k * 32 + 5.5f, 39, 0, 3.6f, 1, M(Tex.Brick, 0x83574A), Fac.CivicSquare, Trim.White, M(Tex.Plain, team), 0.7f, Roofing); Push(0, 0, 39); Door(k * 32, 0.08f, 1.8f, 2.3f, team, White, true); Sign("SPORTS", k * 32, 3.1f, 4.4f, 0.8f, 0.1f, team, Trim.White, true); Pop(); Warped();
         float px0 = k > 0 ? 21 : -hw + 1, px1 = k > 0 ? hw - 1 : -21; Pave(px0, 41, px1, hd, Tarmac, 0.076f); Bays(px0 + 0.4f, 41.4f, px1 - 0.4f, 46.4f, false, -1); Route((k * 36.4f, hd), (k * 36.4f, 49.4f), (k * 22.8f, 49.4f)); Ribbon(new Vector2[] { new(k * 29, 41), new(k * 29, 20), new(k * 29, -20), new(k * 29, -hd + 4) }, 2.2f, Paving, 0.083f);
         for (int s = -1; s <= 1; s += 2) for (int e = -1; e <= 1; e += 2) Floodlight(cx + s * 30.2f, e * 28, 18, s > 0 ? -90 - e * 25 : 90 + e * 25);
@@ -307,7 +307,7 @@ sealed partial class Lot
     {
         // promenade along the back edge, which is the shore
         Base(Lawn, 0x9A948A); int v = Var; var deck = v == 1 ? Boards : Paving; var kerb = M(Tex.Ashlar, 0xB5AC98); float pz = -hd + 6.4f; Pave(-hw, -hd, hw, pz, deck, 0.085f); Pave(-hw, pz, hw, pz + 0.35f, kerb, 0.12f); Pave(-hw, -hd, hw, -hd + 0.7f, kerb, 0.12f); var s = Save(); To &= Lod.Near; for (float x = -hw + 0.3f; x < hw - 1; x += 4f) { Railing(new(MathF.Min(x + 4, hw - 0.3f), 0.1f, -hd + 0.35f), new(x, 0.1f, -hd + 0.35f), 1.1f, M(Tex.Plain, 0x5A666C), 0.32f); BoxC(x, 0.1f, -hd + 0.35f, 0.18f, 1.25f, 0.18f, Steel, Side.Open); } Load(s);
-        var way = new Vector2[] { new(-hw, 3), new(-20, 5), new(-6, 1), new(8, 5.5f), new(22, 2), new(hw, 4) }; Ribbon(way, 2.4f, Sandy, 0.082f); foreach (float x in new[] { -13f, 0, 15f }) Ribbon(new Vector2[] { new(x, hd), new(x, 8), new(x * 0.9f, 0), new(x * 0.9f, pz) }, 2.2f, deck, 0.083f); float px = v == 1 ? -23 : 23; Pavilion4(px, -4.5f, 7, 5, 0x4A5350); for (int i = 0; i < 2; i++) PicnicTable(px - 1.6f + i * 3.2f, -4.5f, 90);
+        var way = new Vector2[] { new(-hw, 3), new(-20, 5), new(-6, 1), new(8, 5.5f), new(22, 2), new(hw, 4) }; Ribbon(way, 2.4f, Sandy, 0.082f); foreach (float x in new[] { -13f, 0, 15f }) Ribbon(new Vector2[] { new(x, hd), new(x, 8), new(x * 0.9f, 0), new(x * 0.9f, pz) }, 2.2f, deck, 0.083f); float px = v == 1 ? -23 : 23; Wander(new Vector2[] { new(-hw + 1, -hd + 2.6f), new(hw - 1, -hd + 2.6f) }); Pavilion4(px, -4.5f, 7, 5, 0x4A5350); for (int i = 0; i < 2; i++) PicnicTable(px - 1.6f + i * 3.2f, -4.5f, 90);
         for (int i = 0; i < 9; i++) { float x = -28 + i * 7; LampPost(x, pz - 0.7f, 4.2f, i % 2 == 0); Bench(x + 3.5f, pz - 1.2f, 180); if (i % 3 == 1) { Prop(x + 1.7f, -hd + 1.4f, 180, () => { Cyl(0, 0, 0, 1.15f, 0.05f, 0.05f, 6, Steel, false); Tube(new(0, 1.25f, 0.25f), new(0, 1.35f, -0.25f), 0.12f, 8, Steel); }); Planter(x + 3.5f, pz - 2.8f, 2.6f, 0.9f); } } foreach (float x in new[] { -7f, 8f }) Prop(x, -hd + 1.2f, 0, () => { Cyl(0, 0, 0, 0.12f, 0.35f, 0.35f, 8, DarkSteel); Cyl(0, 0, 0.12f, 0.5f, 0.2f, 0.28f, 8, DarkSteel); });
         for (int i = 0; i < 7; i++) Tree(-28.5f + i * 9.3f, pz + 1.7f, 6, 9); Woods(22, -hw + 2, 0, hw - 2, hd - 1.5f, 7, 13, 5, (x, z) => PathDist(way, x, z) > 2.4f && MathF.Abs(x + 13) > 2.2f && MathF.Abs(x) > (z < 7 ? 9 : 2.2f) && MathF.Abs(x - 15) > 2.2f && MathF.Abs(x - px) > 5.5f); FlowerBed(-4.6f, 12, 1.4f, 0x9A5A6A); FlowerBed(4.6f, 12, 1.4f, 0xC9A04A); SignBoard("ARROW", -16.4f, hd - 1.2f, 0, 0x2D5C74); BikeRack(18.4f, hd - 1.6f, 0, 6); Bin(-1.9f, pz + 0.9f); Bin(16.6f, pz + 0.9f);
     }

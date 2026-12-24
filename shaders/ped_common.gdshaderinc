@@ -1,11 +1,12 @@
 // Shared by the near and far people shaders: GPU skinning from the animation texture, skin and cloth shading.
-// INSTANCE_CUSTOM: x animation row (with fraction), y avatar + 32 highlight + 64 phone, z and w packed colour changes for upper and lower clothes.
+// INSTANCE_CUSTOM: x animation row (with fraction), y avatar + 32 highlight + 64 phone + 128 shadow + 256 x fading (0 to 15), z and w packed colour changes for upper and lower clothes.
 // COLOR: r part (0 body, 1 head, 2 hair, 3 helmet, 4 phone) / 8, g clothing region / 4, b eye.
 uniform sampler2DArray color_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2DArray anim_tex : filter_nearest, repeat_disable;
 #ifdef PED_NEAR
 uniform sampler2DArray normal_tex : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2DArray hair_tex : source_color, filter_linear_mipmap, repeat_disable;
+varying flat float v_fade; // 0 solid, 1 gone
 #endif
 global uniform float data_view;
 

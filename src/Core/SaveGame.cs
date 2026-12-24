@@ -70,7 +70,7 @@ public static class SaveGame
         var c = new City { Name = r.ReadString(), Seed = r.ReadInt32(), MapKindId = r.ReadInt32(), Money = r.ReadDouble(), Day = r.ReadDouble(), Rating = r.ReadSingle() }; c.Planner.NameSeed = r.ReadInt32(); for (int i = 0; i < c.Tax.Length; i++) c.Tax[i] = r.ReadSingle(); for (int n = r.ReadInt32(); n > 0; n--) { string k = r.ReadString(); c.Funding[k] = r.ReadSingle(); }
         for (int zz = 0; zz < W.HN; zz++) { var b = r.ReadBytes(W.HN * 2); int last = 0; for (int x = 0; x < W.HN; x++) { last += (short)(b[x * 2] | b[x * 2 + 1] << 8); c.Hf.H[zz * W.HN + x] = last / 100f - 100; } }
         for (int n = r.ReadInt32(); n > 0; n--) c.Trees.Add(new TreeInst { X = r.ReadSingle(), Z = r.ReadSingle(), Height = (float)r.ReadHalf(), Rot = (float)r.ReadHalf(), Kind = r.ReadByte() }, false);
-        var s = ReadNet(r, ver); c.Net.Restore(s); var blds = new List<Building>(); ReadRest(c, r, ver, blds); return c;
+        var s = ReadNet(r, ver); c.Net.Restore(s); c.RailTheRings(c.Net.Nodes.Values); var blds = new List<Building>(); ReadRest(c, r, ver, blds); return c;
     }
     static RoadNetwork.Snapshot ReadNet(BinaryReader r, int ver)
     {
@@ -85,7 +85,7 @@ public static class SaveGame
             var b = new Building { Id = r.ReadInt32(), Spec = new BuildingSpec((Look)r.ReadByte(), r.ReadByte(), r.ReadByte(), r.ReadByte(), r.ReadByte(), r.ReadInt32()), Zone = (Zone)r.ReadByte(), Dev = (Dev)r.ReadByte(), State = (BuildState)r.ReadByte() }; if (r.ReadBoolean()) b.Civic = CivicDef.Of(b.Spec.Look); var q = new Vector2[4]; for (int i = 0; i < 4; i++) q[i] = V(r); b.SetGround(q);
             b.Y = r.ReadSingle(); b.Capacity = r.ReadInt32(); b.Homes = r.ReadInt32(); b.Occupancy = r.ReadSingle(); b.Progress = r.ReadSingle(); b.Desirability = r.ReadSingle(); b.Commute = r.ReadSingle(); b.Education = r.ReadSingle(); b.Unhappy = r.ReadSingle(); b.Age = r.ReadSingle(); b.Name = r.ReadString() is { Length: > 0 } nm ? nm : null; b.Planted = r.ReadBoolean(); b.Powered = r.ReadBoolean(); b.Watered = r.ReadBoolean(); blds.Add(b);
         }
-        var zones = new List<(Vector2, Zone)>(); for (int n = r.ReadInt32(); n > 0; n--) zones.Add((V(r), (Zone)r.ReadByte())); c.ReadExtra(r, blds, ver); for (int n = r.ReadInt32(); n > 0; n--) c.History.Add((r.ReadDouble(), r.ReadInt32(), r.ReadInt32(), r.ReadDouble())); if (ver >= 5) { c.ReadNew(r, blds); c.Rail.Restore(ReadNet(r, ver)); } else c.ReadOld(blds); c.Resume(blds, zones);
+        var zones = new List<(Vector2, Zone)>(); for (int n = r.ReadInt32(); n > 0; n--) zones.Add((V(r), (Zone)r.ReadByte())); c.ReadExtra(r, blds, ver); for (int n = r.ReadInt32(); n > 0; n--) c.History.Add((r.ReadDouble(), r.ReadInt32(), r.ReadInt32(), r.ReadDouble())); if (ver >= 5) { c.ReadNew(r, blds); c.Rail.Restore(ReadNet(r, ver)); c.IntoTunnels(blds); } else c.ReadOld(blds); c.Resume(blds, zones);
     }
     static void V(BinaryWriter w, Vector2 v) { w.Write(v.X); w.Write(v.Y); } static Vector2 V(BinaryReader r) => new(r.ReadSingle(), r.ReadSingle());
 }
@@ -156,12 +156,44 @@ public sealed partial class City
     /// <summary>A city from the first version: people keep their ages, and what has stood for a while counts as well kept.</summary>
     internal void ReadOld(List<Building> blds) { foreach (var h in Hoods) h.Name = null; /* named again by what they have become */ Spread5(Ages).CopyTo(Cohort, 0); foreach (var b in blds) { b.Stage0 = b.Spec.Stage; b.Level = (byte)(b.Age > 200 && b.Desirability > 0.55f ? 3 : b.Age > 60 && b.Desirability > 0.45f ? 2 : 1); } NextEvent = Math.Min(NextEvent, Day + 90); }
 
+    /// <summary>
+    /// Cities from before the subway have a line on columns in its place: same numbers in the file, but its track lies above the ground.
+    /// It goes down to where tunnels run, its stations become entrances on the same street front, and everything still joins up.
+    /// </summary>
+    internal void IntoTunnels(List<Building> blds)
+    {
+        static string New(string s) => s == null ? null : s.Replace("monorail", "subway").Replace("Monorail", "Subway"); var (w, d) = BuildingFactory.CivicSize(Look.SubwayStation); var stations = blds.Where(b => b.Look == Look.SubwayStation && b.Civic != null).ToList();
+        foreach (var b in stations)
+        {
+            b.Name = New(b.Name); if (b.Spec.WidthCells == w && b.Spec.DepthCells == d) continue; var g = b.Ground; var mid = (g[0] + g[1]) / 2; var side = (g[1] - g[0]).Normalized() * (w * W.Cell / 2); var back = (g[3] - g[0]).Normalized() * (d * W.Cell);
+            b.Spec = b.Spec with { WidthCells = (byte)w, DepthCells = (byte)d }; b.Capacity = b.Civic.Jobs; b.SetGround(new[] { mid - side, mid + side, mid + side + back, mid - side + back });
+        }
+        foreach (var l in MyLines) if (l.Kind == TransitKind.Subway) l.Name = New(l.Name);
+        var all = Rail.Edges.Values.Where(e => e.T.IsSubway).ToList(); double over = 0; foreach (var e in all) for (int i = 0; i < e.Y.Length; i++) { var p = e.C.At(e.Length * i / (e.Y.Length - 1)); over += (e.Y[i] - Hf.Sample(p.X, p.Y)) * e.Length / e.Y.Length; } if (over <= 0) return;
+        foreach (var e in all) { e.Name = New(e.Name); Array.Fill(e.Bridge, false); for (int i = 0; i < e.Y.Length; i++) { float s = e.Length * i / (e.Y.Length - 1); e.Y[i] = RailPlanner.Lowest(e.C.At(s), e.C.Dir(s)) - RoadPlanner.Deep; } }
+        // Platforms are level, nothing is steeper than a tunnel may be, and the ends that meet are as deep as each other. Every step only digs deeper, so it settles.
+        var level = new List<(RoadEdge e, int a, int b)>(); foreach (var b in stations) if (Rail.Nearest(TrackPoint(b), 12, out float s, e => e.T.IsSubway) is { } t) { float step = t.Length / (t.Y.Length - 1); level.Add((t, Math.Max(0, (int)((s - Platform) / step)), Math.Min(t.Y.Length - 1, (int)MathF.Ceiling((s + Platform) / step)))); }
+        for (int pass = 0; pass < 60; pass++)
+        {
+            bool moved = false; void Down(RoadEdge e, int i, float y) { if (y < e.Y[i] - 0.001f) { e.Y[i] = y; moved = true; } }
+            foreach (var (e, a, b) in level) { float m = 1e9f; for (int i = a; i <= b; i++) m = Math.Min(m, e.Y[i]); for (int i = a; i <= b; i++) Down(e, i, m); }
+            foreach (var e in all) { float lim = e.T.MaxGrade * 0.9f * e.Length / (e.Y.Length - 1); for (int i = 1; i < e.Y.Length; i++) Down(e, i, e.Y[i - 1] + lim); for (int i = e.Y.Length - 2; i >= 0; i--) Down(e, i, e.Y[i + 1] + lim); }
+            foreach (var n in Rail.Nodes.Values) { if (n.Edges.Count == 0 || !n.Edges[0].T.IsSubway) continue; float m = n.Edges.Min(e => e.A == n ? e.Y[0] : e.Y[^1]); n.Y = m; foreach (var e in n.Edges) Down(e, e.A == n ? 0 : e.Y.Length - 1, m); } if (!moved) break;
+        }
+        RailVersion++;
+    }
+
     readonly List<string> _open = new();
 
+    /// <summary>Lots from before the game knew better may lie across the outer lane of a bend. They move back to the pavement; where that takes a lot of ground the building gets a little shallower.</summary>
+    void OffTheBend(Building b)
+    {
+        if (b.Civic != null || b.Fixed || b.Edge is not { C.IsArc: true } e) return; var q = (Vector2[])b.Ground.Clone(); float back = ZoneGrid.StandBack(q, e); if (back < 0.1f) return; var (_, _, d0, _) = Lots.SizeWish(b.Look, b.Spec.Stage); int less = (int)MathF.Round(back / W.Cell); if (less > 0) b.Spec = b.Spec with { DepthCells = (byte)Math.Max(Math.Min(d0, (int)b.Spec.DepthCells), b.Spec.DepthCells - less) }; b.SetGround(q); Attach(b); if (b.Edge == null) { b.Edge = e; b.EdgeS = e.C.Closest(b.FrontMid, out _); }
+    }
     /// <summary>Puts loaded buildings and zones back and gets the simulation going again.</summary>
     internal void Resume(List<Building> blds, List<(Vector2 c, Zone z)> zones)
     {
-        foreach (var b in blds) { Attach(b); bool planted = b.Planted; Register(b); b.Planted = planted; } foreach (var (p, z) in zones) if (Zones.CellAt(p) is { } cell) cell.Zone = z; Zones.Touch(new Rect2(0, 0, W.Size, W.Size)); ForgetTraffic(); if (_was != null) Traffic = _was; _was = null; GarbageLoad = _wasGarbage; var bars = Hoods.ToDictionary(h => h, h => (float[])h.Bar.Clone()); UpdateHoods(); Prepare(); Utilities(); for (int i = 0; i < 16; i++) { UpdateLand(); UpdateCrime(); } while (_mile < Milestones.Length && Population >= Milestones[_mile]) _mile++;
+        foreach (var b in blds) { Attach(b); OffTheBend(b); bool planted = b.Planted; Register(b); b.Planted = planted; } foreach (var (p, z) in zones) if (Zones.CellAt(p) is { } cell) cell.Zone = z; Zones.Touch(new Rect2(0, 0, W.Size, W.Size)); ForgetTraffic(); if (_was != null) Traffic = _was; _was = null; GarbageLoad = _wasGarbage; var bars = Hoods.ToDictionary(h => h, h => (float[])h.Bar.Clone()); UpdateHoods(); Prepare(); Utilities(); for (int i = 0; i < 16; i++) { UpdateLand(); UpdateCrime(); } while (_mile < Milestones.Length && Population >= Milestones[_mile]) _mile++;
         Here.Apply(); Census(); HoodCensus(); Labour(); Enroll(); ComputeDemand(); foreach (var (h, b) in bars) b.CopyTo(h.Bar, 0); _wasBar.CopyTo(DemandBar, 0); GarbageLoad = _wasGarbage; foreach (string id in _open) Send(id); _open.Clear(); ClearUndo(); ServicesDirty = true;
     }
 }

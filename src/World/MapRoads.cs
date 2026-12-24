@@ -14,7 +14,7 @@ namespace CityGame;
 public sealed partial class MapRoads : Node3D
 {
     /// <summary>What a ribbon looks like; the numbers stand in the shader as well.</summary>
-    enum Class { Street, Avenue, Ramp, Highway, Path, Rail, Monorail, Streetcar, Line }
+    enum Class { Street, Avenue, Ramp, Highway, Path, Rail, Subway, Streetcar, Line }
     enum Layer { Path, Street, Avenue, Highway, Rail, Upper, Thin, Count }
     const int N = 4; const float Square = W.Size / N; const int OneWay = 1, OpenA = 2, OpenB = 4;
 
@@ -79,19 +79,19 @@ public sealed partial class MapRoads : Node3D
 
     sealed class Ribbons
     {
-        public readonly List<Vector3> P = new(); public readonly List<Vector2> Uv = new(), Uv2 = new(); public readonly List<Color> Col = new(); public readonly List<float> C0 = new(), C1 = new(); public readonly List<int> I = new();
+        public HeightField Land; public readonly List<Vector3> P = new(); public readonly List<Vector2> Uv = new(), Uv2 = new(); public readonly List<Color> Col = new(); public readonly List<float> C0 = new(), C1 = new(); public readonly List<int> I = new();
 
         /// <summary>One stretch from s0 to s1 along a road. wide is the half width in metres, least the smallest one in interface units.</summary>
         public void Add(RoadEdge e, float s0, float s1, Vector3 origin, Class cls, float wide, float least, int flags, Color col = default, float shift = 0)
         {
-            float len = s1 - s0; if (len < 0.05f) return;
+            float len = s1 - s0; if (len < 0.05f) return; bool deep = e.T.IsSubway; /* a tunnel is shown on the ground above it */ float Up(float s) { if (!deep) return e.HeightAt(s); var q = e.C.At(s); return Math.Max(Land.Sample(q.X, q.Y), 0); }
             // As few steps as the curve and the hills allow.
             int n = 1; if (e.C.IsArc) n = Math.Max(n, (int)MathF.Ceiling(MathF.Abs(e.C.Sweep) * len / e.Length / Math.Clamp(MathF.Sqrt(1.6f / e.C.R), 0.06f, 0.3f)));
-            for (; n * 8 < len; n *= 2) { bool ok = true; for (int i = 0; i < n && ok; i++) { float a = s0 + len * i / n, b = s0 + len * (i + 1) / n, ya = e.HeightAt(a), yb = e.HeightAt(b); for (int k = 1; k < 4 && ok; k++) ok = MathF.Abs(e.HeightAt(Mathf.Lerp(a, b, k / 4f)) - Mathf.Lerp(ya, yb, k / 4f)) < 0.35f; } if (ok) break; }
+            for (; n * 8 < len; n *= 2) { bool ok = true; for (int i = 0; i < n && ok; i++) { float a = s0 + len * i / n, b = s0 + len * (i + 1) / n, ya = Up(a), yb = Up(b); for (int k = 1; k < 4 && ok; k++) ok = MathF.Abs(Up(Mathf.Lerp(a, b, k / 4f)) - Mathf.Lerp(ya, yb, k / 4f)) < (deep ? 1f : 0.35f); } if (ok) break; }
             int at = P.Count; for (int i = -1; i <= n + 1; i++)
             {
                 // The first and last pair repeat the end of the road: the shader moves them out to make room for a round cap.
-                float s = s0 + len * Math.Clamp(i, 0, n) / n; var p = e.Pos(s) - origin; p.Y += 0.25f; var r = e.C.Right(s); int end = i < 0 ? -1 : i > n ? 1 : 0;
+                float s = s0 + len * Math.Clamp(i, 0, n) / n; var p = e.Pos(s) - origin; p.Y = Up(s) + 0.25f; var r = e.C.Right(s); int end = i < 0 ? -1 : i > n ? 1 : 0;
                 for (int side = -1; side <= 1; side += 2) { P.Add(p); Uv.Add(new Vector2(s - s0, len)); Uv2.Add(new Vector2(wide, least)); Col.Add(col); C0.Add(r.X); C0.Add(r.Y); C0.Add(side); C0.Add(end); C1.Add((float)cls); C1.Add(e.Slot); C1.Add(flags); C1.Add(shift); }
                 if (i < 0) continue; int o = at + (i + 1) * 2; I.Add(o - 2); I.Add(o - 1); I.Add(o); I.Add(o - 1); I.Add(o + 1); I.Add(o);
             }
@@ -107,13 +107,13 @@ public sealed partial class MapRoads : Node3D
 
     /// <summary>Goes by what a road can do, not by its name, so new kinds of road find their place by themselves.</summary>
     static (Class cls, Layer layer, float wide, float least) Style(RoadType t) =>
-        t.Kind == RoadKind.Monorail ? (Class.Monorail, Layer.Thin, 0, 1.3f) : t.IsRail ? (Class.Rail, Layer.Rail, 1.2f, 1.7f) : t.IsPath ? (Class.Path, Layer.Path, 0.6f, 0.8f)
+        t.Kind == RoadKind.Subway ? (Class.Subway, Layer.Thin, 0, 1.3f) : t.IsRail ? (Class.Rail, Layer.Rail, 1.2f, 1.7f) : t.IsPath ? (Class.Path, Layer.Path, 0.6f, 0.8f)
         : t.Fast ? t.Fwd + t.Back < 2 ? (Class.Ramp, Layer.Highway, t.Asphalt, 1.3f) : (Class.Highway, Layer.Highway, t.Asphalt + 0.3f, 2.1f)
         : t.Divided || t.Fwd + t.Back > 3 ? (Class.Avenue, Layer.Avenue, t.Asphalt + 0.8f, 1.8f) : (Class.Street, Layer.Street, t.Asphalt + 0.6f, t.Rank > 1 ? 1.1f : 0.75f);
 
     void Rebuild(int square)
     {
-        var o = new Vector3(square % N * Square, 0, square / N * Square); var area = new Rect2(o.X, o.Z, Square, Square); var r = new Ribbons[(int)Layer.Count]; for (int i = 0; i < r.Length; i++) r[i] = new();
+        var o = new Vector3(square % N * Square, 0, square / N * Square); var area = new Rect2(o.X, o.Z, Square, Square); var r = new Ribbons[(int)Layer.Count]; for (int i = 0; i < r.Length; i++) r[i] = new() { Land = _c.Hf };
         var here = _c.Net.EdgesIn(area).Concat(_c.Rail.EdgesIn(area)).Where(e => SquareOf(e) == square).Select(e => (e, st: Style(e.T))).OrderBy(x => x.st.cls).ThenBy(x => x.e.T.Rank).ToList(); var up = new List<(float y, RoadEdge e, float s0, float s1, bool a, bool b)>();
         foreach (var (e, st) in here)
         {
@@ -139,7 +139,7 @@ public sealed partial class MapRoads : Node3D
     /// <summary>The transit lines in their colours, side by side where they share a street.</summary>
     void Strings()
     {
-        var r = new Ribbons(); var on = new Dictionary<RoadEdge, List<TransitLine>>(); foreach (var l in _c.Lines) foreach (var w in l.Way) { if (!on.TryGetValue(w.e, out var list)) on[w.e] = list = new(); if (!list.Contains(l)) list.Add(l); }
+        var r = new Ribbons { Land = _c.Hf }; var on = new Dictionary<RoadEdge, List<TransitLine>>(); foreach (var l in _c.Lines) foreach (var w in l.Way) { if (!on.TryGetValue(w.e, out var list)) on[w.e] = list = new(); if (!list.Contains(l)) list.Add(l); }
         foreach (var (e, list) in on)
         {
             var d = e.C.Dir(e.Length / 2); float side = d.X > 0.01f || MathF.Abs(d.X) <= 0.01f && d.Y > 0 ? 5.2f : -5.2f; // the same side whichever way a road was drawn

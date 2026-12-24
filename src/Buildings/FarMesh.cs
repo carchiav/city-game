@@ -18,7 +18,7 @@ sealed class FarShape
 
     public Corner[] V; public ushort[] I; public Part[] Parts;
     public float Height; public Aabb Bounds; public TreeInst[] Trees; public byte[] Front; /// <summary>Bays and drives, which are laid out anew on a bent lot, and for each tree whether it keeps to the snug outline.</summary>
-    public Piece[] Pieces = Array.Empty<Piece>(); public bool[] Snug = Array.Empty<bool>();
+    public Piece[] Pieces = Array.Empty<Piece>(); public bool[] Snug = Array.Empty<bool>(); public LotPlan Plan = LotPlan.None;
     /// <summary>Has turning blades, so it can't be merged. Has a wall that gets windows when it faces a street.</summary>
     public bool Turns, Blind;
 
@@ -75,7 +75,10 @@ sealed class FarShape
     }
 }
 /// <summary>One lot of a block that is about to be merged.</summary>
-readonly record struct FarLot(FarShape Shape, Transform3D X, Vector4 Front, Vector4 Back, Vector2 Size, Vector2 Open, float TintSeed, int Row) { public readonly Outline Line = new(Size, Front, Back); }
+readonly record struct FarLot(FarShape Shape, Transform3D X, Vector4 Front, Vector4 Back, Vector2 Size, Vector2 Open, float TintSeed, int Row)
+{
+    public readonly Outline Line = Of(Shape?.Plan ?? LotPlan.None, new(Size, Front, Back)); static Outline Of(LotPlan plan, in Outline o) => o with { Shut = plan.Shut(o) };
+}
 
 /// <summary>Merges the simple models of a block into one mesh. Runs on any thread.</summary>
 static class FarBaker

@@ -221,13 +221,21 @@ public static class PathMaker
         while (at < n - 1)
         {
             // The longest pair of arcs that still follows the hand; short bits are never left over at the end.
-            List<Curve2> best = null; int to = at; foreach (int len in new[] { 60, 48, 38, 30, 24, 19, 15, 12, 9, 7, 5, 4, 3 })
+            List<Curve2> best = null, wide = null; int to = at, far = at; float least = 14; foreach (int len in new[] { 60, 48, 38, 30, 24, 19, 15, 12, 9, 7, 5, 4, 3 })
             {
                 int j = Math.Min(n - 1, at + len); if (n - 1 - j is > 0 and < 4) j = n - 1; var two = Biarc(pts[at], dir, pts[j], Dir(j)); if (two == null || two.Exists(c => c.IsArc && (c.R < minR || MathF.Abs(c.Sweep) > 3))) continue; float off = 0; for (int i = at + 1; i < j; i++) { float m = 1e9f; foreach (var c in two) { c.Closest(pts[i], out float d); m = Math.Min(m, d); } off = Math.Max(off, m); }
-                if (off < 1.6f || len <= 5) { best = two; to = j; break; }
+                if (off < 1.6f || len <= 5) { best = two; to = j; break; } if (off < least) { least = off; wide = two; far = j; }
             }
+            // A corner sharper than this road can bend: cut it as little as the road allows.
+            if (best == null && wide != null) { best = wide; to = far; }
             if (best == null) { to = Math.Min(n - 1, at + 6); best = Smooth(pts[at], dir, pts[to], null); if (best == null) return road.Count > 0 ? road : null; }
             road.AddRange(best); dir = road[^1].Dir(road[^1].Length); at = to;
+        }
+        // Crumbs join their neighbour: at an open end, which may point anywhere, and wherever one arc does as well as two.
+        for (int i = road.Count - 1; i > 0; i--)
+        {
+            var a = road[i - 1]; var b = road[i]; if (Math.Min(a.Length, b.Length) > 14) continue; bool first = i == 1 && dp == null, last = i == road.Count - 1 && dq == null; var one = first && !last ? Tangent(b.B, -b.Dir(b.Length), a.A)?.Reversed() : Tangent(a.A, a.Dir(0), b.B);
+            if (one is { } c && (!c.IsArc || c.R >= minR && MathF.Abs(c.Sweep) < 2) && c.At(c.Length / 2).DistanceTo(b.A) < 3 + MathF.Abs(a.Length - b.Length) / 2 && (first || last || c.Dir(c.Length).Dot(b.Dir(b.Length)) > 0.9997f)) { road[i - 1] = c; road.RemoveAt(i); }
         }
         // Neighbours that lie on one line or one circle become one piece.
         for (int i = road.Count - 1; i > 0; i--) { var a = road[i - 1]; var b = road[i]; if (!a.IsArc && !b.IsArc && a.Dir(0).Dot(b.Dir(0)) > 0.99995f) { road[i - 1] = Curve2.Line(a.A, b.B); road.RemoveAt(i); } }

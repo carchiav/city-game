@@ -81,7 +81,7 @@ public enum Look : byte
     // more parks
     DogPark, CommunityGarden, SportsCourts, SkatePark, LinearPark, WaterfrontPark, NatureReserve,
     // public parking and transit (placed by the player)
-    ParkingSmall, ParkingLot, ParkingSolar, ParkingGarage, TrainStation, MonorailStation, TramDepot,
+    ParkingSmall, ParkingLot, ParkingSolar, ParkingGarage, TrainStation, SubwayStation, TramDepot,
     // more businesses
     GasStation, Convenience, FastFood, CoffeeDrive, Grocery, BigBox, Pharmacy, BankBranch, AutoRepair, CarWash, CarDealer, Gym, Cinema, BowlingAlley, Taproom, PatioRestaurant,
     FoodHall, Showroom, BoutiqueRow, Flagship, DepartmentStore, Motel, SelfStorage, MedicalPlaza,
@@ -139,10 +139,11 @@ public struct VehicleInst
     /// <summary>Metres travelled, for wheel rotation.</summary>
     public float Odometer;
     public CarLights Lights;
-    public bool Highlight;
+    public bool Highlight; /// <summary>0 solid, 1 gone: a car that leaves the picture on the spot.</summary>
+    public float Fade;
 }
 
-public enum PedAnim : byte { Walk, WalkFast, Idle, Phone }
+public enum PedAnim : byte { Walk, WalkFast, Idle, Phone, /* made from Idle and Phone, see PedPoses */ Sit, SitPhone, Rail, RailLow, Talk }
 
 /// <summary>One visible person this frame. Position is on the ground between the feet.</summary>
 public struct PedInst
@@ -159,7 +160,8 @@ public struct PedInst
     public byte Tint;
     /// <summary>Height scale, about 0.92 to 1.08.</summary>
     public float Scale;
-    public bool Highlight;
+    public bool Highlight; /// <summary>0 solid, 1 gone: somebody who goes inside where you can see it.</summary>
+    public float Fade;
 }
 
 /// <summary>Facts about an avatar so stories match what the person looks like.</summary>

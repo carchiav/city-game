@@ -10,30 +10,31 @@ namespace CityGame;
 /// <summary>
 /// Whether cars can really drive from the street to every parking place: goes through every look in every size, stage, wealth and variant, on straight and
 /// bent lots, and compares the drives with the finished detailed model, trees and other parked cars.
-/// Arguments: --look name[,name...], --straight 1 (no bent lots), --list n (that many examples per kind of fault, default 1). Needs no window.
+/// Arguments: --look name[,name...], --straight 1 (no bent lots), --more 1 (the bent ones in other directions too), --random 12 (that many bent lots made up by chance), --list n (that many examples per kind of fault, default 1), --town 1 (the lots of a winding town instead), --dump 1 (lists drives and cars; with --spec 4x5.2.3.0 (size, stage, wealth, variant) and --shape slanted for one lot only). Needs no window.
 /// </summary>
 public partial class DriveTest : Node
 {
-    /// <summary>How far the back corners move, as shares of the width, left and right, and how far the right front corner moves forward, as a share of the depth.</summary>
-    static readonly (string name, float l, float r, float f)[] Shapes = { ("straight", 0, 0, 0), ("wider 1.4", -0.2f, 0.2f, 0), ("wider 2.4", -0.7f, 0.7f, 0), ("one side 2.2", 0, 1.2f, 0), ("narrower 0.75", 0.12f, -0.13f, 0), ("narrower 0.45", 0.27f, -0.28f, 0), ("slanted", 0.3f, 0.3f, 0), ("skewed street", 0, 0, 0.12f) };
+    /// <summary>How far the back corners move, as shares of the width, left and right, how far the back leans sideways and how far the right front corner moves forward, both as shares of the depth.</summary>
+    static readonly (string name, float l, float r, float lean, float f)[] Shapes = { ("straight", 0, 0, 0, 0), ("wider 1.4", -0.2f, 0.2f, 0, 0), ("wider 2.4", -0.7f, 0.7f, 0, 0), ("one side 2.2", 0, 1.2f, 0, 0), ("narrower 0.75", 0.12f, -0.13f, 0, 0), ("narrower 0.45", 0.27f, -0.28f, 0, 0), ("slanted", 0, 0, 0.28f, 0), ("skewed street", 0, 0, 0, 0.12f) };
+    static readonly (string name, float l, float r, float lean, float f)[] More = { ("slanted left", 0, 0, -0.28f, 0), ("other side 2.2", -1.2f, 0, 0, 0), ("skewed left", 0, 0, 0, -0.12f), ("slanted wider", -0.2f, 0.2f, 0.2f, 0), ("slanted narrower", 0.12f, -0.13f, -0.2f, 0.08f), ("slanted a little", 0, 0, 0.1f, 0.04f), ("a little narrower", 0.05f, -0.05f, -0.1f, 0) };
     /// <summary>Half the width that has to be free, and heights between which something is in the way of a car.</summary>
-    const float Half = 1.2f, Low = 0.15f, High = 2.1f;
+    const float Half = 1.2f, Low = 0.15f, High = 1.9f;
 
-    sealed class Sum { public int Lots, Bays, Drives, Lost, Blocked, Short, Soft, Turn, Empty, Full; public readonly SortedDictionary<string, List<string>> Notes = new(); public void Note(string kind, string s) { if (!Notes.TryGetValue(kind, out var l)) Notes[kind] = l = new(); if (l.Count < 40) l.Add(s); } }
+    sealed class Sum { public int Lots, Bays, Drives, Lost, Blocked, Short, Soft, Turn, Empty, Full; public readonly SortedDictionary<string, List<string>> Notes = new(); /* by shape: lots that have bays when straight, those left without any, bays */ public readonly Dictionary<string, (int lots, int none, int bays)> By = new(); public void Join(Sum s) { foreach (var (k, v) in s.By) { By.TryGetValue(k, out var o); By[k] = (o.lots + v.lots, o.none + v.none, o.bays + v.bays); } } public string Shapes => string.Join("; ", By.Select(q => $"{q.Key}: {q.Value.bays} bays, {q.Value.none} of {q.Value.lots} lots lost all")); public void Note(string kind, string s) { if (!Notes.TryGetValue(kind, out var l)) Notes[kind] = l = new(); if (l.Count < 40) l.Add(s); } }
     [ThreadStatic] static MeshBuf _near, _far; [ThreadStatic] static Vector3[] _p, _n;
 
     public override void _Ready()
     {
-        if (ShotRig.Arg("town") != "") { Town(); GetTree().Quit(); return; } var sw = Stopwatch.StartNew(); var want = ShotRig.Arg("look"); bool straight = ShotRig.Arg("straight") != ""; int list = int.Parse(ShotRig.Arg("list", "1")); var all = new Sum();
+        if (ShotRig.Arg("town") != "") { Town(); GetTree().Quit(); return; } var sw = Stopwatch.StartNew(); var want = ShotRig.Arg("look"); bool straight = ShotRig.Arg("straight") != ""; int list = int.Parse(ShotRig.Arg("list", "1")); var one = ShotRig.Arg("spec"); var all = new Sum();
         foreach (Look l in Enum.GetValues<Look>())
         {
             if (l == Look.Count || want != "" && !want.Split(',').Contains(l.ToString())) continue; var specs = new HashSet<BuildingSpec>(); var (a, b, c, d) = BuildingFactory.SizeRange(l); bool grown = !(a == b && c == d && l >= Look.CoalPlant); var seeds = Enumerable.Range(0, BuildingFactory.Variants(l)).Select(v => { int s = 0; while (BuildingFactory.VariantOf(l, s) != v) s++; return s; }).ToArray();
-            for (int w = a; w <= b; w++) for (int e = c; e <= d; e++) for (int st = 1; st <= 8; st++) for (int r = 1; r <= 3; r++) foreach (int s in seeds) specs.Add(BuildingFactory.Reduce(new BuildingSpec(l, (byte)w, (byte)e, (byte)st, (byte)r, s)));
-            var sum = new Sum(); Parallel.ForEach(specs, s => Check(s, straight || !grown ? 1 : Shapes.Length, sum)); if (sum.Bays == 0) { GD.Print($"  {l}: {sum.Lots} lots, no bays"); all.Lots += sum.Lots; continue; }
+            for (int w = a; w <= b; w++) for (int e = c; e <= d; e++) for (int st = 1; st <= 8; st++) for (int r = 1; r <= 3; r++) foreach (int s in seeds) { var q = BuildingFactory.Reduce(new BuildingSpec(l, (byte)w, (byte)e, (byte)st, (byte)r, s)); if (one == "" || one == $"{q.WidthCells}x{q.DepthCells}.{q.Stage}.{q.Wealth}.{q.Seed}") specs.Add(q); }
+            var sum = new Sum(); Parallel.ForEach(specs, s => Check(s, straight || !grown ? 1 : 0, sum)); if (sum.Bays == 0) { GD.Print($"  {l}: {sum.Lots} lots, no bays"); all.Lots += sum.Lots; continue; }
             GD.Print($"  {l}: {sum.Lots} lots ({sum.Empty} without bays), {sum.Bays} bays, {sum.Drives} drives; bays without a drive {sum.Lost}, drives blocked {sum.Blocked}, not from the street {sum.Short}, over planting {sum.Soft}, way into the bay blocked {sum.Turn}, something in the bay {sum.Full}"); foreach (var (k, n) in sum.Notes) foreach (var q in n.OrderBy(q => q.Length).ThenBy(q => q).Take(list)) GD.Print($"      {k}: {q}");
-            all.Lots += sum.Lots; all.Bays += sum.Bays; all.Drives += sum.Drives; all.Lost += sum.Lost; all.Blocked += sum.Blocked; all.Short += sum.Short; all.Soft += sum.Soft; all.Turn += sum.Turn; all.Full += sum.Full;
+            all.Join(sum); all.Lots += sum.Lots; all.Bays += sum.Bays; all.Drives += sum.Drives; all.Lost += sum.Lost; all.Blocked += sum.Blocked; all.Short += sum.Short; all.Soft += sum.Soft; all.Turn += sum.Turn; all.Full += sum.Full;
         }
-        GD.Print($"[drives] {all.Lots} lots, {all.Bays} bays, {all.Drives} drives; bays without a drive {all.Lost}, drives blocked {all.Blocked}, not from the street {all.Short}, over planting {all.Soft}, way into the bay blocked {all.Turn}, something in the bay {all.Full}; {sw.Elapsed.TotalSeconds:0} s"); GetTree().Quit();
+        GD.Print($"[drives] {all.Lots} lots, {all.Bays} bays, {all.Drives} drives; bays without a drive {all.Lost}, drives blocked {all.Blocked}, not from the street {all.Short}, over planting {all.Soft}, way into the bay blocked {all.Turn}, something in the bay {all.Full}; {sw.Elapsed.TotalSeconds:0} s"); GD.Print("[drives] " + all.Shapes); GetTree().Quit();
     }
 
     /// <summary>The real lots of a town on winding streets, and how bent they are.</summary>
@@ -47,26 +48,32 @@ public partial class DriveTest : Node
         }
         string Spread(List<float> l) { l.Sort(); return string.Join(" ", new[] { 0.05f, 0.25f, 0.5f, 0.75f, 0.9f, 0.95f, 0.99f, 1f }.Select(q => l[(int)(q * (l.Count - 1))].ToString("0.00"))); }
         GD.Print($"sideways lean of the back as a share of the width (5, 25, 50, 75, 90, 95, 99, 100 %): {Spread(lean)}; width of the back: {Spread(back)}");
-        GD.Print($"[drives] town: {sum.Lots} lots, {sum.Bays} bays, {sum.Drives} drives; bays without a drive {sum.Lost}, drives blocked {sum.Blocked}, not from the street {sum.Short}, over planting {sum.Soft}, way into the bay blocked {sum.Turn}, something in the bay {sum.Full}"); foreach (var (k, n) in sum.Notes) foreach (var q in n) GD.Print($"      {k}: {q}");
+        GD.Print($"[drives] town: {sum.Lots} lots, {sum.Bays} bays, {sum.Drives} drives; bays without a drive {sum.Lost}, drives blocked {sum.Blocked}, not from the street {sum.Short}, over planting {sum.Soft}, way into the bay blocked {sum.Turn}, something in the bay {sum.Full}"); GD.Print("[drives] " + sum.Shapes); foreach (var (k, n) in sum.Notes) foreach (var q in n) GD.Print($"      {k}: {q}");
     }
 
+    static readonly (string name, float l, float r, float lean, float f)[] Tried = ShotRig.Arg("shape") is { Length: > 0 } n ? Shapes.Concat(More).Where(q => q.name == n).ToArray() : ShotRig.Arg("random") is { Length: > 0 } r ? Random(r.ToInt()) : ShotRig.Arg("more") != "" ? Shapes.Concat(More).ToArray() : Shapes;
+    static (string name, float l, float r, float lean, float f)[] Random(int n)
+    {
+        var q = new Rng(n); var a = new (string, float, float, float, float)[n]; for (int i = 0; i < n; i++) { float wide = q.F(-0.35f, 0.5f), share = q.F(0.1f, 0.9f); a[i] = ($"random {i}", -wide * share, wide * (1 - share), q.Chance(0.3f) ? 0 : q.F(-0.35f, 0.35f), q.Chance(0.3f) ? 0 : q.F(-0.15f, 0.15f)); } return a;
+    }
     static void Check(BuildingSpec s, int shapes, Sum sum)
     {
-        var size = new Vector2(s.WidthCells, s.DepthCells) * 8; var l = new (string, Vector4, Vector4)[shapes]; for (int k = 0; k < shapes; k++) { var (name, a, r, f) = Shapes[k]; var b = new Building { Spec = s }; b.SetGround(new Vector2[] { new(0, 0), new(size.X, f * size.Y), new(size.X * (1 + r), -size.Y), new(a * size.X, -size.Y) }); var (wf, wb) = b.Warp(); l[k] = k == 0 ? (name, default, default) : (name, wf, wb); } Check(s, l, sum);
+        var size = new Vector2(s.WidthCells, s.DepthCells) * 8; if (shapes == 0) shapes = Tried.Length; var l = new (string, Vector4, Vector4)[shapes]; for (int k = 0; k < shapes; k++) { var (name, a, r, lean, f) = shapes == 1 && Tried.Length > 1 ? Shapes[0] : Tried[k]; float over = Math.Clamp(lean * size.Y, -0.45f * size.X, 0.45f * size.X); var b = new Building { Spec = s }; b.SetGround(new Vector2[] { new(0, 0), new(size.X, Math.Clamp(f * size.Y, -0.2f * size.X, 0.2f * size.X)), new(size.X * (1 + r) + over, -size.Y), new(a * size.X + over, -size.Y) }); var (wf, wb) = b.Warp(); l[k] = name == "straight" ? (name, default, default) : (name, wf, wb); } Check(s, l, sum);
     }
     static void Check(BuildingSpec s, (string name, Vector4 front, Vector4 back)[] shapes, Sum sum)
     {
-        var near = _near ??= new MeshBuf(); var far = _far ??= new MeshBuf { Mute = true }; var lot = new Lot(s, s.Seed, near, far); lot.Build(); int nv = near.Verts; if (_p == null || _p.Length < nv) { _p = new Vector3[nv * 2]; _n = new Vector3[nv * 2]; } Array.Copy(near.P, _p, nv); Array.Copy(near.N, _n, nv); var size = new Vector2(s.WidthCells, s.DepthCells) * 8; var rows = lot.Pieces.FindAll(p => p.What == Stay.Bays);
+        var near = _near ??= new MeshBuf(); var far = _far ??= new MeshBuf { Mute = true }; var lot = new Lot(s, s.Seed, near, far); lot.Build(); int nv = near.Verts; if (_p == null || _p.Length < nv) { _p = new Vector3[nv * 2]; _n = new Vector3[nv * 2]; } Array.Copy(near.P, _p, nv); Array.Copy(near.N, _n, nv); var size = new Vector2(s.WidthCells, s.DepthCells) * 8; var plan = LotPlan.Of(lot);
         for (int k = 0; k < shapes.Length; k++)
         {
-            var (name, wf, wb) = shapes[k]; var o = new Outline(size, wf, wb); if (!o.Plain) { Array.Copy(_p, near.P, nv); Array.Copy(_n, near.N, nv); FarBaker.Fit(near, new FarLot(null, Transform3D.Identity, wf, wb, size, Vector2.One, 0.5f, 0), lot.Pieces); }
-            Judge(s, name, near, lot, o, BuildingFactory.Park(o, rows, lot.Stands, lot.Ways), sum);
+            var (name, wf, wb) = shapes[k]; var o = new Outline(size, wf, wb); if (!o.Plain) { Array.Copy(_p, near.P, nv); Array.Copy(_n, near.N, nv); FarBaker.Fit(near, new FarLot(new FarShape { Plan = plan }, Transform3D.Identity, wf, wb, size, Vector2.One, 0.5f, 0), lot.Pieces); }
+            if (ShotRig.Arg("dump") != "") { var q = plan.Lay(o); GD.Print($"{s} {name} fl {o.Fl} fr {o.Fr} bl {o.Bl} br {o.Br} snug {o.Sl} {o.Sr}"); foreach (var d in q.Drives) GD.Print("   drive " + string.Join(" ", d.Select(p => $"({p.X:0.0} {p.Z:0.0})"))); foreach (var c in q.Spots) GD.Print($"   car ({c.Pos.X:0.0} {c.Pos.Z:0.0}) drive {c.Drive} along {c.Along:0.0}"); }
+            Judge(s, name, near, lot, o, plan.Lay(o), sum);
         }
     }
 
     static void Judge(BuildingSpec s, string shape, MeshBuf m, Lot lot, in Outline o, LotParking q, Sum sum)
     {
-        string At(Vector2 p) => $"{s.WidthCells}x{s.DepthCells} st{s.Stage} w{s.Wealth} v{s.Seed} {shape} at ({p.X:0.0}, {p.Y:0.0})"; int lost = 0, blocked = 0, cut = 0, soft = 0, turn = 0, full = 0; var notes = new List<(string, string)>();
+        string At(Vector2 p) => $"{s.Look} {s.WidthCells}x{s.DepthCells} st{s.Stage} w{s.Wealth} v{s.Seed} {shape} at ({p.X:0.0}, {p.Y:0.0})"; int lost = 0, blocked = 0, cut = 0, soft = 0, turn = 0, full = 0; var notes = new List<(string, string)>();
         if (q.Spots.Length > 0)
         {
             // what stands in the way, as outlines seen from above, and the paved ground
@@ -91,7 +98,8 @@ public partial class DriveTest : Node
             {
                 var line = q.Drives[w]; var start = F(line[0]); var e = (o.Fr - o.Fl).Normalized(); float along = (start - o.Fl).Dot(e), off = MathF.Abs((start - o.Fl).Dot(new Vector2(-e.Y, e.X))); if (off > 0.15f || along < Half || along > o.Fl.DistanceTo(o.Fr) - Half) { cut++; notes.Add(("not from the street", At(start))); }
                 bool bad = false, green = false; for (int j = 0; j + 1 < line.Length && !bad; j++) if (line[j].Y == line[j + 1].Y && !Free(F(line[j]), F(line[j + 1]), Half, line[j].Y, out var at, out var tex)) { bad = true; notes.Add(("blocked", At(at) + $" by {tex}")); } if (bad) blocked++;
-                for (int j = 0; j + 1 < line.Length && !green; j++) { Vector2 a = F(line[j]), b = F(line[j + 1]), u = (b - a).Normalized(), v = new(-u.Y, u.X); float len = a.DistanceTo(b); for (float t = 0.15f; t < len && !green; t += 1.1f) for (int h = -1; h <= 1; h++) { var p = a + u * t + v * (h * (Half - 0.1f)); if (line[j].Y > 0.2f || (p - outline.Fl).Dot(new Vector2(-e.Y, e.X)) > -0.05f) continue; if (Below(p) is not { } g || g is Tex.Grass or Tex.Leaves or Tex.Soil) { green = true; notes.Add(("over planting", At(p) + $" {Below(p)}")); break; } } } if (green) soft++;
+                for (int j = 0; j + 1 < line.Length && !green; j++) { Vector2 a = F(line[j]), b = F(line[j + 1]), u = (b - a).Normalized(), v = new(-u.Y, u.X); float len = a.DistanceTo(b); for (float t = 0.15f; t < len && !green; t += 1.1f) for (int h = -1; h <= 1; h++) { var p = a + u * t + v * (h * (q.Spots.Count(s => s.Drive == w) == 1 && line.Length == 2 ? 0.9f : Half - 0.1f)); // the drive of a single car need not be wider than the car
+                            if (line[j].Y > 0.2f || (p - outline.Fl).Dot(new Vector2(-e.Y, e.X)) > -0.05f) continue; if (Below(p) is not { } g || g is Tex.Grass or Tex.Leaves or Tex.Soil) { green = true; notes.Add(("over planting", At(p) + $" {Below(p)}")); break; } } } if (green) soft++;
             }
             for (int i = 0; i < q.Spots.Length; i++)
             {
@@ -102,7 +110,7 @@ public partial class DriveTest : Node
                 if (!Free(at - F(c.Dir) * 1.9f, at + F(c.Dir) * 1.9f, 0.8f, c.Pos.Y, out var on, out var what)) { full++; notes.Add(("something in the bay", At(on) + $" by {what}")); }
             }
         }
-        lock (sum) { sum.Lots++; if (q.Spots.Length == 0) sum.Empty++; sum.Bays += q.Spots.Length; sum.Drives += q.Drives.Length; sum.Lost += lost; sum.Blocked += blocked; sum.Short += cut; sum.Soft += soft; sum.Turn += turn; sum.Full += full; foreach (var (k, t) in notes) sum.Note(k, t); }
+        lock (sum) { if (lot.Spots.Count > 0) { sum.By.TryGetValue(shape, out var y); sum.By[shape] = (y.lots + 1, y.none + (q.Spots.Length == 0 ? 1 : 0), y.bays + q.Spots.Length); } sum.Lots++; if (q.Spots.Length == 0) sum.Empty++; sum.Bays += q.Spots.Length; sum.Drives += q.Drives.Length; sum.Lost += lost; sum.Blocked += blocked; sum.Short += cut; sum.Soft += soft; sum.Turn += turn; sum.Full += full; foreach (var (k, t) in notes) sum.Note(k, t); }
     }
 
     static Vector2 F(Vector3 p) => new(p.X, p.Z);

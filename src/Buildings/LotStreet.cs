@@ -270,7 +270,7 @@ sealed partial class Lot
             {
                 float a = na - x0, e = nb - x0, y = y0 + k * fh; To = lod & Lod.Near; Box(a, y - 0.2f, -c.NotchD, e, y + 0.02f, -0.03f, Conc, Side.Front | Side.Top | Side.Bottom); var rail = glazed ? glass : solid;
                 if (glazed || modern && odd == 0 || floors > 8) { Quad(new(a, y + 0.06f, -0.08f), new(e, y + 0.06f, -0.08f), new(e, y + 1.05f, -0.08f), new(a, y + 1.05f, -0.08f), rail); To = lod & Lod.Near; Quad(new(e, y + 0.06f, -0.1f), new(a, y + 0.06f, -0.1f), new(a, y + 1.05f, -0.1f), new(e, y + 1.05f, -0.1f), rail.Mul(0.85f)); Box(a, y + 1.05f, -0.12f, e, y + 1.1f, -0.05f, Steel, Side.Front | Side.Top | Side.Back); To = lod; }
-                else Railing(new(a, y + 0.02f, -0.1f), new(e, y + 0.02f, -0.1f), 1.05f, Black, 0.2f);
+                else Railing(new(a, y + 0.02f, -0.1f), new(e, y + 0.02f, -0.1f), 1.05f, Black, 0.2f); for (int q = 0; q < c.NotchN; q++) Hang(Haunt.Balcony, Mathf.Lerp(a, e, q / (float)c.NotchN), 0.1f - c.NotchD, Mathf.Lerp(a, e, (q + 1f) / c.NotchN), -0.1f, y + 0.02f, 1.05f);
             }
         Pop();
         if (c.Rear) { Push(OnWall(new(x1, 0, zB), new(x0, 0, zB))); int m = Math.Max(1, (int)MathF.Round(w / 3.2f)); for (int i = 1; i < m; i += 3) if (modern) BalconyStack((i + 0.5f) * w / m, 2.9f, 1.4f, y0 + 0.1f, fh, floors, Conc, glazed ? glass : solid, glazed, glazed ? glass : solid); else if (floors > 6) BalconyStack((i + 0.5f) * w / m, 2.8f, 1.2f, y0 + 0.1f, fh, floors, ConcDark, f.Metal, false, f.Metal); else IronBalconies((i + 0.5f) * w / m, 2.8f, y0 + 0.1f, fh, floors); Pop(); }
@@ -283,7 +283,7 @@ sealed partial class Lot
         for (int k = 0; k < floors; k++)
         {
             float y = y0 + k * fh; To = s; Box(cx - w / 2, y - 0.16f, 0, cx + w / 2, y, d, ConcDark, Side.Front | Side.Top | Side.Bottom); To = s & Lod.Near; Box(cx - w / 2, y - 0.16f, 0, cx + w / 2, y, d, ConcDark, Side.Left | Side.Right);
-            Railing(new(cx - w / 2 + 0.03f, y, d - 0.04f), new(cx + w / 2 - 0.03f, y, d - 0.04f), 1f, Black, gap); for (int q = -1; q <= 1; q += 2) Railing(new(cx + q * (w / 2 - 0.04f), y, 0.02f), new(cx + q * (w / 2 - 0.04f), y, d - 0.04f), 1f, Black, gap);
+            Railing(new(cx - w / 2 + 0.03f, y, d - 0.04f), new(cx + w / 2 - 0.03f, y, d - 0.04f), 1f, Black, gap); for (int q = -1; q <= 1; q += 2) Railing(new(cx + q * (w / 2 - 0.04f), y, 0.02f), new(cx + q * (w / 2 - 0.04f), y, d - 0.04f), 1f, Black, gap); Hang(Haunt.Balcony, cx - w / 2, 0.05f, cx + w / 2, d - 0.04f, y, 1f);
         }
         To = s;
     }
@@ -307,7 +307,7 @@ sealed partial class Lot
         if (x1 - x0 < 3 || z1 - z0 < 3) return; var p = Rect(x0, z0, x1, z1); var skin = f.Id == Idiom.Panel ? f.Crown : M(Tex.Panel, 0x6A6F71); Walls(p, y, y + h, skin.Facade(Fac.TowerFull, Trim.DarkGrey), 3.4f, 1); var o = Grow(p, 0.55f); Cap(o, y + h + 0.2f, RoofLight); Band(p, y + h, y + h + 0.2f, 0.55f, f.Trim.Tex == Tex.Plain ? f.Trim : DarkSteel); Top = MathF.Max(Top, y + h + 0.2f);
         var lod = To; Flat(x0, z1, x1, zEdge, y + 0.04f, M(Tex.Plank, 0x8C7A66)); To = lod & Lod.Near; Railing(new(x0, y + 0.3f, zEdge), new(x1, y + 0.3f, zEdge), 0.8f, DarkSteel, 0.3f); int n = Math.Max(1, (int)((x1 - x0) / 4.5f));
         for (int i = 0; i < n; i++) { float x = x0 + (i + 0.5f) * (x1 - x0) / n; Push(0, y, 0); RoofPlanter(x - 1.2f, zEdge - 0.45f, 1.8f); Pop(); if (i % 2 == 0) TableSet2(x + 0.6f, y + 0.04f, zEdge - 1.2f); }
-        To = lod; float ys = y + h + 0.2f; AcUnit((x0 * 2 + x1) / 3, ys, z0 + 2.2f, 1.8f, 1f, 1.3f); if (x1 - x0 > 9) { AcUnit((x0 + x1 * 2) / 3, ys, z0 + 2.4f, 1.6f, 1f, 1.2f); if (R.Chance(0.5f)) RoofSolarFlat(x0 + 1.2f, z1 - 0.6f, ys, (int)((x1 - x0 - 2.4f) / 1.05f), 2); } Vent(x1 - 1, ys, z0 + 1);
+        Hang(Haunt.Roof, x0, z1 + 0.1f, x1, zEdge, y + 0.04f, 1.06f); To = lod; float ys = y + h + 0.2f; AcUnit((x0 * 2 + x1) / 3, ys, z0 + 2.2f, 1.8f, 1f, 1.3f); if (x1 - x0 > 9) { AcUnit((x0 + x1 * 2) / 3, ys, z0 + 2.4f, 1.6f, 1f, 1.2f); if (R.Chance(0.5f)) RoofSolarFlat(x0 + 1.2f, z1 - 0.6f, ys, (int)((x1 - x0 - 2.4f) / 1.05f), 2); } Vent(x1 - 1, ys, z0 + 1);
     }
     void RoofPlanter(float x, float z, float w) { var s = Save(); To &= Lod.Near; Rigid(x, z, Fit.RigidTop); BoxC(x, 0, z, w, 0.5f, 0.6f, M(Tex.Plain, 0x5C5E60), Side.NoBottom, Bark); for (int i = 0; i < 2; i++) { Push(x + (i - 0.5f) * w / 2, 0.45f, z); Dome(0, 0, 0, 0.42f, 1.3f, 6, 2, i == 0 ? Hedging : Sedum); Pop(); } Load(s); }
 
@@ -402,7 +402,7 @@ sealed partial class Lot
         {
             // rows across the back, the aisle meets the drive
             bool two = kind == 1 && d >= 17.6f; zp = -hd + (two ? 17f : 11.6f); float za = -hd + 8.5f, far = kind == 1 ? -hw + 0.5f : MathF.Max(-hw + 0.5f, hw - 0.5f - 6 * BayW); Pave(X0(far - 0.5f, hw), -hd, X1(far - 0.5f, hw), zp, Tarmac, 0.07f); Bays(X0(far, hw - 0.5f), -hd + 0.4f, X1(far, hw - 0.5f), -hd + 5.4f, false, 1); if (two) Bays(X0(far, hw - lw - 0.2f), zp - 5.2f, X1(far, hw - lw - 0.2f), zp - 0.2f, false, -1);
-            Route((lx, hd), (lx, za), (s * (far + 1.4f), za)); if (!two) Dumpster(s * (far + 1.2f), zp - 0.8f, 180); LampPost(s * (far - 0.15f), -hd + 0.3f, 5); Pave(l0, zp - 0.2f, l1, hd, Tarmac, 0.0705f);
+            Route((lx, hd), (lx, za), (s * (far + 1.4f), za)); if (lw > 5) Route((lx, hd), (lx, za), (s * (hw - 1.6f), za)); if (!two) Dumpster(s * (far + 1.2f), zp - 0.8f, 180); LampPost(s * (far - 0.15f), -hd + 0.3f, 5); Pave(l0, zp - 0.2f, l1, hd, Tarmac, 0.0705f);
         }
         else
         {

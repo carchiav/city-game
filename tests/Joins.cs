@@ -9,7 +9,7 @@ namespace CityGame;
 /// <summary>Joins every kind of road to every other, as a T, a crossing, a continuation and at a slant, and checks that each can be built and that traffic finds a way between all the arms that should be connected. Then draws the interesting ones.</summary>
 public partial class Joins : Node3D
 {
-    int _bad, _n; static readonly RoadKind[] Kinds = Enum.GetValues<RoadKind>().Where(k => k is not (RoadKind.Count or RoadKind.Rail or RoadKind.Monorail or RoadKind.Path)).ToArray();
+    int _bad, _n; static readonly RoadKind[] Kinds = Enum.GetValues<RoadKind>().Where(k => k is not (RoadKind.Count or RoadKind.Rail or RoadKind.Subway or RoadKind.Path)).ToArray();
     static City Flat() { var c = City.Founded(Difficulty.Relaxed, 4); c.CivicSize = BuildingFactory.CivicSize; c.NameMaker = Names.Make; c.Free = true; c.ChapterDay = 1; for (int i = 0; i < c.Hf.H.Length; i++) c.Hf.H[i] = 14; c.Prepare(); return c; }
     static bool Lay(City c, RoadKind k, Vector2 a, Vector2 b, out string why) { var pl = c.Planner.Plan(new() { Curve2.Line(a, b) }, RoadType.Of(k), 0, 0); why = pl.Error; return pl.Ok && c.BuildRoad(pl) != null; }
     void Bad(string s) { if (_bad++ < 40) GD.Print("BAD  " + s); }

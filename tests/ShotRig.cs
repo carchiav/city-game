@@ -18,7 +18,7 @@ public partial class ShotRig : Node
     public int SettleFrames = 25;
 
     public ShotRig() { }
-    public ShotRig(Camera3D cam, List<Shot> shots, string outDir) { _cam = cam; _shots = shots; _dir = outDir; }
+    public ShotRig(Camera3D cam, List<Shot> shots, string outDir) { _cam = cam; _shots = shots; _dir = ProjectSettings.GlobalizePath(outDir); }
 
     public override void _Ready()
     {

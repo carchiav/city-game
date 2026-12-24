@@ -40,11 +40,11 @@ public partial class SkyRig : Node3D
     /// <summary>Southern California has about half the clouds.</summary>
     float Clouds => Dry ? CloudCover * 0.55f : CloudCover;
 
-    int _shownClimate = -1; Vector3 _held; bool _heldMoon;
+    int _shownClimate = -1; Vector3 _held; bool _heldMoon; internal static bool Hold, Plain;
     float _dataView, _time = 13, _shownElev = 999, _shownTime = 999, _shownCover = -1, _sinceRefresh = 9;
     ShaderMaterial _skyMat;
     int _refresh;
-    bool _refreshPending = true;
+    bool _refreshPending = true, _quick;
 
     public override void _EnterTree()
     {
@@ -76,25 +76,48 @@ public partial class SkyRig : Node3D
         Apply();
     }
 
-    GfxPreset _biasFor = (GfxPreset)99;
+    GfxPreset _biasFor = (GfxPreset)99; float _shape, _askedMax; Vector3 _anchor; double _mesh = 1;
     /// <summary>Fits the shadow range to the view: crisp near the street, wide from the air.</summary>
     public void SetFocus(Vector3 focus, float cameraDistance)
     {
+        // Shadow edges are held still around this point while the sun moves. It stays put until the camera has gone some way.
+        if (_anchor.DistanceSquaredTo(focus) > Math.Max(3600, cameraDistance * cameraDistance * 0.12f)) _anchor = focus;
         float d = Math.Clamp(cameraDistance, 10, 6000);
         float max = Math.Clamp(110 + d * 2.1f, 160, 6500);
         // steps of 6% keep shadow edges from crawling while zooming
         float step = MathF.Pow(1.06f, MathF.Round(MathF.Log(max) / MathF.Log(1.06f)));
-        if (MathF.Abs(step - Sun.DirectionalShadowMaxDistance) < 0.5f && _biasFor == Gfx.Preset) return; _biasFor = Gfx.Preset;
-        Sun.DirectionalShadowMaxDistance = step;
+        var cam = IsInsideTree() ? GetViewport().GetCamera3D() : null; var size = cam == null ? new Vector2(16, 9) : GetViewport().GetVisibleRect().Size; float tan = MathF.Tan(Mathf.DegToRad(cam?.Fov ?? 50) / 2), shape = tan * tan * (1 + size.X * size.X / Math.Max(1, size.Y * size.Y));
+        if (MathF.Abs(step - _askedMax) < 0.5f && _biasFor == Gfx.Preset && MathF.Abs(shape - _shape) < 1e-5f) return; _biasFor = Gfx.Preset; _askedMax = step; _shape = shape;
         // from the air everything is far from the camera, so the first split must reach past the nearest ground
         float near = Math.Clamp(d * 0.75f / step, 0.05f, 0.5f);
         bool four = Sun.DirectionalShadowMode == DirectionalLight3D.ShadowMode.Parallel4Splits;
-        Sun.DirectionalShadowSplit1 = four ? MathF.Max(0.05f, near * 0.55f) : MathF.Max(0.14f, near * 1.15f);
-        Sun.DirectionalShadowSplit2 = MathF.Max(0.16f, near * 1.15f);
-        Sun.DirectionalShadowSplit3 = MathF.Max(0.42f, near * 1.7f);
+        FitSplits(cam?.Near ?? 0.1f, four ? new[] { MathF.Max(0.05f, near * 0.55f) * step, MathF.Max(0.16f, near * 1.15f) * step, MathF.Max(0.42f, near * 1.7f) * step, step } : new[] { MathF.Max(0.14f, near * 1.15f) * step, step });
         Sun.ShadowBias = Gfx.Preset switch { GfxPreset.Low => 0.7f, GfxPreset.Medium => 0.4f, GfxPreset.High => 0.25f, _ => 0.18f }; // too little and sunlit walls shade themselves in a flickering grid
     }
 
+    /// <summary>
+    /// The engine lays the shadow picture of every split on a grid that starts at the corner of the map. As the light turns, that grid would slip by
+    /// a different odd bit each frame, and every shadow edge would shiver. So the splits are cut a little shorter or longer until the grid of the
+    /// widest one is a whole number of times as coarse as each of the others; Aim then only moves the light by whole steps of it.
+    /// </summary>
+    void FitSplits(double near, float[] want)
+    {
+        int n = want.Length; double px = (Gfx.Preset switch { GfxPreset.Low => 2048, GfxPreset.Medium => 4096, GfxPreset.High => 8192, _ => 16384 }) / (n == 4 ? 2 : 1) - 2, t = _shape; bool over = Sun.DirectionalShadowBlendSplits; var cut = new double[n + 1]; cut[0] = near;
+        double Round_(double a, double b) => Math.Sqrt((b - a) * (b - a) / 4 + b * b * t); double Reach(double a, double r) { double q = 0.25 + t; return (a / 2 + Math.Sqrt(Math.Max(0, a * a / 4 - 4 * q * (a * a / 4 - r * r)))) / (2 * q); } double From(int i, Func<int, double> at) => at(i == 0 || !over ? i : i - 1);
+        _mesh = 4 * Round_(From(n - 1, i => i == 0 ? near : want[i - 1]), want[n - 1]) / px; if (_mesh < 0.6) _mesh *= 2;
+        for (int i = 0; i < n; i++) { double a = From(i, x => cut[x]); int k = Math.Max(1, (int)Math.Round(_mesh * px / 4 / Round_(a, want[i]))); do cut[i + 1] = Reach(a, _mesh / k * px / 4); while (cut[i + 1] < cut[i] * 1.1 && --k > 0); }
+        float At(int i) => (float)((cut[i] - near) / (cut[n] - near)); Sun.DirectionalShadowMaxDistance = (float)cut[n]; Sun.DirectionalShadowSplit1 = At(1); if (n == 4) { Sun.DirectionalShadowSplit2 = At(2); Sun.DirectionalShadowSplit3 = At(3); }
+    }
+
+    /// <summary>Turns the light, by a hair more or less than asked, so that the shadow grid lies the same way around the anchor as before.</summary>
+    Basis Aim(Vector3 dir)
+    {
+        // Both long sides of the grid are measured from the corner of the map. Across, the anchor always lies at 0; up, at a whole number of steps.
+        var plain = Basis.LookingAt(-dir, MathF.Abs(dir.Y) > 0.99f ? Vector3.Right : Vector3.Up); double px = _anchor.X, py = _anchor.Y, pz = _anchor.Z, far = Math.Sqrt(px * px + py * py + pz * pz); if (far < 200 || Plain) return plain; px /= far; py /= far; pz /= far;
+        double c = px * dir.X + py * dir.Y + pz * dir.Z, qx = dir.X - c * px, qy = dir.Y - c * py, qz = dir.Z - c * pz, s = Math.Sqrt(qx * qx + qy * qy + qz * qz); if (s < 0.05) return plain; qx /= s; qy /= s; qz /= s;
+        double up = Math.Round(far * s / _mesh) * _mesh / far; if (up < 1 && Math.Abs(up - s) < 1.5e-3 * Math.Abs(c)) { s = up; c = Math.Sign(c) * Math.Sqrt(1 - s * s); }
+        var z = new Vector3((float)(px * c + qx * s), (float)(py * c + qy * s), (float)(pz * c + qz * s)); var x = new Vector3((float)(py * qz - pz * qy), (float)(pz * qx - px * qz), (float)(px * qy - py * qx)); return new Basis(x, z.Cross(x), z);
+    }
     /// <summary>Height of the sun above the horizon in degrees for an hour of the day (long summer day, up from about 5:30 to 20:30).</summary>
     static float Elevation(float hour)
     {
@@ -115,8 +138,8 @@ public partial class SkyRig : Node3D
         _sinceRefresh += (float)delta;
         // seen from high up there is less thick air in between
         if (GetViewport().GetCamera3D() is { } cam) Env.FogDensity = Mathf.Lerp(Dry ? 0.00007f : 0.00005f, 0.000020f, EnvNoise.Smooth(150, 2400, cam.GlobalPosition.Y));
-        if (MathF.Abs(_time - _shownTime) > 0.004f || Clouds != _shownCover || EnvShared.Climate != _shownClimate) Apply();
-        if (_refreshPending && _sinceRefresh > 0.6f)
+        if (MathF.Abs(_time - _shownTime) > (Hold ? 0.004f : 0.0002f) || Clouds != _shownCover || EnvShared.Climate != _shownClimate) Apply();
+        if (_refreshPending && (_quick || _sinceRefresh > 0.6f))
         {
             _refreshPending = false; _sinceRefresh = 0; _refresh++;
             _skyMat.SetShaderParameter("refresh", (float)(_refresh % 1000)); // re-renders the reflection map
@@ -143,15 +166,14 @@ public partial class SkyRig : Node3D
         // east (+x) in the morning, south (+z) at noon, west in the evening; the moon stands high in the south-east
         bool moon = elev < -2.5f;
         var dir = moon ? Direction(47, 0.75f) : Direction(MathF.Max(elev, 1.2f), (13 - _time) / 24 * MathF.Tau * 1.12f);
-        // Each turn of the light redraws every shadow edge on a new grid, so turn it seldom: one degree at a time, about every four seconds.
-        if (_heldMoon != moon || _held.Dot(dir) < 0.99985f) { _held = dir; _heldMoon = moon; } dir = _held;
+        if (Hold) { if (_heldMoon != moon || _held.Dot(dir) < 0.99985f) { _held = dir; _heldMoon = moon; } dir = _held; }
         float power = moon ? EnvNoise.Smooth(-2.5f, -9, elev) : EnvNoise.Smooth(-2.5f, 1.5f, elev);
         sun *= power;
 
         float max = MathF.Max(MathF.Max(sun.R, sun.G), MathF.Max(sun.B, 0.0001f));
         Sun.LightColor = new Color(sun.R / max, sun.G / max, sun.B / max).LinearToSrgb();
         Sun.LightEnergy = max; Sun.Visible = power > 0.01f;
-        Sun.Basis = Basis.LookingAt(-dir, MathF.Abs(dir.Y) > 0.99f ? Vector3.Right : Vector3.Up);
+        Sun.Basis = Hold ? Basis.LookingAt(-dir, MathF.Abs(dir.Y) > 0.99f ? Vector3.Right : Vector3.Up) : Aim(dir);
         Env.TonemapExposure = exposure * ExposureScale * Mathf.Lerp(1, 0.42f, _dataView);
         Env.AmbientLightEnergy = ambient; Env.AmbientLightSkyContribution = 1;
         Env.FogLightColor = horizon.Lerp(zenith, 0.38f).LinearToSrgb(); Env.FogLightEnergy = 0.9f; Env.FogSunScatter = moon ? 0.02f : 0.12f;
@@ -165,7 +187,8 @@ public partial class SkyRig : Node3D
         RenderingServer.GlobalShaderParameterSet("env_zenith", new Vector3(zenith.R, zenith.G, zenith.B));
         RenderingServer.GlobalShaderParameterSet("env_horizon", new Vector3(horizon.R, horizon.G, horizon.B));
         if (Clouds != _shownCover) { _shownCover = Clouds; _skyMat.SetShaderParameter("cover", Clouds); }
-        if (MathF.Abs(elev - _shownElev) > 0.4f)
+        // Around sunrise and sunset the light from the sky changes fast. Roofs face it, so every jump would show on them.
+        _quick = !Hold && elev is > -11 and < 13; if (MathF.Abs(elev - _shownElev) > (_quick ? 0.01f : 0.4f))
         {
             if (MathF.Abs(elev - _shownElev) > 3) _sinceRefresh = 9; // a jump in time: do not wait
             _shownElev = elev; _refreshPending = true;

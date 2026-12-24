@@ -172,7 +172,7 @@ sealed partial class Lot
             bool ell = zB + hd > 8 && kind != Terrace.Modern; float ex0 = flip ? x0 + 0.05f : x1 - uw * 0.5f, ex1 = flip ? x0 + uw * 0.5f : x1 - 0.05f; if (ell) { var fp = Rect(ex0, zB - 3.4f, ex1, zB + 0.02f); float h = y0 + (floors - 1) * fh; Walls(fp, 0, h, wall.Mul(0.94f).Facade(Fac.BrickSash, ft), 2.9f, floors - 1); FlatRoof(fp, h, 0.35f, Roofing, wall, Conc, 0.2f); }
             TerraceRoof(kind, x0, x1, zB, zF, ye, wall, roof, trim, ft, flip, last, floors > 2 || v == 1);
             // front garden
-            if (kind == Terrace.Modern) { Pave(x0, zF, x1, hd, Setts, 0.075f); float gx = x0 + (flip ? uw * 0.36f : uw * 0.64f); if (drive) Put(new(new(gx, 0.08f, zF + 2.7f), Vector3.Back), gx); }
+            if (kind == Terrace.Modern) { Pave(x0, zF, x1, hd, Setts, 0.075f); float gx = x0 + (flip ? uw * 0.36f : uw * 0.64f); if (drive) Put(new(new(gx, 0.08f, zF + 2.7f), Vector3.Back)); if (drive) Route((gx, hd), (gx, zF + 2.7f)); }
             else FrontPlot(x0, x1, zF, x0 + doorX, flip, kind == Terrace.Brownstone ? 0 : kind == Terrace.Georgian ? 1 : 2, wall);
             BackPlot(x0, x1, zB, last, ell ? (flip ? x1 - uw * 0.25f : x0 + uw * 0.25f) : cx); Bin(flip ? x0 + 0.5f : x1 - 0.5f, zF + 0.6f);
         }
@@ -238,7 +238,7 @@ sealed partial class Lot
                 for (int b = 0; b < 2; b++) Dormer(x0 + uw * (b + 0.5f) / 2, zF - 0.25f, ye + 0.45f, 1.35f, 1.6f, 0.55f, 1.4f, trim, M(Tex.SeamRoof, 0x5C6466), trim, Fac.WinSash, ft); Chimney(x0 + 0.4f, zF - bd * 0.5f, ye + 1f, ye + 4.2f, 0.7f, 1.6f, 0x9A8C78); break;
             default:
                 FlatRoof(fp, ye, 0.4f, Roofing, wall, trim); LiftHouse(cx, ye, zB + 2.2f, 3f, 2.4f, 3f, wall); To &= Lod.Near; Railing(new(x0 + 0.4f, ye + 0.35f, zF - 0.3f), new(x1 - 0.4f, ye + 0.35f, zF - 0.3f), 0.8f, Black, 0.2f);
-                Flat(x0 + 0.6f, zF - 4f, x1 - 0.6f, zF - 0.5f, ye + 0.05f, M(Tex.Plank, 0x8C7258)); To = lod; TableSet2(cx, ye + 0.05f, zF - 2.4f); break;
+                Flat(x0 + 0.6f, zF - 4f, x1 - 0.6f, zF - 0.5f, ye + 0.05f, M(Tex.Plank, 0x8C7258)); To = lod; TableSet2(cx, ye + 0.05f, zF - 2.4f); Hang(Haunt.Roof, x0 + 0.6f, zF - 4f, x1 - 0.6f, zF - 0.3f, ye + 0.05f, 1.1f); break;
         }
     }
 
@@ -256,12 +256,12 @@ sealed partial class Lot
         float d = zB + hd; if (d < 1.5f) return;
         FenceWood(x0, zB, x0, -hd + 0.1f, 1.7f, 0x8A6B4A); if (last) FenceWood(x1 - 0.05f, zB, x1 - 0.05f, -hd + 0.1f, 1.7f, 0x8A6B4A); FenceWood(x1, -hd + 0.15f, x0, -hd + 0.15f, 1.7f, 0x8A6B4A);
         if (d < 4) return;
-        Pave(x0 + 0.3f, zB - 2.6f, x1 - 0.3f, zB, R.Chance(0.5f) ? Slabs : M(Tex.Plank, 0x8C7258), 0.08f); if (R.Chance(0.6f)) TableSet(tx, zB - 1.4f, R.Chance(0.4f), R.Pick(AwningCols));
+        Pave(x0 + 0.3f, zB - 2.6f, x1 - 0.3f, zB, R.Chance(0.5f) ? Slabs : M(Tex.Plank, 0x8C7258), 0.08f); Hang(Haunt.Patio, x0 + 0.3f, zB - 2.6f, x1 - 0.3f, zB - 0.1f, 0.08f, 0, true); if (R.Chance(0.6f)) TableSet(tx, zB - 1.4f, R.Chance(0.4f), R.Pick(AwningCols));
         if (d > 7 && R.Chance(0.6f)) Shed(x1 - 1.6f, -hd + 1.6f, 0, 1.8f, 2f, 0x7A6248); if (R.Chance(0.7f)) Tree(x0 + 1.6f, -hd + R.F(1.5f, 3f), 4.5f, 8f);
     }
     void TableSet2(float x, float y, float z)
     {
-        var s = Save(); To &= Lod.Near; Rigid(x, z, Fit.RigidTop); BoxC(x, y + 0.68f, z, 1.4f, 0.05f, 0.8f, Timber, Side.All); BoxC(x, y, z, 0.1f, 0.68f, 0.5f, DarkSteel, Side.Ring); BoxC(x - 1.1f, y, z, 0.5f, 0.45f, 0.5f, DarkTimber); BoxC(x + 1.1f, y, z, 0.5f, 0.45f, 0.5f, DarkTimber); Load(s);
+        var s = Save(); To &= Lod.Near; Rigid(x, z, Fit.RigidTop); BoxC(x, y + 0.68f, z, 1.4f, 0.05f, 0.8f, Timber, Side.All); BoxC(x, y, z, 0.1f, 0.68f, 0.5f, DarkSteel, Side.Ring); BoxC(x - 1.1f, y, z, 0.5f, 0.45f, 0.5f, DarkTimber); BoxC(x + 1.1f, y, z, 0.5f, 0.45f, 0.5f, DarkTimber); Sit(x - 1.12f, z, 90, false, y); Sit(x + 1.12f, z, -90, true, y); Load(s);
     }
 
     /// <summary>Pitched roof over a terrace unit, ridge along the street, no side overhang so units join.</summary>
@@ -302,7 +302,7 @@ sealed partial class Lot
     {
         var s = Save(); Rigid(x, z, Fit.RigidTop); Flat(x - w / 2, z - d / 2, x + w / 2, z + d / 2, y + 0.06f, M(Tex.Plank, 0x8C7A66)); To &= Lod.Near;
         for (int i = 0; i < 4; i++) { float px = x + (i % 2 * 2 - 1) * (w / 2 - 0.9f), pz = z + (i / 2 * 2 - 1) * (d / 2 - 0.5f); BoxC(px, y, pz, 1.7f, 0.55f, 0.8f, M(Tex.Plain, 0x5C5E60), Side.NoBottom, Bark); Push(px, y + 0.5f, pz); Dome(0, 0, 0, 0.6f, 1.2f, 6, 2, Hedging); Pop(); }
-        for (int k = -1; k <= 1; k += 2) BoxC(x + k * w * 0.32f, y, z, 0.12f, 2.5f, 0.12f, Timber, Side.Ring); BoxC(x, y + 2.5f, z, w * 0.72f, 0.12f, 1.6f, Timber, Side.All); BoxC(x, y + 0.4f, z, 1.6f, 0.08f, 0.9f, Timber, Side.All); Load(s);
+        for (int k = -1; k <= 1; k += 2) BoxC(x + k * w * 0.32f, y, z, 0.12f, 2.5f, 0.12f, Timber, Side.Ring); BoxC(x, y + 2.5f, z, w * 0.72f, 0.12f, 1.6f, Timber, Side.All); BoxC(x, y + 0.4f, z, 1.6f, 0.08f, 0.9f, Timber, Side.All); Hang(Haunt.Roof, x - w / 2, z - d / 2, x + w / 2, z + d / 2, y + 0.06f); Load(s);
     }
 
 }

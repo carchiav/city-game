@@ -99,6 +99,7 @@ sealed partial class Lot
     /// <summary>Climbing tower with slide, swings, see-saw and sand, on a soft floor.</summary>
     void PlaySet(float cx, float cz, bool big)
     {
+        Swings(cx, cz);
         var s = Save(); float w = big ? 15 : 10, d = big ? 11 : 8; Pave(cx - w / 2, cz - d / 2, cx + w / 2, cz + d / 2, M(Tex.Asphalt, 0x9A5A44), 0.085f); Pave(cx - w / 2 + 0.6f, cz - d / 2 + 0.6f, cx + w * 0.1f, cz + d / 2 - 0.6f, M(Tex.Asphalt, 0x4E7A8A), 0.09f); var red = M(Tex.Plain, 0xB0382C); var yel = M(Tex.Plain, 0xD9A82E); var blu = M(Tex.Plain, 0x2D6A9A); var grn = M(Tex.Plain, 0x4E8A4A);
         Prop(cx - w * 0.2f, cz - 0.6f, 0, () =>
         {

@@ -9,17 +9,17 @@ namespace CityGame;
 public partial class RoadView : Node3D
 {
     const float Chunk = 256f; const int N = 32;
-    public const int DataW = 128;
+    public const int DataW = 128, KerbW = 512, KerbH = DataW * DataW / 16; // 32 bytes for each road, see City.KerbMarks
     RoadNetwork _net; HeightField _hf;
     ShaderMaterial _mat; public ShaderMaterial GhostMat;
     readonly Dictionary<int, MeshInstance3D> _meshes = new();
     readonly Dictionary<(int chunk, int prop), MultiMeshInstance3D> _props = new();
     readonly HashSet<int> _dirty = new();
-    Image _dataImg; ImageTexture _dataTex; readonly byte[] _data = new byte[DataW * DataW * 4];
+    Image _dataImg, _kerbImg; ImageTexture _dataTex, _kerbTex; readonly byte[] _kerb = new byte[KerbW * KerbH]; readonly byte[] _data = new byte[DataW * DataW * 4];
     Mesh[] _propMesh; Material _signalMat;
     public const float LampStep = 36f;
 
-    enum Prop { Lamp, LampDouble, Signal, StopSign, Pier, MonoColumn, MonoHead, PathLamp, Bench, TramSpan, TramPole, Count }
+    enum Prop { Lamp, LampDouble, Signal, StopSign, Pier, PathLamp, Bench, TramSpan, TramPole, TramWire, Count }
 
     void Again() { foreach (var e in _net.Edges.Values) _dirty.Add(ChunkOf(e.C.At(e.Length / 2))); }
     public override void _ExitTree() => Gfx.Changed -= Again;
@@ -29,9 +29,9 @@ public partial class RoadView : Node3D
         _mat = Make("res://shaders/road.gdshader"); GhostMat = Make("res://shaders/road_ghost.gdshader");
         _dataImg = Image.CreateFromData(DataW, DataW, false, Image.Format.Rgba8, _data);
         _dataTex = ImageTexture.CreateFromImage(_dataImg);
-        _mat.SetShaderParameter("road_data", _dataTex); GhostMat.SetShaderParameter("road_data", _dataTex);
+        _mat.SetShaderParameter("road_data", _dataTex); GhostMat.SetShaderParameter("road_data", _dataTex); _kerbImg = Image.CreateFromData(KerbW, KerbH, false, Image.Format.R8, _kerb); _kerbTex = ImageTexture.CreateFromImage(_kerbImg); _mat.SetShaderParameter("kerb_data", _kerbTex);
         BuildPropMeshes();
-        net.Changed += OnChanged;
+        net.Changed += OnChanged; net.Repainted += (l, k) => { foreach (var e in l) _dirty.Add(ChunkOf(e.C.At(e.Length / 2))); foreach (var n in k) _dirty.Add(ChunkOf(n.P)); };
         foreach (var e in net.Edges.Values) _dirty.Add(ChunkOf(e.C.At(e.Length / 2)));
         foreach (var n in net.Nodes.Values) _dirty.Add(ChunkOf(n.P));
         Gfx.Changed += Again;
@@ -52,7 +52,7 @@ public partial class RoadView : Node3D
     void OnChanged(HashSet<RoadEdge> edges, HashSet<RoadNode> nodes, HashSet<int> removed, Rect2 rect)
     {
         foreach (var e in edges) _dirty.Add(ChunkOf(e.C.At(e.Length / 2)));
-        foreach (var n in nodes) _dirty.Add(ChunkOf(n.P));
+        foreach (var n in nodes) { _dirty.Add(ChunkOf(n.P)); if (n.Shape == JunctionShape.Merge) foreach (var e in RoadMesher.Around(n)) _dirty.Add(ChunkOf(e.C.At(e.Length / 2))); }
         // Removed edges leave no reference, so refresh every chunk the edit touched.
         int x0 = Math.Clamp((int)(rect.Position.X / Chunk), 0, N - 1), x1 = Math.Clamp((int)(rect.End.X / Chunk), 0, N - 1);
         int z0 = Math.Clamp((int)(rect.Position.Y / Chunk), 0, N - 1), z1 = Math.Clamp((int)(rect.End.Y / Chunk), 0, N - 1);
@@ -78,6 +78,8 @@ public partial class RoadView : Node3D
         _data[i] = (byte)(Math.Clamp(congestion / 1.5f, 0, 1) * 255); _data[i + 1] = (byte)(Math.Clamp(volume, 0, 1) * 255); _data[i + 2] = (byte)(highlight * 255); _data[i + 3] = 255;
     }
     public void SetHighlight(int slot, float h) { if (slot >= 0 && slot < DataW * DataW) _data[slot * 4 + 2] = (byte)(h * 255); }
+    /// <summary>Which painted parking places give way to a driveway.</summary>
+    public void PushKerb(byte[] bits) { if (bits.AsSpan().SequenceEqual(_kerb)) return; bits.CopyTo(_kerb, 0); _kerbImg.SetData(KerbW, KerbH, false, Image.Format.R8, _kerb); _kerbTex.Update(_kerbImg); }
     public void PushData() { _dataImg.SetData(DataW, DataW, false, Image.Format.Rgba8, _data); _dataTex.Update(_dataImg); }
 
     void Rebuild(int chunk)
@@ -88,7 +90,7 @@ public partial class RoadView : Node3D
         var nodes = new HashSet<RoadNode>();
         foreach (var e in _net.EdgesIn(area))
         {
-            nodes.Add(e.A); nodes.Add(e.B);
+            if (e.T.IsSubway) continue; nodes.Add(e.A); nodes.Add(e.B);
             if (ChunkOf(e.C.At(e.Length / 2)) != chunk) continue;
             int flags = RoadMesher.EdgeFlags(e); RoadMesher.Edge(buf, e, flags); RoadMesher.Edge(far, e, flags); shade |= e.AnyBridge || !e.T.HasWalk && !e.T.IsPath;
             EdgeProps(e, props);
@@ -97,7 +99,7 @@ public partial class RoadView : Node3D
         {
             if (ChunkOf(n.P) != chunk) continue;
             RoadMesher.Node(buf, n); RoadMesher.Node(far, n);
-            NodeProps(n, props, custom);
+            NodeProps(n, props, custom); if (n.Legs.Length > 1) foreach (var (a, b, c, d) in City.RailCorners(n)) { int k = Math.Clamp((int)(a.DistanceTo(d) / 3), 1, 12); for (int i = 0; i < k; i++) Wire(props, Life.Bez(a, b, c, d, i / (float)k), Life.Bez(a, b, c, d, (i + 1) / (float)k)); }
         }
         if (!_meshes.TryGetValue(chunk, out var mi))
         {
@@ -114,7 +116,7 @@ public partial class RoadView : Node3D
             if (!_props.TryGetValue(key, out var mm))
             {
                 if (props[p].Count == 0) continue;
-                mm = new MultiMeshInstance3D { VisibilityRangeEnd = p is (int)Prop.Pier or (int)Prop.MonoColumn or (int)Prop.MonoHead ? 6000 : (p >= (int)Prop.PathLamp ? 420 : 750) * Gfx.Reach, VisibilityRangeEndMargin = 40, CastShadow = p is (int)Prop.StopSign or (int)Prop.TramSpan or (int)Prop.TramPole ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On };
+                mm = new MultiMeshInstance3D { VisibilityRangeEnd = p == (int)Prop.Pier ? 6000 : (p >= (int)Prop.PathLamp ? 420 : 750) * Gfx.Reach, VisibilityRangeEndMargin = 40, CastShadow = p is (int)Prop.StopSign or (int)Prop.TramSpan or (int)Prop.TramPole or (int)Prop.TramWire ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On };
                 AddChild(mm); _props[key] = mm;
             }
             mm.Position = origin;
@@ -148,35 +150,34 @@ public partial class RoadView : Node3D
                 float b = s + 9; if (((int)(s / 28) & 1) == 0 && b < len - e.CutB - 2 && !e.BridgeAt(b)) props[(int)Prop.Bench].Add(new Transform3D(Facing(e.C.Right(b)), e.Pos(b, -1.9f) + Vector3.Up * 0.1f));
             }
         }
-        else if (t.Kind == RoadKind.Monorail)
-        {
-            // Columns every 24 m, or beside a road when one runs underneath.
-            for (float s = 6; s < len - 2; s += 24)
-            {
-                var p = e.Pos(s); float g = Math.Max(_hf.Sample(p.X, p.Z), 0) - 0.6f, h = p.Y - 1.4f - 1.1f - g; if (h < 1) continue; var b = Facing(e.C.Dir(s)); props[(int)Prop.MonoHead].Add(new Transform3D(b, p + Vector3.Down * 1.4f)); props[(int)Prop.MonoColumn].Add(new Transform3D(new Basis(b.X, b.Y * h, b.Z), new Vector3(p.X, g, p.Z)));
-            }
-            return;
-        }
         else if (t.Kind != RoadKind.Ramp && !t.IsRail)
-            for (int k = 0; k * LampStep * 0.5f + 9f < len - e.CutB - 1.5f; k++)
+        {
+            var walls = RoadMesher.Openings(e); for (int k = 0; k * LampStep * 0.5f + 9f < len - e.CutB - 1.5f; k++)
             {
                 float s = 9f + k * LampStep * 0.5f; if (s < e.CutA + 1.5f) continue;
                 bool rightSide = (k & 1) == 0;
                 if (t.Divided)
                 {
-                    if (!rightSide) continue;
+                    if (!rightSide || TramTurn.Open(e, s, 0.6f)) continue;
                     props[(int)Prop.LampDouble].Add(new Transform3D(Facing(e.C.Dir(s)), e.Pos(s) + Vector3.Up * 0.1f)); continue;
                 }
-                float off = (t.HasWalk ? t.Asphalt + 0.55f : t.Asphalt + 0.5f) * (rightSide ? 1 : -1);
+                if (walls != null && walls.Any(w => w.side == (rightSide ? 1 : -1) && s > w.a - 1 && s < w.b + 1)) continue; float off = (t.HasWalk ? t.Asphalt + 0.55f : t.Asphalt + 0.5f) * (rightSide ? 1 : -1);
                 // The arm reaches over the road: local -Z looks from the pole towards the centre line.
                 var toward = e.C.Right(s) * (rightSide ? -1 : 1);
                 props[(int)Prop.Lamp].Add(new Transform3D(Facing(toward), e.Pos(s, off) + Vector3.Up * 0.1f));
             }
+        }
         if (e.Has(RoadOpt.Tram))
         {
             // Poles and overhead wires, one span at a time.
             float s0 = e.CutA, s1 = len - e.CutB; int n = Math.Max(1, (int)MathF.Round((s1 - s0) / (e.C.IsArc ? 11f : 30f))); float wide = t.Asphalt + 0.9f;
-            for (int i = 0; i < n; i++) { var a = e.Pos(Mathf.Lerp(s0, s1, i / (float)n)); var b = e.Pos(Mathf.Lerp(s0, s1, (i + 1) / (float)n)); var f = (b - a).Normalized(); var r = f.Cross(Vector3.Up).Normalized(); props[(int)Prop.TramSpan].Add(new Transform3D(new Basis(r, Vector3.Up, -f * a.DistanceTo(b)), a)); props[(int)Prop.TramPole].Add(new Transform3D(new Basis(r * (wide / 8f), Vector3.Up, -f), a)); }
+            for (int i = 0; i < n; i++) { var a = e.Pos(Mathf.Lerp(s0, s1, i / (float)n)); var b = e.Pos(Mathf.Lerp(s0, s1, (i + 1) / (float)n)); var f = (b - a).Normalized(); var r = f.Cross(Vector3.Up).Normalized(); float rail = t.LaneOffset(0); if (t.OneWay) Wire(props, a + r * rail, b + r * rail); else props[(int)Prop.TramSpan].Add(new Transform3D(new Basis(r * (rail / 2.4f), Vector3.Up, -f * a.DistanceTo(b)), a)); props[(int)Prop.TramPole].Add(new Transform3D(new Basis(r * (wide / 8f), Vector3.Up, -f), a)); }
+            // Where streetcars turn back, one more wire follows the rails around.
+            for (byte way = 0; way < 2; way++)
+            {
+                if ((e.Turns & (way == 0 ? 10 : 5)) == 0) continue; var turn = new TramTurn(e, way); float u0 = turn.Round ? TramTurn.Lead : 0, u1 = turn.L - u0; int k = Math.Max(1, (int)((u1 - u0) / 2.5f)); for (int i = 0; i < k; i++) Wire(props, turn.Spot(Mathf.Lerp(u0, u1, i / (float)k)), turn.Spot(Mathf.Lerp(u0, u1, (i + 1) / (float)k)));
+                if (!turn.Round) continue; float mid = TramTurn.Set + TramTurn.Radius(t); var at = e.Pos(way == 0 ? s1 - mid : s0 + mid); var dir = e.C.Dir(way == 0 ? s1 - mid : s0 + mid); var fw = new Vector3(dir.X, 0, dir.Y); props[(int)Prop.TramPole].Add(new Transform3D(new Basis(fw.Cross(Vector3.Up).Normalized() * (wide / 8f), Vector3.Up, -fw), at));
+            }
         }
         if (e.AnyBridge)
             for (float s = 14; s < len - 8; s += 28)
@@ -189,6 +190,9 @@ public partial class RoadView : Node3D
                 props[(int)Prop.Pier].Add(new Transform3D(b, new Vector3(p.X, g - 1.5f, p.Z)));
             }
     }
+
+    /// <summary>A piece of overhead wire from one point of the rails to another.</summary>
+    static void Wire(List<Transform3D>[] props, Vector3 a, Vector3 b) { var f = b - a; float l = f.Length(); if (l < 0.05f) return; f /= l; props[(int)Prop.TramWire].Add(new Transform3D(new Basis(f.Cross(Vector3.Up).Normalized(), Vector3.Up, -f * l), a)); }
 
     bool UnderRoad(RoadEdge self, Vector2 p, float y)
     {
@@ -321,11 +325,8 @@ public partial class RoadView : Node3D
         for (int sd = -1; sd <= 1; sd += 2) { Box(a, new(sd * 0.68f, 0.22f, -0.16f), new(0.05f, 0.44f, 0.05f), steel); Box(a, new(sd * 0.68f, 0.45f, 0.24f), new(0.05f, 0.9f, 0.05f), steel); Box(a, new(sd * 0.68f, 0.42f, 0.03f), new(0.05f, 0.04f, 0.45f), steel); }
         _propMesh[(int)Prop.Bench] = End(a);
 
-        // Monorail: a round-edged column of unit height, and the arms that carry both beams.
-        a = St(); Box(a, new(0, 0.5f, 0), new(1.15f, 1, 1.5f), concrete); _propMesh[(int)Prop.MonoColumn] = End(a);
-        a = St(); Box(a, new(0, -0.55f, 0), new(5.6f, 0.9f, 1.5f), concrete); Box(a, new(0, -0.95f, 0), new(3.2f, 0.7f, 1.5f), concrete); for (int sd = -1; sd <= 1; sd += 2) Box(a, new(sd * 2.3f, -0.05f, 0), new(1.0f, 0.1f, 1.2f), steel); _propMesh[(int)Prop.MonoHead] = End(a);
         // One span of streetcar wire: poles either side at the near end, a cross wire, and two running wires. Width 16 m and length 1 are scaled per instance.
-        a = St(); var wire = new Color(0.05f, 0.05f, 0.055f, 1); float runs = 2.4f; for (int sd = -1; sd <= 1; sd += 2) Box(a, new(sd * runs, 5.6f, -0.5f), new(0.03f, 0.03f, 1f), wire); _propMesh[(int)Prop.TramSpan] = End(a);
+        a = St(); var wire = new Color(0.05f, 0.05f, 0.055f, 1); float runs = 2.4f; for (int sd = -1; sd <= 1; sd += 2) Box(a, new(sd * runs, 5.6f, -0.5f), new(0.03f, 0.03f, 1f), wire); _propMesh[(int)Prop.TramSpan] = End(a); a = St(); Box(a, new(0, 5.6f, -0.5f), new(0.03f, 0.03f, 1.04f), wire); _propMesh[(int)Prop.TramWire] = End(a);
         a = St(); for (int sd = -1; sd <= 1; sd += 2) Tube(a, new(sd * 8f, 0, 0), new(sd * 8f, 7.0f, 0), 0.11f, 0.08f, steel, 6); Tube(a, new(-8f, 6.3f, 0), new(0, 5.72f, 0), 0.02f, 0.02f, wire, 4); Tube(a, new(0, 5.72f, 0), new(8f, 6.3f, 0), 0.02f, 0.02f, wire, 4);
         _propMesh[(int)Prop.TramPole] = End(a);
 

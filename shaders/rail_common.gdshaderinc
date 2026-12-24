@@ -1,16 +1,16 @@
-// Shared by the near and far shaders of trains, monorails and streetcars. Meshes: src/Rail/RailMeshes.cs, instance data: RailRenderer.cs.
+// Shared by the near and far shaders of trains, subways and streetcars. Meshes: src/Rail/RailMeshes.cs, instance data: RailRenderer.cs.
 // INSTANCE_CUSTOM: x open doors on the +x side in 1/63 + 64 * the same for -x, y share of seats taken, z paint + 16 * kind, w 1 head lamps, 2 tail lamps + 4 * random 0..255 (+ 1024: shadow caster).
 // COLOR: r material, g ambient occlusion, b side of a sliding step.
-uniform vec4 spec[9];     // z of the back end, start of the nose (99 none), length of the nose, family: 0 train, 1 monorail, 2 streetcar
+uniform vec4 spec[9];     // z of the back end, start of the nose (99 none), length of the nose, family: 0 train, 1 subway, 2 streetcar
 uniform vec4 doors_at[9]; // door centres along the car, 99 = none
 uniform vec4 lamp_at[9];  // head lamp x, y
 uniform vec4 paints[8];   // line colours
 global uniform float data_view;
 global uniform float night;
 
-const vec4 BAND[3] = vec4[3](vec4(1.42, 2.56, 0.60, 2.66), vec4(0.95, 2.42, 0.12, 2.38), vec4(1.04, 2.40, 0.34, 2.50)); // window band from, to; doors from, to
-const vec4 BITS[3] = vec4[3](vec4(0.72, 1.90, 0.86, 0.60), vec4(0.62, 1.62, 0.80, 0.12), vec4(0.66, 1.50, 0.80, 0.34)); // half door width, pane pitch, seat pitch, floor
-const vec4 ROOM[3] = vec4[3](vec4(1.36, 2.92, 1.70, 3.08), vec4(1.10, 2.62, 0.98, 2.60), vec4(1.14, 2.66, 1.07, 2.86)); // half room width, ceiling; windscreen from, to
+const vec4 BAND[3] = vec4[3](vec4(1.42, 2.56, 0.60, 2.66), vec4(1.72, 2.72, 1.02, 2.90), vec4(1.04, 2.40, 0.34, 2.50)); // window band from, to; doors from, to
+const vec4 BITS[3] = vec4[3](vec4(0.72, 1.90, 0.86, 0.60), vec4(0.66, 1.55, 0.80, 1.00), vec4(0.66, 1.50, 0.80, 0.34)); // half door width, pane pitch, seat pitch, floor
+const vec4 ROOM[3] = vec4[3](vec4(1.36, 2.92, 1.70, 3.08), vec4(1.26, 3.05, 1.70, 2.98), vec4(1.14, 2.66, 1.07, 2.86)); // half room width, ceiling; windscreen from, to
 
 varying flat ivec4 v_id;    // material, kind, lamps, sliding step
 varying flat vec4 v_state;  // doors +x, doors -x, seats taken, random
@@ -88,14 +88,14 @@ void fragment() {
 	if (mat == 0) {
 		int f = int(spec[kind].w + 0.5); vec4 B = BAND[f], K = BITS[f], R = ROOM[f]; float zb = spec[kind].x, zn = spec[kind].y, nl = spec[kind].z, ax = abs(o.x), s = o.x > 0.0 ? 1.0 : -1.0; bool nose = zn < 90.0; float zf = nose ? zn + nl : -zb;
 		float flat_side = smoothstep(0.35, 0.6, abs(n.x)); shiny = true; rough = 0.17;
-		vec3 white = f == 0 ? vec3(0.50, 0.515, 0.53) : f == 1 ? vec3(0.60, 0.605, 0.60) : vec3(0.57, 0.57, 0.555); col = white;
+		vec3 white = f == 0 ? vec3(0.50, 0.515, 0.53) : f == 1 ? vec3(0.50, 0.51, 0.515) : vec3(0.57, 0.57, 0.555); col = white;
 
 		// ---- livery
 		if (f == 0) {
 			float up = nose ? smoothstep(zn - 3.4, zn + 1.4, o.z) : 0.0, c = max(o.y - mix(1.20, 1.60, up), mix(0.86, -0.5, up) - o.y); col = mix(col, v_paint, cover(c, px)); col = mix(col, v_paint * 0.55, cover(abs(o.y - mix(0.80, -0.6, up)) - 0.018, px));
 			col = mix(col, vec3(0.045, 0.048, 0.052), cover(o.y - 0.70 + (nose ? 0.14 * smoothstep(zn, zn + 2.0, o.z) : 0.0), px)); float roof = 3.34 - o.y + (nose ? max(0.0, o.z - zn + 0.2) * 1.4 : 0.0); col = mix(col, vec3(0.16, 0.165, 0.17), cover(roof, px));
 		} else if (f == 1) {
-			float up = nose ? smoothstep(zn - 3.2, zn + nl * 0.75, o.z) : 0.0, e = mix(-0.10, 0.93, up * up); col = mix(col, v_paint, cover(o.y - e, px)); col = mix(col, v_paint, cover(abs(o.y - e - 0.13 + 0.06 * up) - 0.028, px)); col = mix(col, vec3(0.04), cover(o.y + 1.02, px));
+			float up = nose ? smoothstep(zn - 0.9, zn - 0.3, o.z) : 0.0; col = mix(col, v_paint, cover(abs(o.y - 1.36) - mix(0.13, 0.9, up), px)); col = mix(col, v_paint, cover(abs(o.y - 3.02) - 0.07, px)); col *= 1.0 - 0.10 * step(0.5, fract(o.y / 0.09)) * step(o.y, 1.2) * clamp(1.0 - px * 14.0, 0.0, 1.0); col = mix(col, vec3(0.04), cover(o.y - 0.74, px)); // steel with a band in the color of the line
 		} else {
 			float up = nose ? smoothstep(zn - 2.4, zn + 0.6, o.z) : 0.0; col = mix(col, v_paint, cover(o.y - 0.98, px)); col = mix(col, v_paint, cover(abs(o.y - 2.62) - 0.05, px)); col = mix(col, vec3(0.04), cover(o.y - mix(0.27, 0.34, up), px));
 		}
@@ -112,11 +112,11 @@ void fragment() {
 		float u = near_door(kind, o.z), open = o.x > 0.0 ? v_state.x : v_state.y, sl = open * K.x * 0.97, dy = max(B.z - o.y, o.y - B.w), door = 0.0;
 		if (ax > R.x * 0.72 && u < 3.0) {
 			float jamb = cover(max(u - K.x - 0.10, dy - 0.09), px); col = mix(col, f == 2 ? v_paint * 0.8 : white * 0.85, jamb); pane *= 1.0 - jamb; dark *= 1.0 - jamb; rough = mix(rough, 0.25, jamb);
-			float hole = cover(max(u - K.x, dy), px), ul = u - sl, leaf = cover(max(max(-ul, ul - K.x), dy), px); float wy = f == 0 ? 1.28 : f == 1 ? 0.55 : 0.70, glass_d = round_box(vec2(ul - K.x * 0.5, o.y - (wy + B.w - 0.13) * 0.5), vec2(K.x * 0.5 - 0.09, (B.w - 0.13 - wy) * 0.5), 0.06);
-			door = hole * (1.0 - leaf); vec3 lc = f == 1 ? mix(v_paint, white, 0.0) : v_paint; float edge = min(min(ul, K.x - ul), -dy);
+			float hole = cover(max(u - K.x, dy), px), ul = u - sl, leaf = cover(max(max(-ul, ul - K.x), dy), px); float wy = f == 0 ? 1.28 : f == 1 ? 1.62 : 0.70, glass_d = round_box(vec2(ul - K.x * 0.5, o.y - (wy + B.w - 0.13) * 0.5), vec2(K.x * 0.5 - 0.09, (B.w - 0.13 - wy) * 0.5), 0.06);
+			door = hole * (1.0 - leaf); vec3 lc = v_paint; float edge = min(min(ul, K.x - ul), -dy);
 			col = mix(col, lc, leaf); dark = mix(dark, 0.0, leaf); rough = mix(rough, 0.2, leaf); float lg = cover(glass_d, px) * leaf; col = mix(col, vec3(0.010), lg); pane = mix(pane, 0.0, leaf); pane = max(pane, lg); col *= 1.0 - 0.8 * leaf * clamp((0.009 + 0.5 * px - edge) / px, 0.0, min(1.0, 0.018 / px));
 			float shade = open * (1.0 - leaf) * (1.0 - hole) * smoothstep(0.10, 0.0, abs(ul - K.x)) * step(dy, 0.0); ao *= 1.0 - 0.5 * shade; // shadow beside an open leaf
-			float bar = cover(max(abs(ul - 0.05) - 0.012, abs(o.y - 1.45 + (f == 0 ? 0.0 : 0.25)) - 0.22), px) * leaf; col = mix(col, vec3(0.5), bar);
+			float bar = cover(max(abs(ul - 0.05) - 0.012, abs(o.y - 1.45 + (f == 0 ? 0.0 : f == 1 ? -0.55 : 0.25)) - 0.22), px) * leaf; col = mix(col, vec3(0.5), bar);
 			if (open > 0.02) glow += vec3(1.0, 0.35, 0.05) * 2.0 * cover(max(u - 0.09, abs(o.y - B.w - 0.05) - 0.02), px); // lamp above an open door
 		}
 
@@ -147,12 +147,12 @@ void fragment() {
 			if (lamps == 1) glow += ch * vec3(0.95, 0.97, 1.0) * mix(2.2, 9.0, night) * lens; else if (lamps == 2) glow += ct * vec3(1.0, 0.03, 0.012) * mix(1.6, 2.6, night);
 			// route display at the top of the windscreen
 			vec2 b = vec2(o.x, o.y - R.w + (f == 0 ? 0.24 : 0.20)); float led = round_box(b, vec2(0.52, 0.095), 0.01), let = led_text(b / 0.027, v_number); if (n.z > 0.1) glow += cover(led, px) * vec3(1.0, 0.44, 0.04) * mix(let, 0.42, clamp(px / 0.03, 0.0, 1.0)) * mix(1.1, 1.6, night);
-			float hatch = abs(round_box(vec2(o.x, o.y - (f == 0 ? 0.82 : f == 1 ? 0.30 : 0.5)), vec2(0.42, f == 2 ? 0.08 : 0.2), 0.08)) - 0.006; col *= 1.0 - 0.7 * cover(hatch, px) * min(1.0, 0.012 / px) * front;
+			float hatch = abs(round_box(vec2(o.x, o.y - (f == 0 ? 0.82 : f == 1 ? 1.02 : 0.5)), vec2(0.42, f == 2 ? 0.08 : 0.2), 0.08)) - 0.006; col *= 1.0 - 0.7 * cover(hatch, px) * min(1.0, 0.012 / px) * front;
 		}
-		float seam = min(abs(fract(o.z / 3.7 + 0.31) - 0.5) * 3.7, abs(o.y - (f == 1 ? 0.45 : 0.9)) + (flat_side < 0.5 ? 1.0 : 0.0)); col *= 1.0 - 0.45 * clamp((0.004 + 0.5 * px - seam) / px, 0.0, min(1.0, 0.008 / px)) * (1.0 - dark);
+		float seam = min(abs(fract(o.z / 3.7 + 0.31) - 0.5) * 3.7, abs(o.y - 0.9) + (flat_side < 0.5 ? 1.0 : 0.0)); col *= 1.0 - 0.45 * clamp((0.004 + 0.5 * px - seam) / px, 0.0, min(1.0, 0.008 / px)) * (1.0 - dark);
 		vec2 sb = vec2(-s * (o.z - doors_at[kind].x + K.x + 0.68), o.y - B.y + 0.18); if (ax > R.x * 0.8) { float c = cover(round_box(sb, vec2(0.40, 0.08), 0.01), px); col = mix(col, vec3(0.006), c); mirror *= 1.0 - c; glow = mix(glow, vec3(1.0, 0.44, 0.04) * mix(led_text(sb / 0.021, v_number), 0.42, clamp(px / 0.024, 0.0, 1.0)) * mix(0.8, 1.4, night), c); }
 		// brake dust and rain marks low on the sides
-		float dirt = (1.0 - smoothstep(f == 1 ? -1.0 : 0.3, f == 1 ? 0.0 : 1.2, o.y)) * (0.10 + 0.16 * hash1(vec3(floor(o.z * 2.2), 1.0, 1.0)) * (1.0 - clamp(px * 3.0, 0.0, 1.0))); col = mix(col, vec3(0.13, 0.11, 0.09), dirt); rough = mix(rough, 0.55, dirt * 2.0); glow += col * vec3(1.0, 0.86, 0.68) * night * 0.045; // light of the street or platform
+		float dirt = (1.0 - smoothstep(0.3, 1.2, o.y)) * (0.10 + 0.16 * hash1(vec3(floor(o.z * 2.2), 1.0, 1.0)) * (1.0 - clamp(px * 3.0, 0.0, 1.0))); col = mix(col, vec3(0.13, 0.11, 0.09), dirt); rough = mix(rough, 0.55, dirt * 2.0); glow += col * vec3(1.0, 0.86, 0.68) * night * 0.045; // light of the street or platform
 	}
 	else if (mat == 1) { col = vec3(0.030, 0.031, 0.033); rough = 0.7; sp = 0.3; }
 	else if (mat == 2) { col = vec3(0.34, 0.33, 0.32); metal = 0.8; rough = 0.35; }

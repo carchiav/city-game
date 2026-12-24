@@ -62,7 +62,7 @@ sealed partial class Lot
     /// </summary>
     void StreetSign(float x, float z, int kind, float h = 6, float yaw = 90, int slot = 0)
     {
-        if (kind == 4) yaw = 0; if (yaw == 0) x = Math.Clamp(x, -hw + 2.45f, hw - 2.45f); else if (yaw == 90) z = MathF.Min(z, hd - (kind switch { 0 or 1 => 2f, 2 => 1.75f, _ => 1.25f })); // stays inside the lot, with its foot out of the bays behind
+        if (kind == 4) yaw = 0; if (yaw == 0) x = Math.Clamp(x, -hw + 2.45f, hw - 2.45f); else if (yaw == 90) z = MathF.Min(z, hd - (kind switch { 0 or 1 => 1.9f, 2 => 1.75f, _ => 1.25f })); // stays inside the lot, with its foot out of the bays behind
         var s = Save(); _prop = true; Rigid(x, z); Push(x, Ground, z, yaw); var near = To & Lod.Near; var all = To; var board = Fill(Hue.Board, slot);
         for (int i = Trees.Count - 1; i >= 0; i--) if (MathF.Abs(Trees[i].X - _shift - x) < 3.2f && MathF.Abs(Trees[i].Z - z) < 4.5f) { Trees.RemoveAt(i); Hugs.RemoveAt(i); } // keep it in view
         void Faces(Action a) { for (int k = 0; k < 2; k++) { Push(0, 0, 0, k * 180); a(); Pop(); } }

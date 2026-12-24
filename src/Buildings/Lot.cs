@@ -24,14 +24,6 @@ struct Rng
 [Flags] enum Side { Left = 1, Right = 2, Bottom = 4, Top = 8, Back = 16, Front = 32, All = 63, NoBottom = 59, Ring = 51, Open = 43 }
 
 /// <summary>
-/// A place where a parked car fits, in lot space. Drive: which of the lot's drives leads to it (BuildingFactory.Parking), or -1.
-/// Along: metres from the street along that drive to the point in front of the bay.
-/// </summary>
-public readonly record struct ParkingSpot(Vector3 Pos, Vector3 Dir, int Drive = -1, float Along = 0);
-/// <summary>Where cars stand on a lot and how they get there. Each drive is a line of points in lot space from the front edge of the lot to the end of an aisle, wide enough for a car all along.</summary>
-public sealed record LotParking(ParkingSpot[] Spots, Vector3[][] Drives) { public static readonly LotParking None = new(Array.Empty<ParkingSpot>(), Array.Empty<Vector3[]>()); }
-
-/// <summary>
 /// Builds one lot into a near and a far mesh. This part holds the drawing primitives; the other parts hold
 /// building parts (LotParts.cs) and the looks themselves (Lot*.cs).
 /// Drawing state: X (local to lot transform), To (which meshes receive geometry), fit mode and pivot, Prop flag.
@@ -80,8 +72,8 @@ sealed partial class Lot
         var p = X * new Vector3(x, 0, z); _fit = fit; _pivot = new Vector2(p.X, p.Z);
         _px = (byte)Math.Clamp((p.X / _lotW + 0.5f) * 255 + 0.5f, 0, 255); _pz = (byte)Math.Clamp((p.Z / D + 0.5f) * 255 + 0.5f, 0, 255);
     }
-    (Fit, byte, byte, bool, Lod) Save() => (_fit, _px, _pz, _prop, To);
-    void Load((Fit, byte, byte, bool, Lod) s) => (_fit, _px, _pz, _prop, To) = s;
+    (Fit, byte, byte, bool, Lod, Vector2) Save() => (_fit, _px, _pz, _prop, To, _pivot);
+    void Load((Fit, byte, byte, bool, Lod, Vector2) s) => (_fit, _px, _pz, _prop, To, _pivot) = s;
 
     // ------------------------------------------------------------ polygons
 
@@ -288,7 +280,7 @@ sealed partial class Lot
     /// <summary>One wall from a to b (left to right seen from outside). Returns the number of bays.</summary>
     int Wall(Vector3 a, Vector3 b, float y1, Mat m, float bayWidth = 0, int floors = 1, bool regrid = false, float aoTop = 1)
     {
-        float len = new Vector2(b.X - a.X, b.Z - a.Z).Length();
+        float len = new Vector2(b.X - a.X, b.Z - a.Z).Length(); Stop(a, b, y1);
         Vector3 c = new(b.X, y1, b.Z), d = new(a.X, y1, a.Z);
         if (bayWidth <= 0 || len < bayWidth * 0.55f || m.Kind != Kind.Facade) { if (m.Kind == Kind.Facade) m.Kind = Kind.Surface; Quad(a, b, c, d, m, 1, aoTop); return 0; }
         int n = Math.Max(1, (int)MathF.Round(len / bayWidth));

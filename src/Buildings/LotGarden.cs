@@ -73,10 +73,10 @@ sealed partial class Lot
             if (b.Rail is 2 or 3) Balcony(dx, y1, bw, bd, b.Slab, b.Accent, b.Rail == 3, 1f);
             else
             {
-                Box(dx - bw / 2, y1 - 0.2f, 0, dx + bw / 2, y1, bd, b.Slab, Side.Open & ~Side.Back | Side.Bottom); var rail = b.Rail == 0 ? Black : b.Rail == 1 ? White : b.Accent; float gap = b.Rail == 4 ? 0.13f : 0.17f; Railing(new(dx - bw / 2 + 0.05f, y1, bd - 0.06f), new(dx + bw / 2 - 0.05f, y1, bd - 0.06f), 0.98f, rail, gap); for (int k = -1; k <= 1; k += 2) Railing(new(dx + k * (bw / 2 - 0.05f), y1, 0.05f), new(dx + k * (bw / 2 - 0.05f), y1, bd - 0.06f), 0.98f, rail, gap);
+                Box(dx - bw / 2, y1 - 0.2f, 0, dx + bw / 2, y1, bd, b.Slab, Side.Open & ~Side.Back | Side.Bottom); var rail = b.Rail == 0 ? Black : b.Rail == 1 ? White : b.Accent; float gap = b.Rail == 4 ? 0.13f : 0.17f; Railing(new(dx - bw / 2 + 0.05f, y1, bd - 0.06f), new(dx + bw / 2 - 0.05f, y1, bd - 0.06f), 0.98f, rail, gap); for (int k = -1; k <= 1; k += 2) Railing(new(dx + k * (bw / 2 - 0.05f), y1, 0.05f), new(dx + k * (bw / 2 - 0.05f), y1, bd - 0.06f), 0.98f, rail, gap); Hang(Haunt.Balcony, dx - bw / 2, 0.05f, dx + bw / 2, bd - 0.06f, y1, 0.98f);
             }
             var post = b.Rail == 1 || h.Trim.Tex != Tex.Plain ? h.Trim : b.Arch ? h.Wall : h.Trim; for (int k = -1; k <= 1; k += 2) BoxC(dx + k * (bw / 2 - 0.1f), 0, bd - 0.1f, b.Arch ? 0.3f : 0.15f, b.Posts ? ye - 0.35f : y1 - 0.2f, b.Arch ? 0.3f : 0.15f, post, Side.Ring);
-            Flat(dx - 1.9f, 0, dx + 1.9f, 2.5f, 0.085f, S.Wealth == 1 ? Conc : Slabs); BoxC(dx + f * 0.9f, 0.09f, 1.0f, 0.55f, 0.42f, 0.5f, b.Rail == 4 ? Timber : White); BoxC(dx + f * 0.9f, 0.5f, 0.78f, 0.55f, 0.45f, 0.06f, b.Rail == 4 ? Timber : White);
+            Flat(dx - 1.9f, 0, dx + 1.9f, 2.5f, 0.085f, S.Wealth == 1 ? Conc : Slabs); Hang(Haunt.Patio, dx - 1.9f, 0.1f, dx + 1.9f, 2.5f, 0.085f); BoxC(dx + f * 0.9f, 0.09f, 1.0f, 0.55f, 0.42f, 0.5f, b.Rail == 4 ? Timber : White); BoxC(dx + f * 0.9f, 0.5f, 0.78f, 0.55f, 0.45f, 0.06f, b.Rail == 4 ? Timber : White); Sit(dx + f * 0.9f, 1.03f, 0, false, 0.085f);
             if (S.Wealth > 1) for (int k = -1; k <= 1; k += 2) { if (b.Rail is 2 or 0) GardenWall(dx + k * 2f, 0.1f, dx + k * 2f, 2.6f, 0.75f, h.Wall.Unpainted(), Conc, 0.16f); else Hedge(dx + k * 2.1f, 0.3f, dx + k * 2.1f, 2.6f, 0.45f, 0.8f); }
             for (float q = wx - 1.4f; q < wx + 1.6f; q += 0.85f) if (!R.Chance(S.Wealth == 1 ? 0.6f : 0.15f)) Shrub(q, R.F(0.6f, 0.9f), R.F(0.32f, 0.5f), R.F(0.45f, 0.95f), R.Pick<uint>(0x4C6130, 0x3F5530, 0x6B7340, 0x8A5A5E, 0x7A7F48)); Pop();
             Push(0, 0, -zf, 180); BoxC(-cx + 0.8f, 0.05f, 0.7f, 0.8f, 0.75f, 0.7f, M(Tex.Panel, 0xA9ACAA)); if (S.Wealth == 1 && i % 2 == 0) BoxC(-cx - 1.5f, y1 + 0.9f, 0.2f, 0.65f, 0.45f, 0.45f, M(Tex.Panel, 0xB9BAB4), Side.All); Pop(); To = lod;
@@ -84,10 +84,10 @@ sealed partial class Lot
         Box2Ground(vols); Pop(); Warped();
     }
 
-    /// <summary>Thin roof over a whole number of bays, on posts that stand on the lines between them. Open to local +z.</summary>
+    /// <summary>Thin roof over a whole number of bays, held from posts at the back that stand on the lines between them. Open to local +z.</summary>
     void Carport(float x0, float x1, float z0, float z1, Mat roof, Mat trim)
     {
-        const float h = 2.35f, t = 0.2f; Box(x0, h, z0, x1, h + t, z1, trim, Side.All, roof); var s = To; To &= Lod.Near; int n = Math.Max(1, (int)MathF.Round((x1 - x0) / BayW)); for (int i = 0; i <= n; i++) { if (i % 2 == 1 && i < n) continue; float x = Mathf.Lerp(x0 + 0.07f, x1 - 0.07f, (float)i / n); BoxC(x, 0, z0 + 0.35f, 0.14f, h, 0.14f, trim, Side.Ring); BoxC(x, 0, z1 - 1.1f, 0.14f, h, 0.14f, trim, Side.Ring); } for (int i = 1; i < n; i += 4) BoxC(Mathf.Lerp(x0, x1, (float)i / n), h - 0.05f, (z0 + z1) / 2, 0.9f, 0.05f, 0.16f, LampCold, Side.Bottom | Side.Front); To = s;
+        const float h = 2.35f, t = 0.2f; Box(x0, h, z0, x1, h + t, z1, trim, Side.All, roof); var s = To; To &= Lod.Near; int n = Math.Max(1, (int)MathF.Round((x1 - x0) / BayW)); for (int i = 0; i <= n; i++) { if (i % 2 == 1 && i < n) continue; float x = Mathf.Lerp(x0 + 0.07f, x1 - 0.07f, (float)i / n); BoxC(x, 0, z0 + 0.14f, 0.2f, h, 0.24f, trim, Side.Ring); Bar(new(x, 1.95f, z0 + 0.2f), new(x, h - 0.05f, z0 + 2f), 0.12f, 0.14f, trim); } for (int i = 1; i < n; i += 4) BoxC(Mathf.Lerp(x0, x1, (float)i / n), h - 0.05f, (z0 + z1) / 2, 0.9f, 0.05f, 0.16f, LampCold, Side.Bottom | Side.Front); To = s;
     }
     /// <summary>Shared letter boxes on two posts.</summary>
     void MailStand(float x, float z, float yaw = 0) => Prop(x, z, yaw, () => { for (int i = 0; i < 2; i++) BoxC(i * 0.7f - 0.35f, 0, 0, 0.06f, 0.9f, 0.06f, DarkSteel, Side.Ring); BoxC(0, 0.9f, 0, 1.0f, 0.62f, 0.4f, M(Tex.Panel, 0x5C6466), Side.All); BoxC(0, 1.62f, 0, 1.3f, 0.08f, 0.8f, DarkTimber, Side.All); for (int i = 0; i < 8; i++) BoxC(-0.36f + i % 4 * 0.24f, 0.96f + i / 4 * 0.27f, 0.2f, 0.2f, 0.22f, 0.02f, Steel, Side.Front); });
@@ -127,7 +127,7 @@ sealed partial class Lot
         }
 
         // drive along one side to a single row of bays at the back
-        float d0 = hw - dw - 0.4f, r0 = hw - 0.6f - bays * BayW; Lane(MathF.Min(X_(d0), X_(d0 + dw)), cz - 1f, MathF.Max(X_(d0), X_(d0 + dw)), hd, tar); PaveX(r0 - 0.3f, -hd + 0.5f, hw - 0.4f, cz, tar, 0.077f); float bx0 = MathF.Min(X_(r0), X_(hw - 0.6f)); Bays(bx0, -hd + 0.7f, bx0 + bays * BayW, -hd + 5.9f, false, -1, BayW, true, tar); Route((X_(d0 + dw / 2), hd), (X_(d0 + dw / 2), -hd + 8.8f), (X_(r0 + 1.4f), -hd + 8.8f));
+        float d0 = hw - dw - 0.4f, r0 = hw - 0.6f - bays * BayW; Lane(MathF.Min(X_(d0), X_(d0 + dw)), cz - 1f, MathF.Max(X_(d0), X_(d0 + dw)), hd, tar); PaveX(r0 - 0.3f, -hd + 0.5f, hw - 0.4f, cz, tar, 0.077f); float bx0 = MathF.Min(X_(r0), X_(hw - 0.6f)); _neck = cz; _least = 0.8f; Bays(bx0, -hd + 0.7f, bx0 + bays * BayW, -hd + 5.9f, false, -1, BayW, true, tar); _least = 0; Route((X_(d0 + dw / 2), hd), (X_(d0 + dw / 2), -hd + 8.8f), (X_(r0 + 1.4f), -hd + 8.8f));
         if (!poor && v % 3 != 0) { int n = Math.Max(3, bays / 2); float e = X_(hw - 0.6f), q = X_(hw - 0.6f - n * BayW); Carport(MathF.Min(e, q), MathF.Max(e, q), -hd + 0.6f, -hd + 6f, look.Roof == 'F' || v == 6 ? RoofLight : M(Tex.SeamRoof, 0x8A8478), look.H.Trim); }
         var at = new List<(float x, float z, float yaw, int n)>(); float mid = (green0 + green1) / 2;
         if (plan == 0)
@@ -182,17 +182,16 @@ sealed partial class Lot
         bool side = tight && W > 38; float z1 = hd - (tight ? 2.4f : 3.4f), z0, g0 = -hw + 1f, g1; int bays; // the homes stand between z0 and z1, g0 and g1
 
         // cars
-        _snug = true; if (side)
+        if (side)
         {
             bays = Math.Min(n + 1, (int)((D - 6f) / BayW)); float a = hw - 11.6f, zt = hd - 4.4f, zu = zt - bays * BayW, b0 = MathF.Min(X_(hw - 5.6f), X_(hw - 0.4f)); PaveX(a, zu - 0.3f, hw - 0.4f, zt, tar, 0.077f); PaveX(a, zt, a + 6, hd, tar, 0.0775f); Bays(b0, zu, b0 + 5.2f, zt, true, (int)ds, BayW, true, tar); Route((X_(a + 3f), hd), (X_(a + 3f), zu + 1.3f));
             Hedge(X_(a + 6.8f), hd - 1.2f, X_(hw - 0.5f), hd - 1.2f, 0.8f, 0.8f); Tree(X_(a + 8.6f), hd - 2.4f, 5, 7.5f); if (zu > -hd + 4.6f) BinYard(X_(a + 3f), zu - 1.7f, 0, M(Tex.Plank, 0x7A6248)); if (zu > -hd + 5f) Tree(X_(hw - 2.6f), zu - 2.4f, 5, 8); LampPost(X_(a - 0.4f), (zt + zu) / 2, 3.4f); g1 = a - 0.9f; z0 = -hd + 1.4f;
         }
         else
         {
-            float cz = -hd + 11.5f; bays = Math.Min(tight ? n : (int)MathF.Ceiling(n * 1.6f), (int)((W - 1f) / BayW)); float r0 = hw - 0.5f - bays * BayW, b0 = MathF.Min(X_(r0), X_(hw - 0.5f)); Lane(MathF.Min(X_(hw - dw - 0.3f), X_(hw - 0.3f)), cz - 1, MathF.Max(X_(hw - dw - 0.3f), X_(hw - 0.3f)), hd, tar); PaveX(r0 - 0.3f, -hd + 0.4f, hw - 0.3f, cz, tar, 0.077f); Bays(b0, -hd + 0.6f, b0 + bays * BayW, -hd + 5.8f, false, -1, BayW, true, tar); Route((X_(hw - 0.3f - dw / 2), hd), (X_(hw - 0.3f - dw / 2), -hd + 8.7f), (X_(r0 + 1.4f), -hd + 8.7f));
+            float cz = -hd + 11.5f; bays = Math.Min(tight ? n : (int)MathF.Ceiling(n * 1.6f), (int)((W - 1f) / BayW)); float r0 = hw - 0.5f - bays * BayW, b0 = MathF.Min(X_(r0), X_(hw - 0.5f)); Lane(MathF.Min(X_(hw - dw - 0.3f), X_(hw - 0.3f)), cz - 1, MathF.Max(X_(hw - dw - 0.3f), X_(hw - 0.3f)), hd, tar); PaveX(r0 - 0.3f, -hd + 0.4f, hw - 0.3f, cz, tar, 0.077f); _neck = cz; _least = 0.8f; Bays(b0, -hd + 0.6f, b0 + bays * BayW, -hd + 5.8f, false, -1, BayW, true, tar); _least = 0; Route((X_(hw - 0.3f - dw / 2), hd), (X_(hw - 0.3f - dw / 2), -hd + 8.7f), (X_(r0 + 1.4f), -hd + 8.7f));
             if (r0 + hw > 4.4f) { BinYard(X_(r0 - 2.2f), -hd + 2.4f, 0, M(Tex.Plank, 0x7A6248)); Tree(X_((r0 - hw) / 2), -hd + 7f, 5, 8); } LampPost(X_(MathF.Max(r0 + 1, -hw + 1)), cz + 0.3f, 3.4f); Hedge(MathF.Min(X_(-hw + 0.8f), X_(hw - dw - 1f)), cz + 0.7f, MathF.Max(X_(-hw + 0.8f), X_(hw - dw - 1f)), cz + 0.7f, 0.6f, 1.1f); g1 = hw - dw - 1f; z0 = cz + 1.4f;
         }
-        _snug = false;
 
         // two rows facing each other, the rest across the far end
         float cd = tight ? 8.2f : 8.6f, inner = g1 - g0, green = Math.Clamp(inner - 2 * cd, 6.5f, tight ? 9.5f : 25f); cd = MathF.Min(cd, (inner - green) / 2); float gx = X_((g0 + g1) / 2), len = z1 - z0; int cap = Math.Max(1, (int)(len / (tight ? 5.5f : 7.7f))), bcap = green > 17 ? 2 : green > 7.4f ? 1 : 0, row = Math.Min(cap, n / 2), back = Math.Min(n - 2 * row, bcap); if (!tight && bcap == 2 && n == 6 && back == 0) { row = 2; back = 2; }

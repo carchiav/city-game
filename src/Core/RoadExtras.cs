@@ -20,7 +20,7 @@ public sealed partial class City
     public bool SetExtra(RoadEdge e, RoadOpt o, bool on, out string why)
     {
         why = on ? WhyNoExtra(e, o) : null; if (why != null) return false; double cost = on ? ExtraCost(e, o) : ExtraCost(e, o) * 0.1; if (Purse < cost) { why = "Not enough money"; return false; }
-        var u = Begin("upgrade", e.C.Bounds(60)); Spend(u, cost); bool verge = (o & RoadOpt.Verge) != 0; Net.SetOpt(e, verge ? e.Opt & ~RoadOpt.Verge | (on ? o : 0) : on ? e.Opt | o : e.Opt & ~o); Net.Commit(); return true;
+        var u = Begin("upgrade", e.C.Bounds(60)); Spend(u, cost); bool verge = (o & RoadOpt.Verge) != 0; Net.SetOpt(e, verge ? e.Opt & ~RoadOpt.Verge | (on ? o : 0) : on ? e.Opt | o : e.Opt & ~o); if (o == RoadOpt.Tram && on) RailTheRings(new[] { e.A, e.B }); Net.Commit(); return true;
     }
     /// <summary>Whether a road has exactly this extra. The three kinds of verge share two switches.</summary>
     public static bool HasExtra(RoadEdge e, RoadOpt o) => (o & RoadOpt.Verge) != 0 ? (e.Opt & RoadOpt.Verge) == o : e.Has(o);
@@ -50,7 +50,7 @@ public sealed partial class City
 
     // ------------------------------------------------------------ tracks
 
-    /// <summary>Railways and monorails: a network of their own, crossing the roads on the level or on bridges.</summary>
+    /// <summary>Railways and subways: a network of their own. Railways cross the roads on the level or on bridges, subways run far below everything and meet nothing but each other.</summary>
     public readonly RoadNetwork Rail = new(); public readonly RoadPlanner RailPlanner; public int RailVersion;
 
     public List<RoadEdge> BuildTrack(RoadPlan plan)
@@ -60,16 +60,30 @@ public sealed partial class City
     }
     void AfterTracks(List<RoadEdge> made, UndoStep u)
     {
-        var all = new HashSet<RoadEdge>(); foreach (var e in made) { var now = Rail.Edges.ContainsKey(e.Id) ? e : Rail.Nearest(e.C.At(e.Length / 2), 1.5f, out _); if (now != null && now.T.Kind == RoadKind.Rail) all.Add(now); }
+        if (made.All(e => e.T.IsSubway)) return; /* nothing on the surface notices a tunnel */ var all = new HashSet<RoadEdge>(); foreach (var e in made) { var now = Rail.Edges.ContainsKey(e.Id) ? e : Rail.Nearest(e.C.At(e.Length / 2), 1.5f, out _, x => x.T == e.T); if (now != null && now.T.Kind == RoadKind.Rail) all.Add(now); }
         if (all.Count > 0) { var rect = RoadPlanner.Conform(Hf, Rail, all, u?.Heights, Net); HoldLots(rect, u); if (rect.Size.X > 0) Hf.NotifyChanged(rect); }
         foreach (var e in made) { var gone = Trees.RemoveWhere(e.C.Bounds(e.T.Half + 3), t => { e.C.Closest(new Vector2(t.X, t.Z), out float d); return d < e.T.Half + 1.5f; }); u?.Trees.AddRange(gone); }
     }
-    /// <summary>Every station brings the piece of track or beam that runs through it, ready to be joined at both ends.</summary>
+    /// <summary>Half the length of a subway platform. It is longer than the lot above it and reaches out under the neighbors.</summary>
+    public const float Platform = 34;
+    /// <summary>Every station brings the piece of track or tunnel that runs through it, ready to be joined at both ends.</summary>
     void LayStationTrack(Building b, RoadKind kind)
     {
-        var dir = (b.Ground[1] - b.Ground[0]).Normalized(); var mid = TrackPoint(b); float half = b.Ground[0].DistanceTo(b.Ground[1]) / 2; var c = Curve2.Line(mid - dir * half, mid + dir * half); float y = kind == RoadKind.Monorail ? b.Y + RailSizes.BeamTop : b.Y + 0.02f; int n = RoadNetwork.ProfileCount(c.Length); var ys = new float[n]; Array.Fill(ys, y);
-        Rail.AddEdge(Rail.AddNode(c.A, y), Rail.AddNode(c.B, y), RoadType.Of(kind), c, ys, new bool[n], System.Text.RegularExpressions.Regex.Replace(b.Name ?? "Harbor", @"\s*(train|monorail)?\s*station$", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase) + (kind == RoadKind.Rail ? " Line" : " Monorail")); if (b.Civic.CrossX is { } cx) { var q = CrossPoint(b, cx); float deep = b.Ground[0].DistanceTo(b.Ground[3]) / 2, up = y + CrossRise; var c2 = Curve2.Line(q - b.Front * deep, q + b.Front * deep); int n2 = RoadNetwork.ProfileCount(c2.Length); var y2 = new float[n2]; Array.Fill(y2, up); var br = new bool[n2]; Array.Fill(br, true); Rail.AddEdge(Rail.AddNode(c2.A, up), Rail.AddNode(c2.B, up), RoadType.Of(kind), c2, y2, br, "Crosstown Line"); } Rail.Commit();
+        var dir = (b.Ground[1] - b.Ground[0]).Normalized(); var mid = TrackPoint(b); bool deep = kind == RoadKind.Subway; float half = deep ? Platform : b.Ground[0].DistanceTo(b.Ground[1]) / 2; var c = Curve2.Line(mid - dir * half, mid + dir * half); float y = deep ? RailPlanner.PlatformY(c, b.Y) : b.Y + 0.02f; if (deep && TunnelAt(mid, dir) != null) return; int n = RoadNetwork.ProfileCount(c.Length); var ys = new float[n]; Array.Fill(ys, y);
+        Rail.AddEdge(Rail.AddNode(c.A, y), Rail.AddNode(c.B, y), RoadType.Of(kind), c, ys, new bool[n], System.Text.RegularExpressions.Regex.Replace(b.Name ?? "Harbor", @"\s*(train|subway)?\s*station$", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase) + (deep ? " Subway" : " Line")); if (b.Civic.CrossX is { } cx) { var q = CrossPoint(b, cx); float back = b.Ground[0].DistanceTo(b.Ground[3]) / 2, up = y + CrossRise; var c2 = Curve2.Line(q - b.Front * back, q + b.Front * back); int n2 = RoadNetwork.ProfileCount(c2.Length); var y2 = new float[n2]; Array.Fill(y2, up); var br = new bool[n2]; Array.Fill(br, true); Rail.AddEdge(Rail.AddNode(c2.A, up), Rail.AddNode(c2.B, up), RoadType.Of(kind), c2, y2, br, "Crosstown Line"); } Rail.Commit();
     }
+    /// <summary>The tunnel that already runs along where a platform would be. A new station there opens on that line and digs nothing.</summary>
+    RoadEdge TunnelAt(Vector2 mid, Vector2 dir) => Rail.Nearest(mid, 12, out float s, e => e.T.IsSubway) is { } t && MathF.Abs(t.C.Dir(s).Dot(dir)) > 0.94f ? t : null;
+    /// <summary>Whether another tunnel lies where the platform of a new subway station has to go.</summary>
+    bool TunnelInTheWay(Placement pl)
+    {
+        var dir = (pl.Quad[1] - pl.Quad[0]).Normalized(); var mid = (pl.Quad[0] + pl.Quad[2]) / 2; var gone = pl.From != null ? OwnPlatform(pl.From) : null; if (TunnelAt(mid, dir) is { } on && on != gone) return false;
+        var c = Curve2.Line(mid - dir * Platform, mid + dir * Platform); float y = RailPlanner.PlatformY(c, pl.Y); foreach (var e in Rail.EdgesIn(c.Bounds(12))) if (e.T.IsSubway && e != gone) for (float s = 0; s <= c.Length; s += 4) { float q = e.C.Closest(c.At(s), out float d); if (d < 2 * e.T.Half - 0.5f && MathF.Abs(e.HeightAt(q) - y) < RoadPlanner.Under - 0.6f) return true; } return false;
+    }
+    /// <summary>Where the platform of a new subway station will lie: its middle line and its height. Null when it opens on a tunnel that is already there.</summary>
+    public (Curve2 c, float y)? PlatformOf(Placement pl) { var dir = (pl.Quad[1] - pl.Quad[0]).Normalized(); var mid = (pl.Quad[0] + pl.Quad[2]) / 2; if (TunnelAt(mid, dir) != null) return null; var c = Curve2.Line(mid - dir * Platform, mid + dir * Platform); return (c, RailPlanner.PlatformY(c, pl.Y)); }
+    /// <summary>The platform a subway station brought along, as long as nobody has joined a tunnel to it. It goes when the station goes.</summary>
+    RoadEdge OwnPlatform(Building b) => b.Civic?.Stop == RoadKind.Subway && Rail.Nearest(TrackPoint(b), 12, out _, e => e.T.IsSubway) is { } t && t.Length < 2 * Platform + 1 && t.A.Edges.Count == 1 && t.B.Edges.Count == 1 ? t : null;
     /// <summary>How far the upper track of a transfer station lies above the lower one.</summary>
     public const float CrossRise = Lot.HighBed;
     public double TrackClearCost(RoadEdge e) => e.Length * 900 * Here.Build;
@@ -104,6 +118,6 @@ public sealed partial class City
                 var p = new Vector2(x * 4, z * 4); float d = DistOut(b.Ground, p); if (d > 10) continue; int i = z * W.HN + x; float h = Hf.H[i]; if (d < 2.9f) { if (UnderRoad(p)) continue; Hf.H[i] = y; } else { float room = (d - 2.9f) * 0.55f; if (h > y + room && !UnderRoad(p)) Hf.H[i] = y + room; }
             }
         }
-        bool UnderRoad(Vector2 p) { foreach (var net in new[] { Net, Rail }) foreach (var e in net.EdgesIn(new Rect2(p, Vector2.Zero).Grow(2))) { if (e.T.Kind == RoadKind.Monorail) continue; float s = e.C.Closest(p, out float d); if (d < e.T.Half + 2.9f && !e.BridgeAt(s)) return true; } return false; }
+        bool UnderRoad(Vector2 p) { foreach (var net in new[] { Net, Rail }) foreach (var e in net.EdgesIn(new Rect2(p, Vector2.Zero).Grow(2))) { if (e.T.IsSubway) continue; float s = e.C.Closest(p, out float d); if (d < e.T.Half + 2.9f && !e.BridgeAt(s)) return true; } return false; }
     }
 }

@@ -144,6 +144,13 @@ public sealed class TreeField
         return removed;
     }
 
+    /// <summary>Whether a tree inside the bounds passes the test.</summary>
+    public bool Any(Rect2 bounds, Func<TreeInst, bool> test)
+    {
+        int x0 = Math.Clamp((int)(bounds.Position.X / ChunkSize), 0, ChunkN - 1), x1 = Math.Clamp((int)(bounds.End.X / ChunkSize), 0, ChunkN - 1), z0 = Math.Clamp((int)(bounds.Position.Y / ChunkSize), 0, ChunkN - 1), z1 = Math.Clamp((int)(bounds.End.Y / ChunkSize), 0, ChunkN - 1);
+        for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) foreach (var t in Chunks[z * ChunkN + x]) if (test(t)) return true; return false;
+    }
+
     public void Refresh(int chunk) => ChunkChanged?.Invoke(chunk);
     public int Total { get { int n = 0; foreach (var c in Chunks) n += c.Count; return n; } }
 }

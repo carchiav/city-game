@@ -14,7 +14,7 @@ sealed class RailMesh
     /// <summary>Material codes in the red channel of the vertex colour.</summary>
     public const int Shell = 0, Under = 1, Wheel = 2, Bellows = 3, Roof = 4, Step = 5, Arm = 6, Gloss = 7, Paint = 8, White = 9;
 
-    // Per kind: body from Back to Front, start and length of the nose (99 = no nose), door centres, family (0 train, 1 monorail, 2 streetcar), lamp place (x, y).
+    // Per kind: body from Back to Front, start and length of the nose (99 = no nose), door centres, family (0 train, 1 subway, 2 streetcar), lamp place (x, y).
     public readonly record struct Spec(float Back, float Front, float Nose, float NoseLen, Vector4 Doors, int Family, Vector2 Lamp);
     const float No = 99;
     public static readonly Spec[] Specs =
@@ -22,9 +22,9 @@ sealed class RailMesh
         new(-9.75f, 9.95f, 6.1f, 3.85f, new(2.6f, -5.6f, No, No), 0, new(0.80f, 1.43f)),
         new(-10.75f, 10.75f, No, 1, new(5.9f, -5.9f, No, No), 0, default),
         new(-10.75f, 10.95f, 7.1f, 3.85f, new(3.2f, -6.0f, No, No), 0, new(0.80f, 1.43f)),
-        new(-6.25f, 6.45f, 2.9f, 3.55f, new(1.2f, -3.7f, No, No), 1, new(0.62f, 0.62f)),
-        new(-5.75f, 5.75f, No, 1, new(2.9f, -2.9f, No, No), 1, default),
-        new(-6.25f, 6.45f, 2.9f, 3.55f, new(1.2f, -3.7f, No, No), 1, new(0.62f, 0.62f)),
+        new(-7.75f, 7.95f, 6.7f, 1.25f, new(4.3f, -0.4f, -5.1f, No), 1, new(0.86f, 1.16f)),
+        new(-7.75f, 7.75f, No, 1, new(4.7f, 0f, -4.7f, No), 1, default),
+        new(-7.75f, 7.95f, 6.7f, 1.25f, new(4.3f, -0.4f, -5.1f, No), 1, new(0.86f, 1.16f)),
         new(-4.95f, 5.2f, 3.5f, 1.7f, new(1.9f, -2.7f, No, No), 2, new(0.84f, 0.72f)),
         new(-4.2f, 4.2f, No, 1, new(1.95f, -1.95f, No, No), 2, default),
         new(-4.95f, 5.2f, 3.5f, 1.7f, new(1.9f, -2.7f, No, No), 2, new(0.84f, 0.72f)),
@@ -34,11 +34,11 @@ sealed class RailMesh
     static readonly (float x, float y, int lod, bool hard)[][] Profiles =
     {
         new[] { (0f, 0.50f, 2, false), (1.26f, 0.50f, 2, true), (1.43f, 0.57f, 0, false), (1.50f, 0.74f, 1, false), (1.55f, 1.05f, 2, false), (1.55f, 1.90f, 0, false), (1.545f, 2.55f, 1, false), (1.50f, 3.05f, 2, false), (1.42f, 3.34f, 0, false), (1.27f, 3.55f, 1, false), (1.05f, 3.69f, 0, false), (0.78f, 3.78f, 2, false), (0.40f, 3.84f, 1, false), (0f, 3.86f, 2, false) },
-        new[] { (0f, 0.05f, 2, false), (0.47f, 0.05f, 1, true), (0.50f, -1.10f, 1, true), (0.84f, -1.10f, 2, true), (1.03f, -0.98f, 0, false), (1.14f, -0.62f, 1, false), (1.21f, 0.0f, 0, false), (1.25f, 0.62f, 2, false), (1.25f, 1.40f, 0, false), (1.225f, 2.05f, 1, false), (1.13f, 2.60f, 2, false), (0.94f, 2.92f, 0, false), (0.68f, 3.09f, 1, false), (0.36f, 3.17f, 0, false), (0f, 3.20f, 2, false) },
+        new[] { (0f, 0.62f, 2, false), (1.20f, 0.62f, 2, true), (1.32f, 0.68f, 0, false), (1.38f, 0.84f, 1, false), (1.41f, 1.15f, 2, false), (1.42f, 1.90f, 0, false), (1.41f, 2.45f, 1, false), (1.36f, 2.92f, 2, false), (1.26f, 3.18f, 0, false), (1.10f, 3.36f, 1, false), (0.86f, 3.49f, 0, false), (0.45f, 3.56f, 1, false), (0f, 3.58f, 2, false) },
         new[] { (0f, 0.17f, 2, false), (1.10f, 0.17f, 2, true), (1.25f, 0.24f, 0, false), (1.29f, 0.42f, 1, false), (1.30f, 0.95f, 2, false), (1.295f, 1.70f, 0, false), (1.28f, 2.35f, 1, false), (1.22f, 2.78f, 2, false), (1.11f, 2.99f, 0, false), (0.92f, 3.11f, 1, false), (0.60f, 3.16f, 0, false), (0f, 3.18f, 2, false) },
     };
     // Nose curves: exponents for the plan width, the part above and the part below the belt line, and the height of that line.
-    static readonly (float wa, float wb, float ua, float ub, float da, float db, float belt)[] Noses = { (2.8f, 2.4f, 1.6f, 1.4f, 5f, 3f, 1.15f), (2.6f, 2.2f, 1.75f, 1.45f, 2.4f, 1.7f, 0.72f), (3.4f, 2.7f, 2.5f, 1.75f, 7f, 4f, 0.72f) };
+    static readonly (float wa, float wb, float ua, float ub, float da, float db, float belt)[] Noses = { (2.8f, 2.4f, 1.6f, 1.4f, 5f, 3f, 1.15f), (5f, 3.2f, 3f, 2f, 9f, 5f, 1.15f), (3.4f, 2.7f, 2.5f, 1.75f, 7f, 4f, 0.72f) };
 
     readonly List<Vector3> _p = new(), _n = new(); readonly List<Color> _c = new(); readonly List<int> _i = new();
     public int Triangles => _i.Count / 3;
@@ -82,8 +82,6 @@ sealed class RailMesh
         int i0 = _p.Count; foreach (var (z, t) in at) for (int i = 0; i < m; i++)
             {
                 float w = MathF.Pow(1 - MathF.Pow(t, nz.wa), 1 / nz.wb), up = MathF.Pow(1 - MathF.Pow(t, nz.ua), 1 / nz.ub), dn = MathF.Pow(1 - MathF.Pow(t, nz.da), 1 / nz.db); var q = ring[i]; float y = q.Y > nz.belt ? nz.belt + (q.Y - nz.belt) * up : nz.belt - (nz.belt - q.Y) * dn, x = q.X * w;
-                if (s.Family == 1 && y < 0.06f && MathF.Abs(q.X) > 0.1f) x = MathF.Sign(q.X) * MathF.Max(MathF.Abs(x), 0.46f); // the beam runs between the skirts
-                if (s.Family == 1 && q.Y is > 0.04f and < 0.06f) y = MathF.Max(q.Y, nz.belt - (nz.belt + 1.1f) * dn); // roof of the slot, level with the skirts once they have risen above the beam
                 V(new(x, y, z), Vector3.Zero, Shell);
             }
         void Face(int a, int b, int c) { var n = (_p[b] - _p[a]).Cross(_p[c] - _p[a]); _n[a] += n; _n[b] += n; _n[c] += n; T(a, b, c); }
@@ -96,10 +94,6 @@ sealed class RailMesh
             float z = e == 0 ? s.Back : s.Front; var n = new Vector3(0, 0, e == 0 ? -1 : 1); int k0 = _p.Count; for (int i = 0; i < half.Count; i++) { V(new(half[i].x, half[i].y, z), n, Under, 0.8f); V(new(-half[i].x, half[i].y, z), n, Under, 0.8f); }
             for (int i = 0; i < half.Count - 1; i++)
             {
-                if (s.Family == 1 && lod < 2 && MathF.Min(half[i].y, half[i + 1].y) < 0.04f) // leave the slot for the beam open
-                {
-                    if (i < 3) continue; var (ax, ay, _) = half[i]; var (bx, by, _) = half[i + 1]; foreach (int k in stackalloc[] { -1, 1 }) { Vector3 q = new(k * 0.49f, ay, z), r = new(k * ax, ay, z), u = new(k * bx, by, z), v = new(k * 0.49f, by, z); if (k > 0 == (e == 1)) Quad(q, r, u, v, Under, 0.8f); else Quad(r, q, v, u, Under, 0.8f); } continue;
-                }
                 int a = k0 + i * 2; if (e == 1) { T(a, a + 2, a + 3); T(a, a + 3, a + 1); } else { T(a, a + 3, a + 2); T(a, a + 1, a + 3); }
             }
         }
@@ -111,10 +105,9 @@ sealed class RailMesh
     {
         var s = Specs[kind]; float len = RailSizes.Length[kind], back = -len / 2, front = len / 2; bool nose = s.Nose < No; Sweep(s, lod);
         // folding gangway to the next car; reaches a little past the coupling point so bends stay closed
-        float gx = s.Family switch { 0 => 0.85f, 1 => 0.95f, _ => 1.12f }, g0 = s.Family switch { 0 => 0.75f, 1 => 0.12f, _ => 0.3f }, g1 = s.Family switch { 0 => 3.3f, 1 => 2.85f, _ => 2.95f };
+        float gx = s.Family switch { 0 => 0.85f, 1 => 0.78f, _ => 1.12f }, g0 = s.Family switch { 0 => 0.75f, 1 => 0.85f, _ => 0.3f }, g1 = s.Family switch { 0 => 3.3f, 1 => 3.15f, _ => 2.95f };
         Box(-gx, g0, back - 0.05f, gx, g1, s.Back, Bellows); if (!nose) Box(-gx, g0, s.Front, gx, g1, front + 0.05f, Bellows);
-        if (s.Family == 1) foreach (int k in stackalloc[] { -1, 1 }) for (int e = 0; e < (nose ? 1 : 2); e++) Box(MathF.Min(k * 0.52f, k * 0.92f), -0.92f, e == 0 ? back - 0.05f : s.Front, MathF.Max(k * 0.52f, k * 0.92f), 0.14f, e == 0 ? s.Back : front + 0.05f, Bellows);
-        if (s.Family == 0) TrainParts(kind, s, lod); else if (s.Family == 1) MonoParts(s, lod); else TramParts(kind, s, lod);
+        if (s.Family == 0) TrainParts(kind, s, lod); else if (s.Family == 1) SubwayParts(s, lod); else TramParts(kind, s, lod);
     }
 
     void TrainParts(int kind, in Spec s, int lod)
@@ -137,12 +130,17 @@ sealed class RailMesh
         Steps(s, 1.28f, 0.57f, 0.74f); Cameras(s, 1.5f, 2.75f);
     }
 
-    void MonoParts(in Spec s, int lod)
+    /// <summary>No engine, no wire: everything hangs under the floor, and the roof is as smooth as a tunnel wants it.</summary>
+    void SubwayParts(in Spec s, int lod)
     {
-        float end = s.Nose < No ? s.Nose - 0.3f : s.Front - 0.5f; if (lod == 2) return; Hood(0.72f, 3.08f, s.Back + 0.7f, end, 3.3f, 0.16f, White); if (lod == 1) return;
-        for (int i = 0; i < 4; i++) { float z = Mathf.Lerp(s.Back + 1.6f, end - 0.9f, i / 3f); Disc(new(0, 3.305f, z), 0.24f, 12, Under); } Box(-0.5f, 3.3f, s.Back + 2.2f, 0.5f, 3.33f, s.Back + 3.0f, Under); Cameras(s, 1.2f, 2.5f);
-        // guide wheels just visible under the skirts
-        foreach (int k in stackalloc[] { -1, 1 }) foreach (float z in stackalloc[] { s.Back + 1.4f, end - 1.4f }) { Box(MathF.Min(k * 0.42f, k * 0.5f), -0.95f, z - 0.32f, MathF.Max(k * 0.42f, k * 0.5f), -0.72f, z + 0.32f, Bellows, true); }
+        float end = s.Nose < No ? s.Nose - 0.2f : s.Front - 0.5f, b0 = s.Back + 2.4f, b1 = s.Nose < No ? s.Nose - 1.3f : s.Front - 2.4f; if (lod == 2) { Box(-1.0f, 0.12f, s.Back + 1, 1.0f, 0.64f, end, Under); return; }
+        foreach (float z in stackalloc[] { b0, b1 })
+        {
+            Box(-1.05f, 0.40f, z - 1.45f, 1.05f, 0.66f, z + 1.45f, Under); if (lod > 0) { Box(-0.78f, 0.02f, z - 1.35f, 0.78f, 0.42f, z + 1.35f, Under); continue; }
+            foreach (int k in stackalloc[] { -1, 1 }) foreach (float w in stackalloc[] { -0.95f, 0.95f }) { WheelAt(k * 0.79f, z + w, 0.40f, 0.13f, 18); Box(MathF.Min(k * 0.94f, k * 1.12f), 0.26f, z + w - 0.15f, MathF.Max(k * 0.94f, k * 1.12f), 0.6f, z + w + 0.15f, Under, true); }
+        }
+        Box(-1.14f, 0.24f, b0 + 1.9f, 1.14f, 0.64f, b1 - 1.9f, Under); Hood(0.8f, 3.5f, s.Back + 1.4f, s.Back + 4.4f, 3.72f, 0.12f, Roof); Hood(0.8f, 3.5f, end - 4.6f, end - 1.6f, 3.72f, 0.12f, Roof); if (lod == 1) return;
+        foreach (float z in stackalloc[] { s.Back + 2.2f, s.Back + 3.6f, end - 3.8f, end - 2.4f }) Disc(new(0, 3.725f, z), 0.26f, 12, Under); Cameras(s, 1.38f, 2.75f);
     }
 
     void TramParts(int kind, in Spec s, int lod)

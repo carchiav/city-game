@@ -7,6 +7,16 @@ namespace CityGame;
 
 public sealed partial class City
 {
+    /// <summary>Test helper: buildings whose ground lies on a road, and how far it reaches in.</summary>
+    public List<(Building b, float deep, RoadEdge e)> OnRoads(float slack = 0.4f)
+    {
+        var l = new List<(Building, float, RoadEdge)>(); foreach (var b in Buildings.Values)
+        {
+            float deep = 0; RoadEdge on = null; foreach (var e in Net.EdgesIn(b.Box)) if (!e.T.IsPath) for (float s = e.CutA + 0.5f; s < e.Length - e.CutB; s += 1) { if (e.BridgeAt(s)) continue; for (float x = -e.T.Half; x <= e.T.Half; x += 0.4f) if (e.T.Half - MathF.Abs(x) > deep && Poly.Contains(b.Ground, e.C.Offset(s, x))) { deep = e.T.Half - MathF.Abs(x); on = e; } }
+            if (deep > slack) l.Add((b, deep, on));
+        }
+        return l.OrderByDescending(x => x.Item2).ToList();
+    }
     /// <summary>Test helper: which zoned plots stay empty, and what stops them.</summary>
     public void GapReport()
     {

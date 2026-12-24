@@ -35,7 +35,7 @@ public static class Theme_
         t.SetStylebox("normal", "LineEdit", Box(new Color(0.03f, 0.04f, 0.055f, 0.95f), 6, 10, 7, Line)); t.SetStylebox("focus", "LineEdit", Box(new Color(0.03f, 0.04f, 0.055f, 0.95f), 6, 10, 7, Accent));
         t.SetStylebox("slider", "HSlider", Box(new Color(1, 1, 1, 0.12f), 3, 0, 2)); t.SetStylebox("grabber_area", "HSlider", Box(Accent, 3, 0, 2)); t.SetStylebox("grabber_area_highlight", "HSlider", Box(Accent, 3, 0, 2));
         t.SetStylebox("background", "ProgressBar", Box(new Color(1, 1, 1, 0.10f), 4, 0, 0)); t.SetStylebox("fill", "ProgressBar", Box(Accent, 4, 0, 0));
-        t.SetStylebox("scroll", "VScrollBar", Box(new Color(1, 1, 1, 0.04f), 4, 4, 0)); t.SetStylebox("grabber", "VScrollBar", Box(new Color(1, 1, 1, 0.22f), 4, 4, 0)); t.SetStylebox("grabber_highlight", "VScrollBar", Box(new Color(1, 1, 1, 0.35f), 4, 4, 0));
+        t.SetStylebox("scroll", "VScrollBar", Box(new Color(1, 1, 1, 0.04f), 4, 4, 0)); t.SetStylebox("grabber", "VScrollBar", Box(new Color(1, 1, 1, 0.22f), 4, 4, 0)); t.SetStylebox("grabber_highlight", "VScrollBar", Box(new Color(1, 1, 1, 0.35f), 4, 4, 0)); t.SetConstant("scrollbar_h_separation", "ScrollContainer", 10); /* air between a bar and what it scrolls, only while there is a bar */
         t.SetConstant("separation", "HBoxContainer", 8); t.SetConstant("separation", "VBoxContainer", 8);
         return t;
     }

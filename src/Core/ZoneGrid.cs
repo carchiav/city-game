@@ -263,7 +263,7 @@ public sealed class ZoneGrid
     {
         var box = Poly.Bounds(c.P, 1); foreach (var e in Rail == null || Rail.Edges.Count == 0 ? _net.EdgesIn(box) : _net.EdgesIn(box).Concat(Rail.EdgesIn(box)))
         {
-            if (e == c.St.E) continue;
+            if (e == c.St.E || e.T.IsSubway) continue;
             float s = e.C.Closest(c.C, out float d);
             if (e.BridgeAt(s) && e.HeightAt(s) - _hf.Sample(c.C.X, c.C.Y) > 7f) continue;
             var on = e.C.At(s); bool end = s < 0.01f || s > e.Length - 0.01f;
@@ -370,6 +370,23 @@ public sealed class ZoneGrid
         return st;
     }
 
+    /// <summary>The most a lot may stand back from a bend. Anything wider needs a straighter street.</summary>
+    public const float MostBack = 6;
+    /// <summary>
+    /// The front of a lot is straight, and on the outside of a bend a straight line cuts across the road. Both front corners move
+    /// back along the sides of the lot until the front only touches the pavement. Returns how far they went.
+    /// </summary>
+    public static float StandBack(Vector2[] q, RoadEdge e)
+    {
+        float moved = 0; if (!e.C.IsArc) return 0; var l = q[3] - q[0]; var r = q[2] - q[1]; float ll = l.Length(), rl = r.Length(); if (ll < 1 || rl < 1) return 0; l /= ll; r /= rl;
+        for (int turn = 0; turn < 6; turn++)
+        {
+            float worst = 0.02f; var away = Vector2.Zero; for (int i = 0; i <= 16; i++) { var p = q[0].Lerp(q[1], i / 16f); float s = e.C.Closest(p, out float d); if (s <= 0 || s >= e.Length || e.BridgeAt(s) || e.T.Half - d <= worst) continue; worst = e.T.Half - d; away = (p - e.C.At(s)) / Math.Max(d, 0.01f); if (away.Dot(l + r) < 0) { worst = e.T.Half + d; away = -away; } }
+            if (away == Vector2.Zero) break; float by = Math.Min(worst / Math.Max(0.5f, away.Dot((l + r) * 0.5f)), Math.Min(ll, rl) * 0.6f - moved); if (by <= 0) break; q[0] += l * by; q[1] += r * by; moved += by;
+        }
+        return moved;
+    }
+
     static Vector2 Toward(Vector2 along, Vector2 inside) { var n = new Vector2(-along.Y, along.X); return n.Dot(inside) >= 0 ? n : -n; }
 
     // ------------------------------------------------------------ lots
@@ -393,8 +410,7 @@ public sealed class ZoneGrid
             return best;
         }
         var fl = Pick(left, -outw); var fr = Pick(right, -outw); var br = Pick(right, outw); var bl = Pick(left, outw);
-        quad = new[] { fl, fr, br, bl };
-        if (fl.DistanceTo(fr) < 5.5f) return false;
+        quad = new[] { fl, fr, br, bl }; if (StandBack(quad, st.E) > MostBack) return false;        if (fl.DistanceTo(fr) < 5.5f) return false;
         if (bl.DistanceTo(br) < 3.5f)
         {
             var m = (bl + br) * 0.5f; var h = (fr - fl).Normalized() * 1.8f; quad[2] = m + h; quad[3] = m - h;

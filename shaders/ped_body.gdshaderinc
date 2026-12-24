@@ -21,6 +21,9 @@ void vertex() {
 	bone_rows(bones.x, row, avatar, CUSTOM1.x, a, b, c);
 	if (CUSTOM1.y > 0.01) bone_rows(bones.y, row, avatar, CUSTOM1.y, a, b, c);
 #endif
+#ifdef PED_NEAR
+	v_fade = float((data >> 8) & 15) / 15.0;
+#endif
 	vec4 p = vec4(VERTEX, 1.0);
 	VERTEX = vec3(dot(a, p), dot(b, p), dot(c, p));
 	NORMAL = normalize(vec3(dot(a.xyz, NORMAL), dot(b.xyz, NORMAL), dot(c.xyz, NORMAL)));
@@ -34,6 +37,9 @@ void vertex() {
 }
 
 void fragment() {
+#ifdef PED_NEAR
+	if (v_fade > 0.01 && fract(52.9829189 * fract(dot(floor(FRAGCOORD.xy), vec2(0.06711056, 0.00583715)))) < v_fade) discard;
+#endif
 	int avatar = v_id.x, part = v_id.y;
 	vec3 col; float skin = 0.0, cloth = 0.0, rough = 0.85, spec = 0.3;
 	if (part <= 1) {

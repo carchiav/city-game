@@ -5,7 +5,11 @@ sealed partial class Lot
     /// <summary>Variant number of this model (0 .. BuildingFactory.Variants - 1).</summary>
     int Var => S.Seed;
 
-    public void Build()
+    /// <summary>For the test only: leaves surfaces that lie on each other as they are.</summary>
+    internal static bool NoParting;
+    public void Build() { Draw(); if (NoParting) return; Stacks.Part(Near); Stacks.Part(Far); }
+
+    void Draw()
     {
         switch (S.Look)
         {
@@ -79,7 +83,7 @@ sealed partial class Lot
             case Look.ParkingGarage: ParkingGarage(); break;
             case Look.TrainStation: TrainStation(); break;
             case Look.TrainTransfer: TrainTransfer(); break;
-            case Look.MonorailStation: MonorailStation(); break;
+            case Look.SubwayStation: SubwayStation(); break;
             case Look.TramDepot: TramDepot(); break;
             case Look.GasStation: GasStation(); break;
             case Look.Convenience: Convenience(); break;

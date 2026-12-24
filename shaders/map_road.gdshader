@@ -13,7 +13,7 @@ uniform int lit_slot = -1;        // the selected road
 uniform sampler2D road_state : filter_nearest, repeat_disable; // 128 x 128: how busy each direction is (halved), share of the length its queue covers
 
 const int F_ONEWAY = 1, F_OPEN_A = 2, F_OPEN_B = 4; // open: goes on without a joint, so no round casing there
-const int LAST = 8; // classes: 0 street, 1 avenue, 2 ramp, 3 highway, 4 foot path, 5 railway, 6 monorail, 7 streetcar, 8 transit line
+const int LAST = 8; // classes: 0 street, 1 avenue, 2 ramp, 3 highway, 4 foot path, 5 railway, 6 subway, 7 streetcar, 8 transit line
 
 varying flat vec4 v_a;  // class, slot, flags, interface units per metre
 varying vec4 v_b;       // sideways, along, length, half width: metres
@@ -75,7 +75,7 @@ void fragment() {
 	} else if (cls == 4) { c = map_rgb(0x7DB87A); a *= mix(0.75, dashes(s, 5.0, 0.58, upm, fs), 0.96); if (past > 0.0) a = 0.0; }
 	else if (cls == 5) {
 		c = map_rgb(0x8F9196); float gap = 1.0 - dashes(s, 9.0, 0.5, upm, fs); c = mix(c, vec3(1.0), gap * clamp((hw * 0.52 - d) / fw + 0.5, 0.0, 1.0) * step(2.0, 2.0 * hw * upm));
-	} else c = v_col;
+	} else { c = v_col; if (cls == 6) { a *= dashes(s, 18.0, 0.62, upm, fs); if (past > 0.0) a = 0.0; } } // a tunnel: dashed
 	c = map_haze(c, v_far); a *= 1.0 - smoothstep(map_state.z, map_state.w, v_far) * 0.9;
 	ALBEDO = c * MAP_SHADE * 0.6; EMISSION = c * (1.0 - MAP_SHADE * 0.6); ALPHA = a;
 }

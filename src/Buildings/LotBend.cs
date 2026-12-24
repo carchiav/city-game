@@ -18,6 +18,8 @@ readonly struct Outline
     public readonly Vector2 Fl, Fr, Bl, Br, Sl, Sr, Size;
     /// <summary>Exactly the plain rectangle. Bent: so far from it that bays and drives are laid out anew.</summary>
     public readonly bool Plain, Bent, Wide;
+    /// <summary>No car could get in: rows of bays stay away (LotPlan.Shut).</summary>
+    public bool Shut { get; init; }
 
     public Outline(Vector2 size, Vector4 f, Vector4 b)
     {
@@ -66,9 +68,9 @@ enum Stay : byte
 /// <summary>
 /// A piece of a lot with a true size. Near and Far are its first corners in the two meshes, End the corner after its last one in the
 /// detailed mesh. The rectangle is in lot space; for a line it holds the two ends. Neck and Least: bays are left out when the lot keeps less
-/// than this share of its width at that z, because no car could get past the building. Open: each bay is reached straight from the street.
+/// than this share of its width at that z, because no car could get past the building. Open: each bay is reached straight from the street. Aisle: from a column of bays to the middle of its lane.
 /// </summary>
-readonly record struct Piece(Stay What, int Near, int End, int Far, float X0, float Z0, float X1, float Z1, bool Snug, bool AlongX = false, int Dir = 0, float BayW = 0, int N = 0, float Neck = 0, float Least = 0, bool Open = false)
+readonly record struct Piece(Stay What, int Near, int End, int Far, float X0, float Z0, float X1, float Z1, bool Snug, bool AlongX = false, int Dir = 0, float BayW = 0, int N = 0, float Neck = 0, float Least = 0, bool Open = false, float Aisle = 3)
 {
     /// <summary>
     /// Lays out a row of bays on a bent lot and returns how many fit. at: corner of the first bay on the street side (or the right side
@@ -79,13 +81,20 @@ readonly record struct Piece(Stay What, int Near, int End, int Far, float X0, fl
         var (x0, z0, x1, z1, col, snug) = (X0, Z0, X1, Z1, AlongX, Snug); var q = o; float len = col ? z1 - z0 : x1 - x0, dep = d = col ? x1 - x0 : z1 - z0;
         Vector2 P(float a, float b) => col ? q.Map(x1 - b, z1 - a, snug) : q.Map(x0 + a, z1 - b, snug); // a runs along the row, b across it
         float a0 = col ? z1 - o.Size.Y / 2 : -o.Size.X / 2 - x0, a1 = col ? z1 + o.Size.Y / 2 : o.Size.X / 2 - x0, b0 = col ? x1 - o.Size.X / 2 : z1 - o.Size.Y / 2, b1 = col ? x1 + o.Size.X / 2 : z1 + o.Size.Y / 2; // where the lot ends
+        if (q.Shut) { at = t = u = default; w = 1; return 0; }
         if (Least > 0) { q.Map(0, Neck, snug, out var across0, out _); if (across0.Length() < Least) { at = t = u = default; w = 1; return 0; } } // the drive past the building would be too narrow
         Vector2 m0 = P(0, dep / 2), m1 = P(len, dep / 2), mid = P(len / 2, dep / 2); t = (m1 - m0).Normalized(); u = new Vector2(t.Y, -t.X); w = len / N; at = m0; var along = t; var across = u; float A(Vector2 p) => (p - m0).Dot(along); float B(Vector2 p) => (p - mid).Dot(across);
         if (B(P(len / 2, dep)) - B(P(len / 2, 0)) < dep * 0.7f) return 0;
         // the free stretch: between the ends of the strip, and as far from the edges of the lot as planned
-        float lo = MathF.Max(MathF.Max(A(P(0, 0)), A(P(0, dep))), A(P(a0, dep / 2)) + MathF.Min(-a0, 6)), hi = MathF.Min(MathF.Min(A(P(len, 0)), A(P(len, dep))), A(P(a1, dep / 2)) - MathF.Min(a1 - len, 6)), free = hi - lo, wish = MathF.Min(BayW, w); int n = (int)(free / wish + 0.03f); if (n <= 0) return 0;
+        float lo = MathF.Max(MathF.Max(A(P(0, 0)), A(P(0, dep))), A(P(a0, dep / 2)) + MathF.Min(-a0, 6)), hi = MathF.Min(MathF.Min(A(P(len, 0)), A(P(len, dep))), A(P(a1, dep / 2)) - MathF.Min(a1 - len, 6)); if (col && Least == 0) hi = MathF.Min(hi, A(P(len * Roomy(q), dep / 2))); float free = hi - lo, wish = MathF.Min(BayW, w); int n = (int)(free / wish + 0.03f); if (n <= 0) return 0;
         float s0 = B(P(len / 2, b0)) + MathF.Min(-b0, 3) + dep / 2, s1 = B(P(len / 2, b1)) - MathF.Min(b1 - dep, 3) - dep / 2, shift = s0 > s1 ? (s0 + s1) / 2 : Math.Clamp(0, s0, s1);
         w = MathF.Min(free / n, MathF.Max(2.85f, w)); at = m0 + t * (lo + (free - n * w) / 2) + u * (shift - dep / 2); return n;
+    }
+
+    /// <summary>How far down a column of bays the lot stays wide enough for them and the lane beside them, as a share of its length. Lots only get narrower towards the back.</summary>
+    float Roomy(in Outline o)
+    {
+        float need = 6.75f / (5.5f + Aisle); o.Map(0, Z1, Snug, out var j1, out _); o.Map(0, Z0, Snug, out var j0, out _); float s1 = j1.Length(), s0 = j0.Length(); return s0 >= need ? 1 : s1 <= need ? 0 : (s1 - need) / (s1 - s0);
     }
 
     /// <summary>The four corners of a drive that keeps its width, in the order of Lot.Flat.</summary>
@@ -117,13 +126,17 @@ readonly record struct Piece(Stay What, int Near, int End, int Far, float X0, fl
     }
 }
 
-/// <summary>The way of a car from the street to a row of bays: points on a straight lot, the first on its front edge.</summary>
-readonly record struct Way(Vector3[] At, bool Snug);
-
-/// <summary>A place for a car that is not in a row of bays, such as on a driveway. Hold: how far it goes with the stiff house at Pivot instead of with the ground. Street: where its own drive leaves the street, if it has one.</summary>
-readonly record struct Stand(Vector3 Pos, Vector3 Dir, Vector2 Pivot, float Hold, bool Snug, float Street = float.NaN)
+/// <summary>
+/// A place for a car that is not in a row of bays. Stiff: goes with the stiff thing on Pivot. Street: where its own drive leaves the street, if it
+/// has one; that runs straight to Door (z) of the stiff house on Pivot.
+/// </summary>
+readonly record struct Stand(Vector3 Pos, Vector3 Dir, Vector2 Pivot, bool Stiff, bool Snug, float Street = float.NaN, float Door = 0)
 {
-    public Vector2 On(in Outline o, Vector3 p) { var g = o.Map(p.X, p.Z, Snug); return Hold > 0 ? g.Lerp(o.Stiff(Pivot, p.X, p.Z, Snug), Hold) : g; }
+    public Vector2 On(in Outline o, Vector3 p)
+    {
+        if (float.IsNaN(Street)) return Stiff ? o.Stiff(Pivot, p.X, p.Z, Snug) : o.Map(p.X, p.Z, Snug);
+        float hd = o.Size.Y / 2; return o.Map(Street, hd, Snug).Lerp(o.Stiff(Pivot, Street, Door, Snug), (hd - p.Z) / MathF.Max(hd - Door, 0.5f));
+    }
 }
 
 sealed partial class Lot
@@ -135,52 +148,17 @@ sealed partial class Lot
     /// <summary>What follows keeps to the snug outline (see Outline). The ground of the lot is lawn. Pivot of the stiff thing being drawn.</summary>
     bool _snug, _lawn; Vector2 _pivot;
     /// <summary>One more place for a car, where the things around it are drawn.</summary>
-    void Put(ParkingSpot s, float street = float.NaN) { Spots.Add(s); Stands.Add(new Stand(s.Pos, s.Dir, _pivot, _fit == Fit.Warp ? 0 : 1, _snug, street)); }
+    void Put(ParkingSpot s) { Spots.Add(s); Stands.Add(new Stand(s.Pos, s.Dir, _pivot, _fit != Fit.Warp, _snug)); }
 
-    /// <summary>Lots whose building stands on its own and that are laid out within the snug outline altogether. Houses keep their gardens up to the fence; buildings that stand wall to wall fill the lot.</summary>
-    internal static bool Loose(Look l) => l is Look.Diner or Look.StripMall or Look.OfficePark or Look.OfficeSmall or Look.TechCampus or Look.GardenApartment or Look.OfficeWarehouse || l is >= Look.Workshop and <= Look.Refinery or >= Look.LightFactory and <= Look.Distribution
+    /// <summary>Lots whose building stands on its own and that are laid out within the snug outline altogether. Gardens of single houses reach to the fence; buildings that stand wall to wall fill the lot.</summary>
+    internal static bool Loose(Look l) => l is Look.Diner or Look.StripMall or Look.OfficePark or Look.OfficeSmall or Look.TechCampus or Look.GardenApartment or Look.CottageCourt or Look.Duplex or Look.Triplex or Look.Fourplex or Look.OfficeWarehouse || l is >= Look.Workshop and <= Look.Refinery or >= Look.LightFactory and <= Look.Distribution
         || l is >= Look.GasStation and <= Look.MedicalPlaza and not (Look.BoutiqueRow or Look.Flagship or Look.DepartmentStore or Look.FoodHall or Look.Cinema or Look.Showroom or Look.Convenience or Look.Taproom or Look.PatioRestaurant);
 
     /// <summary>Whether what is drawn now stands where it stands in the lot, not turned into a frame.</summary>
     bool Level(out Vector3 o) { o = X.Origin; return _fit == Fit.Warp && X.Basis.X.X > 0.9999f && X.Basis.Z.Z > 0.9999f; }
     void Note(Stay what, int near, int far, float x0, float z0, float x1, float z1, bool alongX = false, int dir = 0, float bayW = 0, int n = 0)
     {
-        if (Level(out var o)) Pieces.Add(new Piece(what, (To & Lod.Near) != 0 ? near : -1, Near.Verts, (To & Lod.Far) != 0 ? far : -1, x0 + o.X, z0 + o.Z, x1 + o.X, z1 + o.Z, _snug, alongX, dir, bayW, n, _neck, _least, _open));
-    }
-
-    /// <summary>The ways cars take from the street to the bays, for whoever moves them.</summary>
-    public readonly List<Way> Ways = new();
-    /// <summary>Records where cars drive: from the front edge of the lot to the end of an aisle, down the middle of the lane. The ground has to be paved and free.</summary>
-    void Route(params (float x, float z)[] p) { var at = new Vector3[p.Length]; for (int i = 0; i < at.Length; i++) at[i] = new(p[i].x + X.Origin.X, 0.08f, p[i].z + X.Origin.Z); Ways.Add(new Way(at, _snug)); }
-    /// <summary>The same for a way that climbs.</summary>
-    void RouteUp(List<Vector3> p) => Ways.Add(new Way(p.ToArray(), _snug));
-
-    // ------------------------------------------------------------ a drive beside a building that otherwise fills its lot
-
-    /// <summary>Side of the lot with a drive to the court behind (-1 left, 0 none, 1 right), how much width it takes, and how far the rest of the lot has moved over for it.</summary>
-    int _lane; float _laneW, _shift;
-    /// <summary>For the bays that follow: where the way to them is narrowest (z), and how much of its width the lot must keep there for a car to pass. 0: always.</summary>
-    float _neck, _least;
-    /// <summary>The bays that follow lie right at the street: cars turn into each of them from there.</summary>
-    bool _open;
-
-    /// <summary>
-    /// Call when the depth of a building is known and before anything is drawn at its width: if there will be cars behind it, the building
-    /// gives up a strip at one side for the drive. From here on W and hw are those of the rest of the lot. RearCourt lays out the drive.
-    /// </summary>
-    void MakeLane(float zB, int kind)
-    {
-        float d = zB + hd; if (kind == 2 || W < 15.9f || d < 6.2f) return; _lane = Var % 2 == 0 ? 1 : -1; _laneW = W > 39 && d > 11.7f ? 6.4f : 3.8f; _snug = true; if (!_lawn) SideLawns(-hd, hd); Squeeze(_laneW);
-    }
-    /// <summary>What follows is drawn in the part of the lot that is left beside a strip of this width on the side of the drive.</summary>
-    void Squeeze(float strip) { _shift = -_lane * strip / 2; W = _lotW - strip; hw = W / 2; Push(_shift, 0, 0); }
-    void Unsqueeze() { Pop(); _shift = 0; W = _lotW; hw = W / 2; }
-
-    /// <summary>The floors above the drive when a building closes the street all the same: a gateway with a wall on the lot line.</summary>
-    void Gateway(in Front f, float zB, float zF, float gh, float fh, int floors)
-    {
-        if (_lane == 0) return; var lod = To; float a = _lane > 0 ? hw : -hw - _laneW, b = a + _laneW, w0 = _lane > 0 ? b - 0.3f : a; Slice(f, a, b, zB, zF, gh, fh, floors, new Cut { Left = _lane < 0, Right = _lane > 0, Roof = -1 }); Quad(new(a, gh, zB), new(b, gh, zB), new(b, gh, zF), new(a, gh, zF), OffWhite.Lit(0.25f), 0.6f, 0.6f);
-        Box(w0, 0, zB, w0 + 0.3f, gh, zF, f.Base, Side.Ring); Box(a, gh - 0.4f, zF - 0.3f, b, gh, zF + 0.02f, f.Base, Side.Front | Side.Back | Side.Bottom); To = lod & Lod.Near; for (float z = zF - 2.5f; z > zB + 1; z -= 5) BoxC((a + b) / 2, gh - 0.06f, z, 0.9f, 0.06f, 0.2f, LampGlow, Side.Bottom | Side.Front | Side.Back); To = lod;
+        if (Level(out var o)) Pieces.Add(new Piece(what, (To & Lod.Near) != 0 ? near : -1, Near.Verts, (To & Lod.Far) != 0 ? far : -1, x0 + o.X, z0 + o.Z, x1 + o.X, z1 + o.Z, _snug, alongX, dir, bayW, n, _neck, _least, _open, _aisle));
     }
 
     /// <summary>A drive or path from z0 to z1 that is as wide on a bent lot as on a straight one.</summary>
@@ -189,7 +167,7 @@ sealed partial class Lot
     /// <summary>A car on a drive in front of a house that stands stiff on its pivot, with its door at zDoor.</summary>
     void Park(float x, float z, float dir, Vector2 pivot, float zDoor)
     {
-        var p = new Vector3(x, 0.08f, z); var d = new Vector3(0, 0, dir); Spots.Add(new(p, d)); Stands.Add(new Stand(p, d, pivot, Math.Clamp((hd - z) / MathF.Max(hd - zDoor, 0.5f), 0, 1), _snug, x));
+        var p = new Vector3(x, 0.08f, z); var d = new Vector3(0, 0, dir); Spots.Add(new(p, d)); Stands.Add(new Stand(p, d, pivot, true, _snug, x, zDoor));
     }
 
     /// <summary>Lawn between the snug outline and the real side lines of the lot. Nothing on a straight lot.</summary>

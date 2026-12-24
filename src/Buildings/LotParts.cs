@@ -238,7 +238,7 @@ sealed partial class Lot
     /// <summary>Steps rising towards -z, top step flush with y1 at z.</summary>
     void Steps(float cx, float z, float w, float y1, Mat m, float tread = 0.3f)
     {
-        var s = To; To &= Lod.Near; int n = Math.Max(1, (int)MathF.Round((y1 - Ground) / 0.17f)); float rise = (y1 - Ground) / n;
+        var s = To; To &= Lod.Near; int n = Math.Max(1, (int)MathF.Round((y1 - Ground) / 0.17f)); float rise = (y1 - Ground) / n; Stop(cx - w / 2 - 0.15f, z is > 0 and < 3 ? 0 : z, cx + w / 2 + 0.15f, z + tread * n);
         for (int i = 0; i < n; i++) Box(cx - w / 2, 0, z, cx + w / 2, y1 - rise * i - (i == 0 ? 0.005f : 0), z + tread * (i + 1), m, Side.Front | Side.Top | Side.Left | Side.Right);
         To = s;
     }
@@ -260,7 +260,7 @@ sealed partial class Lot
     /// <summary>Covered porch on a wall frame from x0 to x1, depth d, deck height y, eaves height h.</summary>
     void Porch(float x0, float x1, float d, float y, float h, Mat deck, Mat post, Mat roof, Mat trim, bool rail, float doorX, bool hip = false, float postW = 0.16f, bool brickBase = false)
     {
-        Box(x0, 0, 0, x1, y, d, deck, Side.Front | Side.Left | Side.Right | Side.Top);
+        Box(x0, 0, 0, x1, y, d, deck, Side.Front | Side.Left | Side.Right | Side.Top); Stop(x0, 0, x1, d);
         ShedRoof(x0 - 0.25f, x1 + 0.25f, 0, d + 0.3f, h, h + (d + 0.3f) * 0.3f, roof, trim);
         var s = To; To &= Lod.Near;
         Box(x0, h - 0.22f, d - 0.24f, x1, h + 0.02f, d - 0.06f, trim, Side.Front | Side.Back | Side.Bottom); // beam
@@ -278,7 +278,7 @@ sealed partial class Lot
             if (gl - x0 > 0.5f) Railing(new(x0 + 0.1f, y, d - 0.12f), new(gl, y, d - 0.12f), 0.92f, post); if (x1 - gr > 0.5f) Railing(new(gr, y, d - 0.12f), new(x1 - 0.1f, y, d - 0.12f), 0.92f, post);
             Railing(new(x0 + 0.08f, y, 0.1f), new(x0 + 0.08f, y, d - 0.12f), 0.92f, post); Railing(new(x1 - 0.08f, y, 0.1f), new(x1 - 0.08f, y, d - 0.12f), 0.92f, post);
         }
-        Steps(doorX, d, 1.5f, y, deck.Tex == Tex.Plank ? deck : Conc); To = s;
+        Steps(doorX, d, 1.5f, y, deck.Tex == Tex.Plank ? deck : Conc); To = s; Hang(Haunt.Porch, x0, 0.1f, x1, d - 0.12f, y, rail ? 0.92f : 0);
     }
 
     /// <summary>Balcony in a wall frame: slab and a solid or glass front. Near mesh only.</summary>
@@ -297,7 +297,7 @@ sealed partial class Lot
         {
             Box(x0, y, d - 0.09f, x1, y + railH, d, f, Side.Front | Side.Back | Side.Top); Box(x0, y, 0, x0 + 0.09f, y + railH, d - 0.09f, f, Side.Left | Side.Right | Side.Top); Box(x1 - 0.09f, y, 0, x1, y + railH, d - 0.09f, f, Side.Left | Side.Right | Side.Top);
         }
-        To = s;
+        To = s; Hang(Haunt.Balcony, x0, 0.05f, x1, d - 0.05f, y, railH);
     }
 
     /// <summary>A stack of balconies over many floors; the far mesh gets one column with a balcony pattern.</summary>
@@ -506,7 +506,7 @@ sealed partial class Lot
     void Bench(float x, float z, float yaw) => Prop(x, z, yaw, () =>
     {
         for (int i = 0; i < 3; i++) Box(-0.8f, 0.42f, -0.22f + i * 0.15f, 0.8f, 0.46f, -0.1f + i * 0.15f, Timber, Side.All); for (int i = 0; i < 2; i++) Box(-0.8f, 0.58f + i * 0.16f, -0.28f, 0.8f, 0.7f + i * 0.16f, -0.24f, Timber, Side.All);
-        BoxC(-0.6f, 0, -0.03f, 0.06f, 0.42f, 0.4f, Black, Side.Ring); BoxC(0.6f, 0, -0.03f, 0.06f, 0.42f, 0.4f, Black, Side.Ring); BoxC(-0.6f, 0.42f, -0.29f, 0.05f, 0.5f, 0.05f, Black, Side.Ring); BoxC(0.6f, 0.42f, -0.29f, 0.05f, 0.5f, 0.05f, Black, Side.Ring);
+        BoxC(-0.6f, 0, -0.03f, 0.06f, 0.42f, 0.4f, Black, Side.Ring); BoxC(0.6f, 0, -0.03f, 0.06f, 0.42f, 0.4f, Black, Side.Ring); BoxC(-0.6f, 0.42f, -0.29f, 0.05f, 0.5f, 0.05f, Black, Side.Ring); BoxC(0.6f, 0.42f, -0.29f, 0.05f, 0.5f, 0.05f, Black, Side.Ring); Sit(-0.36f, -0.08f, 0); Sit(0.36f, -0.08f, 0, true);
     });
     void Bin(float x, float z, uint col = 0x3C4A42) => Prop(x, z, R.F(-12, 12), () => { BoxC(0, 0.06f, 0, 0.52f, 0.92f, 0.6f, M(Tex.Plain, col)); BoxC(0, 0.98f, 0.02f, 0.58f, 0.07f, 0.68f, M(Tex.Plain, col).Mul(0.8f), Side.All); });
     void Dumpster(float x, float z, float yaw, uint col = 0x3E5C46) => Prop(x, z, yaw, () =>
@@ -522,7 +522,7 @@ sealed partial class Lot
             var m = M(Tex.Plain, col); Cyl(0, 0, 0, 0.5f, 0.11f, 0.09f, 6, m, false); Cyl(0, 0, 0.5f, h, 0.06f, 0.045f, 6, m, false);
             if (twin) { BoxC(0, h, 0, 2.4f, 0.07f, 0.07f, m, Side.All); BoxC(-1.1f, h - 0.02f, 0, 0.6f, 0.12f, 0.26f, m); BoxC(1.1f, h - 0.02f, 0, 0.6f, 0.12f, 0.26f, m); BoxC(-1.1f, h - 0.05f, 0, 0.5f, 0.03f, 0.2f, LampGlow, Side.All); BoxC(1.1f, h - 0.05f, 0, 0.5f, 0.03f, 0.2f, LampGlow, Side.All); }
             else { Cyl(0, 0, h, h + 0.38f, 0.1f, 0.17f, 6, LampGlow, false); Cyl(0, 0, h + 0.38f, h + 0.56f, 0.26f, 0.03f, 6, m, false); }
-        });
+        }); LampAt(x, z);
     }
     void Flagpole(float x, float z, float h, uint col) => Prop(x, z, 0, () =>
     {
@@ -533,7 +533,7 @@ sealed partial class Lot
     void TableSet(float x, float z, bool parasol, uint col) => Prop(x, z, R.F(0, 90), () =>
     {
         Cyl(0, 0, 0.7f, 0.74f, 0.45f, 0.45f, 8, OffWhite); Cyl(0, 0, 0, 0.7f, 0.04f, 0.04f, 4, DarkSteel, false);
-        for (int i = 0; i < 3; i++) { float a = i * 2.1f; Push(MathF.Sin(a) * 0.85f, 0, MathF.Cos(a) * 0.85f, Mathf.RadToDeg(a)); BoxC(0, 0.4f, 0, 0.42f, 0.05f, 0.42f, DarkTimber, Side.All); BoxC(0, 0.45f, 0.19f, 0.42f, 0.42f, 0.04f, DarkTimber, Side.NoBottom); BoxC(-0.17f, 0, 0, 0.04f, 0.4f, 0.36f, DarkSteel, Side.Ring); BoxC(0.17f, 0, 0, 0.04f, 0.4f, 0.36f, DarkSteel, Side.Ring); Pop(); }
+        for (int i = 0; i < 3; i++) { float a = i * 2.1f; Push(MathF.Sin(a) * 0.85f, 0, MathF.Cos(a) * 0.85f, Mathf.RadToDeg(a)); BoxC(0, 0.4f, 0, 0.42f, 0.05f, 0.42f, DarkTimber, Side.All); BoxC(0, 0.45f, 0.19f, 0.42f, 0.42f, 0.04f, DarkTimber, Side.NoBottom); BoxC(-0.17f, 0, 0, 0.04f, 0.4f, 0.36f, DarkSteel, Side.Ring); BoxC(0.17f, 0, 0, 0.04f, 0.4f, 0.36f, DarkSteel, Side.Ring); Sit(0, 0.02f, 180, i > 0); Pop(); }
         if (parasol) { Cyl(0, 0, 0.74f, 2.5f, 0.025f, 0.025f, 4, OffWhite, false); var m = M(Tex.Plain, col, true); Cyl(0, 0, 2.1f, 2.6f, 1.35f, 0.02f, 8, m, false); Cyl(0, 0, 2.09f, 2.1f, 1.34f, 1.35f, 8, m.Mul(0.6f), false); }
     });
     void Shed(float x, float z, float yaw, float w, float d, uint col) => Prop(x, z, yaw, () =>

@@ -29,7 +29,14 @@ public sealed class Building
     public bool IsJob => Civic != null || Dev > Dev.R3;
     public int Wealth => Spec.Wealth;
 
-    public float Progress; // construction 0..1
+    public float Progress; double _began = double.NaN; /* construction 0..1, counted in beats a few seconds apart, and when the crane came */ public float PerBeat => Civic != null ? 0.68f : 2f / (5 + Spec.Stage * 4); public bool Rising => State == BuildState.Construction || !double.IsNaN(_began);
+    /// <summary>How much of it stands at this moment. It grows evenly, whatever the beats do, and may finish a few seconds after the city counts it as done. now: City.BeatTime.</summary>
+    public float Rise(double now)
+    {
+        if (!Rising) return 1; bool busy = State == BuildState.Construction; float r = PerBeat; double up = (now - _began) * r;
+        if (!(Math.Abs(up - Progress) <= 2.2 * r)) { if (!busy) { _began = double.NaN; return 1; } _began = now - Progress / r; up = Progress; } // just begun, just loaded, or set by hand
+        if (up >= 1 && !busy) _began = double.NaN; return (float)Math.Clamp(up, 0, 1);
+    }
     public bool Powered = true, Watered = true;
     public float Desirability, Commute, Education = 40, Unhappy, Age;
     public string Name;
@@ -132,7 +139,7 @@ public sealed class CivicDef
         new() { Look = Look.ParkingGarage, Group = "Parking", Name = "Parking garage", Blurb = "Five decks and a roof. What a dense center needs, because apartments and towers come without parking.", Cost = 21000000, Monthly = 38000, Jobs = 3, Bays = 290, Radius = 340, Value = -0.04f },
         new() { Look = Look.TrainStation, Group = "Transit", Name = "Train station", Blurb = "Comes with its own piece of track at the back: join it to other stations, or to the map edge. Trains run by themselves.", Cost = 34000000, Monthly = 85000, Jobs = 24, Stop = RoadKind.Rail, TrackZ = -7.5f, Radius = 1100, Noise = 0.25f, Value = 0.10f, CapC = 600 },
         new() { Look = Look.TrainTransfer, Group = "Transit", Name = "Transfer station", Blurb = "Two tracks that cross at a right angle, one above the other, with stairs between the platforms. Riders change lines here in under a minute. Join each track to other stations.", Cost = 72000000, Monthly = 170000, Jobs = 46, Stop = RoadKind.Rail, TrackZ = Lot.LowTrackZ, CrossX = Lot.HighTrackX, Radius = 1500, Noise = 0.3f, Value = 0.12f, CapC = 1200 },
-        new() { Look = Look.MonorailStation, Group = "Transit", Name = "Monorail station", Blurb = "Comes with its own piece of beam above it: join it to the next station.", Cost = 26000000, Monthly = 52000, Jobs = 10, Stop = RoadKind.Monorail, TrackZ = -3, Radius = 850, Value = 0.14f, CapC = 400 },
+        new() { Look = Look.SubwayStation, Group = "Transit", Name = "Subway station", Blurb = "Stairs and a lift down to the platform, on a small lot. Comes with its own piece of tunnel along the street: join it to the next station.", Cost = 46000000, Monthly = 78000, Jobs = 14, Stop = RoadKind.Subway, TrackZ = 0, Radius = 900, Value = 0.14f, CapC = 450 },
         new() { Look = Look.TramDepot, Group = "Transit", Name = "Streetcar depot", Blurb = "Room for 30 streetcars. They run on every rail joined to its street, or on the lines you draw. Lay rails in the street with the card next to it.", Cost = 29000000, Monthly = 95000, Jobs = 38, Radius = 200, Noise = 0.2f, Value = -0.05f },
         new() { Look = Look.BusDepot, Group = "Transit", Name = "Bus depot", Blurb = "Room for 45 buses. It starts a few lines by itself; draw your own under Transit whenever you like.", Cost = 38000000, Monthly = 120000, Each = 0f, Radius = 200, Jobs = 60, Noise = 0.25f, Value = -0.05f },
     };
@@ -170,7 +177,7 @@ public static class Lots
 
     public static Look PickLook(Zone z, Dev d, int stage, Random rng) => z switch
     {
-        Zone.ResLow => d == Dev.R3 ? rng.Next(12) == 0 ? Look.CottageCourt : Look.Mansion : rng.Next(14) switch { 0 or 1 => Look.Duplex, 2 => Look.CottageCourt, 3 or 4 when stage >= 2 => Look.GardenApartment, _ => d == Dev.R1 ? Look.CottageLow : Look.House },
+        Zone.ResLow => d == Dev.R3 ? rng.Next(12) == 0 ? Look.CottageCourt : Look.Mansion : rng.Next(14) switch { 0 or 1 => Look.Duplex, 2 => Look.CottageCourt, 3 when stage >= 2 => Look.GardenApartment, _ => d == Dev.R1 ? Look.CottageLow : Look.House },
         Zone.ResMed => stage <= 2 ? Pick(rng, Look.Duplex, Look.RowHouse, Look.RowHouse, Look.Triplex, Look.CottageCourt)
             : stage == 3 ? Pick(rng, Look.Triplex, Look.Fourplex, Look.Fourplex, Look.RowHouse, Look.RowHouse, Look.CottageCourt, Look.LiveWork, Look.WalkUp)
             : stage == 4 ? Pick(rng, Look.CourtyardApartment, Look.CourtyardApartment, Look.WalkUp, Look.WalkUp, Look.Fourplex, Look.LiveWork, Look.RowHouse)
@@ -193,9 +200,12 @@ public static class Lots
         // Half office, half warehouse, always with trucks at the back.
         Zone.IndHigh => d == Dev.ID ? Pick(rng, Look.Distribution, Look.Distribution, Look.Warehouse, Look.Warehouse, Look.OfficeWarehouse) : Pick(rng, Look.OfficeWarehouse, Look.OfficeWarehouse, Look.OfficeWarehouse, Look.Warehouse),
         Zone.OffLow => d == Dev.IHT ? Pick(rng, Look.TechCampus, Look.OfficePark) : stage <= 1 ? Pick(rng, Look.OfficeSmall, Look.OfficeSmall, Look.MedicalPlaza, Look.OfficePark) : Pick(rng, Look.OfficePark, Look.OfficePark, Look.OfficePark, Look.OfficeSmall, Look.MedicalPlaza),
-        Zone.OffMed => stage <= 2 ? Pick(rng, Look.OfficeLow, Look.OfficeLow, Look.OfficeSmall) : stage <= 4 ? Look.OfficeLow : Pick(rng, Look.OfficeMid, Look.OfficeMid, Look.OfficeLow),
+        Zone.OffMed => Look.OfficeLow, // three to six floors, as the card says; small offices would take every bit of demand before one of these pays
         _ => Look.House
     };
+
+    /// <summary>Cottage courts keep wide lawns among houses however well they do, and stand close together in denser parts.</summary>
+    public static int StageFor(Look l, Zone z, int stage) => l != Look.CottageCourt ? stage : z == Zone.ResLow ? Math.Min(stage, 2) : Math.Max(stage, 3);
 
     /// <summary>Homes on a lot. Detached and attached types have a fixed number; flats follow homes per acre for their height.</summary>
     public static int HomesOf(Look look, int stage, float area, int wealth)

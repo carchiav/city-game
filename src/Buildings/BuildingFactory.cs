@@ -13,7 +13,7 @@ namespace CityGame;
 public static partial class BuildingFactory
 {
     /// <summary>What is known about one look. The simple shape stays; detailed meshes are made when a building comes near and dropped when memory runs short.</summary>
-    sealed class Entry { public volatile FarShape Shape; public volatile ArrayMesh Near; public volatile BuildingModel Model; public ParkingSpot[] Spots = Array.Empty<ParkingSpot>(); public Stand[] Stands = Array.Empty<Stand>(); public Piece[] Rows = Array.Empty<Piece>(); public Way[] Ways = Array.Empty<Way>(); public LotParking Straight; public int Asked, Users, Bytes; public ulong Used; }
+    sealed class Entry { public volatile FarShape Shape; public volatile ArrayMesh Near; public volatile BuildingModel Model; public ParkingSpot[] Spots = Array.Empty<ParkingSpot>(); public LotPlan Plan = LotPlan.None; public volatile OutPlan People; public LotParking Straight; public int Asked, Users, Bytes; public ulong Used; }
 
     static readonly ConcurrentDictionary<BuildingSpec, Entry> Cache = new();
     static volatile int _style;
@@ -85,7 +85,7 @@ public static partial class BuildingFactory
     {
         spec = Reduce(spec); var near = _near ??= new MeshBuf(); var far = _far ??= new MeshBuf(); near.Mute = false; far.Mute = true; var l = new Lot(spec, spec.Seed, near, far);
         try { l.Build(); } catch (Exception ex) { GD.PushError($"building {spec}: {ex}"); }
-        near.Tall(lot.Shape.Height); var lods = FarShape.Lods(near); FarBaker.Fit(near, lot, l.Pieces); return near.ToMesh(_fitMat, lods);
+        if (Find(spec) is { People: null } e) e.People = l.Outdoors(); near.Tall(lot.Shape.Height); var lods = FarShape.Lods(near); FarBaker.Fit(near, lot, l.Pieces); return near.ToMesh(_fitMat, lods);
     }
 
     /// <summary>Megabytes of detailed meshes that may stay in memory after their buildings went out of sight.</summary>
@@ -105,33 +105,11 @@ public static partial class BuildingFactory
     public static LotParking Parking(BuildingSpec spec, Vector4 front, Vector4 back)
     {
         spec = Reduce(spec); if (!Cache.TryGetValue(spec, out var e) || e.Spots.Length == 0) return LotParking.None; var o = new Outline(new Vector2(spec.WidthCells, spec.DepthCells) * 8, front, back); if (o.Plain && e.Straight != null) return e.Straight;
-        var p = Park(o, e.Rows, e.Stands, e.Ways); if (o.Plain) e.Straight = p; return p;
+        var p = e.Plan.Lay(o); if (o.Plain) e.Straight = p; return p;
     }
     /// <summary>Only the places of Parking.</summary>
     public static ParkingSpot[] ParkingSpots(BuildingSpec spec, Vector4 front, Vector4 back) => Parking(spec, front, back).Spots;
 
-    /// <summary>Lays out rows, single places and drives on a lot and finds the drive for each place.</summary>
-    internal static LotParking Park(in Outline o, IReadOnlyList<Piece> rows, IReadOnlyList<Stand> stands, IReadOnlyList<Way> ways)
-    {
-        var l = new List<ParkingSpot>(32); var lines = new List<Vector3[]>(); int shared = ways.Count; foreach (var w in ways) { var q = new Vector3[w.At.Length]; for (int k = 0; k < q.Length; k++) { var g = o.Map(w.At[k].X, w.At[k].Z, w.Snug); q[k] = new Vector3(g.X, w.At[k].Y, g.Y); } lines.Add(q); }
-        var fl = o.Fl; var across = (o.Fr - o.Fl).Normalized(); void Own(ParkingSpot s, Vector2 street) { lines.Add(new[] { new Vector3(street.X, 0.08f, street.Y), s.Pos }); l.Add(s with { Drive = lines.Count - 1, Along = lines[^1][0].DistanceTo(s.Pos) }); }
-        foreach (var p in rows)
-        {
-            Vector2 at, t, u; float w, d; int n = p.N; if (o.Bent) n = p.Row(o, out at, out t, out u, out w, out d);
-            else { at = p.AlongX ? new(p.X1, p.Z1) : new(p.X0, p.Z1); t = p.AlongX ? new(0, -1) : new(1, 0); u = p.AlongX ? new(-1, 0) : new(0, -1); w = (p.AlongX ? p.Z1 - p.Z0 : p.X1 - p.X0) / n; d = p.AlongX ? p.X1 - p.X0 : p.Z1 - p.Z0; }
-            for (int i = 0; i < n; i++) { Vector2 c = at + t * (w * (i + 0.5f)) + u * (d / 2), h = c - u * p.Dir; if (!o.Bent) { c = o.Map(c.X, c.Y, p.Snug); h = o.Map(h.X, h.Y, p.Snug); } h = (h - c).Normalized(); var s = new ParkingSpot(new Vector3(c.X, 0.085f, c.Y), new Vector3(h.X, 0, h.Y)); if (!p.Open) { l.Add(s); continue; } var side = new Vector2(-across.Y, across.X); Own(s, c + h * ((fl - c).Dot(side) / h.Dot(side))); }
-        }
-        foreach (var s in stands) { var c = s.On(o, s.Pos); var h = (s.On(o, s.Pos + s.Dir) - c).Normalized(); var q = new ParkingSpot(new Vector3(c.X, s.Pos.Y, c.Y), new Vector3(h.X, 0, h.Y)); if (float.IsNaN(s.Street)) l.Add(q); else Own(q, o.Map(s.Street, o.Size.Y / 2, s.Snug)); }
-        var used = new bool[lines.Count]; for (int i = 0; i < l.Count; i++)
-        {
-            // the drive that passes closest in front of either end of the bay
-            var s = l[i]; if (s.Drive >= 0) { used[s.Drive] = true; continue; } float best = 4.4f, along = 0; int which = -1; for (int k = 0; k < 2; k++) { var m = s.Pos + s.Dir * (k == 0 ? 2.5f : -2.5f); for (int w = 0; w < shared; w++) { var q = lines[w]; float at = 0; for (int j = 0; j + 1 < q.Length; j++) { var v = q[j + 1] - q[j]; float len = v.Length(), t = Math.Clamp((m - q[j]).Dot(v) / (len * len), 0, 1), d = m.DistanceTo(q[j] + v * t); if (d < best - 0.01f) { best = d; which = w; along = at + t * len; } at += len; } } }
-            l[i] = s with { Drive = which, Along = along }; if (which >= 0) used[which] = true;
-        }
-        // drives that no bay is left for go
-        var name = new int[lines.Count]; int kept = 0; for (int i = 0; i < name.Length; i++) { name[i] = kept; if (used[i]) lines[kept++] = lines[i]; } lines.RemoveRange(kept, lines.Count - kept); for (int i = 0; i < l.Count; i++) if (l[i].Drive >= 0) l[i] = l[i] with { Drive = name[l[i].Drive] };
-        return new LotParking(l.ToArray(), lines.ToArray());
-    }
     /// <summary>The same for a straight lot. On a bent one use the version above.</summary>
     public static ParkingSpot[] ParkingSpots(BuildingSpec spec) => Cache.TryGetValue(Reduce(spec), out var e) ? e.Spots : Array.Empty<ParkingSpot>();
 
@@ -151,8 +129,8 @@ public static partial class BuildingFactory
         var lot = new Lot(spec, spec.Seed, near, far);
         try { lot.Build(); }
         catch (Exception ex) { GD.PushError($"building {spec}: {ex}"); }
-        var bounds = near.Bounds(); float height = MathF.Max(lot.Top, bounds.End.Y); e.Spots = lot.Spots.ToArray(); e.Stands = lot.Stands.ToArray(); e.Ways = lot.Ways.ToArray(); e.Rows = lot.Pieces.FindAll(p => p.What == Stay.Bays).ToArray();
-        if (wantFar) { far.Tall(height); if (e.Shape == null) { var s = FarShape.From(far, height, bounds, lot.Trees.ToArray()); s.Front = FrontOf(spec, far); s.Pieces = lot.Pieces.FindAll(p => p.Far >= 0).ToArray(); s.Snug = lot.Hugs.ToArray(); e.Shape = s; } }
+        var bounds = near.Bounds(); float height = MathF.Max(lot.Top, bounds.End.Y); e.Spots = lot.Spots.ToArray(); e.Plan = LotPlan.Of(lot); if (wantNear && e.People == null) e.People = lot.Outdoors();
+        if (wantFar) { far.Tall(height); if (e.Shape == null) { var s = FarShape.From(far, height, bounds, lot.Trees.ToArray()); s.Front = FrontOf(spec, far); s.Pieces = lot.Pieces.FindAll(p => p.Far >= 0).ToArray(); s.Snug = lot.Hugs.ToArray(); s.Plan = e.Plan; e.Shape = s; } }
         if (wantNear) { var lods = FarShape.Lods(near); int idx = near.Indices; if (lods != null) foreach (var v in lods.Values) idx += v.AsInt32Array().Length; e.Bytes = near.Verts * 36 + idx * (near.Verts < 65536 ? 2 : 4); near.Tall(height); e.Near = near.ToMesh(_mat, lods); Interlocked.Add(ref _nearBytes, e.Bytes); }
         return far;
     }
@@ -160,12 +138,12 @@ public static partial class BuildingFactory
     /// <summary>Reads off the finished mesh what meets the pavement, so the ground between a straight lot and a curved street can carry on the same way.</summary>
     static byte[] FrontOf(BuildingSpec spec, MeshBuf m)
     {
-        int n = spec.WidthCells * 8; var kind = new byte[n]; var top = new float[n]; Array.Fill(top, -1); float z = spec.DepthCells * 4f - 0.35f, hw = n / 2f;
+        const int fine = 4; int n = spec.WidthCells * 8 * fine; var kind = new byte[n]; var top = new float[n]; Array.Fill(top, -1); float z = spec.DepthCells * 4f - 0.35f, hw = spec.WidthCells * 4f; // four points on every metre
         for (int i = 0; i + 2 < m.Indices; i += 3)
         {
             var a = m.P[m.I[i]]; var b = m.P[m.I[i + 1]]; var c = m.P[m.I[i + 2]]; float y = Math.Max(a.Y, Math.Max(b.Y, c.Y)); if (y > 0.3f || m.N[m.I[i]].Y < 0.8f || Math.Max(a.Z, Math.Max(b.Z, c.Z)) < z || Math.Min(a.Z, Math.Min(b.Z, c.Z)) > z) continue; var tex = (Tex)m.C0[m.I[i] * 4 + 3]; byte k = tex == Tex.Asphalt ? (byte)1 : tex is Tex.Grass or Tex.Leaves or Tex.Soil or Tex.Gravel ? (byte)0 : (byte)2;
-            float den = (b.Z - c.Z) * (a.X - c.X) + (c.X - b.X) * (a.Z - c.Z); if (MathF.Abs(den) < 1e-6f) continue; int x0 = Math.Max(0, (int)(Math.Min(a.X, Math.Min(b.X, c.X)) + hw)), x1 = Math.Min(n - 1, (int)(Math.Max(a.X, Math.Max(b.X, c.X)) + hw));
-            for (int x = x0; x <= x1; x++) { float px = x + 0.5f - hw, u = ((b.Z - c.Z) * (px - c.X) + (c.X - b.X) * (z - c.Z)) / den, v = ((c.Z - a.Z) * (px - c.X) + (a.X - c.X) * (z - c.Z)) / den; if (u < -0.001f || v < -0.001f || u + v > 1.001f) continue; float h = u * a.Y + v * b.Y + (1 - u - v) * c.Y; if (h > top[x]) { top[x] = h; kind[x] = k; } }
+            float den = (b.Z - c.Z) * (a.X - c.X) + (c.X - b.X) * (a.Z - c.Z); if (MathF.Abs(den) < 1e-6f) continue; int x0 = Math.Max(0, (int)((Math.Min(a.X, Math.Min(b.X, c.X)) + hw) * fine)), x1 = Math.Min(n - 1, (int)((Math.Max(a.X, Math.Max(b.X, c.X)) + hw) * fine));
+            for (int x = x0; x <= x1; x++) { float px = (x + 0.5f) / fine - hw, u = ((b.Z - c.Z) * (px - c.X) + (c.X - b.X) * (z - c.Z)) / den, v = ((c.Z - a.Z) * (px - c.X) + (a.X - c.X) * (z - c.Z)) / den; if (u < -0.001f || v < -0.001f || u + v > 1.001f) continue; float h = u * a.Y + v * b.Y + (1 - u - v) * c.Y; if (h > top[x]) { top[x] = h; kind[x] = k; } }
         }
         return kind;
     }
@@ -259,7 +237,7 @@ public static partial class BuildingFactory
         Look.SmallPark => (3, 3), Look.Playground => (3, 3), Look.LargePark => (12, 12), Look.Plaza => (5, 5), Look.SportsField => (10, 14),
         Look.CityHall => (9, 8), Look.Museum => (9, 7), Look.Stadium => (24, 24), Look.BusDepot => (10, 9),
         Look.DogPark => (4, 3), Look.CommunityGarden => (3, 3), Look.SportsCourts => (4, 4), Look.SkatePark => (4, 3), Look.LinearPark => (8, 2), Look.WaterfrontPark => (8, 4), Look.NatureReserve => (10, 8),
-        Look.ParkingSmall => (3, 3), Look.ParkingLot => (6, 5), Look.ParkingSolar => (8, 6), Look.ParkingGarage => (6, 5), Look.TrainStation => (12, 4), Look.MonorailStation => (8, 3), Look.TramDepot => (7, 6), Look.TrainTransfer => (12, 10),
+        Look.ParkingSmall => (3, 3), Look.ParkingLot => (6, 5), Look.ParkingSolar => (8, 6), Look.ParkingGarage => (6, 5), Look.TrainStation => (12, 4), Look.SubwayStation => (3, 2), Look.TramDepot => (7, 6), Look.TrainTransfer => (12, 10),
         _ => (4, 4)
     };
 
@@ -291,7 +269,7 @@ public static partial class BuildingFactory
         Look.CityHall => 45f, Look.Museum => 22f, Look.Stadium => 38f, Look.BusDepot => 10f,
         Look.Duplex => stage < 3 ? 7f : 9.5f, Look.Triplex => 11f, Look.Fourplex => 9.5f, Look.CottageCourt => stage < 3 ? 6.5f : 9f, Look.GardenApartment => 9f, Look.CourtyardApartment => (stage <= 2 ? 3 : stage <= 4 ? 4 : 5) * 3.05f + 2.5f, Look.LiveWork => 14f,
         Look.OfficeSmall => 8f, Look.OfficePark => 15f, Look.LightFactory => 10f, Look.FlexIndustrial => 7f, Look.Distribution => 15f, Look.OfficeWarehouse => 11.5f,
-        Look.ParkingSmall => 6f, Look.ParkingLot or Look.ParkingSolar => 8f, Look.ParkingGarage => 20f, Look.TrainStation => 19f, Look.MonorailStation => 15.5f, Look.TramDepot => 12f, Look.TrainTransfer => 19f,
+        Look.ParkingSmall => 6f, Look.ParkingLot or Look.ParkingSolar => 8f, Look.ParkingGarage => 20f, Look.TrainStation => 19f, Look.SubwayStation => 6f, Look.TramDepot => 12f, Look.TrainTransfer => 19f,
         Look.GasStation => 7f, Look.Convenience => 6f, Look.FastFood => 7f, Look.CoffeeDrive => 7f, Look.Grocery => 10f, Look.BigBox => 12f, Look.Pharmacy => 8f, Look.BankBranch => 8f, Look.AutoRepair => 7f, Look.CarWash => 8f, Look.CarDealer => 9f, Look.Gym => 9f, Look.Cinema => 13f, Look.BowlingAlley => 10f, Look.Taproom => 8f, Look.PatioRestaurant => 8f,
         Look.FoodHall => 11f, Look.Showroom => 9f, Look.BoutiqueRow => 7f, Look.Flagship => stage < 5 ? 11.5f : 16f, Look.DepartmentStore => stage < 5 ? 17f : 21f, Look.Motel => 8f, Look.SelfStorage => 10f, Look.MedicalPlaza => stage < 5 ? 9f : 13f, _ => 5f
     };

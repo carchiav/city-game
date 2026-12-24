@@ -60,9 +60,10 @@ public sealed partial class City
         {
             var due = new List<RoadNode>(); foreach (var n in Net.Nodes.Values)
             {
-                if (n.Control is not (NodeControl.Stop or NodeControl.AllStop) || n.Set != 0 || n.Legs.Length < 3) continue; float major = 0, minor = 0; foreach (var l in n.Legs) if (l.CanArrive) { float f = Math.Max(Junctions.Flow(l.E, l.Way, Junctions.Am + 0.5f), Junctions.Flow(l.E, l.Way, Junctions.Pm + 0.5f)) * Junctions.Real; if (l.Stop && n.Control == NodeControl.Stop) minor = Math.Max(minor, f); else { major += f; minor = Math.Max(minor, f * 0.5f); } }
-                // The usual yardstick for new lights: enough traffic on both roads for hours, and the signs can't cope with it.
-                bool now = n.Factor > 1.08f && major > 420 && minor > 90 || n.Factor > 1.6f && major + minor > 700; n.Hot = now ? n.Hot + 1 : Math.Max(0, n.Hot - 1); if (n.Hot >= 7) due.Add(n);
+                if (n.Control is not (NodeControl.Stop or NodeControl.AllStop) || n.Set != 0 || n.Legs.Length < 3) continue; float major = 0, minor = 0; bool all = n.Control == NodeControl.AllStop || Array.TrueForAll(n.Legs, l => l.Stop); foreach (var l in n.Legs) if (l.CanArrive) { float f = Math.Max(Junctions.Flow(l.E, l.Way, Junctions.Am + 0.5f), Junctions.Flow(l.E, l.Way, Junctions.Pm + 0.5f)) * Junctions.Real; if (l.Stop && !all) minor = Math.Max(minor, f); else { major += f; minor = Math.Max(minor, f * 0.5f); } }
+                // The usual yardstick for new lights: enough traffic on both roads for hours, and the signs can't cope with it. A junction is swamped for
+                // a few hours a day at most, so quiet hours say nothing: only a whole day and night without a jam starts the count again.
+                bool now = n.Factor > 1.08f && major > 420 && minor > 90 || n.Factor > 1.6f && major + minor > 700 && minor > 50; if (now) { n.Hot++; n.HotAt = Day; } else if (n.HotAt == 0) n.HotAt = Day; else if (Day - n.HotAt > 38) n.Hot = 0; if (n.Hot >= 4) due.Add(n);
             }
             if (due.Count == 0) return; foreach (var n in due.OrderByDescending(n => n.Factor * n.Legs.Sum(l => l.E.TotalCars)).Take(3)) { n.Hot = 0; Net.SetControl(n, RoadNetwork.AutoLights); } Net.Commit();
         }

@@ -26,6 +26,8 @@ public sealed partial class City
     public const int Beats = 4; int _beat; readonly Queue<Action> _jobs = new(); int DaysNow => DateTime.DaysInMonth(Date.Year, Date.Month);
     /// <summary>Time on the clock, 0 to 24. The first of the month starts at midnight.</summary>
     public float Hour { get { var d = Date; return Mathf.PosMod((float)((d.Day - 1 + (Day - Math.Floor(Day)) + Math.Min(_acc, 1) / Beats) / DateTime.DaysInMonth(d.Year, d.Month) * 24), 24); } }
+    /// <summary>Beats since the city was opened, with the part of the present one.</summary>
+    public double BeatTime => _beat + _acc;
     public event Action DayPassed, MonthPassed;
     public bool ServicesDirty = true;
     /// <summary>Dev mode: every kind of building is in demand.</summary>
@@ -276,7 +278,7 @@ public sealed partial class City
         {
             b.Age += 1f / Beats;
             if (b.State != BuildState.Construction) continue;
-            b.Progress += b.Civic != null ? 0.34f : 1f / (5 + b.Spec.Stage * 4);
+            b.Progress += b.PerBeat;
             if (b.Progress >= 1) { b.Progress = 1; b.State = BuildState.Active; if (b.Civic == null) b.Occupancy = 0.35f; else ServicesDirty = true; }
             BuildingChanged?.Invoke(b);
         }
@@ -385,10 +387,14 @@ public sealed partial class City
 
     bool GrowAt(ZoneCell at, Dev dev, Zone zone, int stage, float score)
     {
-        var st = at.St; var look = Lots.PickLook(zone, dev, stage, _rng); for (int k = 0; k < 3 && look >= Look.GasStation && BuildingsIn(new Rect2(at.C, Vector2.Zero).Grow(230)).Any(o => o.Look == look); k++) look = Lots.PickLook(zone, dev, stage, _rng); /* not two of the same next to each other */ if (look == Look.CottageCourt) stage = zone == Zone.ResLow ? Math.Min(stage, 2) : Math.Max(stage, 3); /* wide lawns among houses, close together in denser parts */ var (w0, w1, d0, d1) = Lots.SizeWish(look, stage);
+        var st = at.St; var look = Lots.PickLook(zone, dev, stage, _rng); for (int k = 0; k < 3 && look is >= Look.GasStation and <= Look.MedicalPlaza && BuildingsIn(new Rect2(at.C, Vector2.Zero).Grow(230)).Any(o => o.Look == look); k++) look = Lots.PickLook(zone, dev, stage, _rng); /* not two of the same next to each other */ stage = Lots.StageFor(look, zone, stage); var (w0, w1, d0, d1) = Lots.SizeWish(look, stage);
         bool Usable(ZoneCell c) => c != null && c.Zone == zone && (c.B == null || (c.B.Civic == null && !c.B.Fixed && c.B.State != BuildState.Construction && (c.B.State == BuildState.Abandoned || (c.B.Age >= Settled && c.B.Spec.Stage <= stage && (c.B.Spec.Stage < stage || c.B.Wealth < Lots.WealthOf(dev))))));
         // Widen the run of usable front plots around the chosen one.
         int l = at.Col, r = at.Col; while (at.Col - l < w1 && Usable(st.At(l - 1, 0))) l--; while (r - at.Col < w1 && Usable(st.At(r + 1, 0))) r++;
+        // Big lots only count plots that reach back far enough, so a corner never spoils the lot beside it. In a logistics park, corners and small blocks get business units: no warehouse would ever fit there.
+        int Deep(int col, int rows, out int a, out int b) { a = b = col; if (!Reaches(col)) return 0; while (col - a < 12 && Reaches(a - 1)) a--; while (b - col < 12 && Reaches(b + 1)) b++; return b - a + 1; bool Reaches(int x) { for (int d = 0; d < rows; d++) if (!Usable(st.At(x, d))) return false; return true; } }
+        if (zone == Zone.IndHigh && Deep(at.Col, 5, out _, out _) < 5) { look = Look.FlexIndustrial; (w0, w1, d0, d1) = Lots.SizeWish(look, stage); l = r = at.Col; while (at.Col - l < w1 && Usable(st.At(l - 1, 0)) && Deep(l - 1, 5, out _, out _) < 5) l--; while (r - at.Col < w1 && Usable(st.At(r + 1, 0)) && Deep(r + 1, 5, out _, out _) < 5) r++; }
+        else if (w0 >= 4 && Deep(at.Col, d0, out int da, out int db) >= w0) { l = Math.Max(l, da); r = Math.Min(r, db); }
         int run = r - l + 1; if (run < w0) { if (Absorb(st, l, r, zone)) return true; if (zone is Zone.ResMed or Zone.ResHigh && stage <= 4) look = Look.RowHouse; else if (zone is Zone.ComLow or Zone.ComMed && dev <= Dev.CS3) look = Look.ShopSmall; else return false; (w0, w1, d0, d1) = Lots.SizeWish(look, stage); if (run < w0) return false; }
         int want = Math.Min(run, _rng.Next(w0, w1 + 1)); if (run - want > 0 && run - want < Math.Max(2, w0) && w1 > 1) want = run <= w1 + 1 ? run : Math.Max(w0, want - 1);
         if (want < w0) return false;
@@ -404,7 +410,11 @@ public sealed partial class City
         }
         // One more row behind would never get a street of its own, so the lot takes it in.
         if (depth == Math.Min(d1, Strip.Rows) && depth < Strip.Rows) { bool one = true; for (int c = c0; c < c0 + want; c++) if (!Usable(st.At(c, depth)) || (depth + 1 < Strip.Rows && Usable(st.At(c, depth + 1)))) { one = false; break; } if (one) depth++; }
-        if (!ZoneGrid.LotQuad(st, c0, c0 + want, depth, out var quad)) return false;
+        // On a bend a wide lot would have to stand far back from the street, so it gets narrower. A logistics park puts business units there.
+        Vector2[] quad; while (!ZoneGrid.LotQuad(st, c0, c0 + want, depth, out quad))
+        {
+            if (!st.E.C.IsArc) return false; if (want > w0) { want--; if (at.Col >= c0 + want) c0++; continue; } if (zone != Zone.IndHigh || look == Look.FlexIndustrial) return false; look = Look.FlexIndustrial; (w0, w1, d0, d1) = Lots.SizeWish(look, stage); if (want > w1) { c0 = Math.Clamp(at.Col - w1 / 2, c0, c0 + want - w1); want = w1; }
+        }
 
         var old = new HashSet<Building>(); foreach (var b in BuildingsIn(Poly.Bounds(quad))) if (Poly.Penetration(b.Ground, quad) > 0.4f) old.Add(b);
         int had = 0; foreach (var b in old) { if (b.Civic != null || b.Fixed || b.State == BuildState.Construction) return false; if (b.State == BuildState.Active) had += b.Capacity; }

@@ -77,7 +77,7 @@ public static partial class BuildingFactory
             case Look.ParkingSolar: return $"{word} Solar Car Park";
             case Look.ParkingGarage: return $"{street} Street Garage";
             case Look.TrainStation: return $"{word} Station";
-            case Look.MonorailStation: return $"{street} Street Monorail Station";
+            case Look.SubwayStation: return $"{street} Street Subway Station";
             case Look.TramDepot: return $"{word} Streetcar Depot";
             default: return $"{word} Building";
         }

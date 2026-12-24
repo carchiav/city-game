@@ -46,7 +46,7 @@ public sealed partial class City
         }
     }
     /// <summary>How far people walk to a stop of each kind: further the more it is worth it.</summary>
-    public static float ReachOf(TransitKind k) => k switch { TransitKind.Train => 1500, TransitKind.Monorail => 900, TransitKind.Streetcar => 600, _ => 400 };
+    public static float ReachOf(TransitKind k) => k switch { TransitKind.Train => 1500, TransitKind.Subway => 1000, TransitKind.Streetcar => 600, _ => 400 };
 
     /// <summary>Brings every need up to date. They change over a week or two, so an icon never blinks.</summary>
     void HoodNeeds()

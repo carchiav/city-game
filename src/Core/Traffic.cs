@@ -17,7 +17,8 @@ public sealed class Trip
     public float Weight;          // journeys a day this sample stands for
     public int[] Edges; public byte[] Dirs; // 0 = A to B
     public float Meters, Seconds; /// <summary>Only the walk to or from a stop is shown; the rest of the way is by rail.</summary>
-    public bool Ride;
+    public bool Ride; /// <summary>Its first and last road are on the right side of the median already, or there is no such way.</summary>
+    internal bool Sided, Stranded;
 }
 
 /// <summary>
@@ -129,7 +130,7 @@ public sealed partial class City
         for (int i = 0; i < m; i++)
         {
             var e = edges[i]; index[e.Id] = i; s.Id[i] = e.Id; s.A[i] = e.A.Index; s.B[i] = e.B.Index; s.A0[i] = At(e.A, e, true, true); s.A1[i] = At(e.A, e, true, false); s.B0[i] = At(e.B, e, false, false); s.B1[i] = At(e.B, e, false, true); s.Len[i] = e.Length; s.D0[i] = Delay(e.B, e); s.D1[i] = Delay(e.A, e); s.Free[i] = e.FreeTime * (1 + 0.35f * e.Wear); s.Link[i] = Junctions.Sat * (e.T.Kind == RoadKind.Street ? 0.6f : 1) * Math.Max(1, e.CarLanes(0)) * (e.Crash > 0 ? 0.45f : 1); (s.CapA0[i], s.CapP0[i]) = arm.GetValueOrDefault((e.Id, 0), (1e6f, 1e6f)); (s.CapA1[i], s.CapP1[i]) = arm.GetValueOrDefault((e.Id, 1), (1e6f, 1e6f)); if (e.B.Legs.Length < 3) s.CapA0[i] = s.CapP0[i] = 1e6f; if (e.A.Legs.Length < 3) s.CapA1[i] = s.CapP1[i] = 1e6f;
-            s.Search[i] = e.ParkSearch; s.NoTruck[i] = e.Has(RoadOpt.NoTrucks); s.LegA[i] = Array.FindIndex(e.A.Legs, l => l.E == e && l.AtStart); s.LegB[i] = Array.FindIndex(e.B.Legs, l => l.E == e && !l.AtStart); s.Bays[i] = KerbBays(e); s.BusV[i] = e.Has(RoadOpt.BusLane) ? 1 : 0; s.Tr0[i] = e.Trucks[0] * 2; s.Tr1[i] = e.Trucks[1] * 2;
+            s.Search[i] = e.ParkSearch; s.NoTruck[i] = e.Has(RoadOpt.NoTrucks); s.LegA[i] = Array.FindIndex(e.A.Legs, l => l.E == e && l.AtStart); s.LegB[i] = Array.FindIndex(e.B.Legs, l => l.E == e && !l.AtStart); e.Drives = 0; s.BusV[i] = e.Has(RoadOpt.BusLane) ? 1 : 0; s.Tr0[i] = e.Trucks[0] * 2; s.Tr1[i] = e.Trucks[1] * 2;
             s.OneWay[i] = e.T.OneWay; s.Walk[i] = e.T.HasWalk; s.Path[i] = e.T.IsPath; s.Mid[i] = e.C.At(e.Length / 2); s.Dist[i] = e.Hood?.Index ?? 0; s.Blds[i] = new();
             if (!e.T.IsPath) { Arc(s.A0[i], s.B0[i], i, 0); if (!e.T.OneWay) Arc(s.B1[i], s.A1[i], i, 1); }
             if (e.T.HasWalk) { Foot(e.A.Index, e.B.Index, i, 0); Foot(e.B.Index, e.A.Index, i, 1); }
@@ -154,8 +155,9 @@ public sealed partial class City
                 if (b.Civic == null && b.Dev <= Dev.CS3) shop = c; else if (b.Civic != null) park = (b.Civic.Park + b.Civic.Culture) * 60;
                 s.Shop[i] += shop; s.Park[i] += park; if (b.Dev is Dev.ID or Dev.IM or Dev.IHT or Dev.IR && b.Civic == null) s.Goods[i] += c * (b.Dev == Dev.ID ? 0.75f : 0.30f); else if (shop > 0) s.Goods[i] += c * 0.06f;
             }
-            s.Own[i] += OwnBays(b); if (c > 0 || park > 0) s.Blds[i].Add((b.Id, c, (byte)b.Wealth, b.IsHome, shop, park, seat));
+            float own = OwnBays(b); s.Own[i] += own; if (own >= 1) b.Edge.Drives += Math.Min(b.Width, 2 * DriveRoom(b.Edge, b)); if (c > 0 || park > 0) s.Blds[i].Add((b.Id, c, (byte)b.Wealth, b.IsHome, shop, park, seat));
         }
+        for (int i = 0; i < m; i++) s.Bays[i] = KerbBays(edges[i]);
         // How likely a trip finds a car free at home: cars against workers, by income.
         for (int i = 0; i < m * 4; i++) s.HasCar[i] = CarFree(s.CarN[i], s.HasCar[i]);
         s.Lots = Buildings.Values.Where(b => b.Civic?.Bays > 0 && b.State == BuildState.Active).Select(b => (b.Id, b.Center, (float)b.Civic.Bays)).ToArray(); s.Stops = BuildStops(index); if (s.Stops.Count > 0) FindStops(s);
@@ -489,6 +491,7 @@ public sealed partial class City
     {
         if (from?.Edge == null || to?.Edge == null || !Net.Edges.ContainsKey(from.Edge.Id) || !Net.Edges.ContainsKey(to.Edge.Id)) return null;
         bool foot = mode == Mode.Walk; bool Ok(RoadEdge e) => foot ? e.T.HasWalk : !e.T.IsPath; if (!Ok(from.Edge) || !Ok(to.Edge)) return null;
+        if (!foot && (SideWay(from) >= 0 || SideWay(to) >= 0)) { var by = Drive(from.Edge, from.EdgeS, SideWay(from), to.Edge, to.EdgeS, SideWay(to), from.Id, mode == Mode.Truck); if (by == null) return null; by.From = from.Id; by.To = to.Id; by.Mode = mode; by.Purpose = why; by.Back = back; by.Wealth = (byte)from.Wealth; return by; }
         Trip Done(List<RoadEdge> es, List<byte> ds, float m, float s) => new() { From = from.Id, To = to.Id, Mode = mode, Purpose = why, Back = back, Weight = 1, Wealth = (byte)from.Wealth, Edges = es.Select(e => e.Id).ToArray(), Dirs = ds.ToArray(), Meters = m, Seconds = s };
         if (from.Edge == to.Edge && (foot || !from.Edge.T.OneWay || to.EdgeS > from.EdgeS)) { float m = MathF.Abs(to.EdgeS - from.EdgeS); return Done(new() { from.Edge }, new() { (byte)(to.EdgeS >= from.EdgeS ? 0 : 1) }, m, foot ? m / 1.35f : m / 10); }
         float Cost(RoadEdge e, int d) => foot ? e.Length : (e.Time[d] + 3) * TasteOf(from.Id, e.Id);
@@ -508,12 +511,6 @@ public sealed partial class City
         if (last < 0) return null;
         var path = new List<RoadEdge> { to.Edge }; var dirs = new List<byte> { lastD }; int at = last; float len = to.Edge.Length * 0.5f;
         for (int guard = 0; guard < 4000; guard++) { var (e, d) = prev[at]; path.Add(e); dirs.Add(d); len += e.Length; if (e == from.Edge) break; at = Key(d == 0 ? e.A : e.B, OutOf(e, d)); }        path.Reverse(); dirs.Reverse(); return Done(path, dirs, len, foot ? len / 1.35f : end);
-    }
-
-    /// <summary>Another way to the same place for someone already on the road.</summary>
-    public Trip Onward(RoadEdge at, byte way, float s, Trip was)
-    {
-        if (was.To == 0 || !Buildings.TryGetValue(was.To, out var to) || to.Edge == null) return null; var from = new Building { Spec = to.Spec, Edge = at, EdgeS = s }; from.Id = was.From; var t = Route(from, to, Mode.Car, was.Purpose, was.Back); if (t == null || t.Dirs[0] != way) return null; t.Wealth = was.Wealth; t.Weight = was.Weight; return t;
     }
 
     sealed class Part

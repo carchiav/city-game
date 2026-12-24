@@ -29,7 +29,7 @@ public partial class Life : Node3D
     City _c; PedRenderer _pr; VehicleRenderer _vr; readonly Random _r = new(77);
     public readonly List<Walker> Walkers = new(); public readonly List<Car> Cars = new(); readonly List<Car> _urgent = new();
     PedInst[] _pi = new PedInst[256]; VehicleInst[] _vi = new VehicleInst[512];
-    readonly HashSet<(int, int)> _onCross = new(); float _clock; int _roads = -1; float _warm = 2, _scan, _parkScan; Vector2 _warmAt;
+    readonly Dictionary<(int, int), List<(float x, int go, float y, float k)>> _onCross = new(); float _clock; int _roads = -1; float _warm = 2, _scan, _parkScan; Vector2 _warmAt;
     /// <summary>One direction of one road near the camera: how many cars the equations put on it, and how many of them stand in the queue at its end.</summary>
     struct Need { public RoadEdge E; public int Way; public float Cars, Queue, Walk, Bus; } readonly List<Need> _near = new(); readonly Dictionary<int, (int c0, int c1, int w, int b)> _count = new();
     // The person the player picked, also while they are indoors.
@@ -38,7 +38,7 @@ public partial class Life : Node3D
 
     public YardView Yards;
     public void Init(City c, PedRenderer p, VehicleRenderer v, RailRenderer r = null) { _c = c; _pr = p; _vr = v; _rr = r; }
-    public void Clear() { Walkers.Clear(); Cars.Clear(); _on.Clear(); _inside.Clear(); _manoeuvre.Clear(); _lots.Clear(); _lotBusy.Clear(); _bays.Clear(); _standing.Clear(); Select(null); _warm = 2; _roads = -1; }
+    public void Clear() { Walkers.Clear(); ClearOutside(); Cars.Clear(); _on.Clear(); _inside.Clear(); _manoeuvre.Clear(); _lots.Clear(); _lotBusy.Clear(); _bays.Clear(); _standing.Clear(); Select(null); _warm = 2; _roads = -1; }
     static (int cars, int peds, float reach, float feet) Limits => Gfx.Preset switch { GfxPreset.Low => (110, 90, 420, 170), GfxPreset.Medium => (210, 180, 620, 240), GfxPreset.High => (420, 420, 950, 340), _ => (2800, 3200, 2600, 900) }; public static double StepMs, StepWorst;
 
     // ------------------------------------------------------------ frame
@@ -51,15 +51,19 @@ public partial class Life : Node3D
         dt = Math.Min(dt, 0.1f); float move = _c.Paused ? 0 : dt * Pace[Math.Clamp(_c.Speed - 1, 0, 2)]; bool near = camDist < Math.Max(2600, reach * 1.8f); _clock += dt;
         if ((_parkScan -= dt) <= 0) { _parkScan = 1.5f; if (camDist < 900 * Math.Max(1, Gfx.Reach * 0.7f)) Park(at, Math.Min(reach, 420 * Math.Max(1, Gfx.Reach * 0.8f)), cam); else _standing.Clear(); }
         if ((_scan -= dt) <= 0) { _scan = 0.4f; Scan(at, reach, feet); DropOldLines(); if (near) SpawnTrams(at, reach); if (_c.Blazes.Count > 0) StepEngines(at, reach); }
-        if (near) Spawn(at, maxCars, maxPeds, cam);
+        long t1 = System.Diagnostics.Stopwatch.GetTimestamp(); void Lap(int k) { long t = System.Diagnostics.Stopwatch.GetTimestamp(); Laps[k] += (t - t1) * 1000.0 / System.Diagnostics.Stopwatch.Frequency; t1 = t; }
+        if (near) Spawn(at, maxCars, maxPeds, cam); Lap(0);
         StepGates(move, at, reach); _urgent.Clear(); foreach (var v in Cars) if (v.Urgent) _urgent.Add(v);
         // Small steps however fast the clock runs, so nobody drives through anybody at triple speed on a slow computer.
-        if (move > 0) { int n = Math.Max(1, (int)MathF.Ceiling(move / 0.12f)); float h = move / n; for (int k = 0; k < n; k++) { CrossingPeople(); foreach (var w in Walkers) StepWalker(w, h); Drive(h); } StepIndoors(move); }
+        if (move > 0) { int n = Math.Max(1, (int)MathF.Ceiling(move / 0.12f)); float h = move / n; Lap(1); for (int k = 0; k < n; k++) { CrossingPeople(); foreach (var w in Walkers) StepWalker(w, h); Lap(2); Drive(h); Lap(3); } StepIndoors(move); Lap(4); }
+        if (move > 0) foreach (var v in Cars) if (v.Fade > 0 && !v.Gone && (v.Fade += dt / 1.1f) >= 1) { GiveBay(v); Quit(v); v.Gone = true; }
         for (int i = Walkers.Count - 1; i >= 0; i--) { var w = Walkers[i]; if (w.Gone || (w != Selected && Flat(w.Pos).DistanceTo(at) > feet * 1.35f)) { Walkers.RemoveAt(i); if (w == Selected) Arrived(w); } }
         // Cars leave the picture only where nobody can see it.
         var view = GetViewport()?.GetCamera3D(); for (int i = Cars.Count - 1; i >= 0; i--) { var v = Cars[i]; float far = Flat(v.Pos).DistanceTo(at); if (!v.Gone && v != Selected && far > reach * 1.3f && (far > reach * 2.6f || view == null || !view.IsPositionInFrustum(v.Pos))) { Quit(v); v.Gone = true; if (v.Spot != null && v.Spot.Since > 1e8) v.Spot.Since = _clock; } if (v.Gone) { Cars.RemoveAt(i); if (v == Selected) Arrived(v); } }
-        StepRails(move, at, reach, cam); Draw(cam); double ms = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds; StepMs += (ms - StepMs) * 0.05; StepWorst = Math.Max(StepWorst, ms);
+        Lap(5); StepRails(move, at, reach, cam); Lap(6); StepOutside(dt, move, cam, near && !Empty); Draw(cam); Lap(7); Laps[8]++; double ms = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds; StepMs += (ms - StepMs) * 0.05; StepWorst = Math.Max(StepWorst, ms);
     }
+    /// <summary>For tests: milliseconds spent so far on new cars, gates, people, driving, people indoors, leaving, rails and drawing, and the frames.</summary>
+    public static readonly double[] Laps = new double[9];
     static Vector2 Flat(Vector3 v) => new(v.X, v.Z);
 
     void Draw(Vector3 cam)
@@ -77,9 +81,9 @@ public partial class Life : Node3D
             if (s.P.DistanceSquaredTo(new Vector2(cam.X, cam.Z)) > 90000 || !_c.Net.Edges.ContainsKey(s.Track.Id) || s.Line >= _c.Lines.Count) continue; var line = _c.Lines[s.Line]; if (line.Vehicles == 0) continue; float full = Math.Clamp(s.On * busy * Junctions.Real * line.Headway / 3600 * 0.5f * (0.4f + _c.CrowdAt(s)), 0, 22); foreach (var v in Cars) if (v.Line == line && v.Doors > 0.3f && Flat(v.Pos).DistanceSquaredTo(s.P) < 1600) full *= 0.25f; int here = (int)(full + (Mix(s.Id) % 100) / 100f); float along = way == 0 ? s.S : s.Track.Length - s.S;
             for (int i = 0; i < here; i++) { int h = Mix(s.Id * 31L + i + way * 977); if (n >= _pi.Length) Array.Resize(ref _pi, n * 2 + 64); var p = Place(s.Track, way, Math.Clamp(along - 5 + h % 97 / 97f * 10, 1, s.Track.Length - 1), s.Track.T.Asphalt + 0.9f + h % 53 / 53f * 1.5f, out var d); var look = d.Rotated(Vector3.Up, 1.2f + h % 11 * 0.07f); _pi[n++] = new PedInst { Pos = p + Vector3.Up * 0.14f, Dir = look, Avatar = (byte)(h % PedRenderer.Avatars.Length), Anim = h % 3 == 0 ? PedAnim.Phone : PedAnim.Idle, Phase = h % 50 + _clock, Tint = (byte)(h % 251), Scale = 0.95f + h % 9 * 0.012f }; }
         }
-        _pr.SetFrame(_pi.AsSpan(0, n), cam);
+        n = DrawOutside(n); _pr.SetFrame(_pi.AsSpan(0, n), cam);
         int m = Cars.Count + _standing.Count + _c.Props.Count; if (_vi.Length < m) _vi = new VehicleInst[m * 2]; n = 0; var dark = Gfx.Night > 0.35f ? CarLights.Head : CarLights.None;
-        foreach (var v in Cars) if (v.Line is not { Kind: TransitKind.Streetcar }) _vi[n++] = new VehicleInst { Pos = v.Pos, Dir = v.Dir, Kind = v.Kind, Paint = v.Paint, Steer = v.Steer, Odometer = v.Odo, Lights = v.Lights | dark, Highlight = v == Selected && !Following };
+        foreach (var v in Cars) if (v.Line is not { Kind: TransitKind.Streetcar }) _vi[n++] = new VehicleInst { Pos = v.Pos, Dir = v.Dir, Kind = v.Kind, Paint = v.Paint, Steer = v.Steer, Odometer = v.Odo, Lights = v.Lights | dark, Highlight = v == Selected && !Following, Fade = v.Fade };
         foreach (var b in _standing) if (b.Taken && b.Since < 1e8) _vi[n++] = new VehicleInst { Pos = b.P, Dir = b.D, Kind = b.Kind, Paint = b.Paint };
         foreach (var q in _c.Props) if (q.What == PropKind.Car) _vi[n++] = new VehicleInst { Pos = q.Pos, Dir = new Vector3(MathF.Cos(q.Turn), 0, MathF.Sin(q.Turn)), Kind = (VehicleKind)q.Type, Paint = q.Tint };
         // Where two cars ran into each other: both at the kerb, a patrol car behind them with its lights on.
@@ -145,7 +149,7 @@ public partial class Life : Node3D
         {
             var p = People.Of(_c, h, _r.Next(h.Count)); int dest = t.Back ? t.From : t.To;
             // Someone the player knows is only ever in one place, and only goes to their own job.
-            if (p.Tie != null && (p == Who || Walkers.Any(w => w.P == p) || Cars.Any(v => v.P == p) || t.Purpose == Purpose.Work && p.Work != dest)) continue;
+            if (p.Tie != null && (p == Who || Walkers.Any(w => w.P == p) || Cars.Any(v => v.P == p) || OutNow(p) != null || t.Purpose == Purpose.Work && p.Work != dest)) continue;
             if (t.Purpose == Purpose.Work) { if (p.Retired) continue; if (p.Work != dest && dest != 0 && _c.Buildings.TryGetValue(dest, out var job)) { if (i < 4) continue; p.Work = dest; p.Job = People.JobTitle(job, p.Wealth, new Random(p.Seed)); } }
             return p;
         }
@@ -163,7 +167,7 @@ public partial class Life : Node3D
             // Somewhere along the part of the way that lies on this road.
             float a = -1, b = 0; for (int i = 0; i < w.Pts.Length; i++) { e.C.Closest(Flat(w.Pts[i]), out float d); if (d < e.T.Half + 1) { if (a < 0) a = w.Cum[i]; b = w.Cum[i]; } } if (a < 0) return false; w.S = Mathf.Lerp(a, b, (float)_r.NextDouble());
         }
-        PlaceWalker(w); Walkers.Add(w); return true;
+        PlaceWalker(w); if (!seen && CrossAt(w, out _)) return false; /* not out of nowhere in front of a car */ Walkers.Add(w); return true;
     }
 
     Walker MakeWalker(Person p, Trip t)
@@ -233,7 +237,32 @@ public partial class Life : Node3D
     /// <summary>Where people cross as they please.</summary>
     static bool Quiet(RoadEdge e) => e.T.Kind == RoadKind.Street;
     /// <summary>Who is on a crossing right now, at junctions and between them. Cars look at this before they move.</summary>
-    void CrossingPeople() { _onCross.Clear(); _crossers.Clear(); foreach (var w in Walkers) if (CrossAt(w, out var x)) { if (x.node > 0) _onCross.Add((x.node, x.leg)); else { if (!_crossers.TryGetValue(-x.node, out var l)) _crossers[-x.node] = l = new(); l.Add((x.leg / 10f, 0)); } } }
+    void CrossingPeople() { if (_onCross.Count > 300) _onCross.Clear(); foreach (var l in _onCross.Values) l.Clear(); _crossers.Clear(); foreach (var w in Walkers) if (CrossAt(w, out var x)) { if (x.node > 0) OnCross(w, x.seg, x.node, x.leg); else { if (!_crossers.TryGetValue(-x.node, out var l)) _crossers[-x.node] = l = new(); float s = x.leg / 10f; if (!_c.Net.Edges.TryGetValue(-x.node, out var e)) continue; var r = Curve2.RightOf(e.C.Dir(s)); l.Add((s, (Flat(w.Pos) - e.C.At(s)).Dot(r), Flat(w.Pts[Math.Min(x.seg + 3, w.Pts.Length - 1)] - w.Pts[x.seg]).Dot(r) > 0 ? 1 : -1)); } } }
+
+    /// <summary>Notes how far across this arm somebody is, in metres to the right of the traffic that arrives there, and which way they walk. Whoever has reached the far kerb is done.</summary>
+    void OnCross(Walker w, int seg, int node, int leg)
+    {
+        if (!_c.Net.Nodes.TryGetValue(node, out var n) || leg >= n.Legs.Length) return; var l = n.Legs[leg]; var r = Curve2.RightOf(-l.Dir(l.CrossS)); var o = Flat(w.Pos) - l.At(l.CrossS); float x = o.Dot(r); var way = Flat(w.Pts[Math.Min(seg + 3, w.Pts.Length - 1)] - w.Pts[seg]); float over = way.Dot(r); int go = over > 0 ? 1 : -1; float k = MathF.Abs(over) < 1 ? 0 : Math.Clamp(way.Dot(l.Dir(l.CrossS)) / over, -1, 1); if (x * go > l.E.T.Asphalt + 0.2f) return;
+        if (!_onCross.TryGetValue((node, leg), out var on)) _onCross[(node, leg)] = on = new(); on.Add((x, go, o.Dot(l.Dir(l.CrossS)) - k * x, k));
+    }
+    /// <summary>
+    /// Whether a car has to let somebody cross this arm first. A crosswalk has two halves: the car waits for people on the half it drives over, and for those
+    /// who would step onto it before the car is past. Once they are over the middle, or while they are still far on the other side, it goes.
+    /// </summary>
+    bool Walked(RoadNode n, int leg, float lane, Car v) => Walked(n, leg, lane, v, out _);
+    /// <summary>The same, and how far beyond the middle of the crosswalk (from the junction outwards) they walk where this lane meets it.</summary>
+    bool Walked(RoadNode n, int leg, float lane, Car v, out float beyond)
+    {
+        beyond = 0; if (!_onCross.TryGetValue((n.Id, leg), out var on) || on.Count == 0) return false;
+        bool any = false; foreach (var (x, go, y, k) in on) if (Meets(x, go, lane, v)) { float at = y + k * lane; beyond = any ? Math.Min(beyond, at) : at; any = true; } return any;
+    }
+
+    /// <summary>Whether somebody x metres right of the middle of the road, walking to the right (1) or to the left (-1), is on this car's half of it, or will be before the car is past.</summary>
+    static bool Meets(float x, int go, float lane, Car v)
+    {
+        float half = VehicleRenderer.Info(v.Kind).Width * 0.5f, lo = lane - half < -0.3f ? -99 : 0, hi = lane + half > 0.3f ? 99 : 0; // a car in the very middle needs both halves
+        float soon = 0.5f + 1.35f * MathF.Sqrt((5 + v.Len) / 1.1f); return x >= lo && x <= hi || (go > 0 ? x < lo && lane - half - x < soon : x > hi && x - lane - half < soon);
+    }
 
     /// <summary>Where a walker on one side of a road meets a junction, and the number of that corner.</summary>
     static int Port(RoadNode n, RoadEdge e, bool atStart, int side, out Vector2 p)
@@ -269,11 +298,11 @@ public partial class Life : Node3D
         if (node < 0)
         {
             // Across a quiet street between junctions: look both ways first.
-            if (!_c.Net.Edges.TryGetValue(-node, out var e)) return true; float s = leg / 10f; for (int w = 0; w < 2; w++) for (int ln = -1; ln < e.T.Lanes(w); ln++) foreach (var v in Queue(e.Id, w, ln)) { float d = (w == 0 ? s : e.Length - s) - v.Nose; if (d > -v.Len - 1.5f && d < (tired ? 3 : v.V * v.V / 5.5f + 3.5f) && (v.V > 0.4f || d < 1.5f)) return false; } return true; // they step out once a driver could still stop, and drivers do
+            if (!_c.Net.Edges.TryGetValue(-node, out var e)) return true; float s = leg / 10f; for (int w = 0; w < 2; w++) for (int ln = -1; ln < e.T.Lanes(w); ln++) foreach (var v in Queue(e.Id, w, ln)) { float d = (w == 0 ? s : e.Length - s) - v.Nose; if (d > -v.Len - 1.5f && d < (tired ? 3 : v.V * v.V / 5.5f + 3.5f) && (v.V > 0.4f || d < 1.5f) || !tired && v.V < 0.4f && v.Wait > 4 && d > 0 && d < 5) return false; } return true; // they step out once a driver could still stop, and drivers do
         }
         if (!_c.Net.Nodes.TryGetValue(node, out var n) || leg >= n.Legs.Length) return true; if (n.Control == NodeControl.Signals) { if (SignalPhase.State(n, leg) != 2 || SignalPhase.Arrow(n, leg) != 2) return false; float over = n.Legs[leg].E.T.Asphalt * 2 / 1.35f; return SignalPhase.UntilGreen(n, leg) > Math.Min(over, 7); } if (tired) return true; var l = n.Legs[leg]; byte way = (byte)(l.AtStart ? 1 : 0); float end = l.E.Length - (l.AtStart ? l.E.CutA : l.E.CutB);
-        for (int ln = -1; ln < l.E.T.Lanes(way); ln++) foreach (var v in Queue(l.E.Id, way, ln)) { float d = end - v.S; if (v.V > 2.5f && d > -4 && d < v.V * 1.6f + 4) return false; }
-        foreach (var v in InNode(node)) if (v.To == leg && v.U < v.L * 0.8f) return false; return true;
+        for (int ln = -1; ln < l.E.T.Lanes(way); ln++) foreach (var v in Queue(l.E.Id, way, ln)) { float d = end - v.S; if (v.V > 2.5f && d > -4 && d < v.V * 1.6f + 4 || v.V < 0.5f && v.Wait > 8 && d > 0 && d < v.Len * 0.5f + 5 && (n.Control == NodeControl.None || v.Stopped)) return false; /* they let somebody who has waited long go first */ }
+        foreach (var v in InNode(node)) if (v.To == leg && v.U < v.L * 0.8f || v.From == leg && v.V > 0.5f && v.U < v.Len) return false; return true;
     }
 
     // ------------------------------------------------------------ vehicles
@@ -281,14 +310,15 @@ public partial class Life : Node3D
     bool AddCar(RoadEdge e, int way, Dictionary<int, List<Trip>> from, bool bus, bool seen, float queue)
     {
         if (!from.TryGetValue(e.Id, out var l)) return false; int At(Trip t) { for (int k = 0; k < t.Edges.Length; k++) if (t.Edges[k] == e.Id && t.Dirs[k] == way) return k; return -1; }
-        var t = PickTrip(l, t => seen ? t.Edges[0] == e.Id && t.Dirs[0] == way && t.From != 0 : At(t) >= 0); if (t == null) return false; int i = At(t); if (i < 0) return false;
+        var t = PickTrip(l, t => seen ? t.Edges[0] == e.Id && t.Dirs[0] == way && t.From != 0 : At(t) >= 0); if (t == null || !bus && !_c.OnItsSide(t)) return false; int i = At(t); if (i < 0 || seen && i != 0) return false;
         var p = Rider(t); if (p == null) return false; var kind = bus ? VehicleKind.Bus : t.Mode == Mode.Truck ? (_r.Next(3) == 0 ? VehicleKind.SemiTruck : _r.Next(3) == 0 ? VehicleKind.Van : VehicleKind.BoxTruck) : p.Seed % 41 == 0 ? VehicleKind.Taxi : p.Car;
         if (seen) return !bus && t.Mode != Mode.Truck && PullOut(e, t, p, kind); var v = MakeCar(p, t, kind); if (v == null) return false; v.I = i; v.Turn = TurnAhead(v); int lane = PickLane(v, e); v.Want = lane; float line = e.Length - CutOut(e, way), s0 = CutIn(e, way) + v.Len * 0.5f + 1, s1 = line - v.Len * 0.5f - 1;
         if (i == 0 && _c.Buildings.TryGetValue(t.From, out var fb) && fb.Edge == e) s0 = Math.Max(s0, way == 0 ? fb.EdgeS : e.Length - fb.EdgeS); bool last = i == t.Edges.Length - 1; if (last && v.End > 0) s1 = Math.Min(s1, v.End - 6); if (s1 - s0 < 1) return false;
         if (lane == -1 && s1 < line - Lanes.PocketLength) lane = 0; float s = Mathf.Lerp(s0, s1, (float)_r.NextDouble());
         // The queue at the end of the road, if there is one, stands bumper to bumper from the stop line back.
-        if (!last && queue > 0.5f) { int waiting = 0; var q = Queue(e.Id, way, lane); float tail = line - 0.6f; for (int k = q.Count - 1; k >= 0 && q[k].V < 2 && q[k].Nose > tail - 9; k--) { waiting++; tail = q[k].Tail - Gap - 0.4f; } if (waiting < queue / Lanes.AtLine(e, way)) { s = tail - v.Len * 0.5f; v.V = 0; if (s < s0 || lane == -1 && s < line - Lanes.PocketLength) return false; if (!Join(v, e, way, lane, s)) return false; v.Lat = Side(e, way, lane, s); v.Pos = Place(e, way, s, v.Lat, out v.Dir); Cars.Add(v); return true; } }
-        if (!Join(v, e, way, lane, s)) return false; float room = (line - s) * 0.8f; v.V = Math.Min(TopSpeed(v, e) * 0.7f, MathF.Sqrt(Math.Max(0, 4 * room))); var ls = Queue(e.Id, way, lane); int me = ls.IndexOf(v); if (me + 1 < ls.Count) v.V = Math.Min(v.V, MathF.Sqrt(Math.Max(0, 4 * (ls[me + 1].Tail - v.Nose - 1))) + ls[me + 1].V * 0.5f); v.Lat = Side(e, way, lane, s); v.Pos = Place(e, way, s, v.Lat, out v.Dir); Cars.Add(v); return true;
+        if (!last && queue > 0.5f) { int waiting = 0; var q = Queue(e.Id, way, lane); float tail = line - 0.6f; var ahead = way == 0 ? e.B : e.A; int leg = LegOf(ahead, e, way == 1); foreach (var o in InNode(ahead.Id)) if (o.From == leg) tail = Math.Min(tail, line + o.U - o.Len * 0.5f - Gap); /* just gone in, but not clear of the line yet */ for (int k = q.Count - 1; k >= 0 && q[k].V < 2 && q[k].Nose > tail - 9; k--) { waiting++; tail = q[k].Tail - Gap - 0.4f; } if (waiting < queue / Lanes.AtLine(e, way)) { s = tail - v.Len * 0.5f; v.V = 0; if (s < s0 || lane == -1 && s < line - Lanes.PocketLength || !Fits(s) || !Join(v, e, way, lane, s)) return false; v.Lat = Side(e, way, lane, s); v.Pos = Place(e, way, s, v.Lat, out v.Dir); Cars.Add(v); return true; } }
+        bool Fits(float s) { if (_crossers.TryGetValue(e.Id, out var feet)) foreach (var q in feet) { float at = (way == 0 ? q.s : e.Length - q.s) - s; if (at > -v.Len * 0.5f - 2 && at < v.Len * 0.5f + 14) return false; } /* not on top of somebody who is crossing */ v.Pos = Place(e, way, s, Side(e, way, lane, s), out v.Dir); foreach (var o in Cars) if (o.Pos.DistanceSquaredTo(v.Pos) < 900 && (o.Edge != e.Id || o.Crossing || o.Parking != 0) && (o.Pos.DistanceTo(v.Pos) < (o.Len + v.Len) * 0.5f + 0.4f && MathF.Abs((o.Pos - v.Pos).Dot(new Vector3(-v.Dir.Z, 0, v.Dir.X))) < 2.2f)) return false; var c = Flat(v.Pos); var f = Flat(v.Dir).Normalized(); float w = VehicleRenderer.Info(kind).Width * 0.5f + 0.2f; foreach (var m in _manoeuvre) if (m.Pos.DistanceSquaredTo(v.Pos) < 1600) { if (Short(v, m) < 10) return false; float w1 = VehicleRenderer.Info(m.Kind).Width * 0.5f; foreach (var (q, h) in m.Poses) if (Touch(c, f, v.Len * 0.5f + 0.5f, w, q, h, m.Half, w1)) return false; } return true; } // nobody from another road or a driveway is in that spot, or on the way through it
+        if (!Fits(s) || !Join(v, e, way, lane, s)) return false; float room = (line - s) * 0.8f; v.V = Math.Min(TopSpeed(v, e) * 0.7f, MathF.Sqrt(Math.Max(0, 4 * room))); var ls = Queue(e.Id, way, lane); int me = ls.IndexOf(v); if (me + 1 < ls.Count) v.V = Math.Min(v.V, MathF.Sqrt(Math.Max(0, 4 * (ls[me + 1].Tail - v.Nose - 1))) + ls[me + 1].V * 0.5f); v.Lat = Side(e, way, lane, s); v.Pos = Place(e, way, s, v.Lat, out v.Dir); Cars.Add(v); return true;
     }
 
     Car MakeCar(Person p, Trip t, VehicleKind kind)
@@ -313,12 +343,12 @@ public partial class Life : Node3D
     {
         bool Bad(Trip t) { foreach (int id in t.Edges) if (!_c.Net.Edges.ContainsKey(id)) return true; return false; }
         for (int i = Walkers.Count - 1; i >= 0; i--) if (Bad(Walkers[i].T)) { var w = Walkers[i]; Walkers.RemoveAt(i); if (w == Selected) Reroute(w); }
-        _manoeuvre.RemoveAll(v => !_c.Net.Edges.ContainsKey(v.Edge));
+        foreach (var v in _manoeuvre) if (!_c.Net.Edges.ContainsKey(v.Edge)) GiveBay(v); _manoeuvre.RemoveAll(v => !_c.Net.Edges.ContainsKey(v.Edge));
         for (int i = Cars.Count - 1; i >= 0; i--)
         {
             var v = Cars[i]; if (!Bad(v.T)) continue; var on = _c.Net.Nearest(Flat(v.Pos), 7, out float s, x => !x.T.IsPath); Trip t = null; byte way = 0; if (on != null && v.Line == null && v.Parking == 0) { on.C.Closest(Flat(v.Pos), out _); way = (byte)(new Vector2(v.Dir.X, v.Dir.Z).Dot(on.C.Dir(s)) >= 0 || on.T.OneWay ? 0 : 1); t = _c.Onward(on, way, s, v.T); }
-            if (t != null) { v.T = t; v.I = 0; v.Crossing = false; v.S = way == 0 ? s : on.Length - s; v.Lane = Math.Clamp(v.Lane, 0, on.T.Lanes(way) - 1); v.Want = PickLane(v, on); v.End = -1; v.Spot = null; if (_c.Buildings.TryGetValue(t.To, out var b) && b.Edge != null && b.Edge.Id == t.Edges[^1]) v.End = Math.Clamp(t.Dirs[^1] == 0 ? b.EdgeS : b.Edge.Length - b.EdgeS, 7, b.Edge.Length - 1); continue; }
-            Cars.RemoveAt(i); if (v == Selected) Reroute(v);
+            if (t != null) { v.T = t; v.I = 0; v.Crossing = false; v.S = way == 0 ? s : on.Length - s; v.Lane = Math.Clamp(v.Lane, 0, on.T.Lanes(way) - 1); v.Want = PickLane(v, on); v.End = -1; GiveBay(v); v.Ask = 0; if (_c.Buildings.TryGetValue(t.To, out var b) && b.Edge != null && b.Edge.Id == t.Edges[^1]) v.End = Math.Clamp(t.Dirs[^1] == 0 ? b.EdgeS : b.Edge.Length - b.EdgeS, 7, b.Edge.Length - 1); continue; }
+            GiveBay(v); v.Gone = true; _manoeuvre.Remove(v); Cars.RemoveAt(i); if (v == Selected) Reroute(v);
         }
         foreach (var w in Walkers) if (MakeWalker(w.P, w.T) is { } fresh) { w.Pts = fresh.Pts; w.Cum = fresh.Cum; w.Cross = fresh.Cross; w.Seg = 0; w.S = Math.Min(w.S, w.Total); }
     }
@@ -329,12 +359,12 @@ public partial class Life : Node3D
     {
         Actor best = null; float bd = maxDist + 2;
         void Test(Actor a, float r, float up) { var p = a.Pos + Vector3.Up * up - from; float t = p.Dot(dir); if (t < 0 || t > bd) return; float off = (p - dir * t).Length(); if (off < r + t * 0.006f) { bd = t; best = a; } }
-        foreach (var w in Walkers) Test(w, 0.7f, 0.95f); foreach (var v in Cars) Test(v, Math.Min(2.4f, v.Len * 0.42f), 0.8f); return best;
+        foreach (var w in Walkers) Test(w, 0.7f, 0.95f); foreach (var v in Cars) Test(v, Math.Min(2.4f, v.Len * 0.42f), 0.8f); foreach (var i in Idlers) if (i.Show > 0.5f) Test(i, i.Seated ? 0.55f : 0.7f, i.Seated ? 0.75f : 0.95f); return best;
     }
 
     public void Select(Actor a) { Selected = a; Who = a?.P; _c?.Meet(Who); Inside = null; Following &= a != null; SelectionChanged?.Invoke(); }
     /// <summary>Picks a resident by name from a building's list. They come out of the door on their next errand.</summary>
-    public void SelectAt(Person p, Building b) { _c.Meet(p); Selected = null; Who = p; Inside = b; _indoors = 2.5f; _lastWhy = b.IsHome ? Purpose.Shop : Purpose.Work; SelectionChanged?.Invoke(); }
+    public void SelectAt(Person p, Building b) { if (OutNow(p) is { } o) { Select(o); return; } _c.Meet(p); Selected = null; Who = p; Inside = b; _indoors = 2.5f; _lastWhy = b.IsHome ? Purpose.Shop : Purpose.Work; SelectionChanged?.Invoke(); }
     public Vector3? WhereNow => Selected != null ? Selected.Pos : Inside != null ? new Vector3(Inside.FrontMid.X, Inside.Y + 1, Inside.FrontMid.Y) : null;
 
     void Arrived(Actor a)
@@ -384,7 +414,7 @@ public partial class Life : Node3D
     /// <summary>One line about what the selected person is doing now.</summary>
     public string Doing()
     {
-        if (Who == null) return ""; if (Inside != null) return Inside.Id == Who.Home ? "At home" : $"Inside {People.PlaceName(_c, Inside)}"; var t = Selected.T; string how = Selected is Walker ? "Walking" : t.Mode == Mode.Bus ? "Driving the bus" : t.Mode == Mode.Truck ? "Driving a delivery" : "Driving";
+        if (Who == null) return ""; if (Inside != null) return Inside.Id == Who.Home ? "At home" : $"Inside {People.PlaceName(_c, Inside)}"; if (Selected is Idler idle) return Doing(idle); var t = Selected.T; string how = Selected is Walker ? "Walking" : t.Mode == Mode.Bus ? "Driving the bus" : t.Mode == Mode.Truck ? "Driving a delivery" : "Driving";
         if (Selected is Car { Node: not null, V: < 0.3f, Crossing: false }) how = "Waiting in traffic"; string to = t.To == Who.Home ? "home" + (t.Purpose == Purpose.Work ? " from work" : t.Purpose == Purpose.Shop ? " from the shops" : t.Purpose == Purpose.School ? " after the school run" : " from a day out") : (t.Purpose == Purpose.Work ? "to work at " : t.Purpose == Purpose.School ? "a child to " : "to ") + People.PlaceName(_c, t.To); return $"{how} {to}";
     }
 }

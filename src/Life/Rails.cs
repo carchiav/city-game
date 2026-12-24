@@ -5,28 +5,30 @@ using Godot;
 
 namespace CityGame;
 
-/// <summary>Trains and monorails run to their timetable, so wherever you look they are where they should be. Streetcars keep to it out of sight and drive in traffic when you are near.</summary>
+/// <summary>Trains and subways run to their timetable, so wherever you look they are where they should be. Streetcars keep to it out of sight and drive in traffic when you are near.</summary>
 public partial class Life
 {
-    RailRenderer _rr; RailCar[] _ri = new RailCar[64]; double _rails; readonly List<City.LevelCrossing> _gates = new(); readonly Dictionary<TransitLine, Trip> _tour = new(); readonly List<Node3D> _arms = new(); int _armsFor = -1; Mesh _armMesh;
+    RailRenderer _rr; RailCar[] _ri = new RailCar[64]; int _rn; double _rails; readonly List<City.LevelCrossing> _gates = new(); readonly Dictionary<TransitLine, Trip> _tour = new(); readonly List<Node3D> _arms = new(); int _armsFor = -1; Mesh _armMesh;
     public readonly List<(TransitLine l, int unit, Vector3 p)> Trains = new();
-    static readonly RailKind[] Consist = { RailKind.TrainEngine, RailKind.TrainCoach, RailKind.TrainCoach, RailKind.TrainTail }, Mono = { RailKind.MonoHead, RailKind.MonoMid, RailKind.MonoMid, RailKind.MonoTail };
+    static readonly RailKind[] Consist = { RailKind.TrainEngine, RailKind.TrainCoach, RailKind.TrainCoach, RailKind.TrainTail }, Subway = { RailKind.SubwayHead, RailKind.SubwayMid, RailKind.SubwayMid, RailKind.SubwayTail };
+    /// <summary>Subway cars this frame. They run in tunnels, so only TunnelView draws them, and only when it matters.</summary>
+    public readonly List<RailCar> Below = new();
 
     void StepRails(float move, Vector2 at, float reach, Vector3 cam)
     {
-        _rails += move; int n = 0; Trains.Clear(); foreach (var x in _gates) x.Train = false;
+        _rails += move; int n = 0; Trains.Clear(); Below.Clear(); foreach (var x in _gates) x.Train = false;
         foreach (var l in _c.Lines)
         {
-            if (l.Kind is TransitKind.Streetcar or TransitKind.Bus || l.Vehicles == 0 || l.Way.Count == 0) continue; var set = l.Kind == TransitKind.Train ? Consist : Mono; float gap = (l.Kind == TransitKind.Train ? RailSizes.TrainGap : RailSizes.MonoGap) / 2, up = l.Kind == TransitKind.Train ? RailSizes.RailTop : 0, len = set.Sum(k => RailSizes.Length[(int)k]);
+            if (l.Kind is TransitKind.Streetcar or TransitKind.Bus || l.Vehicles == 0 || l.Way.Count == 0) continue; bool deep = l.Kind == TransitKind.Subway; var set = deep ? Subway : Consist; float gap = (deep ? RailSizes.SubwayGap : RailSizes.TrainGap) / 2, up = deep ? 0 : RailSizes.RailTop, len = set.Sum(k => RailSizes.Length[(int)k]);
             for (int u = 0; u < l.Vehicles; u++)
             {
                 var (where, v, doors, stop) = l.Place((float)((_rails + u * (double)l.Headway) % l.Trip)); if (!Spot(l, where, 0, gap, up, out var mid, out _)) continue; if (Flat(mid).DistanceTo(at) > reach * 4 + 900) continue; Trains.Add((l, u, mid)); float off = len / 2, load = Math.Clamp(l.Riders / Math.Max(1, l.Vehicles * 900f), 0.06f, 0.95f);
-                foreach (var x in _gates) if (Flat(mid).DistanceTo(x.P) < len / 2 + 30 + v * 5) x.Train = true;
-                for (int i = 0; i < set.Length; i++) { float L = RailSizes.Length[(int)set[i]]; off -= L / 2; if (Spot(l, where, off, gap, up, out var p, out var d)) { if (n >= _ri.Length) Array.Resize(ref _ri, n * 2); _ri[n++] = new RailCar { Pos = p, Dir = d, Kind = set[i], Paint = l.Paint, Doors = doors, DoorSide = 1, Full = load }; } off -= L / 2; }
+                if (!deep) foreach (var x in _gates) if (Flat(mid).DistanceTo(x.P) < len / 2 + 30 + v * 5) x.Train = true;
+                for (int i = 0; i < set.Length; i++) { float L = RailSizes.Length[(int)set[i]]; off -= L / 2; if (Spot(l, where, off, gap, up, out var p, out var d)) { var car = new RailCar { Pos = p, Dir = d, Kind = set[i], Paint = l.Paint, Doors = doors, DoorSide = 1, Full = load }; if (deep) Below.Add(car); else { if (n >= _ri.Length) Array.Resize(ref _ri, n * 2); _ri[n++] = car; } } off -= L / 2; }
             }
         }
-        foreach (var v in Cars) if (v.Line is { Kind: TransitKind.Streetcar }) { float back = 0; for (int i = 0; i < 3; i++) { var k = (RailKind)((int)RailKind.TramHead + i); float L = RailSizes.Length[(int)k]; var (p, d) = Behind(v, back + L / 2 - v.Len / 2); if (n >= _ri.Length) Array.Resize(ref _ri, n * 2); _ri[n++] = new RailCar { Pos = p + Vector3.Up * 0.02f, Dir = d, Kind = k, Paint = v.Line.Paint, Doors = v.Doors, DoorSide = 1, Full = Math.Clamp(v.Line.Riders / Math.Max(1, v.Line.Vehicles * 700f), 0.08f, 0.95f) }; back += L; } }
-        _rr?.SetFrame(_ri.AsSpan(0, n), cam);
+        foreach (var v in Cars) if (v.Line is { Kind: TransitKind.Streetcar }) { Sections(v); for (int i = 0; i < 3; i++) { var k = (RailKind)((int)RailKind.TramHead + i); var (p, d) = _parts[i]; if (n >= _ri.Length) Array.Resize(ref _ri, n * 2); _ri[n++] = new RailCar { Pos = p + Vector3.Up * 0.02f, Dir = d, Kind = k, Paint = v.Line.Paint, Doors = v.Doors, DoorSide = 1, Full = Math.Clamp(v.Line.Riders / Math.Max(1, v.Line.Vehicles * 700f), 0.08f, 0.95f) }; } }
+        _rn = n; _rr?.SetFrame(_ri.AsSpan(0, n), cam);
     }
 
     /// <summary>A point on the track some metres ahead of (or behind) the middle of the train. At the end of the line the track goes on; the train doesn't fold back over itself.</summary>
@@ -74,7 +76,7 @@ public partial class Life
             {
                 if (Cars.Any(v => v.Line == l && v.Unit == u)) continue; float where = l.Place((float)((_rails + u * (double)l.Headway) % l.Trip)).at; if (!City.Along(l, where, out var e, out byte d, out float s) || !_c.Net.Edges.ContainsKey(e.Id)) continue; if (e.C.At(s).DistanceTo(at) > reach) continue;
                 if (!_tour.TryGetValue(l, out var t)) _tour[l] = t = new Trip { Mode = Mode.Bus, Purpose = Purpose.Work, Edges = l.Road.Select(w => w.e.Id).ToArray(), Dirs = l.Road.Select(w => w.d).ToArray(), Weight = 1 }; int i = l.At.FindLastIndex(a => a <= Mathf.PosMod(where, l.Length)); if (i < 0) continue; i = l.RoadOf[i]; var driver = Anyone(l.Id * 31 + u); if (driver == null) return;
-                float ts = d == 0 ? s : e.Length - s; var v = new Car { P = driver, T = t, Kind = VehicleKind.Bus, Len = bus ? VehicleRenderer.Info(VehicleKind.Bus).Length : 30, Paint = l.Paint, Line = l, Unit = u, I = i, Odo = 100 }; ts = Math.Clamp(ts, CutIn(e, d) + 2, Math.Max(CutIn(e, d) + 2, e.Length - CutOut(e, d) - 16)); v.Turn = TurnAhead(v); int ln = bus ? Math.Max(0, PickLane(v, e)) : 0; v.Want = ln; if (!Join(v, e, d, ln, ts)) continue; v.Lat = Side(e, d, ln, ts); v.Pos = Place(e, d, ts, v.Lat, out v.Dir); Cars.Add(v);
+                float ts = d == 0 ? s : e.Length - s; var v = new Car { P = driver, T = t, Kind = VehicleKind.Bus, Len = bus ? VehicleRenderer.Info(VehicleKind.Bus).Length : 30, Paint = l.Paint, Line = l, Unit = u, I = i, Odo = 100 }; ts = Math.Clamp(ts, CutIn(e, d) + 2, Math.Max(CutIn(e, d) + 2, e.Length - CutOut(e, d) - 16)); if (Turning(v, e, 1) is { } to) ts = Math.Min(ts, to.S0 - 0.5f); if (Turning(v, e, -1) is { } back) ts = Math.Max(ts, back.S1); v.Turn = TurnAhead(v); int ln = bus ? Math.Max(0, PickLane(v, e)) : 0; v.Want = ln; if (!Join(v, e, d, ln, ts)) continue; v.Lat = Side(e, d, ln, ts); v.Pos = Place(e, d, ts, v.Lat, out v.Dir); Cars.Add(v);
             }
         }
     }

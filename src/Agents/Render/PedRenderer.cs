@@ -23,7 +23,7 @@ public partial class PedRenderer : Node3D
     {
         var info = GD.Load<Resource>(Dir + "ped_info.res");
         _speed = (float[])info.GetMeta("speed"); _length = (float[])info.GetMeta("length");
-        var color = GD.Load<Texture2DArray>(Dir + "ped_color.res"); var anim = GD.Load<Texture2DArray>(Dir + "ped_anim.res");
+        var color = GD.Load<Texture2DArray>(Dir + "ped_color.res"); var anim = PedPoses.With(GD.Load<Texture2DArray>(Dir + "ped_anim.res"));
         var near = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/ped_near.gdshader") };
         var far = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/ped_far.gdshader") };
         foreach (var m in new[] { near, far }) { m.SetShaderParameter("color_tex", color); m.SetShaderParameter("anim_tex", anim); }
@@ -73,22 +73,22 @@ public partial class PedRenderer : Node3D
         {
             float d = p.Pos.DistanceTo(cameraPos);
             if (d > farD) continue;
-            int a = p.Avatar % Avatars.Length, clip = (int)p.Anim; bool female = Avatars[a].Female;
+            int a = p.Avatar % Avatars.Length, clip = (int)p.Anim, made = clip < 4 ? clip : p.Anim == PedAnim.SitPhone ? 3 : 2; bool female = Avatars[a].Female;
             float s = p.Scale <= 0 ? 1 : p.Scale;
             // walking: correct for this person's own stride so the feet stay planted
-            float phase = p.Phase, own = _speed[a * 4 + clip];
+            float phase = p.Phase, own = _speed[a * 4 + made];
             if (own > 0) phase *= NaturalSpeed[(female ? 4 : 0) + clip] / (own * s);
-            float u = phase / _length[a * 4 + clip]; u -= MathF.Floor(u);
+            float u = phase / (_length[a * 4 + made] * (p.Anim == PedAnim.Talk ? 2 : 1)); u -= MathF.Floor(u);
             float row = ClipRow[clip] + Math.Min(u * ClipFrames[clip], ClipFrames[clip] - 0.002f);
-            float id = a + (p.Highlight ? 32 : 0) + (p.Anim == PedAnim.Phone ? 64 : 0);
+            float id = a + (p.Highlight ? 32 : 0) + (made == 3 ? 64 : 0);
             int ti = (a * 256 + p.Tint) * 2;
             var z = new Vector3(p.Dir.X, 0, p.Dir.Z).Normalized() * s; var x = new Vector3(z.Z, 0, -z.X); var y = new Vector3(0, s, 0);
             if (cull.Sees(p.Pos + new Vector3(0, 0.9f, 0), 1.2f))
             {
-                (d < nearD ? _near[a] : _far[a]).Add(x, y, z, p.Pos, row, id, _tint[ti], _tint[ti + 1]);
-                if (d < 90f) _contact.Add(x * 0.75f, y, z * 0.75f, p.Pos + new Vector3(0, 0.005f, 0), 0.42f, 0.95f, 0, 0);
+                (d < nearD || p.Fade > 0 ? _near[a] : _far[a]).Add(x, y, z, p.Pos, row, id + 256 * (int)(p.Fade * 15 + 0.5f), _tint[ti], _tint[ti + 1]);
+                if (d < 90f) _contact.Add(x * 0.75f, y, z * 0.75f, p.Pos + new Vector3(0, 0.005f, 0), 0.42f, 0.95f * (1 - p.Fade), 0, 0);
             }
-            if (d < shadowD) _shadow[a].Add(x, y, z, p.Pos, row, id + 128, 0, 0);
+            if (d < shadowD && p.Fade < 0.5f) _shadow[a].Add(x, y, z, p.Pos, row, id + 128, 0, 0);
         }
         for (int i = 0; i < _near.Length; i++) { _near[i].End(); _far[i].End(); _shadow[i].End(); }
         _contact.End();

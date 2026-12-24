@@ -13,7 +13,7 @@ public partial class MapTest : Node3D
     void Check(string n, bool ok, string more = "") { if (!ok) _bad++; GD.Print($"{(ok ? "ok  " : "BAD ")} {n}   {more}"); }
     static Vector2 P(float x, float z) => new(X + x, Z + z);
 
-    /// <summary>The busy little town of the Street test with a lake, hills, winding streets, parks, a highway with ramps, a railway, a monorail and streetcars.</summary>
+    /// <summary>The busy little town of the Street test with a lake, hills, winding streets, parks, a highway with ramps, a railway, a subway and streetcars.</summary>
     static City Town()
     {
         var c = Street.Make(); for (int z = 0; z < W.HN; z++) for (int x = 0; x < W.HN; x++)
@@ -26,9 +26,9 @@ public partial class MapTest : Node3D
         Line(RoadKind.Highway, -1500, -760, 1600, -760, 9, 9); Line(RoadKind.HighwayWide, 1600, -796, -1500, -796, 9, 9); Line(RoadKind.Boulevard, 0, -420, 0, -1000);
         foreach (var (l, x, z) in new[] { (Look.LargePark, 520f, 420f), (Look.ElementarySchool, -180f, 560f), (Look.Hospital, 900f, 60f), (Look.SmallPark, -60f, 240f), (Look.Plaza, 60f, 250f), (Look.FireStation, -500f, 420f), (Look.Library, 60f, -240f), (Look.ParkingGarage, 230f, -170f), (Look.Museum, 1200f, 90f), (Look.TramDepot, 820f, -40f), (Look.CommunityGarden, -300f, 660f) }) SimTest.Civic(c, l, P(x, z));
         foreach (var e in c.Net.Edges.Values.ToArray()) if (c.Net.Edges.ContainsKey(e.Id) && MathF.Abs(e.C.A.Y - Z) < 2 && MathF.Abs(e.C.B.Y - Z) < 2 && e.C.A.X > X - 720 && e.C.B.X < X + 1500 && e.C.A.X < X + 1500) c.SetExtra(e, RoadOpt.Tram, true, out _);
-        // A railway along the north with two stations, a monorail across the middle.
-        void Join(Look l, Vector2 a, Vector2 b, RoadKind k) { var pa = c.PlanCivic(CivicDef.Of(l), a); var pb = c.PlanCivic(CivicDef.Of(l), b); if (pa.Error != null || pb.Error != null) { GD.Print($"BAD  {l}: {pa.Error} {pb.Error}"); return; } var ba = c.PlaceCivic(pa); var bb = c.PlaceCivic(pb); var ta = c.Rail.Nearest(City.TrackPoint(ba), 9, out _); var tb = c.Rail.Nearest(City.TrackPoint(bb), 9, out _); float Far(RoadNode n, Building o) => k == RoadKind.Rail ? n.P.Y : n.P.DistanceTo(o.Center); var na = Far(ta.A, bb) < Far(ta.B, bb) ? ta.A : ta.B; var nb = Far(tb.A, ba) < Far(tb.B, ba) ? tb.A : tb.B; var da = (na.P - ta.Other(na).P).Normalized(); var db = (tb.Other(nb).P - nb.P).Normalized(); var east = new Vector2(1, 0); var way = k == RoadKind.Monorail ? PathMaker.Smooth(na.P, da, nb.P, db) : PathMaker.Smooth(na.P, da, P(-560, -620), east).Append(Curve2.Line(P(-560, -620), P(560, -620))).Concat(PathMaker.Smooth(P(560, -620), east, nb.P, db)).ToList(); var q = c.RailPlanner.Plan(way, RoadType.Of(k), 0, 0); if (c.BuildTrack(q) == null) GD.Print($"BAD  {k}: {q.Error}"); }
-        Join(Look.TrainStation, P(-760, -200), P(760, -200), RoadKind.Rail); Join(Look.MonorailStation, P(-200, -150), P(400, 160), RoadKind.Monorail);
+        // A railway along the north with two stations, a subway across the middle.
+        void Join(Look l, Vector2 a, Vector2 b, RoadKind k) { var pa = c.PlanCivic(CivicDef.Of(l), a); var pb = c.PlanCivic(CivicDef.Of(l), b); if (pa.Error != null || pb.Error != null) { GD.Print($"BAD  {l}: {pa.Error} {pb.Error}"); return; } var ba = c.PlaceCivic(pa); var bb = c.PlaceCivic(pb); var ta = c.Rail.Nearest(City.TrackPoint(ba), 9, out _, e => e.T.Kind == k); var tb = c.Rail.Nearest(City.TrackPoint(bb), 9, out _, e => e.T.Kind == k); float Far(RoadNode n, Building o) => k == RoadKind.Rail ? n.P.Y : n.P.DistanceTo(o.Center); var na = Far(ta.A, bb) < Far(ta.B, bb) ? ta.A : ta.B; var nb = Far(tb.A, ba) < Far(tb.B, ba) ? tb.A : tb.B; var da = (na.P - ta.Other(na).P).Normalized(); var db = (tb.Other(nb).P - nb.P).Normalized(); var east = new Vector2(1, 0); var way = k == RoadKind.Subway ? PathMaker.Smooth(na.P, da, nb.P, db) : PathMaker.Smooth(na.P, da, P(-560, -620), east).Append(Curve2.Line(P(-560, -620), P(560, -620))).Concat(PathMaker.Smooth(P(560, -620), east, nb.P, db)).ToList(); var q = c.RailPlanner.Plan(way, RoadType.Of(k), 0, 0); if (c.BuildTrack(q) == null) GD.Print($"BAD  {k}: {q.Error}"); }
+        Join(Look.TrainStation, P(-760, -200), P(760, -200), RoadKind.Rail); Join(Look.SubwayStation, P(-200, -150), P(400, 160), RoadKind.Subway);
         c.FinishAll(); c.StepDay(); c.Utilities(); c.TrafficNow(); while (c.Hour is < 7.9f or > 8.7f) { c.StepDay(); c.TrafficDone(); } return c;
     }
 
@@ -49,7 +49,7 @@ public partial class MapTest : Node3D
     public override async void _Ready() { try { await All(); } catch (Exception e) { GD.Print("BAD  stopped: " + e); } GetTree().Quit(); }
     async Task All()
     {
-        _dir = ShotRig.Arg("out", "user://map"); System.IO.Directory.CreateDirectory(_dir); DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed); DisplayServer.WindowSetSize(new Vector2I(1600, 900)); Game.TestMouse = new Vector2(800, 40); string only = ShotRig.Arg("only"); bool Do(string n) => only == "" || only.Split(',').Contains(n); bool hud = ShotRig.Arg("hud") != ""; if (ShotRig.Arg("preset") != "") Gfx.Preset = (GfxPreset)int.Parse(ShotRig.Arg("preset"));
+        _dir = ProjectSettings.GlobalizePath(ShotRig.Arg("out", "user://map")); System.IO.Directory.CreateDirectory(_dir); DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed); DisplayServer.WindowSetSize(new Vector2I(1600, 900)); Game.TestMouse = new Vector2(800, 40); string only = ShotRig.Arg("only"); bool Do(string n) => only == "" || only.Split(',').Contains(n); bool hud = ShotRig.Arg("hud") != ""; if (ShotRig.Arg("preset") != "") Gfx.Preset = (GfxPreset)int.Parse(ShotRig.Arg("preset"));
         if (Do("town"))
         {
             await Open(Town); _g.Hud.Visible = hud; if (ShotRig.Arg("preset") != "") Gfx.Set((GfxPreset)int.Parse(ShotRig.Arg("preset"))); DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled); At(0, 60, 1500, 0.35f, 0.95f); await Shot("t0 living", 40); double t0 = Time.GetTicksUsec(); _g.Map.On = true; GD.Print($"     map on in {(Time.GetTicksUsec() - t0) / 1000:0} ms"); await Frames(6); await Shot("t0 half way", 0); await Shot("t1 town");

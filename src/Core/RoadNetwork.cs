@@ -5,7 +5,7 @@ using Godot;
 
 namespace CityGame;
 
-public enum RoadKind : byte { Street, Road, OneWay, Avenue, Highway, Ramp, Path, Road4, OneWay3, Boulevard, HighwayWide, Rail, Monorail, Angled, AngledOneWay, RoadWide, AvenueWide, Road4Wide, BoulevardWide, Highway1, Highway2, Count }
+public enum RoadKind : byte { Street, Road, OneWay, Avenue, Highway, Ramp, Path, Road4, OneWay3, Boulevard, HighwayWide, Rail, Subway, Angled, AngledOneWay, RoadWide, AvenueWide, Road4Wide, BoulevardWide, Highway1, Highway2, Count }
 
 /// <summary>What the player has added to a stretch of road. Saved with it, and drawn by the road shader.</summary>
 [Flags] public enum RoadOpt : byte { None = 0, BusLane = 1, Tram = 2, NoParking = 4, TurnA = 8, TurnB = 16, NoTrucks = 32, /* what grows beside the lanes: trees when neither is set, both together are shrubs */ Grass = 64, Paved = 128, Verge = 192 }
@@ -35,7 +35,8 @@ public sealed class RoadType
     /// <summary>The version with an extra lane each way where cars used to park, or null when there is no room for one.</summary>
     public RoadKind? Wider => Kind switch { RoadKind.Road => RoadKind.RoadWide, RoadKind.Avenue => RoadKind.AvenueWide, RoadKind.Road4 => RoadKind.Road4Wide, RoadKind.Boulevard => RoadKind.BoulevardWide, RoadKind.OneWay => RoadKind.OneWay3, _ => null };
     public bool IsWide => Shape != Kind;
-    public bool IsRail => Kind is RoadKind.Rail or RoadKind.Monorail;
+    public bool IsRail => Kind is RoadKind.Rail or RoadKind.Subway; /// <summary>Runs in a tunnel far below everything else: nothing on the surface is ever in its way, or notices it.</summary>
+    public bool IsSubway => Kind == RoadKind.Subway;
     public bool Divided => MedianHalf > 0;
     public int Lanes(int way) => way == 0 ? Fwd : Back;
     /// <summary>Whether there is room for a turn pocket at a junction: it takes the place of the parking lane.</summary>
@@ -81,8 +82,8 @@ public sealed class RoadType
             Half = 10, Asphalt = 9.1f, LaneW = 3.6f, Fwd = 4, Back = 0, SpeedKmh = 110, Capacity = 28000, MaxGrade = 0.09f, Rank = 7 },
         new() { Kind = RoadKind.Rail, Name = "Railway", Blurb = "Double track. Trains run by themselves between all stations it joins, and out of the city where it reaches the map edge.",
             Half = 6, Asphalt = 4.6f, LaneW = 4.4f, Fwd = 1, Back = 1, SpeedKmh = 110, Capacity = 1e6f, MaxGrade = 0.045f, MinRadius = 70 },
-        new() { Kind = RoadKind.Monorail, Name = "Monorail", Blurb = "Two beams on columns above the city. Crosses over everything and fits above a road. Quiet, quick and dear.",
-            Half = 4, Asphalt = 3.1f, LaneW = 4.6f, Fwd = 1, Back = 1, SpeedKmh = 80, Capacity = 1e6f, MaxGrade = 0.08f, MinRadius = 40 },
+        new() { Kind = RoadKind.Subway, Name = "Subway tunnel", Blurb = "Two tracks deep under the city. Goes under streets, buildings, hills and water without touching them. Quick and quiet, but dear to dig.",
+            Half = 4, Asphalt = 3.4f, LaneW = 3.6f, Fwd = 1, Back = 1, SpeedKmh = 80, Capacity = 1e6f, MaxGrade = 0.08f, MinRadius = 40 },
         new() { Kind = RoadKind.Angled, Name = "Angled parking", Blurb = "Two lanes between rows of angled parking. Room for twice the cars of an ordinary street, and shoppers love it. Slower to drive.",
             Half = 12, Asphalt = 8.9f, LaneW = 3.6f, Parking = 5.3f, Fwd = 1, Back = 1, SpeedKmh = 40, Capacity = 2900, MaxGrade = 0.10f, Zonable = true, HasWalk = true, Trees = true, Rank = 2 },
         new() { Kind = RoadKind.AngledOneWay, Name = "Angled one-way", Blurb = "Two lanes one way with angled parking on both sides.",
@@ -134,12 +135,14 @@ public sealed class RoadNode
     public float Cycle = 40, Left0, Left1, Offset;
     /// <summary>Share of the green time that goes to the main road. Follows the traffic.</summary>
     public float Green = 0.5f, GreenWant = 0.5f; /// <summary>How long the signs here have been overwhelmed.</summary>
-    public int Hot;
+    public int Hot; public double HotAt; /* the last date it was swamped */
     /// <summary>How full the junction is: 1 is all it can take, above that queues grow. Worst arm, updated through the day.</summary>
     public float Factor;
     /// <summary>Vehicles a day from each arm (row) to each arm (column).</summary>
     public float[] Turn = Array.Empty<float>();
     public int Index; // scratch for the traffic solver
+    /// <summary>Which roads streetcar lines go on to here: from road, to road. Set by the lines (City.MarkTurns), never saved.</summary>
+    public (int from, int to)[] Rails = Array.Empty<(int, int)>();
 }
 
 public enum JunctionShape : byte { DeadEnd, Through, Bend, Taper, Junction, Merge }
@@ -171,7 +174,8 @@ public sealed class RoadEdge
     /// <summary>Heights at evenly spaced points from A to B.</summary>
     public float[] Y; public bool[] Bridge;
     public float CutA, CutB;
-    public string Name = "";
+    public string Name = ""; /// <summary>How streetcars turn back here: 1 a loop at the start, 2 at the end, 4 and 8 points over to the other track instead. Set by the lines (City.MarkTurns), never saved.</summary>
+    public byte Turns;
     public float Length => C.Length;
     public int Slot;
     // Traffic results: index 0 is A to B, 1 is B to A.
@@ -183,7 +187,7 @@ public sealed class RoadEdge
     public readonly float[] Queue = new float[2], Fill = new float[2], Inflow = new float[2]; /// <summary>Share of the peak hour that the road ahead was too full to let anyone out.</summary>
     public readonly float[] Blocked = new float[2], Held = new float[2];
     /// <summary>Kerbside places, how many are taken at the busiest and at the quietest, and seconds spent looking for one.</summary>
-    public float Bays, ParkDay, ParkNight, ParkSearch; /// <summary>Clock hours until a crash here is cleared.</summary>
+    public float Bays, ParkDay, ParkNight, ParkSearch, Drives; /// <summary>Clock hours until a crash here is cleared.</summary>
     public float Crash;
     public bool Has(RoadOpt o) => (Opt & o) != 0;
     /// <summary>Lanes open to ordinary traffic.</summary>
@@ -235,7 +239,8 @@ public sealed class RoadNetwork
     readonly List<RoadEdge>[] _buckets = new List<RoadEdge>[BN * BN];
 
     /// <summary>Raised after an edit is complete with everything whose shape changed.</summary>
-    public event Action<HashSet<RoadEdge>, HashSet<RoadNode>, HashSet<int>, Rect2> Changed;
+    public event Action<HashSet<RoadEdge>, HashSet<RoadNode>, HashSet<int>, Rect2> Changed; /// <summary>Only the looks of these roads changed.</summary>
+    public event Action<IEnumerable<RoadEdge>, IEnumerable<RoadNode>> Repainted; public void Repaint(IEnumerable<RoadEdge> l, IEnumerable<RoadNode> n) => Repainted?.Invoke(l, n);
     readonly HashSet<RoadEdge> _dirtyE = new(); readonly HashSet<RoadNode> _dirtyN = new(); readonly HashSet<int> _removed = new();
     Rect2? _dirtyRect;
 
@@ -439,6 +444,8 @@ public sealed class RoadNetwork
         if (n.Edges.Count == 0) return;
         int roads = n.Edges.Count(e => !e.T.IsPath);
         float wide = n.Edges.Max(e => e.T.Half) + 5f;
+        // Where a ramp slips off a highway or on to it both simply follow the slope: a level spot there would be a bump, and each would have its own.
+        Vector2 Out(RoadEdge e) => e.A == n ? e.C.Dir(0) : -e.C.Dir(e.Length); if (roads > 2 && n.Edges.All(e => e.T.Fast) && n.Edges.Any(e => e.T.Kind == RoadKind.Ramp) && n.Edges.All(e => MathF.Abs(Out(e).Dot(Out(n.Edges[0]))) > 0.98f)) roads = 2;
         foreach (var e in n.Edges)
         {
             // A path joining a road never flattens the road, only itself.
@@ -725,7 +732,7 @@ public sealed class RoadNetwork
         foreach (var n in Nodes.Values.ToArray()) if (!keep.Contains(n.Id)) DropNode(n);
         foreach (var n in s.Nodes)
         {
-            if (Nodes.TryGetValue(n.id, out var old)) { if (old.Set != n.set) SetControl(old, n.set); if (old.Y != n.y) { old.Y = n.y; _dirtyN.Add(old); } }
+            if (Nodes.TryGetValue(n.id, out var old)) { if (old.Set != n.set && !(old.Set == AutoLights && n.set == 0)) SetControl(old, n.set); /* lights the city put up since then stay */ if (old.Y != n.y) { old.Y = n.y; _dirtyN.Add(old); } }
             else AddNode(n.p, n.y, n.id).Set = n.set;
         }
         foreach (var w in s.Edges)

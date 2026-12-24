@@ -58,10 +58,31 @@ public sealed partial class City
 
     // ------------------------------------------------------------ parking
 
-    /// <summary>Places at the kerb on both sides, clear of junctions, turn lanes and crossings.</summary>
+    /// <summary>Where a car at the kerb stands along the road: place i on one side (1 right, -1 left). The painted lines use the same numbers.</summary>
+    public static float BayAt(RoadEdge e, int i, int side) { var (from, step) = Stalls(e); return from + (i + 0.5f) * step + (e.T.Slant ? e.T.OneWay || side > 0 ? 1.53f : -1.53f : 0); }
+    /// <summary>Whether parking runs straight on into the next piece of the same street at this end: no junction, no crossing, no change of road.</summary>
+    public static bool RunsOn(RoadEdge e, bool atA)
+    {
+        var n = atA ? e.A : e.B; var L = n.Legs; if (L.Length != 2 || n.Zebra || n.Shape is not (JunctionShape.Through or JunctionShape.Bend) || L[0].E == L[1].E) return false; var o = L[0].E == e ? L[1].E : L[0].E; return o.T == e.T && e.T.Parking > 0 && !e.Has(RoadOpt.NoParking) && !o.Has(RoadOpt.NoParking);
+    }
+    /// <summary>Where the row of parking places starts and how long each one is. Between two pieces of a street the last place ends right at the joint, so no odd bit is left over. road.gdshaderinc does the same sum.</summary>
+    public static (float from, float step) Stalls(RoadEdge e)
+    {
+        float from = RunsOn(e, true) ? e.CutA : 0; if (!RunsOn(e, false)) return (from, e.T.Stall); float len = e.Length - e.CutB - from; return (from, len / Math.Max(1, MathF.Floor(len / e.T.Stall + 0.25f)));
+    }
+    /// <summary>Metres of kerb on either side of a driveway where nobody may park: half the driveway and half a place.</summary>
+    public static float DriveRoom(RoadEdge e, Building b) => (e.T.Slant ? 3.03f : 3.1f) + (b.IsHome && b.Homes <= 4 ? 1.75f : 2.6f);
+    /// <summary>Whether a car parked here would stand in front of a driveway.</summary>
+    public bool AtDriveway(RoadEdge e, float along, int side) { if (_mouths.TryGetValue(e.Id, out var l)) foreach (var (lot, m, k) in l) if (k == side && Buildings.TryGetValue(lot, out var b) && MathF.Abs(m - along) < DriveRoom(e, b)) return true; return false; }
+    /// <summary>The places in front of driveways, one bit each, for the paint on the road: 32 bytes for each road by its slot, 16 for either side.</summary>
+    public void KerbMarks(byte[] bits)
+    {
+        Array.Clear(bits); foreach (var (id, l) in _mouths) if (Net.Edges.TryGetValue(id, out var e) && e.T.Parking > 0 && e.Slot >= 0 && (e.Slot + 1) * 32 <= bits.Length) foreach (var (lot, m, side) in l) if (Buildings.TryGetValue(lot, out var b)) { float room = DriveRoom(e, b), at = m - BayAt(e, 0, side), step = Stalls(e).step; for (int i = Math.Max(0, (int)MathF.Floor((at - room) / step) + 1); i < 128 && i * step < at + room; i++) bits[e.Slot * 32 + (side > 0 ? 16 : 0) + i / 8] |= (byte)(1 << i % 8); }
+    }
+    /// <summary>Places at the kerb on both sides, clear of junctions, turn lanes, crossings and driveways.</summary>
     public static float KerbBays(RoadEdge e)
     {
-        if (e.T.Parking <= 0 || e.Has(RoadOpt.NoParking) || e.AnyBridge) return 0; float len = e.Length - e.CutA - e.CutB - 20, off = (Lanes.Pocket(e, 0) ? Lanes.PocketLength : 0) + (Lanes.Pocket(e, 1) ? Lanes.PocketLength : 0); return Math.Max(0, MathF.Floor(Math.Max(0, len) / e.T.Stall) * 2 - off / e.T.Stall * (e.T.OneWay ? 1 : 1.4f));
+        if (e.T.Parking <= 0 || e.Has(RoadOpt.NoParking) || e.AnyBridge) return 0; float len = e.Length - e.CutA - e.CutB - (RunsOn(e, true) ? 0 : 10) - (RunsOn(e, false) ? 0 : 10), off = (Lanes.Pocket(e, 0) ? Lanes.PocketLength : 0) + (Lanes.Pocket(e, 1) ? Lanes.PocketLength : 0); float all = MathF.Floor(Math.Max(0, len) / e.T.Stall) * 2 - off / e.T.Stall * (e.T.OneWay ? 1 : 1.4f); return Math.Max(0, Math.Max(all * 0.12f, all - 0.86f * e.Drives / e.T.Stall)); // neighbors' driveways share some of the kerb between them
     }
     /// <summary>
     /// Cars a household owns: more with more money, fewer in denser homes, and fewer still where a stop is within a walk or where

@@ -4,7 +4,7 @@ using Godot;
 namespace CityGame;
 
 /// <summary>
-/// Draws every visible train, monorail and streetcar. One MultiMesh per kind and detail level, two materials for all of them, no per-car nodes.
+/// Draws every visible train, subway car and streetcar. One MultiMesh per kind and detail level, two materials for all of them, no per-car nodes.
 /// Meshes are made in code when the node enters the tree (a few milliseconds each), so there is nothing to bake or export.
 /// </summary>
 public partial class RailRenderer : Node3D
@@ -26,8 +26,8 @@ public partial class RailRenderer : Node3D
         const GeometryInstance3D.ShadowCastingSetting off = GeometryInstance3D.ShadowCastingSetting.Off, only = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly; var mesh = new ArrayMesh[3];
         for (int k = 0; k < N; k++)
         {
-            // the tail of a monorail or streetcar is its head turned round
-            var kind = (RailKind)k; if (kind is not (RailKind.MonoTail or RailKind.TramTail)) for (int l = 0; l < 3; l++) mesh[l] = RailMesh.Build(k, l);
+            // the tail of a subway or streetcar is its head turned round
+            var kind = (RailKind)k; if (kind is not (RailKind.SubwayTail or RailKind.TramTail)) for (int l = 0; l < 3; l++) mesh[l] = RailMesh.Build(k, l);
             else for (int l = 0; l < 3; l++) mesh[l] = (l == 0 ? _near : l == 1 ? _mid : _far)[k - 2].Node.Multimesh.Mesh as ArrayMesh;
             float reach = RailSizes.Length[k] * 0.6f; _near[k] = new(this, $"Near{kind}", mesh[0], near, off, reach); _mid[k] = new(this, $"Mid{kind}", mesh[1], far, off, reach); _far[k] = new(this, $"Far{kind}", mesh[2], far, off, reach);
             _shadow[k] = new(this, $"Shadow{kind}", mesh[1], far, only, reach); _shadowFar[k] = new(this, $"ShadowFar{kind}", mesh[2], far, only, reach);
@@ -54,7 +54,7 @@ public partial class RailRenderer : Node3D
         for (int i = 0; i < cars.Length; i++)
         {
             ref readonly var c = ref cars[i]; int k = (int)c.Kind; if ((uint)k >= N) continue; float d = c.Pos.DistanceTo(cameraPos); if (d > farD || c.Dir.LengthSquared() < 1e-6f) continue;
-            var s = RailMesh.Specs[k]; bool tail = c.Kind is RailKind.TrainTail or RailKind.MonoTail or RailKind.TramTail, head = c.Kind is RailKind.TrainEngine or RailKind.MonoHead or RailKind.TramHead;
+            var s = RailMesh.Specs[k]; bool tail = c.Kind is RailKind.TrainTail or RailKind.SubwayTail or RailKind.TramTail, head = c.Kind is RailKind.TrainEngine or RailKind.SubwayHead or RailKind.TramHead;
             var z = c.Dir.Normalized(); if (tail) z = -z; var x = Vector3.Up.Cross(z); if (x.LengthSquared() < 1e-6f) continue; x = x.Normalized(); var y = z.Cross(x);
             // +x is on the left of the direction the mesh faces
             int side = tail ? -c.DoorSide : c.DoorSide; int open = (int)(Math.Clamp(c.Doors, 0, 1) * 63 + 0.5f), code = (side <= 0 ? open : 0) + 64 * (side >= 0 ? open : 0); uint seed = (uint)(c.Paint * N + k + 1) * 2654435761u >> 24; // must not depend on the order of the list
@@ -62,12 +62,12 @@ public partial class RailRenderer : Node3D
             if (cull.Sees(mid, half + 1.5f))
             {
                 (d - half < nearD ? _near : d - half < midD ? _mid : _far)[k].Add(x, y, z, c.Pos, code, full, id, bits);
-                if (s.Family != 1 && d < 320f * Gfx.Reach) _contact.Add(x * 3.5f, y, z * (half * 2 + 0.5f), c.Pos - y * (s.Family == 0 ? RailSizes.RailTop - 0.24f : -0.012f), 0.85f, 0.30f, 0, 0);
+                if (d < 320f * Gfx.Reach) _contact.Add(x * 3.5f, y, z * (half * 2 + 0.5f), c.Pos - y * (s.Family < 2 ? RailSizes.RailTop - 0.24f : -0.012f), 0.85f, 0.30f, 0, 0);
             }
             if (d < shadowD + half) (d - half < nearD ? _shadow : _shadowFar)[k].Add(x, y, z, c.Pos, 0, 0, id, bits + 1024);
             if (night > 0.15f && (head || tail) && cull.Sees(mid, half + 12))
             {
-                _glow.Add(x, y, z, c.Pos, s.Lamp.X, s.Lamp.Y - (tail ? 0.12f : 0), s.Front - 0.35f, head ? 1 : 2); if (q > 0 && head && s.Family != 1 && d < 380f) _pool.Add(x * 9f, y, z * 18f, c.Pos + z * (half + 8.6f) - y * (s.Family == 0 ? 0.2f : -0.03f), 0, 0, 0, 0);
+                _glow.Add(x, y, z, c.Pos, s.Lamp.X, s.Lamp.Y - (tail ? 0.12f : 0), s.Front - 0.35f, head ? 1 : 2); if (q > 0 && head && d < 380f) _pool.Add(x * 9f, y, z * 18f, c.Pos + z * (half + 8.6f) - y * (s.Family < 2 ? 0.2f : -0.03f), 0, 0, 0, 0);
             }
         }
         for (int i = 0; i < N; i++) { _near[i].End(); _mid[i].End(); _far[i].End(); _shadow[i].End(); _shadowFar[i].End(); }

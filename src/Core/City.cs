@@ -106,7 +106,7 @@ public sealed partial class City
 
     HashSet<Building> HitBy(RoadPlan p)
     {
-        var hit = new HashSet<Building>(); float half = p.Type.Half - 0.35f, acc = 0;
+        var hit = new HashSet<Building>(); if (p.Type.IsSubway) return hit; float half = p.Type.Half - 0.35f, acc = 0;
         foreach (var (e, tip) in p.Square) hit.UnionWith(HitBy(RoadPlan.Legs(e, tip)));
         foreach (var c in p.Pieces)
         {
@@ -144,7 +144,7 @@ public sealed partial class City
     public RoadEdge RoadAt(Vector2 p, float reach, float? aim, out float s, Func<RoadEdge, bool> ok = null) => Pointed(Net, p, reach, aim, out s, ok);
     public static RoadEdge Pointed(RoadNetwork net, Vector2 p, float reach, float? aim, out float s, Func<RoadEdge, bool> ok = null)
     {
-        RoadEdge best = null; float bd = reach; s = 0; foreach (var e in net.EdgesIn(new Rect2(p, Vector2.Zero).Grow(reach))) { if (ok != null && !ok(e)) continue; float t = e.C.Closest(p, out float d); if (d > reach) continue; if (aim is { } y) d += Math.Max(0, MathF.Abs(e.HeightAt(t) - y) - 1.5f) * 2; if (d < bd) { bd = d; best = e; s = t; } } return best;
+        RoadEdge best = null; float bd = reach; s = 0; foreach (var e in net.EdgesIn(new Rect2(p, Vector2.Zero).Grow(reach))) { if (e.T.IsSubway || ok != null && !ok(e)) continue; float t = e.C.Closest(p, out float d); if (d > reach) continue; if (aim is { } y) d += Math.Max(0, MathF.Abs(e.HeightAt(t) - y) - 1.5f) * 2; if (d < bd) { bd = d; best = e; s = t; } } return best;
     }
     /// <summary>Where a line of sight meets the deck of a raised road, before it reaches the ground.</summary>
     public static bool RayDeck(RoadNetwork net, Vector3 o, Vector3 d, float far, out Vector3 hit)
@@ -152,10 +152,20 @@ public sealed partial class City
         hit = default; float best = far; var end = o + d * Math.Min(far, 6000); var box = new Rect2(new Vector2(o.X, o.Z), Vector2.Zero).Expand(new Vector2(end.X, end.Z)); if (MathF.Abs(d.Y) < 1e-3f) return false;
         foreach (var e in net.EdgesIn(box))
         {
-            if (!e.AnyBridge && e.T.Kind != RoadKind.Monorail) continue; float y = e.HeightAt(e.Length / 2), t = 0, s = 0, off = 1e9f; for (int k = 0; k < 5; k++) { t = (y - o.Y) / d.Y; if (t <= 0) break; var q = o + d * t; s = e.C.Closest(new Vector2(q.X, q.Z), out off); y = e.HeightAt(s); }
+            if (!e.AnyBridge) continue; float y = e.HeightAt(e.Length / 2), t = 0, s = 0, off = 1e9f; for (int k = 0; k < 5; k++) { t = (y - o.Y) / d.Y; if (t <= 0) break; var q = o + d * t; s = e.C.Closest(new Vector2(q.X, q.Z), out off); y = e.HeightAt(s); }
             if (t > 0 && t < best && off < e.T.Half + 1.2f && (e.T.IsRail || e.BridgeAt(s))) { best = t; hit = o + d * t; }
         }
         return best < far;
+    }
+    /// <summary>The subway tunnel in a line of sight, as if the ground were glass. Only asked while the tunnels are shown, or when nothing on the surface is under the pointer.</summary>
+    public RoadEdge RayTunnel(Vector3 o, Vector3 d, out float s, out Vector3 hit)
+    {
+        s = 0; hit = default; RoadEdge best = null; if (d.Y > -1e-3f) return null; float near = 1e9f; var end = o + d * Math.Min((-120 - o.Y) / d.Y, 9000); foreach (var e in Rail.EdgesIn(new Rect2(new Vector2(o.X, o.Z), Vector2.Zero).Expand(new Vector2(end.X, end.Z)).Grow(6)))
+        {
+            if (!e.T.IsSubway) continue; float y = e.HeightAt(e.Length / 2) + 1, t = 0, q = 0, off = 1e9f; for (int k = 0; k < 6; k++) { t = (y - o.Y) / d.Y; var p = o + d * t; q = e.C.Closest(new Vector2(p.X, p.Z), out off); y = e.HeightAt(q) + 1; }
+            if (t > 0 && off < e.T.Half + 1.5f && t < near) { near = t; best = e; s = q; hit = o + d * t; }
+        }
+        return best;
     }
 
     void AfterRoads(IEnumerable<RoadEdge> made, UndoStep u)
@@ -240,7 +250,7 @@ public sealed partial class City
     public bool BuildRoundabout(Vector2 p, float r)
     {
         var mid = Net.NearestNode(p, 3f, x => x.Legs.Length > 0); if (mid != null) p = mid.P; if (TestRoundabout(p, r, out _) != null || RingFit(p, r, out float y, out var arms, out var inside) != null) return false; var box = new Rect2(p, Vector2.Zero).Grow(r + 8);
-        var u = Begin("roundabout", box.Grow(110)); Spend(u, RingCost(r)); u.Island = (p, r - 8); bool rails = arms.Count(x => x.E.Has(RoadOpt.Tram)) > 1;
+        var u = Begin("roundabout", box.Grow(110)); Spend(u, RingCost(r)); u.Island = (p, r - 8); bool rails = arms.Any(x => x.E.Has(RoadOpt.Tram));
         foreach (var b in BuildingsIn(box).ToList()) if (DistOut(b.Ground, p) < r + 7.6f) { u.Removed.Add(b); Unregister(b); }
         u.Trees.AddRange(Trees.RemoveWhere(box, t => new Vector2(t.X, t.Z).DistanceTo(p) < r + 9));
         var ring = new List<(float a, RoadNode n)>(); var touched = new List<RoadEdge>(); foreach (var e in inside) Net.Remove(e, false);
@@ -305,7 +315,7 @@ public sealed partial class City
     /// <summary>The same building on another lot: it keeps its name, its people and, for a station, a track of its own.</summary>
     public Building Move(Placement pl)
     {
-        if (pl.Error != null || pl.From is not { } b || !Buildings.ContainsKey(b.Id)) return null; var u = Begin("move", Poly.Bounds(pl.Quad, 60).Merge(b.Box.Grow(60))); Spend(u, pl.Cost); u.Removed.Add(b); Unregister(b); if (b.Civic.Stop is { } kind) { var t = Rail.Nearest(TrackPoint(b), 4, out _, x => x.T.Kind == kind); if (t != null && t.A.Edges.Count == 1 && t.B.Edges.Count == 1) { Rail.Remove(t); Rail.Commit(); } }
+        if (pl.Error != null || pl.From is not { } b || !Buildings.ContainsKey(b.Id)) return null; var u = Begin("move", Poly.Bounds(pl.Quad, 60).Merge(b.Box.Grow(60))); Spend(u, pl.Cost); u.Removed.Add(b); Unregister(b); if (b.Civic.Stop is { } kind) { if (kind == RoadKind.Subway) { if (OwnPlatform(b) is { } own) Rail.Remove(own); } else foreach (var p in TrackPoints(b)) { var t = Rail.Nearest(p, 4, out _, x => x.T.Kind == kind); if (t != null && t.A.Edges.Count == 1 && t.B.Edges.Count == 1) Rail.Remove(t); } Rail.Commit(); }
         foreach (var o in BuildingsIn(Poly.Bounds(pl.Quad)).ToList()) if (Poly.Penetration(o.Ground, pl.Quad) > 0.4f) { u.Removed.Add(o); Unregister(o); } var nb = Copy(b); nb.State = Free ? BuildState.Active : BuildState.Construction; nb.Progress = Free ? 1 : 0.35f; nb.Y = pl.Y; nb.SetGround(pl.Quad); LevelLot(nb, u); Attach(nb); Register(nb); u.Added.Add(nb); if (b.Civic.Stop is { } track) LayStationTrack(nb, track); ServicesDirty = true; Moved?.Invoke(b, nb); return nb;
     }
     /// <summary>Dev mode: moves anything that was put down by hand to any spot, turned any way.</summary>
@@ -369,7 +379,7 @@ public sealed partial class City
             {
                 if (Poly.Contains(pl.Quad, e.C.At(s), e.T.Half - 0.6f) && InsideDeep(pl.Quad, e, s)) { pl.Error ??= "A road is in the way"; break; }
             }
-        var mine = pl.From?.Civic?.Stop != null ? Rail.Nearest(TrackPoint(pl.From), 4, out _, x => x.T.Kind == pl.From.Civic.Stop) : null; foreach (var e in Rail.EdgesIn(box)) if (e != mine && (e.T.Kind == RoadKind.Rail || pl.Def.Stop == RoadKind.Monorail)) for (float s = 0; s <= e.Length; s += 4) if (Poly.Contains(pl.Quad, e.C.At(s), e.T.Half - 1)) { pl.Error ??= "A track is in the way. Place the station first, then join its track"; break; }
+        var mine = pl.From?.Civic?.Stop != null ? TrackPoints(pl.From).Select(p => Rail.Nearest(p, 4, out _, x => x.T.Kind == pl.From.Civic.Stop)).ToList() : new(); if (pl.Def.Stop == RoadKind.Subway) { var at = (pl.Quad[0] + pl.Quad[2]) / 2; if (Buildings.Values.Any(b => b != pl.From && b.Civic?.Stop == RoadKind.Subway && b.Center.DistanceTo(at) < 2 * Platform + 12)) pl.Error ??= "Too close to another subway station"; else if (TunnelInTheWay(pl)) pl.Error ??= "Another subway tunnel is in the way"; } foreach (var e in Rail.EdgesIn(box)) if (!mine.Contains(e) && !e.T.IsSubway) for (float s = 0; s <= e.Length; s += 4) if (Poly.Contains(pl.Quad, e.C.At(s), e.T.Half - 1)) { pl.Error ??= "A track is in the way. Place the station first, then join its track"; break; }
         foreach (var b in BuildingsIn(box)) if (b != pl.From && Poly.Penetration(b.Ground, pl.Quad) > 0.4f) { if (b.Civic != null) pl.Error ??= "Another placed building is in the way"; else { pl.Lost++; pl.Buy += BuyOut(b); } }
     }
     static bool InsideDeep(Vector2[] q, RoadEdge e, float s) =>
@@ -422,15 +432,18 @@ public sealed partial class City
     {
         float cost = (float)BuyOut(b);
         var u = Begin("bulldoze", b.Box.Grow(20)); Spend(u, cost); u.Removed.Add(b);
-        Unregister(b); ServicesDirty |= b.Civic != null;
+        Unregister(b); ServicesDirty |= b.Civic != null; if (OwnPlatform(b) is { } own) { Rail.Remove(own); Rail.Commit(); }
         return cost;
     }
     public void Bulldoze(RoadEdge e)
     {
-        var u = Begin("bulldoze", e.C.Bounds(120)); Spend(u, ClearCost(e));
-        Net.Remove(e); Net.Commit(); _ = u;
+        var face = Facing(e); var u = Begin("bulldoze", e.C.Bounds(120)); Spend(u, ClearCost(e) + face.Sum(BuyOut));
+        foreach (var b in face) { u.Removed.Add(b); Unregister(b); ServicesDirty |= b.Civic != null; } Net.Remove(e); Net.Commit();
     }
+    /// <summary>The buildings that front this road. Without it nobody could reach them, so they go when it goes.</summary>
+    public List<Building> Facing(RoadEdge e) { var l = new List<Building>(); foreach (var b in BuildingsIn(e.C.Bounds(e.T.Half + 24))) if (b.Edge?.Id == e.Id) l.Add(b); return l; }
     public double ClearCost(RoadEdge e) => e.Length * e.T.Half * 55 * Here.Build * (e.T.IsPath ? 0.3 : 1);
+    public bool TreesAt(Vector2 p, float r) => Trees.Any(new Rect2(p, Vector2.Zero).Grow(r), t => new Vector2(t.X, t.Z).DistanceTo(p) < r);
     public void BulldozeTrees(Vector2 p, float r) => Trees.RemoveWhere(new Rect2(p, Vector2.Zero).Grow(r), t => new Vector2(t.X, t.Z).DistanceTo(p) < r);
 
     // ------------------------------------------------------------ undo
@@ -478,6 +491,8 @@ public sealed partial class City
         if (u.Roads != null) Net.Restore(u.Roads); if (u.Tracks != null) Rail.Restore(u.Tracks);
         if (u.Island is { } isle) Trees.RemoveWhere(new Rect2(isle.p, Vector2.Zero).Grow(isle.r), t => new Vector2(t.X, t.Z).DistanceTo(isle.p) < isle.r);
         foreach (var t in u.Trees) Trees.Add(t); if (u.Centers != null) { Centers.Clear(); Centers.AddRange(u.Centers); }
+        // Taking a road back again also takes what has been built along it since.
+        if (u.Roads != null) foreach (var b in BuildingsIn(u.Area.Grow(40)).ToList()) if (b.Edge != null && Net.Edges.GetValueOrDefault(b.Edge.Id) != b.Edge) { Attach(b); if (b.Edge == null && !b.Fixed) Unregister(b); }
         foreach (var b in u.Removed) { b.Cells.Clear(); Attach(b); Register(b); }
         // Oldest last, so the first record of a plot wins.
         for (int i = u.Zoned.Count - 1; i >= 0; i--) { var (c, z) = u.Zoned[i]; var cell = Zones.CellAt(c); if (cell != null && cell.B?.Civic == null) cell.Zone = z; }

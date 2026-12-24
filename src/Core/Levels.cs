@@ -85,7 +85,7 @@ public sealed partial class City
 
     void SetLevel(Building b, int level)
     {
-        int was = b.Level; b.Level = (byte)level; var (_, top) = Lots.Stages(b.Zone); int stage = Math.Clamp(b.Stage0 + (level - 1) / 2, 1, Math.Max(b.Stage0, Math.Min(top, 8))); float area = Poly.Area(b.Ground); b.Capacity = Math.Max(2, (int)MathF.Round(Lots.CapacityOf(b.Look, b.Dev, stage, area) * (1 + 0.03f * (level - 1)))); if (b.Homes > 0) b.Homes = Lots.HomesOf(b.Look, stage, area, b.Wealth);
+        int was = b.Level; b.Level = (byte)level; var (_, top) = Lots.Stages(b.Zone); int stage = Lots.StageFor(b.Look, b.Zone, Math.Clamp(b.Stage0 + (level - 1) / 2, 1, Math.Max(b.Stage0, Math.Min(top, 8)))); float area = Poly.Area(b.Ground); b.Capacity = Math.Max(2, (int)MathF.Round(Lots.CapacityOf(b.Look, b.Dev, stage, area) * (1 + 0.03f * (level - 1)))); if (b.Homes > 0) b.Homes = Lots.HomesOf(b.Look, stage, area, b.Wealth);
         if (stage != b.Spec.Stage) Rebuild(b, b.Spec with { Stage = (byte)stage }); else BuildingChanged?.Invoke(b); Levelled?.Invoke(b, level - was);
     }
 
@@ -94,7 +94,7 @@ public sealed partial class City
     {
         Dev to = (b.Dev, way) switch { (Dev.R1, 1) => Dev.R2, (Dev.R2, 1) => Dev.R3, (Dev.CS1, 1) => Dev.CS2, (Dev.CS2, 1) => Dev.CS3, (Dev.CO2, 1) => Dev.CO3, (Dev.ID, 1) => Dev.IM, (Dev.IM, 1) => Dev.IHT, (Dev.R3, -1) => Dev.R2, (Dev.R2, -1) => Dev.R1, (Dev.CS3, -1) => Dev.CS2, (Dev.CS2, -1) => Dev.CS1, (Dev.CO3, -1) => Dev.CO2, (Dev.IHT, -1) => Dev.IM, (Dev.IM, -1) => Dev.ID, _ => Dev.Count }; if (to == Dev.Count || !Lots.ByZone[(int)b.Zone].Contains(to)) return;
         var h = HoodOf(b); float bar = 0.4f * DemandBar[(int)to] + 0.6f * (h?.Bar[(int)to] ?? 0); if (way > 0 && (Score(to, b.Center, b.Edge) < 0.50f || bar < 0.35f || Demand[(int)to] < b.Capacity || Capped[(int)to])) return;
-        int wealth = Lots.WealthOf(to); var look = b.Look; if (Lots.LookFits(b.Zone, to, b.Look) == false) look = Lots.Successor(b.Zone, to, b.Stage0, b.Spec.WidthCells, b.Spec.DepthCells, _rng) ?? b.Look;
+        int wealth = Lots.WealthOf(to); var look = b.Look; if (Lots.LookFits(b.Zone, to, b.Look) == false) look = Lots.Successor(b.Zone, to, b.Stage0, b.Spec.WidthCells, b.Spec.DepthCells, _rng) ?? b.Look; b.Stage0 = (byte)Lots.StageFor(look, b.Zone, b.Stage0);
         b.Dev = to; b.Level = (byte)(way > 0 ? 2 : 1); float area = Poly.Area(b.Ground); b.Homes = Lots.HomesOf(look, b.Stage0, area, wealth); b.Capacity = Lots.CapacityOf(look, to, b.Stage0, area); Rebuild(b, b.Spec with { Look = look, Wealth = (byte)wealth, Stage = b.Stage0 }); if (!b.IsHome) b.Name = NameMaker(b.Spec); Levelled?.Invoke(b, way * 5);
     }
     /// <summary>The same lot with another building on it. People and plots stay.</summary>

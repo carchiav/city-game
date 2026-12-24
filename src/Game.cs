@@ -50,7 +50,7 @@ public partial class Game : Node3D
         SetTool(null); Select(null, null); Map.Close(); /* MAP */ if (City != null) { Life?.Select(null); _world.Free(); _world = null; } // gone at once: the new sea looks for the ground in the scene and must not find the old one
         City = c; BuildingFactory.Style = c.Here.Climate; EnvShared.SetRegion((MapKind)c.MapKindId); RenderingServer.GlobalShaderParameterSet("dry_land", (float)c.Here.Climate); c.Here.Apply(); c.CivicSize = BuildingFactory.CivicSize; c.NameMaker = Names.Make; foreach (var b in c.Buildings.Values) if (b.Civic == null && Brands.Has(b.Look) && b.Look != Look.ApartmentTower) b.Name = Names.Make(b.Spec); /* older cities learn the names on their signs */ if (c.Population == 0) c.Prepare();
         _world = new Node3D { Name = "World" }; AddChild(_world); _terrain = new TerrainView(); _world.AddChild(_terrain); _terrain.Init(c.Hf); var water = new WaterView(); _world.AddChild(water); water.Init(c.Hf); var trees = new TreeView(); _world.AddChild(trees); trees.Init(c.Hf, c.Trees);
-        Roads = new RoadView(); _world.AddChild(Roads); Roads.Init(c.Net, c.Hf); c.SignalsRetimed += Roads.Refresh; Tracks = new RoadView(); _world.AddChild(Tracks); Tracks.Init(c.Rail, c.Hf); Zones = new ZoneView(); _world.AddChild(Zones); Zones.Init(c.Zones, c.Hf); Blds = new BuildingView(); _world.AddChild(Blds); Blds.Init(c); Yards = new YardView(); _world.AddChild(Yards); Yards.Init(c); var pr = new PedRenderer(); _world.AddChild(pr); var vr = new VehicleRenderer(); _world.AddChild(vr); Life = new Life(); _world.AddChild(Life); var rr = new RailRenderer(); _world.AddChild(rr); Life.Init(c, pr, vr, rr); Life.Yards = Yards; Fires = new FireView(); _world.AddChild(Fires); Fires.Init(c); StreetStops = new StopRenderer(); _world.AddChild(StreetStops); StreetStops.AddToGroup(MapMode.HideGroup); _stopsFor = -1;
+        Roads = new RoadView(); _world.AddChild(Roads); Roads.Init(c.Net, c.Hf); c.SignalsRetimed += Roads.Refresh; Tracks = new RoadView(); _world.AddChild(Tracks); Tracks.Init(c.Rail, c.Hf); Zones = new ZoneView(); _world.AddChild(Zones); Zones.Init(c.Zones, c.Hf); Blds = new BuildingView(); _world.AddChild(Blds); Blds.Init(c); Yards = new YardView(); _world.AddChild(Yards); Yards.Init(c); var pr = new PedRenderer(); _world.AddChild(pr); var vr = new VehicleRenderer(); _world.AddChild(vr); Life = new Life(); _world.AddChild(Life); var rr = new RailRenderer(); _world.AddChild(rr); Life.Init(c, pr, vr, rr); Life.Yards = Yards; Tunnels = new TunnelView(); _world.AddChild(Tunnels); Tunnels.Init(c, Life); Fires = new FireView(); _world.AddChild(Fires); Fires.Init(c); StreetStops = new StopRenderer(); _world.AddChild(StreetStops); StreetStops.AddToGroup(MapMode.HideGroup); _stopsFor = -1;
         RoadT = new RoadTool(c, Roads, _world, Hud.Toast); ZoneT = new ZoneTool(c, Zones, Hud.Toast) { Yaw = () => Rig.Yaw }; CivicT = new CivicTool(c, Blds, Hud.Toast); DozeT = new BulldozeTool(c, Blds, Roads); AssetT = new AssetTool(c, Blds); CenterT = new CenterTool(c, Hud.Toast); MoveT = new MoveTool(c, Blds, Hud.Toast); LineT = new LineTool(c, Hud.Toast); RoadT.Changed += Hud.RefreshTool;
         c.Newsflash += Hud.News; c.DeskChanged += Hud.ShowDesk; c.GameOver += Hud.ShowDesk; bool warm = false; c.TrafficUpdated += () => { _push = 0; if (!warm) { warm = true; c.WarmUp(); } }; Life.SelectionChanged += () => { if (Life.Who != null) { DropHood(); SelB = null; SelE = null; SelT = null; Blds.Highlight(null); } SelectionChanged?.Invoke(); }; c.BuildingRemoved += b => { if (SelB == b) Select(null, null); };
         Rig.Hf = c.Hf; Rig.Follow = null; Rig.Focus = Centre(c); Rig.Dist = play ? 750 : 1500; Rig.Pitch = play ? 0.75f : 0.35f; Rig.Jump(); SetView(DataView.None); Playing = play; c.Paused = !play; _autosave = 0; Busy = false; Hud.Loading(null); Hud.ShowTitle(!play); CityChanged?.Invoke(); if (play && c.ChapterDay == 0 && c.ChapterNo == 0 && c.Desk.Count == 0) c.OpenBooks(); if (play) Hud.ShowDesk(); if (c.Net.Edges.Count > 0) c.StartTraffic();
@@ -82,7 +82,7 @@ public partial class Game : Node3D
         if (HoldHour is { } hold) Hour = hold; else Hour = DayCycle || !Playing ? Playing ? City.Hour : 10 : 11; Sky.TimeOfDay = View != DataView.None || Map.On /* MAP */ ? 11 : Hour; Sky.SetFocus(Rig.ShownFocus, Rig.Shown);
         if (!City.Paused) { SignalPhase.Time += Math.Min(dt, 0.1f) * Life.Pace[Math.Clamp(City.Speed - 1, 0, 2)]; RenderingServer.GlobalShaderParameterSet("signal_time", SignalPhase.Time); }
         if (Playing && !City.Over) { long tk = System.Diagnostics.Stopwatch.GetTimestamp(); City.Tick(dt); double tms = System.Diagnostics.Stopwatch.GetElapsedTime(tk).TotalMilliseconds; SimMs += (tms - SimMs) * 0.05; SimWorst = Math.Max(tms, SimWorst * 0.997); } Overlay.MetresPerPixel = 2 * Rig.Shown * MathF.Tan(Rig.Cam.Fov * MathF.PI / 360) / Math.Max(1, GetViewport().GetVisibleRect().Size.Y);
-        PointAtGround(); bool ui = OverUi; if (Tool != null) { Tool.Process(dt); if (_hasHover) Tool.Hover(_hover, ui); } bool grid = Tool is RoadTool or CivicTool && !ui && _hasHover; _terrain.SetGrid(grid ? 0.6f : 0, _hover, 160);
+        PointAtGround(); bool ui = OverUi; if (Tool != null) { Tool.Process(dt); if (_hasHover) Tool.Hover(_hover, ui); } Tunnels.Visible = Below; bool grid = Tool is RoadTool or CivicTool && !ui && _hasHover; _terrain.SetGrid(grid ? 0.6f : 0, _hover, 160);
         Life.Step(dt, Rig.ShownFocus, Rig.Cam.GlobalPosition, Map.On && Life.Who == null ? 1e5f : Rig.Shown, Gfx.Night); // MAP: nobody to draw, nobody new to send out
         if ((_push -= delta) <= 0) { _push = 2; PushRoads(); } if (View != DataView.None && (_dataT -= delta) <= 0) { _dataT = 1.2; PaintData(); } HoodFrame(delta); if (_stopsFor != City.LinesDrawn) { _stopsFor = City.LinesDrawn; ShowStops(); }
         if (Playing && TestCity == null && AutosaveMinutes > 0 && (_autosave += delta) > AutosaveMinutes * 60) { _autosave = 0; _ = SaveGame.Save(City, City.Name + " (autosave)"); Hud.Toast("Autosaved", 0); }
@@ -94,6 +94,9 @@ public partial class Game : Node3D
         var l = new List<StopInst>(); foreach (var (id, ks) in City.KerbStops) if (City.Net.Edges.TryGetValue(id, out var e)) foreach (var (s, way, _) in ks) { float at = way == 0 ? s.S : e.Length - s.S; var p = Life.Place(e, way, at, e.T.Asphalt, out var d); float bend = e.C.IsArc ? MathF.Sign(e.C.Sweep) * (way == 0 ? 1 : -1) / Math.Max(12, e.C.R) : 0; l.Add(new StopInst(p, d, s.Kind == TransitKind.Bus ? StreetStop.Bus : StreetStop.Streetcar, s.Line < City.Lines.Count ? City.Lines[s.Line].Paint : (byte)0, e.T.WalkW >= 3.4f, bend)); } StreetStops.SetStops(l.ToArray());
     }
 
+    public TunnelView Tunnels;
+    /// <summary>Whether the subway shows through the ground: in the Transit view, and while the player works on it. Otherwise nobody sees it.</summary>
+    public bool Below => !Map.On && (View == DataView.Transit || SelT is { T.IsSubway: true } || Tool is RoadTool { Kind: RoadKind.Subway } or CivicTool { Def.Stop: RoadKind.Subway } or LineTool { Kind: TransitKind.Subway } or MoveTool { Held.Civic.Stop: RoadKind.Subway } or BulldozeTool { Digs: true });
     float? _aim;
     bool OverUi { get { var c = GetViewport().GuiGetHoveredControl(); return c != null && c != Ov; } }
     void PointAtGround()
@@ -103,19 +106,27 @@ public partial class Game : Node3D
         if (hit.Y < 0 && d.Y < -0.001f) hit = o + d * (-o.Y / d.Y); _aim = hit.Y;
         // A bridge in front of the ground is what the pointer is on.
         float far = o.DistanceTo(hit); foreach (var net in new[] { City.Net, City.Rail }) if (City.RayDeck(net, o, d, far, out var deck)) { hit = deck; far = o.DistanceTo(deck); _aim = deck.Y; }
-        _hover = new Vector2(hit.X, hit.Z); if (RoadT != null) { RoadT.Aim = _aim; DozeT.Aim = _aim; }
+        _hover = new Vector2(hit.X, hit.Z); if (RoadT == null) return; if (Tool is RoadTool { Kind: RoadKind.Subway }) { PointBelow(o, d); return; } RoadT.Aim = _aim; DozeT.Aim = _aim; if (Tool == DozeT) { DozeT.Glass = View == DataView.Transit && !Map.On; DozeT.Under = City.RayTunnel(o, d, out _, out _); }
     }
 
+    /// <summary>With a subway tunnel in hand the pointer reaches through the ground: to a tunnel that is there, or else to the depth a new one would have.</summary>
+    void PointBelow(Vector3 o, Vector3 d)
+    {
+        RoadT.Aim = _aim = null; if (d.Y > -0.02f) return; if (City.RayTunnel(o, d, out _, out var hit) != null) { _hover = new Vector2(hit.X, hit.Z); return; }
+        var p = _hover; for (int i = 0; i < 6; i++) { float t = (City.Hf.Sample(p.X, p.Y) - RoadPlanner.Deep - o.Y) / d.Y; if (t < 0) return; p = new Vector2(Math.Clamp(o.X + d.X * t, 0, W.Size), Math.Clamp(o.Z + d.Z * t, 0, W.Size)); } _hover = p;
+    }
+
+    readonly byte[] _marks = new byte[RoadView.KerbW * RoadView.KerbH];
     void PushRoads()
     {
-        int lit = SelE?.Slot ?? -1; foreach (var e in City.Net.Edges.Values) Roads.SetData(e.Slot, City.Busy(e), MathF.Min(1, e.TotalCars / 9000f), e.Slot == lit ? 1 : 0); Roads.PushData();
+        int lit = SelE?.Slot ?? -1; foreach (var e in City.Net.Edges.Values) Roads.SetData(e.Slot, City.Busy(e), MathF.Min(1, e.TotalCars / 9000f), e.Slot == lit ? 1 : 0); Roads.PushData(); City.KerbMarks(_marks); Roads.PushKerb(_marks);
     }
 
     // ------------------------------------------------------------ data maps
 
     public void SetView(DataView v)
     {
-        View = v; Sky.DataView = v is DataView.None or DataView.Zones ? 0 : 1; Roads?.SetTrafficView(v == DataView.Traffic ? 1 : 0); if (Tool is not ZoneTool) Zones?.Show(v == DataView.Zones || Tool is RoadTool, v == DataView.Zones); _dataT = 0; if (v is DataView.None or DataView.Traffic or DataView.Zones or DataView.Flows or DataView.Transit) _terrain?.SetOverlay(null, 0); _tintFor = -1; Hud.RefreshView();
+        View = v; Sky.DataView = v is DataView.None or DataView.Zones ? 0 : 1; Roads?.SetTrafficView(v == DataView.Traffic ? 1 : 0); if (Tool is not ZoneTool) Zones?.Show(v == DataView.Zones || Tool is RoadTool, v == DataView.Zones); _dataT = 0; if (v is DataView.None or DataView.Traffic or DataView.Zones or DataView.Flows or DataView.Transit) _terrain?.SetOverlay(null, 0); _tintFor = -1; Hud.RefreshView(); if (DozeT != null) { DozeT.Glass = v == DataView.Transit; if (Tool == DozeT) Hud.RefreshTool(); /* what it takes first depends on the view */ }
     }
     public static Color Ramp(float v, bool goodHigh) { v = Math.Clamp(v, 0, 1); if (!goodHigh) v = 1 - v; var a = new Color(0.82f, 0.16f, 0.13f); var b = new Color(0.97f, 0.78f, 0.24f); var c = new Color(0.17f, 0.66f, 0.33f); return v < 0.5f ? a.Lerp(b, v * 2) : b.Lerp(c, v * 2 - 1); }
     void PaintData()
@@ -146,7 +157,7 @@ public partial class Game : Node3D
     void Pick()
     {
         var m = TestMouse ?? GetViewport().GetMousePosition(); var o = Rig.Cam.ProjectRayOrigin(m); var d = Rig.Cam.ProjectRayNormal(m); float far = City.Hf.Raycast(o, d, out var hit) ? o.DistanceTo(hit) : 9000; var b = PickBuilding(o, d, far, out float bt); if (((View is DataView.Hoods or DataView.Flows) || City.Free && DevLinks && b == null && City.RoadAt(_hover, 6, _aim, out _) == null) && _hasHover) { Sfx.Play("click"); SelectHood(City.HoodAtSpot(_hover)); return; } var a = Map.On ? null /* MAP */ : Life.PickAt(o, d, b != null ? bt : far); Sfx.Play("click");
-        if (a != null) { Select(null, null); Life.Select(a); return; } if (b != null) { Select(b, null); return; }
+        if (a != null) { Select(null, null); Life.Select(a); return; } if (Below && b?.Civic?.Stop is null && City.RayTunnel(o, d, out _, out _) is { } tunnel) { Life.Select(null); Select(null, null, tunnel); return; } if (b != null) { Select(b, null); return; }
         var e = _hasHover ? City.RoadAt(_hover, 18, _aim, out _) : null; if (e != null) { e.C.Closest(_hover, out float dd); if (dd > e.T.Half + 0.5f) e = null; } Life.Select(null); var tr = _hasHover ? City.Pointed(City.Rail, _hover, 6, _aim, out float ts) : null; if (tr != null && (e == null || MathF.Abs(tr.HeightAt(tr.C.Closest(_hover, out _)) - (_aim ?? 0)) < 1.2f)) { Select(null, null, tr); return; } Select(_hasHover && e == null ? City.BuildingAt(_hover) : null, e);
     }
     Building PickBuilding(Vector3 o, Vector3 d, float far, out float best)
@@ -224,7 +235,7 @@ public partial class Game : Node3D
         else if (Life.Inside != null && Life.WhereNow is { } w) o.Label(w + Vector3.Up * 3, Life.Who.Name, Colors.White, new Vector2(0, -16), 14);
         if (SelE != null && ShowRoutes && City.Net.Edges.ContainsKey(SelE.Id)) Routes(o);
         if (SelT != null) { _line.Clear(); int q = SelT.C.IsArc ? 16 : 2; for (int i = 0; i <= q; i++) _line.Add(SelT.Pos(SelT.Length * i / q) + Vector3.Up * 0.8f); o.Poly3(_line, new Color(0.45f, 0.80f, 1f), 4); }
-        if (View == DataView.Traffic || Tool is RoadTool { Mode: RoadMode.Junction }) Jams(o); if (View == DataView.Transit || Tool is LineTool || Tool is RoadTool { Kind: RoadKind.Rail or RoadKind.Monorail } || Tool is CivicTool { Def: { Stop: not null } or { Look: Look.TramDepot or Look.BusDepot } }) LinesMap(o);
+        if (View == DataView.Traffic || Tool is RoadTool { Mode: RoadMode.Junction }) Jams(o); if (View == DataView.Transit || Tool is LineTool || Tool is RoadTool { Kind: RoadKind.Rail or RoadKind.Subway } || Tool is CivicTool { Def: { Stop: not null } or { Look: Look.TramDepot or Look.BusDepot } }) LinesMap(o);
         if (View == DataView.Flows) Flows(o); PaintHoods(o); PaintDev(o); if (Tool == null && Rig.Shown < 1400 && !Map.On /* MAP */) Troubles(o);
     }
 
@@ -267,8 +278,8 @@ public partial class Game : Node3D
         foreach (var l in City.Lines)
         {
             if (Tool is LineTool lt && l.Kind != lt.Kind && View != DataView.Transit) continue;
-            var col = RailRenderer.LineColor(l.Paint).Lightened(0.15f); var seen = new HashSet<RoadEdge>(); foreach (var w in l.Way) { if (!seen.Add(w.e)) continue; _line.Clear(); int q = w.e.C.IsArc ? 8 : 1; for (int i = 0; i <= q; i++) _line.Add(w.e.Pos(w.e.Length * i / q) + Vector3.Up); o.Poly3(_line, col, 4); }
-            foreach (var s in l.Stops) { var p = new Vector3(s.P.X, s.Track.HeightAt(s.S) + 2, s.P.Y); o.Ring(p, 9, col, 3); if (Rig.Shown < 2600 && Tool is not LineTool) o.Tag(p + Vector3.Up * 6, $"{s.Name}    {s.On:N0} a day{(City.CrowdAt(s) > 0.85f ? $", {City.CrowdAt(s) * 100:0}% full" : "")}", City.CrowdAt(s) > 1 ? new Color(1, 0.7f, 0.6f) : Colors.White, 12); }
+            bool deep = l.Kind == TransitKind.Subway; /* near by, the tunnel itself shows the way */ var col = RailRenderer.LineColor(l.Paint).Lightened(0.15f); var seen = new HashSet<RoadEdge>(); if (!deep || Rig.Shown > 1100) foreach (var w in l.Way) { if (!seen.Add(w.e)) continue; _line.Clear(); int q = w.e.C.IsArc ? 8 : 1; for (int i = 0; i <= q; i++) _line.Add(w.e.Pos(w.e.Length * i / q) + Vector3.Up); o.Poly3(_line, col, 4); }
+            foreach (var s in l.Stops) { var p = new Vector3(s.P.X, deep && s.B != null ? s.B.Y + 2 : s.Track.HeightAt(s.S) + 2, s.P.Y); o.Ring(p, 9, col, 3); if (Rig.Shown < 2600 && Tool is not LineTool) o.Tag(p + Vector3.Up * 6, $"{s.Name}    {s.On:N0} a day{(City.CrowdAt(s) > 0.85f ? $", {City.CrowdAt(s) * 100:0}% full" : "")}", City.CrowdAt(s) > 1 ? new Color(1, 0.7f, 0.6f) : Colors.White, 12); }
         }
     }
     void Troubles(Overlay o)

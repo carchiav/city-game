@@ -29,7 +29,7 @@ public partial class Show : Node3D
 
     public override async void _Ready()
     {
-        DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed); DisplayServer.WindowSetSize(new Vector2I(1600, 900)); string dir = ShotRig.Arg("out", "user://show"); System.IO.Directory.CreateDirectory(dir); Game.TestCity = Make;
+        DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed); DisplayServer.WindowSetSize(new Vector2I(1600, 900)); string dir = ProjectSettings.GlobalizePath(ShotRig.Arg("out", "user://show")); System.IO.Directory.CreateDirectory(dir); Game.TestCity = Make;
         _g = new Game(); AddChild(_g); if (ShotRig.Arg("preset") != "") Gfx.Set((GfxPreset)int.Parse(ShotRig.Arg("preset"))); while (_g.Life == null || _g.Busy) await Frame(); while (_g.Blds.Waiting > 0 && Time.GetTicksMsec() < 200000) await Frame(); GD.Print("looks: " + string.Join(", ", _g.City.Buildings.Values.GroupBy(b => b.Look).OrderByDescending(q => q.Count()).Select(q => $"{q.Key} {q.Count()}"))); GD.Print($"buildings ready at {Time.GetTicksMsec() / 1000.0:0.0} s, waiting {_g.Blds.Waiting}"); var only = ShotRig.Arg("only").Split(',', StringSplitOptions.RemoveEmptyEntries);
         var c = _g.City; Vector3 V(float x, float z) => new(_ox + x, Math.Max(c.Hf.Sample(_ox + x, _oz + z), 0), _oz + z); Building Of(params Look[] l) => c.Buildings.Values.Where(b => l.Contains(b.Look) && b.State == BuildState.Active).OrderBy(b => b.Center.DistanceTo(new Vector2(_ox + 500, _oz))).FirstOrDefault();
         void At(Vector3 p, float dist, float yaw, float pitch) { _g.Rig.Follow = null; _g.Life.Following = false; _g.Rig.Focus = p; _g.Rig.Dist = dist; _g.Rig.Yaw = yaw; _g.Rig.Pitch = pitch; _g.Rig.Jump(); }

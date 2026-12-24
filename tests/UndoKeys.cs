@@ -38,7 +38,7 @@ public partial class UndoKeys : Node3D
     public override async void _Ready() { try { await All(); } catch (Exception e) { GD.Print("BAD  stopped: " + e); } GetTree().Quit(); }
     async Task All()
     {
-        _dir = ShotRig.Arg("out", "user://undo"); System.IO.Directory.CreateDirectory(_dir); DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed); DisplayServer.WindowSetSize(new Vector2I(1600, 900));
+        _dir = ProjectSettings.GlobalizePath(ShotRig.Arg("out", "user://undo")); System.IO.Directory.CreateDirectory(_dir); DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed); DisplayServer.WindowSetSize(new Vector2I(1600, 900));
         Game.TestCity = () => { var q = City.Founded(Difficulty.Relaxed, 0); q.Name = "Undo"; q.CivicSize = BuildingFactory.CivicSize; q.NameMaker = Names.Make; q.Money = 900e6; q.Desk.Clear(); for (int z = 0; z < W.HN; z++) for (int x = 0; x < W.HN; x++) q.Hf.H[z * W.HN + x] = 20 + 1.2f * MathF.Sin(x * 0.021f) * MathF.Cos(z * 0.017f); return q; };
         _g = new Game(); AddChild(_g); while (_g.Life == null || _g.Busy) await Frame(); _c = _g.City; while (_c.Current is { } letter) _c.Answer(letter, 0); _g.Hud.CloseWindow(); _c.Paused = true; _g.HoldHour = 11;
         void Look(float x, float z, float dist) { var p = P(x, z); _g.Rig.Focus = new Vector3(p.X, _c.Hf.Sample(p.X, p.Y), p.Y); _g.Rig.Dist = dist; _g.Rig.Pitch = 1.15f; _g.Rig.Yaw = 0; _g.Rig.Jump(); }

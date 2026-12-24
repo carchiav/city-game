@@ -12,6 +12,7 @@ uniform sampler2D asphalt_nrm : hint_normal, filter_linear_mipmap_anisotropic, r
 uniform sampler2D concrete_col : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D grass_col : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D road_data : filter_nearest, repeat_disable; // 128 x 128: congestion, volume, highlight
+uniform sampler2D kerb_data : filter_nearest, repeat_disable, hint_default_black; // 512 x 1024: one bit for each parking place in front of a driveway (City.KerbMarks)
 uniform float traffic_view = 0.0;
 #ifdef GHOST
 uniform vec4 ghost_color : source_color = vec4(0.25, 0.65, 1.0, 0.75);
@@ -22,7 +23,7 @@ varying vec4 v_c;
 varying vec3 v_w;
 varying float v_top;
 
-// Indexed by RoadKind: street, road, one-way, avenue, highway, ramp, path, four-lane road, wide one-way, boulevard, wide highway, rail, monorail, angled parking, one-way angled parking,
+// Indexed by RoadKind: street, road, one-way, avenue, highway, ramp, path, four-lane road, wide one-way, boulevard, wide highway, rail, subway, angled parking, one-way angled parking,
 // then road, avenue, four-lane road and boulevard with an extra lane each way instead of parking, two-lane highway, four-lane highway.
 const float ASPH[21] = float[](4.8, 5.6, 5.6, 11.0, 7.3, 3.3, 1.5, 8.4, 5.2, 14.2, 9.1, 4.6, 3.1, 8.9, 8.8, 5.6, 11.0, 8.4, 14.2, 6.3, 10.8);
 const float PARK[21] = float[](1.9, 2.2, 2.2, 2.4, 0.0, 0.0, 0.0, 2.0, 0.0, 2.3, 0.0, 0.0, 0.0, 5.3, 5.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
@@ -31,7 +32,10 @@ const float MEDH[21] = float[](0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0,
 const int LANES[21] = int[](1, 1, 2, 2, 3, 1, 1, 2, 3, 3, 4, 1, 1, 1, 2, 2, 3, 3, 4, 1, 2); // each way, or all of them on one-way roads
 const int ONEW[21] = int[](0, 0, 1, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0);
 // Flags on a stretch of road
-const int F_STOP_A = 1, F_STOP_B = 2, F_JUNCTION = 4, F_BUS = 8, F_TRAM = 16, F_NOPARK = 32, F_TURN_A = 64, F_TURN_B = 128, F_NOTRUCK = 256, F_RIGHT_A = 512, F_RIGHT_B = 1024, F_GRASS = 2048, F_PAVED = 4096;
+const int F_STOP_A = 1, F_STOP_B = 2, F_JUNCTION = 4, F_BUS = 8, F_TRAM = 16, F_NOPARK = 32, F_TURN_A = 64, F_TURN_B = 128, F_NOTRUCK = 256, F_RIGHT_A = 512, F_RIGHT_B = 1024, F_GRASS = 2048, F_PAVED = 4096, F_ON_A = 8192, F_ON_B = 16384, F_BEND = 32768; // ON: the same street goes on at this end
+const int F_LOOP_A = 65536, F_LOOP_B = 131072, F_SWAP_A = 262144, F_SWAP_B = 524288; // streetcars turn back at this end: around a loop, or over to the other track. The numbers are those of TramTurns.cs
+const float LOOPR[21] = float[](0.0, 0.0, 0.0, 9.4, 0.0, 0.0, 0.0, 0.0, 0.0, 12.4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 9.4, 0.0, 12.4, 0.0, 0.0);
+const float LOOP_SET = 4.0, LOOP_EASE = 12.0, OPEN_FROM = 1.8, OPEN_TO = 7.6;
 const float POCKET = 40.0, TAPER = 12.0; // length of a turn pocket and of the bit where it opens; the same numbers steer the cars (Lanes.cs)
 void vertex() {
 	v_surf = UV2;
@@ -91,7 +95,29 @@ void approach(int t, float x, float s, float d, float fx, float fs, bool stop, b
 	}
 }
 
-void paint(int t, float x, float s, float d0, float d1, int fl, out float white, out float yellow) {
+// Metres to the middle of the rails of a loop: x across, d metres to the end of the road.
+float loop_track(float R, float c, float x, float d) {
+	float k = R + LOOP_EASE, ce = c + LOOP_EASE, up = sqrt(k * k - ce * ce), ct = ce / k, st = up / k, q = 1000.0;
+	vec2 p = vec2(abs(x), LOOP_SET + R - d), v = vec2(p.x - ce, p.y + up);
+	if (p.y * ct > -p.x * st) q = abs(length(p) - R);
+	if (v.y >= 0.0 && v.x < 0.0 && v.y * ct <= -v.x * st) q = min(q, abs(length(v) - LOOP_EASE));
+	return q;
+}
+// The same for the way over to the other track on a narrow street: x to the right of the traffic that arrives here, y metres from where the road begins, run its length.
+float swap_track(float c, float x, float y, float run, bool both) {
+	float wide = c > 2.5 ? 24.0 : 16.0, a = max(both ? min(31.5, run * 0.5) : 0.5, run - 32.5 - wide), w = min(wide, max(4.0, run - a - 2.0)), t = (y - a) / w;
+	if (t < 0.0 || t > 1.0) return 1000.0;
+	float slope = 12.0 * c * t * (1.0 - t) / w; return abs(x - c * (1.0 - 2.0 * t * t * (3.0 - 2.0 * t))) / sqrt(1.0 + slope * slope);
+}
+
+// Whether parking place i of this road lies in front of a driveway.
+bool shut(int slot, bool right, int i) {
+	if (slot < 0 || slot >= 16384 || i < 0 || i > 127) return false;
+	int b = int(texelFetch(kerb_data, ivec2(slot % 16 * 32 + (right ? 16 : 0) + i / 8, slot / 16), 0).r * 255.0 + 0.5);
+	return ((b >> (i % 8)) & 1) != 0;
+}
+
+void paint(int t, float x, float s, float d0, float d1, int fl, int slot, out float white, out float yellow) {
 	white = 0.0; yellow = 0.0;
 	float fx = fwidth(x), fs = fwidth(s), ax = abs(x), as = ASPH[t], lw = LANEW[t], pk = (fl & F_NOPARK) != 0 ? 0.0 : PARK[t]; int n = LANES[t];
 	bool stopA = (fl & F_STOP_A) != 0, stopB = (fl & F_STOP_B) != 0, pocketA = (fl & F_TURN_A) != 0, pocketB = (fl & F_TURN_B) != 0;
@@ -107,7 +133,8 @@ void paint(int t, float x, float s, float d0, float d1, int fl, out float white,
 	if (t == 5) { white = stripe(x, 2.05, 0.08, fx); yellow = stripe(x, -2.05, 0.08, fx); return; }
 	bool one = ONEW[t] == 1; float gone = 0.0; // how far the pockets have pushed the middle line aside
 	if (!one && pocketB) gone = max(gone, smoothstep(POCKET + TAPER, POCKET, d1)); if (!one && pocketA) gone = max(gone, smoothstep(POCKET + TAPER, POCKET, d0));
-	if (MEDH[t] > 0.0) yellow = stripe(ax, MEDH[t] + 0.28, 0.055, fx);
+	bool loopA = (fl & F_LOOP_A) != 0, loopB = (fl & F_LOOP_B) != 0;
+	if (MEDH[t] > 0.0) yellow = stripe(ax, MEDH[t] + 0.28, 0.055, fx) * (loopA && d0 > OPEN_FROM && d0 < OPEN_TO || loopB && d1 > OPEN_FROM && d1 < OPEN_TO ? 0.0 : 1.0);
 	else if (!one && gone < 0.02) yellow = t == 0 ? stripe(x, 0.0, 0.05, fx) * dashes(s, 3.0, 9.0, fs) * 0.8 : max(stripe(x, -0.13, 0.05, fx), stripe(x, 0.13, 0.05, fx));
 	if (one) approach(t, x, s, d1, fx, fs, stopB, pocketB, (fl & F_RIGHT_B) != 0, white, yellow);
 	else {
@@ -118,12 +145,22 @@ void paint(int t, float x, float s, float d0, float d1, int fl, out float white,
 	}
 	if (pk > 0.0) {
 		// Parking lane with a tick for every bay, kept clear of junctions and turn pockets.
-		float a = pocketA ? d0 - POCKET - TAPER + 9.0 : d0, b = pocketB ? d1 - POCKET - TAPER + 9.0 : d1, keep = smoothstep(9.0, 9.4, min(a, b));
-		float in_bay = step(as - pk, ax), ticks;
+		bool onA = (fl & F_ON_A) != 0, onB = (fl & F_ON_B) != 0; float a = onA ? 99.0 : pocketA ? d0 - POCKET - TAPER + 9.0 : d0, b = onB ? 99.0 : pocketB ? d1 - POCKET - TAPER + 9.0 : d1;
+		if (loopA || loopB) { float r = LOOPR[t], q = as - pk - 1.7, no = LOOP_SET + r + sqrt(max(0.0, r * r - q * q)) + 1.5 - 9.0; if (loopA) a = min(a, d0 - no); if (loopB) b = min(b, d1 - no); }
+		float keep = smoothstep(9.0, 9.4, min(a, b));
+		// Between two pieces of a street the last bay ends right at the joint (City.Stalls does the same sum).
+		float stall = t == 13 || t == 14 ? 3.0 : 6.2, from = onA ? s - d0 : 0.0, u = s - from; if (onB) { float len = u + d1; stall = len / max(1.0, floor(len / stall + 0.25)); } if ((fl & F_BEND) != 0) slot = -1;
+		float in_bay = step(as - pk - 0.3, ax), ticks; bool right = x > 0.0;
 		if (t == 13 || t == 14) {
 			// Slanted bays: the line runs forwards as it nears the kerb, for the traffic on that side.
-			float way = t == 14 || x > 0.0 ? 1.0 : -1.0, along = s - way * (ax - (as - pk)) * 0.577; ticks = stripe(mod(along, 3.0), 1.5, 0.058, max(fs, fx * 0.577)) * in_bay; white = max(white, ticks * 0.85 * keep);
-		} else { ticks = stripe(mod(s + 3.0, 6.2), 3.1, 0.05, fs) * in_bay; white = max(white, max(stripe(ax, as - pk, 0.045, fx) * 0.8, ticks * 0.75) * keep); }
+			float way = t == 14 || x > 0.0 ? 1.0 : -1.0, along = u - way * (ax - (as - pk)) * 0.577; ticks = stripe(mod(along + stall * 0.5, stall), stall * 0.5, 0.058, max(fs, fx * 0.577)) * step(as - pk, ax);
+				if (ticks * keep > 0.0) { int n = int(round(along / stall)); if (shut(slot, right, n - 1) && shut(slot, right, n)) ticks = 0.0; } white = max(white, ticks * 0.85 * keep);
+		} else if (in_bay * keep > 0.0) {
+				float line = stripe(ax, as - pk, 0.045, fx); ticks = stripe(mod(u + stall * 0.5, stall), stall * 0.5, 0.05, fs) * step(as - pk, ax);
+				if (line > 0.0 && shut(slot, right, int(floor(u / stall)))) line = 0.0;
+				if (ticks > 0.0) { int n = int(round(u / stall)); if (shut(slot, right, n - 1) && shut(slot, right, n)) ticks = 0.0; }
+				white = max(white, max(line * 0.8, ticks * 0.75) * keep);
+			}
 	}
 	if ((fl & F_BUS) != 0) {
 		// A solid line fences off the outer lane, broken where cars may cross it to turn.
@@ -148,7 +185,7 @@ void fragment() {
 	vec3 alb; float rough = 0.85, spec = 0.4; vec3 nrm = vec3(0.5, 0.5, 1.0); float nd = 0.0;
 	float macro = gc_noise(w * 0.05) * 0.6 + gc_noise(w * 0.31) * 0.4;
 
-	if (surf == 0 || surf == 1 || surf == 7) {
+	if (surf == 0 || surf == 1 || surf == 7 || surf == 11) {
 		vec3 tex = texture(asphalt_col, w * 0.21).rgb;
 		float g = dot(tex, vec3(0.333));
 		float age = type == 0 ? 1.18 : (type == 4 || type == 5 || type == 10 || type >= 19 ? 0.86 : 1.0);
@@ -167,7 +204,7 @@ void fragment() {
 			float oil = exp(-pow(lx / 0.3, 2.0)) * lanes;
 			alb *= 1.0 - track * 0.13 - oil * 0.10 * (0.5 + 0.5 * macro);
 			rough -= track * 0.12;
-			float white, yellow; paint(type, x, s, v_c.y, v_c.z, fl, white, yellow);
+			float white, yellow; paint(type, x, s, v_c.y, v_c.z, fl, v_surf.y < 0.0 ? -1 : int(v_surf.y + 0.5), white, yellow);
 			float wear = mix(0.72, 1.0, smoothstep(0.25, 0.6, gc_noise(w * 2.3) + 0.25 - track * 0.2));
 			alb = mix(alb, vec3(0.66, 0.66, 0.64), white * wear * 0.92);
 			alb = mix(alb, vec3(0.80, 0.55, 0.10), yellow * wear * 0.92);
@@ -179,9 +216,21 @@ void fragment() {
 			if ((fl & F_TRAM) != 0) {
 				// Two grooved rails set in concrete, in the inner lane of each direction.
 				float c = ONEW[type] == 1 ? (0.5 - 0.5 * float(LANES[type])) * lw : MEDH[type] + 0.5 * lw, at = ONEW[type] == 1 ? x : abs(x), fx = fwidth(x), q = abs(at - c);
-				float slab = span(q, -2.0, 1.15, fx); alb = mix(alb, vec3(0.20, 0.195, 0.185) * mix(0.85, 1.1, macro), slab * 0.55 * (1.0 - max(white, yellow)));
-				float groove = stripe(q, 0.655, 0.035, fx), rail = stripe(q, 0.7175, 0.035, fx); alb = mix(mix(alb, vec3(0.02), groove), vec3(0.42, 0.42, 0.43), rail); rough = mix(rough, 0.28, rail); spec = mix(spec, 0.8, rail);
+				float slab = span(q, -2.0, 1.15, fx), groove = stripe(q, 0.655, 0.035, fx), rail = stripe(q, 0.7175, 0.035, fx);
+				if (fl >= F_LOOP_A) {
+					// The rails that lead around, or over to the other track.
+					float d0 = v_c.y, d1 = v_c.z, run = d0 + d1, m = 1000.0; bool both = (fl & F_SWAP_A) != 0 && (fl & F_SWAP_B) != 0;
+					if ((fl & F_LOOP_A) != 0) m = min(m, loop_track(LOOPR[type], c, x, d0)); if ((fl & F_LOOP_B) != 0) m = min(m, loop_track(LOOPR[type], c, x, d1));
+					if ((fl & F_SWAP_A) != 0) m = min(m, swap_track(c, -x, d1, run, both)); if ((fl & F_SWAP_B) != 0) m = min(m, swap_track(c, x, d0, run, both));
+					float fs = fwidth(s), fm = clamp(fwidth(m), min(fx, fs), max(fx, fs)); slab = max(slab, span(m, -2.0, 1.15, fm)); groove = max(groove, stripe(m, 0.655, 0.035, fm)); rail = max(rail, stripe(m, 0.7175, 0.035, fm));
+				}
+				alb = mix(alb, vec3(0.20, 0.195, 0.185) * mix(0.85, 1.1, macro), slab * 0.55 * (1.0 - max(white, yellow)));
+				alb = mix(mix(alb, vec3(0.02), groove), vec3(0.42, 0.42, 0.43), rail); rough = mix(rough, 0.28, rail); spec = mix(spec, 0.8, rail);
 			}
+		} else if (surf == 11) {
+			// Streetcar rails across a junction.
+			float q = abs(x), fx = fwidth(x), groove = stripe(q, 0.655, 0.035, fx), rail = stripe(q, 0.7175, 0.035, fx);
+			alb = mix(alb, vec3(0.20, 0.195, 0.185) * mix(0.85, 1.1, macro), 0.55); alb = mix(mix(alb, vec3(0.02), groove), vec3(0.42, 0.42, 0.43), rail); rough = mix(rough, 0.28, rail); spec = mix(spec, 0.8, rail);
 		} else if (surf == 7) {
 			float ww = v_c.x; float n = max(1.0, floor(ww / 1.05)); float p = fract(x / ww * n);
 			float fw = fwidth(x / ww * n);
@@ -226,7 +275,7 @@ void fragment() {
 	vec3 emit = vec3(0.0);
 	if (surf != 5) {
 		float pool;
-		if (junction) pool = exp(-dot(vec2(x, s), vec2(x, s)) / 210.0) * 0.8;
+		if (junction) { vec2 at = surf == 11 ? v_c.yz : vec2(x, s); pool = exp(-dot(at, at) / 210.0) * 0.8; }
 		else if (type == 11 || type == 12) pool = 0.0;
 		else if (type == 6) {
 			vec2 r = vec2(x - 1.7, mod(s, 28.0) - 14.0); pool = exp(-dot(r, r) / 22.0);

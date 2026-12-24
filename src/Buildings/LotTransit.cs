@@ -3,7 +3,7 @@ using Godot;
 
 namespace CityGame;
 
-// Railway station, monorail station and streetcar depot. The game draws the rails, beams and vehicles; the strips they need stay empty here.
+// Railway station, subway entrance and streetcar depot. The game draws the rails and vehicles; the strips they need stay empty here. The subway platform lies deep below its lot: see TunnelView.
 sealed partial class Lot
 {
     // ------------------------------------------------------------ shared parts
@@ -162,53 +162,51 @@ sealed partial class Lot
         Prop(14, 10.4f, 0, () => { BoxC(0, 0, 0, 1.5f, 2.3f, 0.25f, DarkSteel); for (int q = 0; q < 2; q++) { Push(0, 0, 0, q * 180); Board(-0.62f, 0.7f, 0.62f, 2.1f, 0.135f, 0xAFC4CF); Pop(); } }); To = lod;
     }
 
-    // ------------------------------------------------------------ monorail station
+    // ------------------------------------------------------------ subway entrance
 
-    /// <summary>Height of the monorail station roof across the lot (z), always at least 12.3 m.</summary>
-    float MonoRoof(float z) { float t = (z + 3) / 8.8f; return Var switch { 0 => 12.35f + 2.6f * (1 - t * t), 1 => 12.4f + 2.0f * MathF.Pow(MathF.Abs(t), 1.4f), _ => 12.4f + 1.3f * (1 + MathF.Sin(t * 2.4f + 0.5f)) }; }
+    /// <summary>Height of the canopy over the stairs; t runs from 0 at its back to 1 at the street.</summary>
+    float SubwayRoof(float t) => Var switch { 0 => 2.95f + 1.25f * MathF.Sin(t * 1.9f), 1 => 3.0f + 1.25f * t, _ => 4.15f - 1.1f * MathF.Sin(MathF.PI * MathF.Min(1, t * 1.15f)) };
 
-    void MonorailStation()
+    /// <summary>Stairs going down under a light canopy of glass and steel, a lift and a sign. The steps below the street are drawn into the opening by the shader (Kind.Well), so nothing is dug.</summary>
+    void SubwayStation()
     {
-        // beams run along x at z = -5.3 and -0.7 (tops at 7.5); z -6.6..0.6 and y 5.8..12 stay free
-        const float yp = 7.6f, zb0 = -11.5f, zb1 = -6.6f, zf0 = 0.6f, zf1 = 5.3f, L = 30.4f; var lod = To; uint line = LineCols[Var]; var col = M(Tex.Plain, line); var pale = M(Tex.Panel, 0xCED1D0); var con = M(Tex.Concrete, 0xB9B6AC); Base(M(Tex.Concrete, 0x8D8A83), 0x86827A); Tiles(-hw, -hd, hw, hd, Slabs, 0.075f); Pave(-hw + 0.5f, -6.4f, hw - 0.5f, 0.4f, Pebbles, 0.085f); Rigid(0, 0);
-        var floor = M(Tex.Paver, 0xA6A299); Platform(-L, L, zf0, zf1, yp - 0.5f, yp, -1, floor); Platform(-L, 15, zb0, zb1, yp - 0.5f, yp, 1, floor); Platform(15, L, -9.5f, zb1, yp - 0.5f, yp, 1, floor);
-        Box(-L - 0.05f, yp - 0.75f, zf1, L + 0.05f, yp + 0.06f, zf1 + 0.18f, col, Side.All); Box(-L - 0.05f, yp - 0.75f, zb0 - 0.18f, 15, yp + 0.06f, zb0, col, Side.All);
+        const float x0 = -4.9f, x1 = -1.3f, zt = 5.1f, zb = -4.3f, rz0 = -5.3f, rz1 = 2.3f, xm = (x0 + x1) / 2; var lod = To; uint line = LineCols[Var]; var col = M(Tex.Plain, line); var steel = M(Tex.Plain, Var == 1 ? 0x3C4246u : 0xB4B9BBu); var stone = M(Tex.Concrete, 0xB4B0A5);
+        Base(M(Tex.Concrete, 0x8D8A83), 0x86827A); Tiles(-hw, -hd, hw, hd, Var == 2 ? M(Tex.Paver, 0xA79D8E) : Slabs, 0.075f, 1.35f); Rigid(xm, 0);
 
-        // portal frames: round columns, brackets, roof ribs
-        const int nf = 7, seg = 10; const float z0 = -11.8f, z1 = 5.8f; float zAt(int i) => Mathf.Lerp(z0, z1, (float)i / seg);
-        for (int i = 0; i < nf; i++)
+        // the opening: a low stone edge, the steps, a yellow strip where they begin
+        To = lod & Lod.Near; var well = M(Tex.Concrete, line).As(Kind.Well); well.Bay = zt - zb; well.Floor = x1 - x0; Quad(new(x1, 0.1f, zt), new(x1, 0.1f, zb), new(x0, 0.1f, zb), new(x0, 0.1f, zt), well, new(0, 0), new(zt - zb, x1 - x0), 0);
+        To = lod & Lod.Far; Flat(x0, zb, x1, zt, 0.1f, M(Tex.Concrete, 0x3A3835)); To = lod; Box(x0 - 0.28f, 0, zb - 0.28f, x0, 0.34f, zt, stone); Box(x1, 0, zb - 0.28f, x1 + 0.28f, 0.34f, zt, stone); Box(x0, 0, zb - 0.28f, x1, 0.34f, zb, stone); Flat(x0, zt + 0.12f, x1, zt + 0.72f, 0.09f, M(Tex.Plain, 0xD0A232).Lit(0.3f));
+
+        // glass guards on three sides, higher under the roof
+        To = lod & Lod.Near; var pane = M(Tex.Plain, 0x9DB4B6); void Guard(Vector3 a, Vector3 b, float h)
         {
-            float x = -27 + i * 9; To = lod & Lod.Far; BoxC(x, 0, 3.2f, 0.9f, yp - 0.5f, 0.9f, con, Side.Ring); BoxC(x, 0, -9f, 0.9f, yp - 0.5f, 0.9f, con, Side.Ring); BoxC(x, yp, zf1 - 0.2f, 0.3f, MonoRoof(zf1) - yp, 0.3f, White, Side.Ring); BoxC(x, 0, z0 + 0.1f, 0.3f, MonoRoof(z0), 0.3f, White, Side.Ring); To = lod & Lod.Near;
-            foreach (float z in stackalloc[] { 3.2f, -9f }) { Cyl(x, z, 0, yp - 1.1f, 0.48f, 0.42f, 14, con, false); Cyl(x, z, yp - 1.1f, yp - 0.5f, 0.42f, 1.15f, 14, con, false); Box(x - 0.35f, yp - 0.95f, z - 2.2f, x + 0.35f, yp - 0.5f, z + 2f, con, Side.All); }
-            Cyl(x, zf1 - 0.2f, yp, MonoRoof(zf1) - 0.1f, 0.12f, 0.12f, 8, White, false); Cyl(x, z0 + 0.1f, 0, MonoRoof(z0) - 0.1f, 0.15f, 0.12f, 8, White, false); for (int s = 0; s < seg; s++) Bar(new(x, MonoRoof(zAt(s)) + 0.02f, zAt(s)), new(x, MonoRoof(zAt(s + 1)) + 0.02f, zAt(s + 1)), 0.18f, 0.18f, White);
+            Vector3 up = Vector3.Up * h, lo = Vector3.Up * 0.42f, d = (b - a).Normalized() * 0.05f; Quad(a + lo + d, b + lo - d, b + up - d, a + up + d, pane); Quad(b + lo - d, a + lo + d, a + up + d, b + up - d, pane); Bar(a + up, b + up, 0.07f, 0.06f, steel, true); int n = Math.Max(1, (int)MathF.Round((b - a).Length() / 1.6f)); for (int i = 0; i <= n; i++) { var p = a.Lerp(b, (float)i / n); BoxC(p.X, 0.3f, p.Z, 0.06f, h - 0.3f, 0.06f, steel, Side.Ring); }
         }
-        // light roof: membrane with a glazed band along the middle
-        To = lod; const float rx = 31.2f; var skin = M(Tex.Membrane, 0xD6D8D6); var under = M(Tex.Plain, 0xD0D3D2).Lit(0.45f); var glass = Glass.Facade(Fac.OfficeGlass, Trim.SpandrelWhite); glass.Bay = 3; glass.Floor = 1.8f;
+        foreach (float x in stackalloc[] { x0 - 0.14f, x1 + 0.14f }) { Guard(new(x, 0, zt), new(x, 0, rz1 - 0.3f), 1.15f); Guard(new(x, 0, rz1 - 0.3f), new(x, 0, zb - 0.14f), 2.3f); } Guard(new(x0 - 0.14f, 0, zb - 0.14f), new(x1 + 0.14f, 0, zb - 0.14f), 2.3f);
+        foreach (float x in stackalloc[] { x0 + 0.12f, xm, x1 - 0.12f }) { Bar(new(x, 0.98f, zt - 0.1f), new(x, 0.12f, zt - 1.5f), 0.05f, 0.05f, Steel, true); BoxC(x, 0.1f, zt - 0.12f, 0.05f, 0.88f, 0.05f, Steel, Side.Ring); }
+
+        // canopy: steel ribs, glass between them, lights below
+        To = lod; const float ex = 0.75f; float l = x0 - ex, r = x1 + ex; const int seg = 8, ribs = 4; float zAt(float t) => Mathf.Lerp(rz0, rz1, t); var glass = Glass.Facade(Fac.OfficeGlass, Trim.SpandrelWhite); glass.Bay = 1.28f; glass.Floor = (rz1 - rz0) / seg; var under = M(Tex.Plain, 0xD0D6D6).Lit(0.5f);
         for (int s = 0; s < seg; s++)
         {
-            float a = zAt(s), b = zAt(s + 1), ya = MonoRoof(a) + 0.12f, yb = MonoRoof(b) + 0.12f; bool g = s is 4 or 5 or 6 == (Var != 1) && s is >= 4 and <= 6 || Var == 1 && s is 2 or 7; var top = g ? glass : skin; Vector3 A = new(-rx, yb + 0.1f, b), B = new(rx, yb + 0.1f, b), C = new(rx, ya + 0.1f, a), D = new(-rx, ya + 0.1f, a);
-            if (g) Quad(A, B, C, D, top, new(0, 0), new(20, 1), 0); else Quad(A, B, C, D, top); if (g) Quad(new(rx, yb, b), new(-rx, yb, b), new(-rx, ya, a), new(rx, ya, a), top, new(0, 0), new(20, 1), 0); else Quad(new(rx, yb, b), new(-rx, yb, b), new(-rx, ya, a), new(rx, ya, a), under, 0.85f, 0.85f);
-            foreach (int e in stackalloc[] { -1, 1 }) { float x = e * rx; Vector3 p = new(x, ya - 0.12f, a), q = new(x, yb - 0.12f, b), r = new(x, yb + 0.2f, b), t = new(x, ya + 0.2f, a); if (e < 0) Quad(p, q, r, t, col); else Quad(q, p, t, r, col); }
+            float ta = (float)s / seg, tb = (s + 1f) / seg, a = zAt(ta), b = zAt(tb), ya = SubwayRoof(ta), yb = SubwayRoof(tb); Quad(new(l, yb + 0.1f, b), new(r, yb + 0.1f, b), new(r, ya + 0.1f, a), new(l, ya + 0.1f, a), glass, new(0, 0), new(4, 1), 0); Quad(new(r, yb, b), new(l, yb, b), new(l, ya, a), new(r, ya, a), under, 0.9f, 0.9f);
+            Quad(new(l, ya - 0.06f, a), new(l, yb - 0.06f, b), new(l, yb + 0.14f, b), new(l, ya + 0.14f, a), steel); Quad(new(r, yb - 0.06f, b), new(r, ya - 0.06f, a), new(r, ya + 0.14f, a), new(r, yb + 0.14f, b), steel);
+            To = lod & Lod.Near; foreach (float x in stackalloc[] { x0 - 0.14f, x1 + 0.14f }) Bar(new(x, ya - 0.08f, a), new(x, yb - 0.08f, b), 0.12f, 0.18f, steel); To = lod;
         }
-        Box(-rx, MonoRoof(z1) - 0.02f, z1, rx, MonoRoof(z1) + 0.28f, z1 + 0.12f, col, Side.All); Box(-rx, MonoRoof(z0) - 0.02f, z0 - 0.12f, rx, MonoRoof(z0) + 0.28f, z0, col, Side.All); Top = 15.3f;
+        Box(l, SubwayRoof(0) - 0.06f, rz0 - 0.06f, r, SubwayRoof(0) + 0.14f, rz0, steel, Side.All);
+        for (int i = 0; i < ribs; i++) { float t = 0.09f + i * 0.27f, z = zAt(t), y = SubwayRoof(t); To = lod & Lod.Near; Bar(new(l + 0.05f, y - 0.05f, z), new(r - 0.05f, y - 0.05f, z), 0.1f, 0.14f, steel); foreach (float x in stackalloc[] { x0 - 0.14f, x1 + 0.14f }) { Cyl(x, z, 0.3f, y - 0.1f, 0.085f, 0.075f, 8, steel, false); Bar(new(x, y - 0.75f, z), new(x + (x < xm ? 0.6f : -0.6f), y - 0.1f, z), 0.06f, 0.06f, steel); } if (i < ribs - 1) Box(xm - 1.1f, SubwayRoof(t + 0.135f) - 0.14f, zAt(t + 0.135f) - 0.07f, xm + 1.1f, SubwayRoof(t + 0.135f) - 0.07f, zAt(t + 0.135f) + 0.07f, LampCold, Side.All); To = lod & Lod.Far; if (i is 0 or 3) foreach (float x in stackalloc[] { x0 - 0.14f, x1 + 0.14f }) BoxC(x, 0, z, 0.16f, y, 0.16f, steel, Side.Ring); }
+        To = lod; float ys = SubwayRoof(1); Box(l, ys - 0.16f, rz1, r, ys + 0.78f, rz1 + 0.2f, col, Side.All); Push(0, 0, rz1 + 0.21f); Word("SUBWAY", xm, ys + 0.31f, 0.6f, 0.02f, Trim.White); Pop(); Top = ys + 0.8f; _pools.Add((new(xm, 0, zt + 1), 6.5f, 0.5f)); _pools.Add((new(xm, 0, -2), 5.5f, 0.3f));
 
-        // platforms: glass edge on the street side, benches, signs, lights
-        To = lod & Lod.Near; var pane = M(Tex.Plain, 0x9DB4B6); void Screen(float a, float b, float z) { Box(a, yp + 0.08f, z - 0.02f, b, yp + 1.15f, z + 0.02f, pane, Side.Front | Side.Back); Box(a, yp + 1.15f, z - 0.05f, b, yp + 1.21f, z + 0.05f, Steel, Side.All); for (float x = a; x <= b + 0.01f; x += (b - a) / MathF.Max(1, MathF.Round((b - a) / 2.2f))) BoxC(x, yp, z, 0.06f, 1.2f, 0.09f, Steel, Side.Ring); }
-        Screen(-L, 13.7f, zf1 - 0.06f); Screen(16.6f, L, zf1 - 0.06f); Screen(-L, 15, zb0 + 0.06f); Screen(15, L, -9.44f); Push(0, yp - Ground, 0); for (int i = 0; i < 6; i++) { float x = -24.5f + i * 9; if (i != 4) Bench(x, zf1 - 0.75f, 180); if (x < 14) Bench(x, zb0 + 0.75f, 0); if (i % 2 == 0) { Bin(x + 1.8f, zf1 - 0.6f, 0x3A4044); if (x < 10) Bin(x + 1.8f, zb0 + 0.7f, 0x3A4044); } } PayMachine(10.4f, zf1 - 0.7f, 180); Pop();
-        for (int i = 0; i < 3; i++) { PlatformSign(-22 + i * 17, yp + 2.7f, 3.6f, 90, 1, line, false); PlatformSign(-22 + i * 17, yp + 2.7f, -9f, 90, 2, line, false); } for (int i = 0; i < nf - 1; i++) { float x = -22.5f + i * 9; foreach (float z in stackalloc[] { 2.9f, -8.9f }) { float y = MonoRoof(z) - 0.12f; Box(x - 2.6f, y, z - 0.08f, x + 2.6f, y + 0.07f, z + 0.08f, LampCold, Side.All); } }
-        To = lod; for (int i = 0; i < nf - 1; i++) { float x = -22.5f + i * 9; _pools.Add((new(x, yp, 2.9f), 7, 0.32f)); _pools.Add((new(x, yp, -8.9f), 7, 0.32f)); _pools.Add((new(x, 0, -9f), 7, 0.3f)); }
+        // lift, ticket machines, a plan of the lines
+        LiftShaft(4.2f, -4.7f, 0, 3.35f, 2.3f, 2.2f, line, 0, 0.08f); _pools.Add((new(4.2f, 0, -2), 5, 0.4f)); To = lod & Lod.Near; Box(2.9f, 2.75f, -3.6f, 5.5f, 2.87f, -2.1f, steel, Side.All); Box(3.4f, 2.71f, -3f, 5.0f, 2.75f, -2.8f, LampCold, Side.All); TicketMachine(1.55f, -4.6f, 0, line); TicketMachine(0.45f, -4.6f, 0, line);
+        Prop(8.6f, 1.4f, 0, () => { BoxC(0, 0, 0, 1.5f, 2.2f, 0.22f, DarkSteel); for (int q = 0; q < 2; q++) { Push(0, 0, 0, q * 180); Board(-0.62f, 0.75f, 0.62f, 1.75f, 0.12f, 0xAFC4CF); Board(-0.62f, 1.82f, 0.62f, 2.08f, 0.12f, line); Pop(); } });
 
-        // ticket hall under the street platform, pushed forward a little
-        var fp = Rect(-15, 1.4f, 10.4f, 8.2f); Walls(fp, 0, 4.3f, pale.Facade(Fac.Lobby, Trim.DarkGrey), 3.2f, 1); Box(-15.4f, 4.3f, 1, 10.8f, 4.75f, 9.4f, col, Side.All, Roofing); To = lod & Lod.Near; for (int i = 0; i < 5; i++) BoxC(-12.4f + i * 5, 4.26f, 8.8f, 1.6f, 0.05f, 0.2f, LampCold, Side.All); Push(0, 0, 8.2f); Door(-3.2f, 0.08f, 1.9f, 2.6f, 0, Steel, false, true); Door(-1.2f, 0.08f, 1.9f, 2.6f, 0, Steel, false, true); Pop(); To = lod;
-        Box(-11.6f, 4.75f, 8.7f, 7, 6.5f, 8.95f, M(Tex.Plain, 0x2B3034), Side.All); Push(0, 0, 8.96f); Word("MONORAIL", -2.3f, 5.62f, 1.15f, 0.03f, Trim.White); Pop(); To = lod & Lod.Near; foreach (float x in stackalloc[] { -11f, -2.3f, 6.4f }) Bar(new(x, 4.75f, 7.6f), new(x, 6.3f, 8.7f), 0.08f, 0.08f, Steel); To = lod; _pools.Add((new(-2.2f, 0, 10), 9, 0.45f)); _pools.Add((new(-12, 0, 10), 7, 0.35f));
+        // a tall sign that passers-by read from both ways
+        To = lod; Rigid(8.9f, 5.9f); BoxC(8.9f, 0, 5.9f, 0.2f, 5.0f, 0.26f, DarkSteel, Side.Ring); Box(8.9f - 0.17f, 4.0f, 4.0f, 8.9f + 0.17f, 4.85f, 7.1f, col, Side.All); Top = MathF.Max(Top, 5); for (int q = 0; q < 2; q++) { Push(8.9f, 0, 5.55f, q == 0 ? 90 : -90); Word("SUBWAY", 0, 4.42f, 0.5f, 0.19f, Trim.White); Pop(); }
 
-        // street side: landing, stairs, escalator, lift. Back: stairs at the end of the platform, lift
-        Box(11, yp - 0.35f, zf1, 16.6f, yp, 9.1f, con, Side.All); To = lod & Lod.Near; Screen2(13.6f, 16.6f, 9.05f, yp); To = lod; Flight(16.6f, 29.8f, 5.75f, 7.45f, yp, 0.07f, con); Flight(16.6f, 29.8f, 7.8f, 8.9f, yp, 0.07f, con, true); To = lod & Lod.Near; BoxC(23.2f, 0, 7.2f, 0.5f, 3.4f, 2.6f, con, Side.Ring); BoxC(16f, 0, 8.6f, 0.45f, yp - 0.35f, 0.45f, con, Side.Ring); To = lod; LiftShaft(12.3f, 7.8f, 0, 11.2f, 2.3f, 2.3f, line, 0, 0.08f); To = lod & Lod.Near; Push(12.3f, 0, 7.8f, 90); Box(-0.72f, yp, 1.15f, 0.72f, yp + 2.4f, 1.22f, Steel, Side.NoBottom); Pop(); To = lod;
-        Flight(15, 28.4f, -11.45f, -9.75f, yp, 0.07f, con); To = lod & Lod.Near; BoxC(21.6f, 0, -10.6f, 0.5f, 3.4f, 1.4f, con, Side.Ring); To = lod; LiftShaft(12.8f, -10.2f, 0, 11.2f, 2.2f, 2.2f, line, -90, 0.08f, yp);
-
-        // street level: bicycles below the back platform, planting, seats
-        Warped(); BikeShelter(-20, -9.4f, 180, 11); BikeRack(4, -9, 0, 9); Bench(-7, -8.6f, 0); Bench(-3.6f, -8.6f, 0); Bollards(-hw + 2, hw - 2, hd - 0.5f, 2.4f); for (int s = -1; s <= 1; s += 2) for (int i = 0; i < 2; i++) { float x = s * (20.5f + i * 6.6f); if (s > 0) { Planter(x, 10.7f, 3.2f, 0.9f); continue; } Isle(x - 1.6f, 7.4f, x + 1.6f, 9.8f, Bark, 0.9f); IslePlants(x - 1.4f, x + 1.4f, 8.6f, 0.9f); Tree(x, 8.6f, 4.5f, 6); }
-        LampPost(-17, 10.6f, 4.2f); LampPost(14.4f, 10.8f, 4.2f); _pools.Add((new(-17, 0, 10.6f), 8, 0.35f)); _pools.Add((new(20, 0, 9), 9, 0.35f)); Prop(-17.4f, 7.8f, 0, () => { BoxC(0, 0, 0, 1.4f, 2.2f, 0.25f, DarkSteel); for (int q = 0; q < 2; q++) { Push(0, 0, 0, q * 180); Board(-0.6f, 0.7f, 0.6f, 2f, 0.135f, 0xAFC4CF); Pop(); } }); To = lod; Shine();
+        // air for the tunnel, seats, bicycles, green
+        Rigid(8.2f, -5.4f); Box(6.4f, 0, -6.6f, 10.2f, 0.42f, -4.4f, stone); To = lod & Lod.Near; Flat(6.65f, -6.35f, 9.95f, -4.65f, 0.43f, M(Tex.MetalRib, 0x4F5557)); To = lod; Warped(); Hedge(-hw + 0.7f, -hd + 0.55f, 5.4f, -hd + 0.55f, 0.55f, 0.8f); BikeRack(-9.3f, 0.6f, 90, 7); Bench(-9.4f, 5.4f, 180); Bench(1.6f, 5.6f, 180); Bin(3.3f, 5.6f, 0x3A4044); Bollards(-hw + 1.2f, hw - 1.2f, hd - 0.45f, 2.4f); Planter(-9.4f, -4.9f, 3.4f, 1.1f);
+        Tree(-10.1f, -6.3f, 5, 6.5f); Tree(-6.9f, -6.6f, 4.5f, 6); Tree(10.4f, -2.2f, 4.5f, 6); LampPost(-8, 6.4f, 4.4f); LampPost(5.4f, 6.4f, 4.4f); _pools.Add((new(-8, 0, 6.4f), 7, 0.32f)); _pools.Add((new(5.4f, 0, 6.4f), 7, 0.32f)); To = lod; Shine();
     }
     /// <summary>Glass guard along x at height y.</summary>
     void Screen2(float a, float b, float z, float y) { Box(a, y + 0.08f, z - 0.02f, b, y + 1.1f, z + 0.02f, M(Tex.Plain, 0x9DB4B6), Side.Front | Side.Back); Box(a, y + 1.1f, z - 0.05f, b, y + 1.16f, z + 0.05f, Steel, Side.All); }

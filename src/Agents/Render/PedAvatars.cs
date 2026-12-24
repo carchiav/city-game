@@ -29,7 +29,7 @@ public partial class PedRenderer
 
     // Animation texture: one row per frame, clips stacked, each clip ends with a copy of its first frame.
     // Indexed by PedAnim. Must match tests/tools/PedBake.cs.
-    public static readonly int[] ClipFrames = { 36, 32, 40, 96 };
-    public static readonly int[] ClipRow = { 0, 37, 70, 111 };
-    public const int AnimRows = 208;
+    public static readonly int[] ClipFrames = { 36, 32, 40, 96, 40, 96, 40, 40, 80 };
+    public static readonly int[] ClipRow = { 0, 37, 70, 111, 208, 249, 346, 387, 428 };
+    public const int AnimRows = 208, AllRows = 509; // the rest is worked out by PedPoses
 }

@@ -11,19 +11,20 @@ namespace CityGame;
 /// </summary>
 public partial class YardView : Node3D
 {
-    const float Size = 256; City _c; Shader _sh; ShaderMaterial _mat; readonly Dictionary<int, MeshInstance3D> _tiles = new(); readonly HashSet<int> _dirty = new(); readonly Dictionary<int, List<(Vector3 p, Vector3 d)>> _spots = new(); float _wait; const int N = (int)(W.Size / Size);
+    const float Size = 256; City _c; Shader _sh; ShaderMaterial _mat; readonly Dictionary<int, MeshInstance3D> _tiles = new(), _cross = new(); ShaderMaterial _paved; readonly HashSet<int> _dirty = new(); readonly Dictionary<int, List<(Vector3 p, Vector3 d)>> _spots = new(); float _wait; const int N = (int)(W.Size / Size);
     public void Init(City c)
     {
         _c = c; _sh = GD.Load<Shader>("res://shaders/yard.gdshader"); _mat = new ShaderMaterial { Shader = _sh }; _mat.SetShaderParameter("grass_a", GD.Load<Texture2D>("res://assets/textures/grass_a/color.jpg")); _mat.SetShaderParameter("paving", GD.Load<Texture2D>("res://assets/textures/asphalt_a/color.jpg"));
-        Gfx.Changed += Ranges; c.Zones.Changed += Mark; c.BuildingAdded += b => Mark(b.Box); c.BuildingRemoved += b => Mark(b.Box); c.BuildingChanged += b => { if (b.State == BuildState.Active && b.Age < 90) Mark(b.Box); }; Mark(new Rect2(0, 0, W.Size, W.Size));
+        _paved = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/road.gdshader") }; foreach (var (name, file) in new[] { ("asphalt_col", "asphalt_a/color"), ("asphalt_nrm", "asphalt_a/normal"), ("concrete_col", "concrete/color"), ("grass_col", "grass_a/color") }) _paved.SetShaderParameter(name, GD.Load<Texture2D>($"res://assets/textures/{file}.jpg")); // the same material as the pavement, lamplight included
+        Gfx.Changed += Ranges; c.Zones.Changed += Mark; c.BuildingAdded += b => Mark(b.Box); c.BuildingRemoved += b => { Mark(b.Box); c.DropMouths(b.Id); }; c.BuildingChanged += b => { if (b.State == BuildState.Active && b.Age < 90) Mark(b.Box); }; Mark(new Rect2(0, 0, W.Size, W.Size));
     }
-    void Ranges() { foreach (var t in _tiles.Values) t.VisibilityRangeEnd = 1500 * Math.Max(1, Gfx.Reach); }
+    void Ranges() { foreach (var t in _tiles.Values) t.VisibilityRangeEnd = 1500 * Math.Max(1, Gfx.Reach); foreach (var t in _cross.Values) t.VisibilityRangeEnd = 1000 * Math.Max(1, Gfx.Reach); }
     public override void _ExitTree() => Gfx.Changed -= Ranges;
     void Mark(Rect2 r) { r = r.Grow(50); for (int z = Math.Max(0, (int)(r.Position.Y / Size)); z <= Math.Min(N - 1, (int)(r.End.Y / Size)); z++) for (int x = Math.Max(0, (int)(r.Position.X / Size)); x <= Math.Min(N - 1, (int)(r.End.X / Size)); x++) _dirty.Add(z * N + x); }
-    public override void _Process(double delta) { for (int i = _again.Count - 1; i >= 0; i--) if (_again[i].when < Time.GetTicksMsec()) { _dirty.Add(_again[i].tile); _again.RemoveAt(i); } if (_dirty.Count == 0 || (_wait -= (float)delta) > 0) return; _wait = 0.12f; if (_dirty.Count <= 40) { Next(); return; } _wait = 0; var sw = System.Diagnostics.Stopwatch.StartNew(); while (_dirty.Count > 0 && sw.Elapsed.TotalMilliseconds < 6) Next(); }
+    public override void _Process(double delta) { _c.ClearMouths(); for (int i = _again.Count - 1; i >= 0; i--) if (_again[i].when < Time.GetTicksMsec()) { _dirty.Add(_again[i].tile); _again.RemoveAt(i); } if (_dirty.Count == 0 || (_wait -= (float)delta) > 0) return; _wait = 0.12f; if (_dirty.Count <= 40) { Next(); return; } _wait = 0; var sw = System.Diagnostics.Stopwatch.StartNew(); while (_dirty.Count > 0 && sw.Elapsed.TotalMilliseconds < 6) Next(); }
     /// <summary>Builds the waiting tile that is nearest to the camera.</summary>
     void Next() { var p = GetViewport().GetCamera3D()?.GlobalPosition ?? Vector3.Zero; int best = -1; float bd = 1e18f; foreach (int i in _dirty) { float dx = (i % N + 0.5f) * Size - p.X, dz = (i / N + 0.5f) * Size - p.Z, d = dx * dx + dz * dz; if (d < bd) { bd = d; best = i; } } _dirty.Remove(best); Build(best); }
-    public int Waiting => _dirty.Count; public static int Shut;
+    public int Waiting => _dirty.Count; public static int Shut; public static double CrossMs, TileMs;
     /// <summary>Parked cars in the courts of one area.</summary>
     public IEnumerable<(Vector3 p, Vector3 d)> Spots(Rect2 r) { foreach (var (i, l) in _spots) if (r.Intersects(new Rect2(i % N * Size, i / N * Size, Size, Size))) foreach (var s in l) yield return s; }
 
@@ -51,16 +52,42 @@ public partial class YardView : Node3D
         float Road(Vector2 q) { float y = b.Y, bd = 1e9f; foreach (var e in near) { float s = e.C.Closest(q, out float d); if (d - e.T.Half < bd) { bd = d - e.T.Half; y = e.HeightAt(s) + 0.13f; } } return y; }
     }
 
-    /// <summary>The way over the pavement at every driveway: level with the walk, a little wider towards the street, and a short ramp down at the kerb.</summary>
-    void Crossing(Building b, List<Vector3> v, List<Vector2> uv, List<Color> col, List<int> idx)
+    /// <summary>Where cars cross the front edge of a lot, in metres along it from the left corner seen from the street: as wide as the paving there. Null while the lot is still being worked out.</summary>
+    static List<(float a, float z)> Openings(Building b)
     {
-        if (b.Edge == null || !b.Edge.T.HasWalk || b.State != BuildState.Active) return; var (wf, wb) = b.Warp(); var lot = BuildingFactory.Parking(b.Shape, wf, wb); if (lot.Spots.Length == 0) { if (BuildingFactory.Front(b.Shape) == null) _late = true; return; } var x = b.Xform(); var e = b.Edge; var done = new List<float>(); foreach (var w in lot.Drives)
+        var front = BuildingFactory.Front(b.Shape); if (front == null) return null; var l = new List<(float a, float z)>(); var (wf, wb) = b.Warp(); var lot = BuildingFactory.Parking(b.Shape, wf, wb); if (lot.Drives.Length == 0) return l; float w = b.Width, plain = b.Spec.WidthCells * W.Cell, hw = plain / 2, step = plain / front.Length, lane = b.IsHome && b.Homes <= 4 ? 1.75f : 2.6f; var x = b.Xform(); var dir = (b.Ground[1] - b.Ground[0]) / w; var straight = BuildingFactory.Parking(b.Shape, default, default).Drives;
+        foreach (var way in lot.Drives)
         {
-            var m3 = x * w[0]; var m = new Vector2(m3.X, m3.Z); float s = e.C.Closest(m, out float far); if (far > e.T.Half + 9 || e.BridgeAt(s) || done.Any(q => MathF.Abs(q - s) < 2.4f)) continue; done.Add(s); var o = (m - e.C.At(s)).Normalized(); if (o.LengthSquared() < 0.5f) continue; var along = e.C.Dir(s); float half = b.IsHome && b.Homes <= 4 ? 1.75f : 2.6f, y = e.HeightAt(s) + 0.162f, walk = e.T.Half - e.T.Asphalt; int first = v.Count; var rows = new[] { (d: e.T.Half + 0.25f, h: half, y), (d: e.T.Asphalt + Math.Min(0.9f, walk * 0.5f), h: half, y), (d: e.T.Asphalt - 0.02f, h: half + 0.55f, y), (d: e.T.Asphalt - 0.42f, h: half + 0.6f, y: y - 0.15f) };
-            foreach (var (d, h, yy) in rows) foreach (int k in new[] { -1, 1 }) { var q = e.C.At(s) + o * d + along * h * k; v.Add(new Vector3(q.X, yy + e.Grade(s) * h * k, q.Y)); uv.Add(q); col.Add(new Color(0.35f, 0.5f, 0, 1)); } for (int r = 0; r + 1 < rows.Length; r++) { int a = first + r * 2; idx.Add(a); idx.Add(a + 1); idx.Add(a + 2); idx.Add(a + 1); idx.Add(a + 3); idx.Add(a + 2); }
+            // How wide it is shows on the model of the straight lot, where the same drive may lie a little to the side.
+            var m3 = x * way[0]; float at = (new Vector2(m3.X, m3.Z) - b.Ground[0]).Dot(dir), on = at / w * plain; foreach (var s in straight) if (MathF.Abs(s[0].X + hw - at / w * plain) < MathF.Abs(on - at / w * plain) || on == at / w * plain) on = s[0].X + hw; if (MathF.Abs(on - at / w * plain) > 4) on = at / w * plain; int i = Math.Clamp((int)(on / step), 0, front.Length - 1); byte k = front[i]; float left = lane, right = lane; if (k != 0) { int p = i, q = i; while (p > 0 && front[p - 1] == k) p--; while (q + 1 < front.Length && front[q + 1] == k) q++; float dl = on - p * step, dr = (q + 1) * step - on; if (dl < 6.6f) left = Math.Max(1, dl); if (dr < 6.6f) right = Math.Max(1, dr); } l.Add((Math.Max(0, at - left), Math.Min(w, at + right)));
         }
+        l.Sort((p, q) => p.a.CompareTo(q.a)); for (int i = l.Count - 1; i > 0; i--) if (l[i].a < l[i - 1].z + 0.6f) { l[i - 1] = (l[i - 1].a, Math.Max(l[i - 1].z, l[i].z)); l.RemoveAt(i); } return l;
     }
 
+    /// <summary>
+    /// The way over the pavement at every driveway, from the front edge of the lot to the kerb: concrete, level with the walk, a little wider
+    /// at the kerb and with a short ramp down to the road. Where the street climbs past a level lot it slopes up or down to the drive.
+    /// </summary>
+    void Crossing(Building b, RoadBuf m)
+    {
+        var e = b.Edge; if (!e.T.HasWalk) { _c.SetMouths(b, Array.Empty<Vector2>()); return; } var open = Openings(b); if (open == null) { _late = true; return; } var fl = b.Ground[0]; var dir = (b.Ground[1] - fl).Normalized(); var mouths = new List<Vector2>(); foreach (var (a, z) in open) { float s = e.C.Closest(fl + dir * ((a + z) / 2), out float far); if (far > e.T.Half + 9 || e.BridgeAt(s)) continue; float r = Math.Min(1.9f, (z - a) / 2); int n = 1 + (int)((z - a - 2 * r) / 2.6f + 0.95f); for (int i = 0; i < n; i++) mouths.Add(fl + dir * (n == 1 ? (a + z) / 2 : Mathf.Lerp(a + r, z - r, i / (n - 1f)))); } _c.SetMouths(b, mouths.ToArray()); if (b.State == BuildState.Construction) return;
+        foreach (var (a, z) in open)
+        {
+            float mid = e.C.Closest(fl + dir * ((a + z) / 2), out float far), s0 = e.C.Closest(fl + dir * a, out _), s1 = e.C.Closest(fl + dir * z, out _); if (far > e.T.Half + 9 || e.BridgeAt(mid) || mid < e.CutA - 1 || mid > e.Length - e.CutB + 1 || MathF.Abs(s1 - s0) < 0.5f) continue; int side = (fl + dir * ((a + z) / 2) - e.C.At(mid)).Dot(e.C.Right(mid)) >= 0 ? 1 : -1, n = Math.Max(1, (int)MathF.Ceiling((z - a) / (e.C.IsArc ? 1.5f : 4))); float sg = MathF.Sign(s1 - s0), asph = e.T.Asphalt, tuck = e.C.IsArc ? 0.10f : 0.04f; var rows = new (Vector3 p, float x, float s)[7, n + 1];
+            for (int i = 0; i <= n; i++)
+            {
+                float t = i / (float)n; var q = fl + dir * Mathf.Lerp(a, z, t); float s = e.C.Closest(q, out float d), road = e.HeightAt(s) + 0.158f, lotY = b.Y + 0.078f, up = lotY - road, foot, inside = 0.03f; var outw = e.C.Right(s) * side;
+                // Up to a higher lot over as much of the pavement as it takes; down to a lower one beyond the pavement.
+                if (up >= 0) foot = Math.Max(asph + 0.35f, Math.Min(d - up / 0.14f, d - 0.05f)); else { foot = Math.Min(e.T.Half, d - 0.05f); inside = Math.Clamp(-up / 0.14f - (d - foot), 0.03f, 5); } var flat = asph + Math.Min(0.34f, (foot - asph) * 0.5f);
+                void Row(int r, float lat, float y, float wide) { float ss = s + sg * wide * (2 * t - 1); var p = r < 2 ? q + outw * (lat - d) : e.C.At(ss) + e.C.Right(ss) * side * lat; y += r < 2 ? 0 : e.HeightAt(ss) - e.HeightAt(s); if (lat > e.T.Half + 0.3f) y = Math.Max(y, _c.Hf.Sample(p.X, p.Y) + 0.07f); rows[r, i] = (new Vector3(p.X, y, p.Y), side * lat, ss); }
+                Row(0, d + inside, lotY, 0); Row(1, d, up >= 0 ? lotY : Mathf.Lerp(road, lotY, (d - foot) / (d + inside - foot)), 0); Row(2, foot, road, 0); Row(3, flat, road, 0); Row(4, asph - tuck, road - 0.006f, 0.35f); Row(5, asph - 0.46f, road - 0.146f, 0.35f); Row(6, asph - tuck, road - 0.146f, 0.8f);
+            }
+            float type = (float)e.T.Kind; int V((Vector3 p, float x, float s) v, Vector3 nn) => m.Add(v.p, nn, v.x, v.s, RoadMesher.SKerb, -1, type, 99, 99, 0); void Face((Vector3 p, float x, float s) v0, (Vector3 p, float x, float s) v1, (Vector3 p, float x, float s) v2, (Vector3 p, float x, float s) v3, Vector3 way) { var nn = (v1.p - v0.p).Cross(v2.p - v0.p) + (v2.p - v0.p).Cross(v3.p - v0.p); if (nn.LengthSquared() < 1e-9f) return; nn = nn.Normalized(); if (nn.Dot(way) < 0) nn = -nn; int o = V(v0, nn); V(v1, nn); V(v2, nn); V(v3, nn); m.Quad(o, o + 1, o + 2, o + 3); }
+            for (int r = 0; r < 5; r++) for (int i = 0; i < n; i++) Face(rows[r, i], rows[r, i + 1], rows[r + 1, i + 1], rows[r + 1, i], Vector3.Up);
+            // The sides: a short slope at the kerb, and a low wall where the way climbs over the pavement.
+            foreach (int i in new[] { 0, n }) { var away = (rows[4, i].p - rows[4, n - i].p).Normalized(); Face(rows[4, i], rows[5, i], rows[6, i], rows[6, i], away + Vector3.Up); for (int r = 0; r < 3; r++) { var (p, q) = (rows[r, i], rows[r + 1, i]); float base_ = e.HeightAt(p.s) + 0.05f; if (p.p.Y < base_ + 0.13f && q.p.Y < base_ + 0.13f) continue; var p1 = (new Vector3(p.p.X, base_, p.p.Z), p.x, p.s); var q1 = (new Vector3(q.p.X, base_, q.p.Z), q.x, q.s); Face(p, q, q1, p1, away); } }
+        }
+    }
     const int Fine = 4, Edge_ = 14, Side_ = (int)Size / Fine + 2 * Edge_; readonly byte[] _on = new byte[Side_ * Side_]; static readonly (int x, int y)[] Eight = { (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1) };
     /// <summary>
     /// Ground that belongs to nobody but is shut in by lots and streets on all sides: the middle of a block, a wedge on the inside
@@ -82,11 +109,11 @@ public partial class YardView : Node3D
     bool _late; readonly List<(int tile, double when)> _again = new();
     void Build(int tile)
     {
-        _late = false; Lay(tile); if (_late) _again.Add((tile, Time.GetTicksMsec() + 1500));
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp(); _late = false; Lay(tile); TileMs += System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds; if (_late) _again.Add((tile, Time.GetTicksMsec() + 1500));
     }
     void Lay(int tile)
     {
-        if (_tiles.Remove(tile, out var old)) old.QueueFree(); _spots.Remove(tile); var area = new Rect2(tile % N * Size, tile / N * Size, Size, Size); var v = new List<Vector3>(); var uv = new List<Vector2>(); var col = new List<Color>(); var idx = new List<int>(); var spots = new List<(Vector3, Vector3)>();
+        if (_tiles.Remove(tile, out var old)) old.QueueFree(); if (_cross.Remove(tile, out old)) old.QueueFree(); var ways = new RoadBuf(); _spots.Remove(tile); var area = new Rect2(tile % N * Size, tile / N * Size, Size, Size); var v = new List<Vector3>(); var uv = new List<Vector2>(); var col = new List<Color>(); var idx = new List<int>(); var spots = new List<(Vector3, Vector3)>();
         foreach (var c in _c.Zones.CellsIn(area))
         {
             if (c.B != null || c.Zone is Zone.None or Zone.Civic or Zone.IndAgri || !area.HasPoint(c.C)) continue; Building b = null; for (int r = c.Row - 1; r >= 0 && b == null; r--) b = c.St.At(c.Col, r)?.B; if (b?.Civic != null) b = null;
@@ -106,8 +133,9 @@ public partial class YardView : Node3D
             }
             if (park && c.Row == first && c.Fullness > 0.9f) for (int k = 0; k < 3; k++) { var q = at + dir * (k * 2.6f - 2.6f) + outw * (first * W.Cell + 2.9f); if (Poly.Contains(c.P, q)) spots.Add((new Vector3(q.X, _c.Hf.Sample(q.X, q.Y) + 0.06f, q.Y), new Vector3(outw.X, 0, outw.Y))); }
         }
-        foreach (var b in _c.BuildingsIn(area)) if (area.HasPoint(b.Center) && b.Edge != null) { Apron(b, v, uv, col, idx); Crossing(b, v, uv, col, idx); } Enclosed(area, v, uv, col, idx);
-        if (spots.Count > 0) _spots[tile] = spots; if (idx.Count == 0) return; using var arr = new Godot.Collections.Array(); arr.Resize((int)Mesh.ArrayType.Max); arr[(int)Mesh.ArrayType.Vertex] = v.ToArray(); arr[(int)Mesh.ArrayType.TexUV] = uv.ToArray(); arr[(int)Mesh.ArrayType.Color] = col.ToArray(); var nrm = new Vector3[v.Count]; for (int i = 0; i < nrm.Length; i++) nrm[i] = _c.Hf.Normal(v[i].X, v[i].Z); arr[(int)Mesh.ArrayType.Normal] = nrm; arr[(int)Mesh.ArrayType.Index] = idx.ToArray();
+        foreach (var b in _c.BuildingsIn(area)) if (area.HasPoint(b.Center) && b.Edge != null) { Apron(b, v, uv, col, idx); long t1 = System.Diagnostics.Stopwatch.GetTimestamp(); Crossing(b, ways); CrossMs += System.Diagnostics.Stopwatch.GetElapsedTime(t1).TotalMilliseconds; } Enclosed(area, v, uv, col, idx);
+        if (ways.I.Count > 0) { var at = new Vector3(area.Position.X, 0, area.Position.Y); for (int i = 0; i < ways.P.Count; i++) ways.P[i] -= at; var way = new MeshInstance3D { Mesh = ways.ToMesh(_paved), Position = at, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = 1000 * Math.Max(1, Gfx.Reach) }; AddChild(way); _cross[tile] = way; }
+        if (spots.Count > 0) _spots[tile] = spots; if (idx.Count == 0) return; for (int i = 0; i < uv.Count; i++) if (uv[i].X > 1500 || uv[i].Y > 1500) uv[i] -= area.Position; /* small numbers: the packed format keeps only so many digits */ using var arr = new Godot.Collections.Array(); arr.Resize((int)Mesh.ArrayType.Max); arr[(int)Mesh.ArrayType.Vertex] = v.ToArray(); arr[(int)Mesh.ArrayType.TexUV] = uv.ToArray(); arr[(int)Mesh.ArrayType.Color] = col.ToArray(); var nrm = new Vector3[v.Count]; for (int i = 0; i < nrm.Length; i++) nrm[i] = _c.Hf.Normal(v[i].X, v[i].Z); arr[(int)Mesh.ArrayType.Normal] = nrm; arr[(int)Mesh.ArrayType.Index] = idx.ToArray();
         var mesh = new ArrayMesh(); mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arr, null, null, Mesh.ArrayFormat.FlagCompressAttributes); mesh.SurfaceSetMaterial(0, _mat); var inst = new MeshInstance3D { Mesh = mesh, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = 1500 * Math.Max(1, Gfx.Reach) }; AddChild(inst); _tiles[tile] = inst;
     }
 }

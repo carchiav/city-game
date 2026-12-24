@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using Godot;
 
 namespace CityGame;
@@ -15,9 +16,9 @@ namespace CityGame;
 public partial class BuildingView : Node3D
 {
     /// <summary>One building as drawn. X, Front, Back and Open describe how its lot lies.</summary>
-    sealed class View { public Building B; public FarShape Shape; public Block In; public int Row, Hash = -1; public Transform3D X; public Vector4 Front, Back; public Outline Line; public Vector2 Open; public Aabb Box; public Vector3 Mid; public float Extra; public Rid Near; public ArrayMesh Own; public bool Asked, Shown; /* never merged: has turning blades, or the block is full */ public bool Single => Row < 0; public Vector2 Size => new(B.Spec.WidthCells * W.Cell, B.Spec.DepthCells * W.Cell);
+    sealed class View { public Building B; public FarShape Shape; public Block In; public int Row, Hash = -1; public Transform3D X; public Vector4 Front, Back; public Outline Line; public Vector2 Open; public Aabb Box; public Vector3 Mid; public float Extra; public Rid Near; public ArrayMesh Own; public bool Asked, Shown; public float Grown; /* never merged: has turning blades, or the block is full */ public bool Single => Row < 0; public Vector2 Size => new(B.Spec.WidthCells * W.Cell, B.Spec.DepthCells * W.Cell);
         /// <summary>Gets a detailed mesh of its own: always on integrated graphics, elsewhere when it has bays or drives and the lot is too bent for the shared one.</summary>
-        public bool Alone => !Single && B.State != BuildState.Construction && (OwnMesh || Relaid); public bool Relaid => Line.Bent && Shape.Pieces.Length > 0;
+        public bool Alone => !Single && !B.Rising && (OwnMesh || Relaid); public bool Relaid => Line.Bent && Shape.Pieces.Length > 0;
     }
 
     /// <summary>One 256 m square of the map. Version goes up with every building that comes or goes; Is says which version each mesh shows. Want is the level that suits the distance.</summary>
@@ -33,7 +34,7 @@ public partial class BuildingView : Node3D
 
     const float Side = 256; const int N = (int)(W.Size / Side), Levels = 3;
     City _c; Rid _scenario; readonly Block[] _blocks = new Block[N * N]; readonly List<View> _near = new(); readonly HashSet<Building> _todo = new(); readonly Queue<Building> _line = new(); readonly HashSet<Block> _stale = new(), _fresh = new(); readonly ConcurrentQueue<Baked> _baked = new(); readonly ConcurrentQueue<Fitted> _fitted = new(); readonly List<(float d, View v)> _ask = new();
-    Building _lit; MeshInstance3D _ghost; Look _ghostLook = Look.Count; Vector3 _at = new(1e9f, 0, 0); bool _again = true, _left; int _jobs, _fitting, _unseen; double _trim;
+    readonly HashSet<Building> _rising = new(); /* building sites: they grow a little every frame */ Building _lit; MeshInstance3D _ghost; Look _ghostLook = Look.Count; Vector3 _at = new(1e9f, 0, 0); bool _again = true, _left; int _jobs, _fitting, _unseen; double _trim;
     /// <summary>Tests set this to 0 to see the merged version of everything.</summary>
     internal static float NearScale = 1;
     static float NearDist => NearScale * Gfx.Preset switch { GfxPreset.Low => 160, GfxPreset.Medium => 260, GfxPreset.High => 600, _ => 1800 };
@@ -68,6 +69,7 @@ public partial class BuildingView : Node3D
         }
         while (_baked.TryDequeue(out var k)) Swap(k);
         while (_fitted.TryDequeue(out var n)) { _fitting--; if (n.View.Asked && !n.View.Near.IsValid) Detail(n.View, n.Mesh, true); else n.Mesh.Dispose(); n.View.Asked = false; }
+        if (_rising.Count > 0 && !_c.Paused) foreach (var b in _rising.ToArray()) Refresh(b);
         if (_again || p.DistanceSquaredTo(_at) > 9) { _at = p; _again = false; Choose(p, filling || jump ? 14 : 1.5); }
         if (_stale.Count > 0) Bake(filling || _unseen > 300 ? Crew.Hands * 2 : 2);
         Send(filling || jump ? 1000 : 16); if ((_trim += delta) > 0.1) { _trim = 0; BuildingFactory.Trim(); }
@@ -94,25 +96,28 @@ public partial class BuildingView : Node3D
     void Refresh(Building b)
     {
         if (b.View is not View v) return; if (v.Near.IsValid && v.Own == null && v.Relaid && v.Alone) { _near.Remove(v); Unnear(v); v.In.Soon = _again = true; } // finished: from here on with bays that fit the lot
-        float grow = b.State == BuildState.Construction ? Math.Clamp(b.Progress, 0.02f, 0.99f) : 1; bool power = b.Powered && b.State != BuildState.Abandoned, lit = _lit == b; int worn = b.State == BuildState.Abandoned ? 2 : b.Burnt > 0.04f ? 3 : b.Wealth == 1 && !b.IsJob ? 1 : 0; float decay = worn == 2 ? 1 : worn == 3 ? 0.25f + 0.7f * b.Burnt : worn == 1 ? 0.12f : 0;
-        int h = HashCode.Combine((int)(grow * 50), power, (int)(decay * 40), lit, v.Near.IsValid); if (h == v.Hash) return; v.Hash = h;
+        float up = b.Rise(_c.BeatTime), grow = b.Rising ? v.Grown = Math.Max(v.Grown, Math.Clamp(up, 0.02f, 0.998f)) : 1; if (b.Rising) _rising.Add(b); else _rising.Remove(b); bool power = b.Powered && b.State != BuildState.Abandoned, lit = _lit == b || _row.Contains(b); int worn = b.State == BuildState.Abandoned ? 2 : b.Burnt > 0.04f ? 3 : b.Wealth == 1 && !b.IsJob ? 1 : 0; float decay = worn == 2 ? 1 : worn == 3 ? 0.25f + 0.7f * b.Burnt : worn == 1 ? 0.12f : 0;
+        int h = HashCode.Combine((int)(grow * (v.Near.IsValid ? 6000 : 255)), power, (int)(decay * 40), lit, v.Near.IsValid); if (h == v.Hash) return; v.Hash = h;
         if (!v.Single) { v.In.Rows.State(v.Row, grow, power, v.Near.IsValid, lit, worn, Sign(b)); _fresh.Add(v.In); }
         if (v.Near.IsValid) { Set(v, PConstruct, grow); Set(v, PPowered, power ? 1f : 0f); Set(v, PDecay, decay); Set(v, PHighlight, lit ? 1f : 0f); }
-        if (!b.Planted && b.State != BuildState.Construction)
+        if (!b.Planted && !b.Rising)
         {
             b.Planted = true; _c.PlantYard(b); void Plant(TreeInst t, Vector2 at) { var q = v.X * new Vector3(at.X, 0, at.Y); _c.Trees.Add(_c.Local(new TreeInst { X = q.X, Z = q.Z, Height = t.Height, Rot = t.Rot, Kind = t.Kind })); }
             for (int i = 0; i < v.Shape.Trees.Length; i++) { var t = v.Shape.Trees[i]; Plant(t, v.Line.Map(t.X, t.Z, v.Shape.Snug[i])); } if (b.Civic == null) foreach (var t in v.Line.SpareTrees(b.Id * 31 + 5)) Plant(t, new Vector2(t.X, t.Z));
         }
     }
 
-    void Drop(Building b) { _todo.Remove(b); if (b.View is View v) { Forget(v); b.View = null; } if (_lit == b) _lit = null; }
+    void Drop(Building b) { _todo.Remove(b); if (b.View is View v) { Forget(v); b.View = null; } if (_lit == b) _lit = null; _row.Remove(b); _rising.Remove(b); }
     void Forget(View v)
     {
         v.Asked = false; if (v.Near.IsValid) { _near.Remove(v); Unnear(v); } if (!v.Shown) _unseen--;
         // Off at once; the row is free again when no mesh on screen mentions it.
         var k = v.In; k.Views.Remove(v); if (v.Single) return; k.Rows.State(v.Row, 0, false, true, false, 0); _fresh.Add(k); k.Soon = true; k.Version++; k.Gone.Add((v.Row, k.Version)); _stale.Add(k);
     }
-    public void Highlight(Building b) { if (_lit == b) return; var was = _lit; _lit = b; if (was != null) Refresh(was); if (b != null) Refresh(b); }
+    public void Highlight(Building b) { if (_row.Count > 0) HighlightAll(Array.Empty<Building>()); if (_lit == b) return; var was = _lit; _lit = b; if (was != null) Refresh(was); if (b != null) Refresh(b); }
+    /// <summary>Lights up several buildings at once: everything along a road that is about to go.</summary>
+    public void HighlightAll(IReadOnlyCollection<Building> all) { if (_lit != null) { var one = _lit; _lit = null; Refresh(one); } if (all.Count == _row.Count && _row.IsSupersetOf(all)) return; var was = _row; _row = new HashSet<Building>(all); foreach (var b in was) if (!_row.Contains(b)) Refresh(b); foreach (var b in _row) if (!was.Contains(b)) Refresh(b); }
+    HashSet<Building> _row = new();
 
     // ------------------------------------------------------------ merged blocks
 
