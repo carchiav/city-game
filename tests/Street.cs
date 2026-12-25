@@ -28,7 +28,7 @@ public partial class Street : Node3D
     {
         Vector2 F(Vector3 v) => new Vector2(v.X, v.Z); if (MathF.Abs(a.Pos.Y - b.Pos.Y) > 2) return false; Vector2[] Box(Car c) { var f = F(c.Dir).Normalized(); var r = new Vector2(-f.Y, f.X); float l = c.Len / 2 - slack, w = VehicleRenderer.Info(c.Kind).Width / 2 - slack; var p = F(c.Pos); return new[] { p + f * l + r * w, p + f * l - r * w, p - f * l - r * w, p - f * l + r * w }; } return Poly.Penetration(Box(a), Box(b)) > 0;
     }
-    public override async void _Ready() { try { await All(); } catch (Exception e) { GD.Print("BAD  stopped: " + e); } GetTree().Quit(); }
+    public override async void _Ready() { Life.AllLanes = System.Linq.Enumerable.Contains(OS.GetCmdlineUserArgs(), "--alllanes"); /* ramps as before 4.3, to compare */  try { await All(); } catch (Exception e) { GD.Print("BAD  stopped: " + e); } GetTree().Quit(); }
     async Task All()
     {
         _dir = ProjectSettings.GlobalizePath(ShotRig.Arg("out", "user://street")); System.IO.Directory.CreateDirectory(_dir); DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed); DisplayServer.WindowSetSize(new Vector2I(1600, 900)); Game.TestCity = Make; _g = new Game(); AddChild(_g); while (_g.Life == null || _g.Busy) await Frame(); _c = _g.City; while (_c.Current is { } m) _c.Answer(m, 0); _g.Hud.Visible = false; _g.HoldHour = 10; _c.WarmUp();
