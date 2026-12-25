@@ -427,6 +427,26 @@ public sealed class ZoneGrid
         return moved;
     }
 
+    /// <summary>
+    /// Two streets that meet at an angle are joined by one wide curve, which passes well inside the corner of the two. A lot in that corner stands back from it: its front moves
+    /// back a little and its side moves in a little, whatever costs the least ground. Returns how far each went, or null when that would leave too little.
+    /// </summary>
+    public static Vector2? OffCorner(Vector2[] q, RoadEdge e, float most)
+    {
+        var moved = Vector2.Zero; foreach (var n in new[] { e.A, e.B })
+        {
+            if (n.Shape != JunctionShape.Bend || n.Legs.Length != 2) continue; var c = RoadMesher.BendArc(n, out var leg, out _); float half = leg.E.T.Half, free = c.R - half; if (!c.IsArc || free < 1) continue;
+            for (int i = 0; i < 2; i++)
+            {
+                float d = q[i].DistanceTo(c.C), s = c.Closest(q[i], out _); if (d < free + 0.1f || d > c.R + half || s < 0.01f || s > c.Length - 0.01f) continue;
+                int o = 1 - i, b = 3 - i, x = 2 + i; float wide = q[i].DistanceTo(q[o]), deep = q[i].DistanceTo(q[b]), least = 1e9f; if (wide < 1 || deep < 1) return null; var along = (q[o] - q[i]) / wide; var back = (q[b] - q[i]) / deep; var best = Vector2.Zero;
+                for (float a = 0; a <= wide - 5.5f; a += 0.25f) { var w = q[i] + along * a - c.C; float h = w.Dot(back), rest = w.LengthSquared() - free * free, root = h * h - rest, y = rest <= 0 ? 0 : root < 0 ? 1e9f : -h - MathF.Sqrt(root); if (y < 0 || y > Math.Min(most, deep * 0.5f)) continue; float lost = a * deep + y * (wide - a); if (lost < least) { least = lost; best = new(a, y); } }
+                if (least > 1e8f) return null; var f = q[i] + along * best.X + back * best.Y; q[b] += (q[x] - q[b]).Normalized() * Math.Min(best.X, q[x].DistanceTo(q[b]) * 0.5f); q[o] += (q[x] - q[o]).Normalized() * best.Y; q[i] = f; moved = new(Math.Max(moved.X, best.X), Math.Max(moved.Y, best.Y));
+            }
+        }
+        return moved;
+    }
+
     static Vector2 Toward(Vector2 along, Vector2 inside) { var n = new Vector2(-along.Y, along.X); return n.Dot(inside) >= 0 ? n : -n; }
 
     // ------------------------------------------------------------ lots
@@ -450,7 +470,7 @@ public sealed class ZoneGrid
             return best;
         }
         var fl = Pick(left, -outw); var fr = Pick(right, -outw); var br = Pick(right, outw); var bl = Pick(left, outw);
-        quad = new[] { fl, fr, br, bl }; if (StandBack(quad, st.E) > MostBack) return false;        if (fl.DistanceTo(fr) < 5.5f) return false;
+        quad = new[] { fl, fr, br, bl }; if (StandBack(quad, st.E) > MostBack || OffCorner(quad, st.E, MostBack) == null) return false;        if (fl.DistanceTo(fr) < 5.5f) return false;
         if (bl.DistanceTo(br) < 3.5f)
         {
             var m = (bl + br) * 0.5f; var h = (fr - fl).Normalized() * 1.8f; quad[2] = m + h; quad[3] = m - h;

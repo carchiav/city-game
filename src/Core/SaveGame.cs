@@ -221,10 +221,10 @@ public sealed partial class City
 
     readonly List<string> _open = new();
 
-    /// <summary>Lots from before the game knew better may lie across the outer lane of a bend. They move back to the pavement; where that takes a lot of ground the building gets a little shallower.</summary>
+    /// <summary>Lots from before the game knew better may lie across the outer lane of a bend, or across the curve that joins two streets at a corner. They move back to the pavement; where that takes a lot of ground the building gets a little smaller.</summary>
     void OffTheBend(Building b)
     {
-        if (b.Civic != null || b.Fixed || b.Edge is not { C.IsArc: true } e) return; var q = (Vector2[])b.Ground.Clone(); float back = ZoneGrid.StandBack(q, e); if (back < 0.1f) return; var (_, _, d0, _) = Lots.SizeWish(b.Look, b.Spec.Stage); int less = (int)MathF.Round(back / W.Cell); if (less > 0) b.Spec = b.Spec with { DepthCells = (byte)Math.Max(Math.Min(d0, (int)b.Spec.DepthCells), b.Spec.DepthCells - less) }; b.SetGround(q); Attach(b); if (b.Edge == null) { b.Edge = e; b.EdgeS = e.C.Closest(b.FrontMid, out _); }
+        if (b.Civic != null || b.Fixed || b.Edge is not { } e || !StandsBack(b, e, out var q, out var spec)) return; b.Spec = spec; StoodBack++; b.SetGround(q); Attach(b); if (b.Edge == null) { b.Edge = e; b.EdgeS = e.C.Closest(b.FrontMid, out _); }
     }
     /// <summary>Lots that lost their street in an older version. Now that all of them stand again, each looks further for one and moves up to it; what still has none could never be lived in, so it goes.</summary>
     void Streetless(List<Building> blds)
@@ -234,7 +234,7 @@ public sealed partial class City
     /// <summary>Puts loaded buildings and zones back and gets the simulation going again.</summary>
     internal void Resume(List<Building> blds, List<(Vector2 c, Zone z)> zones)
     {
-        foreach (var b in blds) Attach(b); EaseOld(blds); foreach (var b in blds) { Attach(b); OffTheBend(b); if (b.Civic == null && !b.Fixed && (Pierces(b) || RoadThrough(b.Ground, b.Y, true))) { Evicted++; continue; } /* grew through a road or across a ramp before the game knew better */ bool planted = b.Planted; Register(b); b.Planted = planted; } Streetless(blds); Zones.Zoned(zones); Zones.Touch(new Rect2(0, 0, W.Size, W.Size)); RefitAll(); ForgetTraffic(); if (_was != null) Traffic = _was; _was = null; GarbageLoad = _wasGarbage; var bars = Hoods.ToDictionary(h => h, h => (float[])h.Bar.Clone()); UpdateHoods(); Prepare(); Utilities(); for (int i = 0; i < 16; i++) { UpdateLand(); UpdateCrime(); } while (_mile < Milestones.Length && Population >= Milestones[_mile]) _mile++;
+        foreach (var b in blds) Attach(b); EaseOld(blds); foreach (var b in blds) { Attach(b); OffTheBend(b); if (b.Civic == null && !b.Fixed && (Pierces(b) || RoadThrough(b.Ground, b.Y, true))) { Evicted++; continue; } /* grew through a road or across a ramp before the game knew better */ bool planted = b.Planted; Register(b); b.Planted = planted; } Streetless(blds); Zones.Zoned(zones); Zones.Touch(new Rect2(0, 0, W.Size, W.Size)); RefitAll(); foreach (var n in Net.Nodes.Values) UnderCurve(n, null); UnderLots(new Rect2I(0, 0, W.HN, W.HN)); ForgetTraffic(); if (_was != null) Traffic = _was; _was = null; GarbageLoad = _wasGarbage; var bars = Hoods.ToDictionary(h => h, h => (float[])h.Bar.Clone()); UpdateHoods(); Prepare(); Utilities(); for (int i = 0; i < 16; i++) { UpdateLand(); UpdateCrime(); } while (_mile < Milestones.Length && Population >= Milestones[_mile]) _mile++;
         Here.Apply(); Census(); HoodCensus(); Labour(); Enroll(); ComputeDemand(); foreach (var (h, b) in bars) b.CopyTo(h.Bar, 0); _wasBar.CopyTo(DemandBar, 0); GarbageLoad = _wasGarbage; foreach (string id in _open) Send(id); _open.Clear(); ClearUndo(); ServicesDirty = true;
     }
 }

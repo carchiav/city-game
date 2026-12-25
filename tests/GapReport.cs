@@ -13,7 +13,9 @@ public sealed partial class City
         var l = new List<(Building, float, RoadEdge)>(); foreach (var b in Buildings.Values)
         {
             float deep = 0; RoadEdge on = null; foreach (var e in Net.EdgesIn(b.Box)) if (!e.T.IsPath) for (float s = e.CutA + 0.5f; s < e.Length - e.CutB; s += 1) { if (e.BridgeAt(s)) continue; for (float x = -e.T.Half; x <= e.T.Half; x += 0.4f) if (e.T.Half - MathF.Abs(x) > deep && Poly.Contains(b.Ground, e.C.Offset(s, x))) { deep = e.T.Half - MathF.Abs(x); on = e; } }
-            if (deep > slack) l.Add((b, deep, on));
+            // Two streets that meet at an angle are swept as one curve, which passes inside the corner of the two.
+        foreach (var n in Net.Nodes.Values) if (n.Shape == JunctionShape.Bend && n.Legs.Length == 2 && b.Box.Grow(40).HasPoint(n.P)) { var c = RoadMesher.BendArc(n, out var from, out _); float half = from.E.T.Half; for (float s = 0; s < c.Length; s += 1) for (float x = -half; x <= half; x += 0.4f) if (half - MathF.Abs(x) > deep && Poly.Contains(b.Ground, c.Offset(s, x))) { deep = half - MathF.Abs(x); on = from.E; } }
+        if (deep > slack) l.Add((b, deep, on));
         }
         return l.OrderByDescending(x => x.Item2).ToList();
     }

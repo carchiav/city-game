@@ -129,7 +129,7 @@ public static partial class BuildingFactory
         var lot = new Lot(spec, spec.Seed, near, far);
         try { lot.Build(); }
         catch (Exception ex) { GD.PushError($"building {spec}: {ex}"); }
-        var bounds = near.Bounds(); float height = MathF.Max(lot.Top, bounds.End.Y); e.Spots = lot.Spots.ToArray(); e.Plan = LotPlan.Of(lot); if (wantNear && e.People == null) e.People = lot.Outdoors();
+        var bounds = near.Bounds(); if (bounds.Position.Y < -4) bounds = new Aabb(new Vector3(bounds.Position.X, -4, bounds.Position.Z), new Vector3(bounds.Size.X, bounds.End.Y + 4, bounds.Size.Z)); /* the wall under a lot goes deeper, but does not count for how big a building looks */ float height = MathF.Max(lot.Top, bounds.End.Y); e.Spots = lot.Spots.ToArray(); e.Plan = LotPlan.Of(lot); if (wantNear && e.People == null) e.People = lot.Outdoors();
         if (wantFar) { far.Tall(height); if (e.Shape == null) { var s = FarShape.From(far, height, bounds, lot.Trees.ToArray()); s.Front = FrontOf(spec, far); s.Pieces = lot.Pieces.FindAll(p => p.Far >= 0).ToArray(); s.Snug = lot.Hugs.ToArray(); s.Plan = e.Plan; e.Shape = s; } }
         if (wantNear) { var lods = FarShape.Lods(near); int idx = near.Indices; if (lods != null) foreach (var v in lods.Values) idx += v.AsInt32Array().Length; e.Bytes = near.Verts * 36 + idx * (near.Verts < 65536 ? 2 : 4); near.Tall(height); e.Near = near.ToMesh(_mat, lods); Interlocked.Add(ref _nearBytes, e.Bytes); }
         return far;

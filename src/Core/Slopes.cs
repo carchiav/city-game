@@ -8,7 +8,7 @@ namespace CityGame;
 public sealed partial class City
 {
     /// <summary>The steepest the ground may be around anything built: 3 m on 4, about 37 degrees. Dug earth does not stand steeper.</summary>
-    const float Steepest = 3f; public static int Evicted;
+    const float Steepest = 3f; public static int Evicted, StoodBack;
     /// <summary>
     /// Lays back slopes that are too steep after digging or filling, as far out as it takes. Ground under lots and roads stays as it is,
     /// and so does the water's edge. Only looks further where something is steep, so it costs nothing on flat land.
@@ -35,6 +35,49 @@ public sealed partial class City
             if (!f) foreach (var b in BuildingsIn(box.Grow(4))) if (DistOut(b.Ground, p) < 2.9f) { f = true; break; }
             if (!f && builtOnly) f = !Net.EdgesIn(box.Grow(48)).Any() && !BuildingsIn(box.Grow(48)).Any(); return firm[i] = f;
         }
+    }
+    /// <summary>The level ground of something big stays when it is gone, with a bare step all around. The step is spread out into a gentle slope that grass can grow on. Roads and other lots keep their ground.</summary>
+    void Settle(Building b, UndoStep u)
+    {
+        if (MathF.Max(b.Width, b.Ground[0].DistanceTo(b.Ground[3])) < 36) return; const float Far = 26; var box = b.Box.Grow(Far + 4); int N = W.HN, x0 = Math.Max(1, (int)(box.Position.X / W.HStep)), z0 = Math.Max(1, (int)(box.Position.Y / W.HStep)), x1 = Math.Min(N - 2, (int)(box.End.X / W.HStep) + 1), z1 = Math.Min(N - 2, (int)(box.End.Y / W.HStep) + 1), w = x1 - x0 + 1, h = z1 - z0 + 1; if (w < 3 || h < 3) return;
+        var H = Hf.H; u?.Heights.Save(Hf, x0, z0, x1, z1); var roads = Net.EdgesIn(box).Concat(Rail.EdgesIn(box)).Where(e => !e.T.IsSubway).ToArray(); var lots = BuildingsIn(box).Where(o => o != b).ToArray(); var loose = new float[w * h]; var next = new float[w * h];
+        for (int z = 0; z < h; z++) for (int x = 0; x < w; x++)
+        {
+            var p = new Vector2(x + x0, z + z0) * W.HStep; float d = DistOut(b.Ground, p); if (x == 0 || z == 0 || x == w - 1 || z == h - 1 || d > Far || H[(z + z0) * N + x + x0] < W.Water + 0.4f || lots.Any(o => DistOut(o.Ground, p) < 2.9f)) continue;
+            if (!roads.Any(e => { float s = e.C.Closest(p, out float q); return q < e.Side + 4.4f && !e.BridgeAt(s); })) loose[z * w + x] = 0.5f * Math.Min(1, (Far - d) / 12);
+        }
+        for (int k = 0; k < 40; k++)
+        {
+            for (int z = 1; z < h - 1; z++) for (int x = 1; x < w - 1; x++) { int i = (z + z0) * N + x + x0; next[z * w + x] = H[i] + ((H[i - 1] + H[i + 1] + H[i - N] + H[i + N]) * 0.25f - H[i]) * loose[z * w + x]; }
+            for (int z = 1; z < h - 1; z++) for (int x = 1; x < w - 1; x++) H[(z + z0) * N + x + x0] = next[z * w + x];
+        }
+        Hf.NotifyChanged(new Rect2I(x0, z0, w, h));
+    }
+    /// <summary>The curve in which two streets meet at a corner lies where a lot may have held up the ground. It goes down under the asphalt there, as it does under every road.</summary>
+    internal void UnderCurve(RoadNode n, UndoStep u)
+    {
+        if (n.Shape != JunctionShape.Bend || n.Legs.Length != 2) return; var c = RoadMesher.BendArc(n, out var from, out var to); float half = from.E.T.Half, y0 = from.Y(from.Cut), y1 = to.Y(to.Cut), pad = W.HStep + 0.5f; if (from.E.BridgeAt(from.AtStart ? from.Cut : from.E.Length - from.Cut) || to.E.BridgeAt(to.AtStart ? to.Cut : to.E.Length - to.Cut)) return;
+        var b = c.Bounds(half + pad); int x0 = Math.Clamp((int)(b.Position.X / W.HStep), 0, W.HN - 1), z0 = Math.Clamp((int)(b.Position.Y / W.HStep), 0, W.HN - 1), x1 = Math.Clamp((int)(b.End.X / W.HStep) + 1, 0, W.HN - 1), z1 = Math.Clamp((int)(b.End.Y / W.HStep) + 1, 0, W.HN - 1); u?.Heights.Save(Hf, x0, z0, x1, z1);
+        for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) { float s = c.Closest(new Vector2(x, z) * W.HStep, out float d), out1 = d - half; if (out1 >= pad) continue; float y = Mathf.Lerp(y0, y1, s / c.Length) - 0.2f; ref float h = ref Hf.H[z * W.HN + x]; h = Math.Min(h, out1 <= 0 ? y : y + 0.1f + 0.2f * out1 / (pad + 0.1f - out1)); }
+        if (u != null) Hf.NotifyChanged(new Rect2I(x0, z0, x1 - x0 + 1, z1 - z0 + 1));
+    }
+    /// <summary>
+    /// The ground may lie lower than a lot, whose edge is a wall that reaches down to it, but not higher, or earth and grass come up through the paving. Between neighbors at
+    /// different heights it goes by the lower one, and beside a street that climbs past a lot by the lot: the pavement has a wall too. Only ever digs. Gives the number of points moved.
+    /// </summary>
+    internal int UnderLots(Rect2I r, Building more = null)
+    {
+        int x0 = Math.Max(0, r.Position.X), z0 = Math.Max(0, r.Position.Y), x1 = Math.Min(W.HN, r.End.X) - 1, z1 = Math.Min(W.HN, r.End.Y) - 1, n = 0; if (x1 < x0 || z1 < z0) return 0; const float Far = 14;
+        foreach (var b in BuildingsIn(new Rect2(x0 * W.HStep, z0 * W.HStep, (x1 - x0) * W.HStep, (z1 - z0) * W.HStep).Grow(Far)).Append(more))
+        {
+            if (b == null) continue; var g = b.Box.Grow(Far); float y = b.Y - 0.1f; for (int z = Math.Max(z0, (int)(g.Position.Y / W.HStep)); z <= Math.Min(z1, (int)(g.End.Y / W.HStep) + 1); z++) for (int x = Math.Max(x0, (int)(g.Position.X / W.HStep)); x <= Math.Min(x1, (int)(g.End.X / W.HStep) + 1); x++)
+            {
+                ref float h = ref Hf.H[z * W.HN + x]; if (h < y + 0.02f) continue; var p = new Vector2(x, z) * W.HStep; float d = DistOut(b.Ground, p); if (d > Far) continue; float most = y + Math.Max(0, d - 2.9f) * 0.55f; if (h < most + 0.02f) continue; most = Math.Max(most, Footing(p)); if (h < most + 0.02f) continue; h = most; n++;
+            }
+        }
+        return n;
+        // As deep as the wall of the pavement goes, and a little less.
+        float Footing(Vector2 p) { float y = -1e9f; foreach (var net in new[] { Net, Rail }) foreach (var e in net.EdgesIn(new Rect2(p, Vector2.Zero).Grow(5))) { if (e.T.IsSubway) continue; float s = e.C.Closest(p, out float d); if (d < e.T.Half + 4.5f && !e.BridgeAt(s)) y = Math.Max(y, e.HeightAt(s) - (e.T.IsPath ? 0.3f : e.T.IsRail ? 0.7f : 1.1f)); } return y; }
     }
     /// <summary>Whether a road or a ramp runs through this piece of ground. grown: a building that stands already, so roads high above it don't matter.</summary>
     public bool RoadThrough(Vector2[] q, float y = 0, bool grown = false)

@@ -408,7 +408,7 @@ sealed partial class Lot
     void Base(Mat ground, uint skirt = 0x8F8B82)
     {
         bool snug = _snug; _snug = false; Warped(); Flat(-hw, -hd, hw, hd, Ground, ground); var m = M(Tex.Concrete, skirt);
-        Box(-hw, -4, -hd, hw, Ground, hd, m, Side.Ring); _snug = snug; _lawn = ground.Kind == Kind.Lawn; if (snug && !_lawn) SideLawns(-hd, hd);
+        Box(-hw, -16, -hd, hw, Ground, hd, m, Side.Ring); /* deep enough for a neighbor on the next terrace */ _snug = snug; _lawn = ground.Kind == Kind.Lawn; if (snug && !_lawn) SideLawns(-hd, hd);
     }
     void Pave(float x0, float z0, float x1, float z1, Mat m, float y = 0.075f, float ao = 1) => Flat(x0, z0, x1, z1, y, m, ao);
 

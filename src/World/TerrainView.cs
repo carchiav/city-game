@@ -108,11 +108,15 @@ public partial class TerrainView : Node3D
         _mat.SetShaderParameter("grid_radius", MathF.Max(radius, 1));
     }
 
+    /// <summary>For something that lies flat on the ground: from now on it knows how the ground is drawn (shaders/env_heights).</summary>
+    public void Carry(ShaderMaterial m) { _lies.Add(m); m.SetShaderParameter("height_tex", _heightTex); m.SetShaderParameter("lod_range", _range); }
+    readonly List<ShaderMaterial> _lies = new();
+
     void ApplyPreset()
     {
         float r0 = Gfx.Preset switch { GfxPreset.Low => 420, GfxPreset.Medium => 560, GfxPreset.High => 900, _ => 2000 }; if (_mapped) r0 = MathF.Min(r0, 900) * 0.75f; // the map has its light painted on, so the shape may be coarser
         for (int i = 0; i < Levels; i++) _range[i] = i == Levels - 1 ? 1e6f : r0 * (1 << i);
-        _mat.SetShaderParameter("lod_range", _range);
+        _mat.SetShaderParameter("lod_range", _range); foreach (var m in _lies) m.SetShaderParameter("lod_range", _range);
         _reselect = true;
     }
 

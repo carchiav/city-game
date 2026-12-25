@@ -97,6 +97,25 @@ public sealed partial class City
         float s = e.C.Closest(f, out float d); if (MathF.Abs(e.HeightAt(s) - b.Y) > 3) return false; var to = (e.C.At(s) - f) / Math.Max(d, 0.1f); if (to.Dot(b.Front) < 0.8f) return false; var box = new Rect2(f, Vector2.Zero).Expand(e.C.At(s)); var lots = BuildingsIn(box).Where(o => o != b).ToList(); var roads = Net.EdgesIn(box).Concat(Rail.EdgesIn(box)).Where(x => x != e && !x.T.IsSubway).ToList();
         for (float t = 0.8f; t < d - e.T.Half - 0.2f; t += 1) { var p = f + to * t; if (lots.Any(o => Poly.Contains(o.Ground, p)) || roads.Any(x => { x.C.Closest(p, out float w); return w < x.T.Half; })) return false; } return true;
     }
+    /// <summary>Where a lot that lies on the curve of its street would end when it stands back from it, and how large a building still fits there. False when it lies well as it is.</summary>
+    static bool StandsBack(Building b, RoadEdge e, out Vector2[] q, out BuildingSpec spec)
+    {
+        q = (Vector2[])b.Ground.Clone(); spec = b.Spec; float back = ZoneGrid.StandBack(q, e), side = 0; var kept = (Vector2[])q.Clone(); if (ZoneGrid.OffCorner(q, e, 10) is { } off) { back += off.Y; side = off.X; } else q = kept;
+        if (back < 0.1f && side < 0.1f) return false; var (w0, _, d0, _) = Lots.SizeWish(b.Look, b.Spec.Stage); int w = b.Spec.WidthCells, d = b.Spec.DepthCells;
+        spec = spec with { WidthCells = (byte)Math.Max(Math.Min(w0, w), w - (int)MathF.Round(side / W.Cell)), DepthCells = (byte)Math.Max(Math.Min(d0, d), d - (int)MathF.Round(back / W.Cell)) }; return true;
+    }
+    /// <summary>Where a junction has become a plain corner, its two streets now meet in a curve. The lots inside it stand back, as they would have if they had been built there today.</summary>
+    void FreeCorners(IEnumerable<RoadNode> at, UndoStep u)
+    {
+        foreach (var n in at.Distinct().ToList())
+        {
+            if (n.Shape != JunctionShape.Bend || !Net.Nodes.ContainsKey(n.Id)) continue; UnderCurve(n, u); foreach (var b in BuildingsIn(new Rect2(n.P, Vector2.Zero).Grow(40)).ToList())
+            {
+                if (b.Civic != null || b.Fixed || b.Edge is not { } e || e.A != n && e.B != n || BlazeAt(b) != null || !StandsBack(b, e, out var q, out var spec)) continue;
+                var m = b; if (u != null) { m = Copy(b); m.State = b.State; m.Progress = b.Progress; m.Y = b.Y; m.Unhappy = b.Unhappy; m.Burnt = b.Burnt; } Unregister(b); if (u != null && !u.Added.Remove(b)) u.Removed.Add(b); m.Spec = spec; m.SetGround(q); LevelLot(m, u); Attach(m); Register(m); u?.Added.Add(m);
+            }
+        }
+    }
     /// <summary>
     /// A street that got narrower leaves a strip of ground in front of its lots. Their fronts move up to the pavement again, unless something else stands there.
     /// With a step to undo a copy takes the place of the building, so that taking it back brings the old lot back.
@@ -221,7 +240,7 @@ public sealed partial class City
             var gone = Trees.RemoveWhere(e.C.Bounds(e.T.Half + 3), t => { if (IsStreetTree(t)) return false; float s = e.C.Closest(new Vector2(t.X, t.Z), out float d); return d < e.Side + (e.T.Fast ? 4 : 1.5f); });
             u?.Trees.AddRange(gone);
         }
-        if (rect.Size.X > 0) { Hf.NotifyChanged(rect); Soften(rect.Grow(10), u); }
+        if (rect.Size.X > 0) { Hf.NotifyChanged(rect); Soften(rect.Grow(10), u); } FreeCorners(alive.SelectMany(e => new[] { e.A, e.B }), u);
     }
 
     public bool UpgradeRoad(RoadEdge e, RoadType t, bool flip, out string why)
@@ -432,6 +451,7 @@ public sealed partial class City
             {
                 if (Poly.Contains(pl.Quad, e.C.At(s), e.T.Half - 0.6f) && InsideDeep(pl.Quad, e, s)) { pl.Error ??= "A road is in the way"; break; }
             }
+        foreach (var corner in Net.EdgesIn(box).SelectMany(e => new[] { e.A, e.B }).Distinct()) if (corner.Shape == JunctionShape.Bend && corner.Legs.Length == 2) { var c = RoadMesher.BendArc(corner, out var leg, out _); float to = leg.E.T.Asphalt; for (float s = 0; s <= c.Length; s += 2) if (Poly.Contains(pl.Quad, c.Offset(s, to)) || Poly.Contains(pl.Quad, c.Offset(s, -to))) { pl.Error ??= "A road is in the way"; break; } }
         var mine = pl.From?.Civic?.Stop != null ? TrackPoints(pl.From).Select(p => Rail.Nearest(p, 4, out _, x => x.T.Kind == pl.From.Civic.Stop)).ToList() : new(); if (pl.Def.Stop == RoadKind.Subway) { var at = (pl.Quad[0] + pl.Quad[2]) / 2; if (Buildings.Values.Any(b => b != pl.From && b.Civic?.Stop == RoadKind.Subway && b.Center.DistanceTo(at) < 2 * Platform + 12)) pl.Error ??= "Too close to another subway station"; else if (TunnelInTheWay(pl)) pl.Error ??= "Another subway tunnel is in the way"; } foreach (var e in Rail.EdgesIn(box)) if (!mine.Contains(e) && !e.T.IsSubway) for (float s = 0; s <= e.Length; s += 4) if (Poly.Contains(pl.Quad, e.C.At(s), e.T.Half - 1)) { pl.Error ??= "A track is in the way. Place the station first, then join its track"; break; }
         foreach (var b in BuildingsIn(box)) if (b != pl.From && Poly.Penetration(b.Ground, pl.Quad) > 0.4f) { if (b.Civic != null) pl.Error ??= InWay(b); else { pl.Lost++; pl.Buy += BuyOut(b); } }
     }
@@ -468,7 +488,7 @@ public sealed partial class City
             if (dist < 2.9f) nh = y; else { float room = (dist - 2.9f) * 0.55f; nh = Math.Clamp(h, y - room, y + room); }
             if (nh != h) { Hf.H[i] = nh; any = true; }
         }
-        if (any) Hf.NotifyChanged(new Rect2I(x0, z0, x1 - x0 + 1, z1 - z0 + 1)); Soften(new Rect2I(x0 - 9, z0 - 9, x1 - x0 + 19, z1 - z0 + 19), u);
+        var all = new Rect2I(x0, z0, x1 - x0 + 1, z1 - z0 + 1); if (UnderLots(all, b) > 0 || any) Hf.NotifyChanged(all); Soften(new Rect2I(x0 - 9, z0 - 9, x1 - x0 + 19, z1 - z0 + 19), u);
         var gone = Trees.RemoveWhere(b.Box, t => DistOut(b.Ground, new Vector2(t.X, t.Z)) < 1.5f); u?.Trees.AddRange(gone);
     }
 
@@ -486,14 +506,14 @@ public sealed partial class City
         float cost = (float)BuyOut(b);
         var u = Begin("bulldoze", b.Box.Grow(20)); Spend(u, cost); u.Removed.Add(b);
         Unregister(b); ServicesDirty |= b.Civic != null; if (OwnPlatform(b) is { } own) { Rail.Remove(own); Rail.Commit(); }
-        return cost;
+        Settle(b, u); return cost;
     }
     public void Bulldoze(RoadEdge e) => Bulldoze(new List<RoadEdge> { e });
     /// <summary>Several pieces in one go, one step to undo.</summary>
     public void Bulldoze(List<RoadEdge> l)
     {
         var face = l.SelectMany(Facing).Distinct().ToList(); var area = l[0].C.Bounds(120); foreach (var e in l) area = area.Merge(e.C.Bounds(120)); var u = Begin("bulldoze", area); Spend(u, l.Sum(ClearCost) + face.Sum(BuyOut)); bool fast = l.Any(e => e.T.TakesMergeLane);
-        foreach (var b in face) { u.Removed.Add(b); Unregister(b); ServicesDirty |= b.Civic != null; } foreach (var e in l) Net.Remove(e); if (fast) MergeLane.Tidy(Net, area.Grow(400)); Net.Commit(); if (l.Any(e => e.T.Fast)) Regrow(area.Grow(400), u);
+        foreach (var b in face) { u.Removed.Add(b); Unregister(b); ServicesDirty |= b.Civic != null; } foreach (var e in l) Net.Remove(e); if (fast) MergeLane.Tidy(Net, area.Grow(400)); Net.Commit(); if (l.Any(e => e.T.Fast)) Regrow(area.Grow(400), u); FreeCorners(l.SelectMany(e => new[] { e.A, e.B }), u);
     }
     /// <summary>All pieces of a ramp from one junction to the next. It is built from a few curves, but to the player it is one thing.</summary>
     public static List<RoadEdge> RampOf(RoadEdge e)

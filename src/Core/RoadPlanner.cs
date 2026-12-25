@@ -354,7 +354,7 @@ public sealed class RoadPlanner
     void FindCrossings(RoadPlan plan)
     {
         var found = new List<RoadPlan.Crossing>(); var hits = new List<(float sa, float sb)>();
-        float s0 = 0; bool wide = !plan.Exact && !plan.Type.IsPath && !plan.Type.Fast && !plan.Type.IsRail && !plan.Type.IsSubway;
+        float s0 = 0; bool wide = !plan.Exact && !plan.Type.IsPath && !plan.Type.IsRamp && !plan.Type.IsRail && !plan.Type.IsSubway;
         for (int k = 0; k < plan.Pieces.Count; k++)
         {
             var c = plan.Pieces[k];
@@ -404,10 +404,10 @@ public sealed class RoadPlanner
             {
                 if (f.ES < 2f) f.Node = f.E.A; else if (f.ES > f.E.Length - 2f) f.Node = f.E.B;
                 else if (Math.Min(f.ES, f.E.Length - f.ES) < (plan.Type.IsPath || f.E.T.IsPath ? 3f : 7f)) { if (!plan.Trims.Any(t => t.e == f.E)) plan.Error ??= "Too close to another junction"; }
-                else if (wide && !f.E.T.Fast && !f.E.T.IsPath && !plan.Trims.Any(t => t.e == f.E))
+                else if (wide && Level(plan.Type, f.E.T) && !plan.Trims.Any(t => t.e == f.E))
                 {
                     // The wider the roads, the further their junctions reach. Where two would lie in each other no car could stand between them.
-                    plan.At(f.S, out var d); float mine = RoadNetwork.Takes(f.E.T, plan.Type, d.Dot(f.E.C.Dir(f.ES))) + RoadNetwork.Apart, a = RoadNetwork.Takes(f.E.A, f.E), b = RoadNetwork.Takes(f.E.B, f.E);
+                    plan.At(f.S, out var d); float mine = RoadNetwork.Takes(f.E.T, plan.Type, d.Dot(f.E.C.Dir(f.ES))) + RoadNetwork.Apart, a = Needs(f.E.A, f.E), b = Needs(f.E.B, f.E);
                     if (a > 0 && f.ES < a + mine || b > 0 && f.E.Length - f.ES < b + mine) plan.Error ??= "Too close to another junction";
                 }
                 found[i] = f;
@@ -427,18 +427,23 @@ public sealed class RoadPlanner
         if (wide) foreach (var c in plan.Cross)
         {
             bool start = c.S < 1; if (c.Over || !start && c.S < plan.Length - 1) continue; plan.At(c.S, out var d); if (!start) d = -d; RoadEdge sharp = null;
-            if (c.Node != null) { foreach (var e in c.Node.Edges) if (!e.T.Fast && !e.T.IsPath && !plan.Trims.Any(t => t.e == e) && !Parts(c.Node, e, plan.Type, start) && d.Dot(e.A == c.Node ? e.C.Dir(0) : -e.C.Dir(e.Length)) > 0.92f) sharp = e; }
-            else if (!c.E.T.Fast && !c.E.T.IsPath && !plan.Trims.Any(t => t.e == c.E) && !plan.Square.Any(q => q.e == c.E) && MathF.Abs(d.Dot(c.E.C.Dir(c.ES))) > 0.92f) sharp = c.E;
+            bool Sharp(RoadEdge e) => Level(plan.Type, e.T) && !(e.T.Fast && plan.Type.OneWay); /* one-way roads may leave a highway the way a ramp does */
+            if (c.Node != null) { foreach (var e in c.Node.Edges) if (Sharp(e) && !plan.Trims.Any(t => t.e == e) && !Parts(c.Node, e, plan.Type, start) && d.Dot(e.A == c.Node ? e.C.Dir(0) : -e.C.Dir(e.Length)) > 0.92f) sharp = e; }
+            else if (Sharp(c.E) && !plan.Trims.Any(t => t.e == c.E) && !plan.Square.Any(q => q.e == c.E) && MathF.Abs(d.Dot(c.E.C.Dir(c.ES))) > 0.92f) sharp = c.E;
             if (sharp != null) plan.Error ??= $"Meets {sharp.Name ?? "another road"} at too sharp an angle";
         }
     }
     /// <summary>A pair of one-way roads, one going where the other comes from: they lie close to each other on purpose where a two-way road parts into them.</summary>
     static bool Parts(RoadNode n, RoadEdge e, RoadType t, bool leaves) => t.OneWay && e.T.OneWay && e.B == n == leaves;
-    /// <summary>Metres of the planned road that the junction here takes, 0 where it only carries on another road, or where a highway is involved: those come together at narrow angles and have rules of their own.</summary>
+    /// <summary>Whether two roads that meet make a junction where one waits for the other: streets do, also with a highway. Ramps and highways among themselves flow together at narrow angles and have rules of their own.</summary>
+    static bool Level(RoadType a, RoadType b) => !a.IsPath && !b.IsPath && !a.IsRamp && !b.IsRamp && !(a.Fast && b.Fast);
+    /// <summary>What the junction at this end takes from a road that is there already. Of a highway only where a street crosses it, not where ramps come and go.</summary>
+    static float Needs(RoadNode n, RoadEdge e) => e.T.Fast && !n.Legs.Any(l => Level(e.T, l.E.T)) ? 0 : RoadNetwork.Takes(n, e);
+    /// <summary>Metres of the planned road that the junction here takes, 0 where it only carries on another road, or where a ramp or two highways are involved.</summary>
     static float TakenBy(RoadPlan plan, in RoadPlan.Crossing c)
     {
-        plan.At(c.S, out var d); if (c.Node == null) return c.E.T.IsPath || c.E.T.Fast ? 0 : RoadNetwork.Takes(plan.Type, c.E.T, d.Dot(c.E.C.Dir(c.ES)));
-        float most = 0; foreach (var e in c.Node.Edges) { if (e.T.Fast) return 0; if (e.T.IsPath) continue; float cos = d.Dot(e.A == c.Node ? e.C.Dir(0) : e.C.Dir(e.Length)); if (MathF.Abs(cos) < 0.94f) most = Math.Max(most, RoadNetwork.Takes(plan.Type, e.T, cos)); } return most;
+        plan.At(c.S, out var d); if (c.Node == null) return !Level(plan.Type, c.E.T) ? 0 : RoadNetwork.Takes(plan.Type, c.E.T, d.Dot(c.E.C.Dir(c.ES)));
+        float most = 0; foreach (var e in c.Node.Edges) { if (e.T.IsRamp || e.T.Fast && plan.Type.Fast) return 0; if (e.T.IsPath) continue; float cos = d.Dot(e.A == c.Node ? e.C.Dir(0) : e.C.Dir(e.Length)); if (MathF.Abs(cos) < 0.94f) most = Math.Max(most, RoadNetwork.Takes(plan.Type, e.T, cos)); } return most;
     }
 
     /// <summary>Tracks may only join along each other, or cross.</summary>
