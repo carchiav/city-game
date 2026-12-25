@@ -296,6 +296,8 @@ public sealed class RoadNetwork
         return e;
     }
 
+    /// <summary>Gives a road new heights. Its ground has to be shaped again afterwards.</summary>
+    public void Reheight(RoadEdge e, float[] y) { e.Y = y; Touch(e); }
     void Touch(RoadEdge e)
     {
         _dirtyE.Add(e); _dirtyN.Add(e.A); _dirtyN.Add(e.B);
@@ -501,7 +503,7 @@ public sealed class RoadNetwork
         int roads = n.Edges.Count(e => !e.T.IsPath);
         float wide = n.Edges.Max(e => e.T.Half) + 5f;
         // Where a ramp slips off a highway or on to it both simply follow the slope: a level spot there would be a bump, and each would have its own.
-        Vector2 Out(RoadEdge e) => e.A == n ? e.C.Dir(0) : -e.C.Dir(e.Length); if (roads > 2 && n.Edges.All(e => e.T.Fast) && n.Edges.Any(e => e.T.Kind == RoadKind.Ramp) && n.Edges.All(e => MathF.Abs(Out(e).Dot(Out(n.Edges[0]))) > 0.98f)) roads = 2;
+        Vector2 Out(RoadEdge e) => e.A == n ? e.C.Dir(0) : -e.C.Dir(e.Length); if (roads > 2 && n.Edges.All(e => !e.T.IsPath) && n.Edges.Any(e => e.T.Kind == RoadKind.Ramp) && n.Edges.Count(e => e.T.Kind != RoadKind.Ramp) == 2 && n.Edges.All(e => MathF.Abs(Out(e).Dot(Out(n.Edges[0]))) > 0.97f)) roads = 2;
         foreach (var e in n.Edges)
         {
             // A path joining a road never flattens the road, only itself.
@@ -678,7 +680,9 @@ public sealed class RoadNetwork
             int big = 0, med = 0;
             foreach (var l in L) { if (l.E.T.Rank >= 3) big++; else if (l.E.T.Rank == 2) med++; }
             bool ring = false; for (int i = 0; i < k; i++) for (int j = i + 1; j < k; j++) ring |= L[i].E.T.OneWay && L[j].E.T.OneWay && L[i].E.C.IsArc && L[j].E.C.IsArc && L[i].E.C.C.DistanceTo(L[j].E.C.C) < 0.6f;
-            if (!L.Any(l => l.E.T.Merges) && !ring) n.Control = n.Set == AutoLights ? NodeControl.Signals : n.Set is > 0 and <= 1 + (int)NodeControl.AllStop ? (NodeControl)(n.Set - 1) : big > 0 && !(L.Any(l => l.E.T.Kind == RoadKind.Highway1) && big <= 2) || med >= 3 ? NodeControl.Signals : NodeControl.Stop;
+            // A street across a freeway on the level: nobody could tell who goes first, so there are signals.
+            bool level = L.Any(l => l.E.T.Merges && l.E.T.TakesMergeLane) && L.Any(l => !l.E.T.Fast && !l.E.T.IsPath); if (level) n.Control = n.Set is > 0 and <= 1 + (int)NodeControl.AllStop ? (NodeControl)(n.Set - 1) : NodeControl.Signals;
+            else if (!L.Any(l => l.E.T.Merges) && !ring) n.Control = n.Set == AutoLights ? NodeControl.Signals : n.Set is > 0 and <= 1 + (int)NodeControl.AllStop ? (NodeControl)(n.Set - 1) : big > 0 && !(L.Any(l => l.E.T.Kind == RoadKind.Highway1) && big <= 2) || med >= 3 ? NodeControl.Signals : NodeControl.Stop;
         }
         SetCrossings(n, L);
     }

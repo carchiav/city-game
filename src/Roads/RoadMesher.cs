@@ -153,6 +153,7 @@ public static class RoadMesher
         List<(float a, float b)> gaps = null; if ((e.Turns & 3) != 0 && e.T.Divided) { gaps = new(); if ((e.Turns & 1) != 0) gaps.Add((s0 + TramTurn.OpenFrom, s0 + TramTurn.OpenTo)); if ((e.Turns & 2) != 0) gaps.Add((s1 - TramTurn.OpenTo, s1 - TramTurn.OpenFrom)); }
         if (e.Cross.Length > 0 && e.T.MedianHalf > 0) { gaps ??= new(); foreach (float c in e.Cross) if (!gaps.Any(g => c + 2 > g.a && c - 2 < g.b)) gaps.Add((c - 1.9f, c + 1.9f)); }
         var near = Near(e); var walls = near == null ? null : Flanks(e, near); bool merge = e.Merge(0) || e.Merge(1); if (merge) { walls ??= new Flank(); float t = e.TaperLength + 2; for (float s = s0 + 2; s < s1 - 1; s += s - s0 < t || s1 - s < t ? 3 : 12) walls.At.Add(s); }
+        if (Pinch(e) is { } room) { walls ??= new Flank(); walls.Room = room.at; walls.At.AddRange(room.steps); }
         Sweep(m, e.C, e.T, s0, s1, near == null ? e.HeightAt : s => e.HeightAt(s) - Under(e, near, s), e.BridgeAt, e.Slot, flags, 0, false, 0, gaps, walls, merge ? e.Extra : null);
         // Crosswalks between two junctions, in short pieces so that they follow the slope.
         foreach (float c in e.Cross)
@@ -183,7 +184,21 @@ public static class RoadMesher
     }
 
     /// <summary>What happens to the walls beside a stretch of highway or ramp where another one lies against it: where they are left out, where they start or stop, and how far out their foot may reach before it stands on the other road.</summary>
-    public sealed class Flank { public List<(float a, float b, int side)> Open = new(); public List<(float s, int side, int way)> Ends = new(); public List<float> At = new(); public Func<float, int, float> Foot; }
+    public sealed class Flank { public List<(float a, float b, int side)> Open = new(); public List<(float s, int side, int way)> Ends = new(); public List<float> At = new(); public Func<float, int, float> Foot, Room; }
+    /// <summary>Where a ramp slips off a street, the verge and the sidewalk between the two only get as wide as there is room, and begin in a point.</summary>
+    static (Func<float, int, float> at, List<float> steps)? Pinch(RoadEdge e)
+    {
+        if (!e.T.HasWalk || e.T.Fast) return null; List<(RoadEdge r, int side, float a, float b)> l = null; List<float> steps = null; float full = e.T.Half - e.T.Asphalt; foreach (var (n, start) in new[] { (e.A, true), (e.B, false) })
+        {
+            if (n.Shape != JunctionShape.Merge) continue; int k = n.Legs.Length, i = Array.FindIndex(n.Legs, x => x.E == e && x.AtStart == start); if (i < 0) continue; foreach (int right in new[] { 1, -1 })
+            {
+                var c = n.Legs[right > 0 ? i : (i + k - 1) % k]; var o = n.Legs[right > 0 ? (i + 1) % k : (i + k - 1) % k]; if (c.Gap > 2.85f || c.HasFillet || o.E.T.Kind != RoadKind.Ramp || o.E == e) continue; int side = start ? right : -right; float at = start ? e.CutA : e.Length - e.CutB, way = start ? 1 : -1, s = at;
+                for (; s >= 0 && s <= e.Length && Gap(o.E, s, side) < full; s += way * 2) (steps ??= new()).Add(Math.Clamp(s, e.CutA, e.Length - e.CutB)); (l ??= new()).Add((o.E, side, Math.Min(at, s), Math.Max(at, s)));
+            }
+        }
+        if (l == null) return null; return ((s, side) => { float w = full; foreach (var (r, sd, a, b) in l) if (sd == side && s >= a - 0.1f && s <= b + 0.1f) w = Math.Min(w, Math.Max(0, Gap(r, s, side))); return w; }, steps ?? new());
+        float Gap(RoadEdge r, float s, int side) { r.C.Closest(e.C.Offset(s, e.T.Asphalt * side), out float d); return d - r.T.Half; }
+    }
     static Flank Flanks(RoadEdge e, List<RoadEdge> near)
     {
         var fl = new Flank { Open = Openings(e, near) ?? new() }; float s0 = e.CutA, s1 = e.Length - e.CutB; foreach (var (from, to, side) in fl.Open) { if (from > s0 + 0.05f) fl.Ends.Add((from, side, 1)); if (to < s1 - 0.05f) fl.Ends.Add((to, side, -1)); }
@@ -225,7 +240,8 @@ public static class RoadMesher
         }
         float[] footL = null, footR = null; if (walls?.Foot != null) { footL = new float[n]; footR = new float[n]; for (int i = 0; i < n; i++) { footL[i] = t.Half + (extra?.Invoke(st[i], -1) ?? 0) - walls.Foot(st[i], -1); footR[i] = t.Half + (extra?.Invoke(st[i], 1) ?? 0) - walls.Foot(st[i], 1); } }
         float[] moreL = null, moreR = null; if (extra != null) { moreL = new float[n]; moreR = new float[n]; for (int i = 0; i < n; i++) { moreL[i] = extra(st[i], -1); moreR[i] = extra(st[i], 1); } } float More(float x, int i) => moreR == null || MathF.Abs(x) < t.Asphalt - 0.01f ? 0 : x > 0 ? moreR[i] : -moreL[i]; // a merge lane pushes the edge of the road out
-        float Foot(float x, int i) => footR == null || MathF.Abs(x) < t.Half - 0.01f ? x : x > 0 ? x - footR[i] : x + footL[i]; // drawn in where another road lies against this one
+        float[] roomL = null, roomR = null; if (walls?.Room != null) { roomL = new float[n]; roomR = new float[n]; for (int i = 0; i < n; i++) { roomL[i] = t.Asphalt + walls.Room(st[i], -1); roomR[i] = t.Asphalt + walls.Room(st[i], 1); } }
+        float Foot(float x, int i) => roomR != null ? (MathF.Abs(x) <= t.Asphalt ? x : x > 0 ? Math.Min(x, roomR[i] + Math.Max(0, x - t.Half)) : Math.Max(x, -roomL[i] - Math.Max(0, -x - t.Half))) : footR == null || MathF.Abs(x) < t.Half - 0.01f ? x : x > 0 ? x - footR[i] : x + footL[i]; // drawn in where another road lies against this one
         void Emit(Strip sp, Func<int, bool> on, int open = 0, int fill = 0)
         {
             float dx = sp.X1 - sp.X0, dh = sp.H1 - sp.H0; if (m.Far && dx == 0 && MathF.Abs(dh) < 0.3f) return; float len = MathF.Sqrt(dx * dx + dh * dh); int wall = fill == 0 && walls != null && MathF.Sign(sp.X0) == MathF.Sign(sp.X1) && Math.Max(MathF.Abs(sp.X0), MathF.Abs(sp.X1)) > t.Asphalt + 0.01f ? MathF.Sign(sp.X0) : 0;

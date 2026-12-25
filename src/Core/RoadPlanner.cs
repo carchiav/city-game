@@ -270,7 +270,7 @@ public sealed class RoadPlanner
     {
         foreach (var c in plan.Cross)
         {
-            bool start = c.S < 1; if (c.Over || !start && c.S < plan.Length - 1) continue; float h = c.Node?.Y ?? c.E.HeightAt(c.ES); var near = _net.EdgesIn(new Rect2(c.P - Vector2.One * 170, Vector2.One * 340)).Where(e => e.T.Fast && e.T.Kind != RoadKind.Ramp).ToList();
+            bool start = c.S < 1; if (c.Over || !start && c.S < plan.Length - 1) continue; float h = c.Node?.Y ?? c.E.HeightAt(c.ES); var near = _net.EdgesIn(new Rect2(c.P - Vector2.One * 170, Vector2.One * 340)).Where(e => e.T.Kind != RoadKind.Ramp && !e.T.IsPath && !e.T.IsRail && (e.T.Fast || e == c.E || c.Node != null && (e.A == c.Node || e.B == c.Node))).ToList();
             for (int k = 1; k * ds < Math.Min(170, plan.Length * 0.6f); k++)
             {
                 int i = start ? k : n - 1 - k; var p = plan.At(i * ds, out _); float best = 1e9f, y = h; foreach (var e in near) { float q = e.C.Closest(p, out float d), at = e.HeightAt(q); d -= e.T.Asphalt + plan.Type.Asphalt; if (d < best && MathF.Abs(at - h) < 1.5f) { best = d; y = at; } }

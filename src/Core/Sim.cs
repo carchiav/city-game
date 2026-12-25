@@ -232,7 +232,7 @@ public sealed partial class City
             if (b.Civic != null) { if (b.State == BuildState.Active) Jobs += b.Count; continue; }
             _grown.Add(b);
             if (b.State == BuildState.Abandoned) continue;
-            Supply[(int)b.Dev] += b.State == BuildState.Construction ? b.Capacity * 0.9f : b.Capacity * Math.Max(b.Occupancy, 0.75f);
+            Supply[(int)b.Dev] += b.State == BuildState.Construction ? b.Capacity * 0.9f : b.Capacity * Math.Max(b.Occupancy, b.IsHome ? 0.75f : Mathf.Lerp(0.75f, 0.45f, Grown));
             if (b.State != BuildState.Active) continue;
             int c = b.Count, i = W.SimIndex(b.Center.X, b.Center.Y); blds++; land += LandValue[i];
             if (b.IsHome) { Pop[b.Wealth] += c; people += c; edu += b.Education * c; hp += (45 + 50 * CovHealth[i] - 40 * Air[i]) * c; air += Air[i] * c; crime += Crime[i] * c; com += b.Commute * c; happy += b.Desirability * c; }
@@ -295,18 +295,22 @@ public sealed partial class City
         foreach (var ss in Zones.Strips.Values) foreach (var s in ss) for (int c = 0; c < s.Cols; c++) { var x = s.At(c, 0); if (x != null && x.Zone != Zone.None && x.Zone != Zone.Civic) _free[(int)x.Zone].Add(x); }
     }
 
+    /// <summary>Plots with nothing on them. In a big city they are few among a hundred thousand, and a builder who only looked around at random would hardly ever see one.</summary>
+    readonly List<ZoneCell>[] _vacant = Enumerable.Range(0, (int)Zone.Count).Select(_ => new List<ZoneCell>()).ToArray();
+    void RefreshVacant() { for (int z = 1; z < _vacant.Length; z++) { _vacant[z].Clear(); foreach (var c in _free[z]) if (c.B == null || c.B.State == BuildState.Abandoned) _vacant[z].Add(c); } }
+
     void Develop()
     {
         RefreshFree();
-        int tries = Math.Min(46, 7 + Population / 400); if (Boost && Push > 1) tries = (int)(tries * Push);
+        int tries = Math.Min(46, 7 + Population / 400) + Math.Clamp((Population - 20000) / 3500, 0, 110); RefreshVacant(); float Asked(int d) => Demand[d] - Spare[d]; if (Boost && Push > 1) tries = (int)(tries * Push);
         for (int t = 0; t < tries; t++)
         {
             // Pick a type with demand, favouring the most wanted.
-            float sum = 0; for (int d = 0; d < Demand.Length; d++) if (Demand[d] > 3) sum += MathF.Sqrt(Demand[d]);
+            float sum = 0; for (int d = 0; d < Demand.Length; d++) if (Asked(d) > 3) sum += MathF.Sqrt(Asked(d));
             if (sum <= 0) return;
             float r = (float)_rng.NextDouble() * sum; int dev = 0;
-            for (; dev < Demand.Length - 1; dev++) if (Demand[dev] > 3) { r -= MathF.Sqrt(Demand[dev]); if (r <= 0) break; }
-            if (Demand[dev] <= 3) continue;
+            for (; dev < Demand.Length - 1; dev++) if (Asked(dev) > 3) { r -= MathF.Sqrt(Asked(dev)); if (r <= 0) break; }
+            if (Asked(dev) <= 3) continue;
             TryGrow((Dev)dev);
         }
     }
@@ -321,10 +325,10 @@ public sealed partial class City
     {
         // Sample a few plots and keep the most desirable: that is how districts sort themselves out.
         var zs = ZonesFor[(int)dev]; ZoneCell best = null; float bs = 0.42f; int total = 0; foreach (var z in zs) total += _free[(int)z].Count;
-        if (total == 0) return;
+        if (total == 0) return; int open = 0; if (Grown > 0) foreach (var z in zs) open += _vacant[(int)z].Count;
         for (int k = 0; k < 16; k++)
         {
-            int i = _rng.Next(total); ZoneCell c = null; foreach (var z in zs) { var l = _free[(int)z]; if (i < l.Count) { c = l[i]; break; } i -= l.Count; }
+            bool look = k % 2 == 1 && open > 0; int i = _rng.Next(look ? open : total); ZoneCell c = null; foreach (var z in zs) { var l = look ? _vacant[(int)z] : _free[(int)z]; if (i < l.Count) { c = l[i]; break; } i -= l.Count; }
             if (c == null || c.St.At(c.Col, c.Row) != c || !c.St.E.T.Zonable) continue;
             if (c.B != null && (c.B.Civic != null || c.B.Fixed || c.B.State == BuildState.Construction || (c.B.State == BuildState.Active && c.B.Age < Settled))) continue;
             float raw = Score(dev, c.C, c.St.E); if (raw < Viable) { if (dev is Dev.ID or Dev.IM) _dear++; continue; } float s = raw + (float)_rng.NextDouble() * 0.10f - (c.B != null && c.B.State == BuildState.Active ? 0.10f : 0);
@@ -452,11 +456,15 @@ public sealed partial class City
             var hood = HoodOf(b); float dem = hood == null ? DemandBar[(int)b.Dev] : 0.4f * DemandBar[(int)b.Dev] + 0.6f * hood.Bar[(int)b.Dev];
             if (b.Fixed && Free) { b.Occupancy = Math.Max(b.Occupancy, 0.92f); if (b.IsHome) b.Education += (Math.Min(LearnsTo(b, i), 180) - b.Education) * 0.0045f; continue; }
             float target = Math.Clamp(0.35f + b.Desirability * 0.85f + dem * 0.25f, 0, 1); if (!b.IsHome) target *= (0.55f + 0.45f * (hood?.Staffed[(int)b.Dev] ?? 1)) * Math.Min(1, 0.4f + 0.6f * Region);
+            // Posts that nobody takes for months are given up, floor by floor, until about one in eight is open. The rooms stay and fill again when more people live near by.
+            if (!b.IsHome && b.State == BuildState.Active && hood != null && Grown > 0 && hood.Staffed[(int)b.Dev] is var staff && staff < 0.88f) target = Math.Min(target, Math.Max(0.45f, Mathf.Lerp(target, b.Occupancy * (staff + 0.12f), Grown)));
             if (b.State == BuildState.Active)
             {
                 b.Occupancy += (target - b.Occupancy) * (target > b.Occupancy ? 0.22f : 0.14f);
                 b.Unhappy = b.Desirability < 0.26f || b.Occupancy < 0.34f ? b.Unhappy + 1 : Math.Max(0, b.Unhappy - 2);
                 if (b.Unhappy > 14 && !b.Fixed) { b.State = BuildState.Abandoned; b.Occupancy = 0; BuildingChanged?.Invoke(b); }
+                // In a big city with far more desks than people the emptiest businesses close for good. Where homes are allowed too the lot is free for them at once.
+                if (!b.IsHome && !b.Fixed && Grown > 0 && b.Occupancy < 0.52f && dem < -0.3f && hood != null && hood.Staffed[(int)b.Dev] < 0.86f && _rng.NextDouble() < Grown / 700) { if (Demand[0] + Demand[1] + Demand[2] > b.Capacity && Lots.ByZone[(int)b.Zone].Any(Lots.IsHomeDev)) { Unregister(b); continue; } b.State = BuildState.Abandoned; b.Occupancy = 0; BuildingChanged?.Invoke(b); }
                 if (b.IsHome)
                 {
                     b.Education += (Math.Min(LearnsTo(b, i), 180) - b.Education) * 0.0045f;
@@ -515,15 +523,16 @@ public sealed partial class City
     readonly Dictionary<string, double> _said = new();
     void Tell(string key, string text, int kind, Vector3? at = null, double every = 150)
     {
-        if (_said.TryGetValue(key, out double d) && Day - d < every * 0.35) return; _said[key] = Day; Say(text, kind, at);
+        if (BigCity && kind < 3) every *= 2.5; if (_said.TryGetValue(key, out double d) && Day - d < every * 0.35) return; _said[key] = Day; Say(text, kind, at);
     }
 
-    static readonly int[] Milestones = { 100, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000, 250000 }; int _mile;
+    static readonly int[] Milestones = { 100, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000, 250000, 500000, 1000000 }; int _mile;
 
     void Advise()
     {
         int pop = Population;
-        while (_mile < Milestones.Length && pop >= Milestones[_mile]) { Say($"{Name} has grown to {Milestones[_mile]:N0} people.", 1); if (Day > 2) Print("City", $"{Name} passes {Milestones[_mile]:N0} people", "City Hall thanks everybody who came, and asks for patience with the traffic.", 1, 0.9f, 30); _mile++; }
+        while (_mile < Milestones.Length && pop >= Milestones[_mile]) { Say($"{Name} has grown to {Milestones[_mile]:N0} people.{(Milestones[_mile] == QuietFrom ? " From now on we only report serious fires and crashes, not every single one." : "")}", 1); if (Day > 2) Print("City", $"{Name} passes {Milestones[_mile]:N0} people", "City Hall thanks everybody who came, and asks for patience with the traffic.", 1, 0.9f, 30); _mile++; }
+        if (_lost > 1 + pop / 60000) { Tell("lost", $"Fires have destroyed {_lost} buildings lately{(_lostFar * 2 > _lost ? ", most of them where no fire station can get to" : "")}. The fire map shows where cover is thin.", 2, null, 120); _lost = _lostFar = 0; }
         if (_noPower > 5 && PowerMade <= 0.1f) Tell("nopower", "Developers are waiting for electricity. Place a power plant beside a connected road.", 2, null, 45);
         _noPower = 0; if (_dear > 40 && Hoods.Sum(h => h.Room[(int)Dev.IM]) > 20) Tell("dear", "Factories want cheaper land than what is zoned for them. Zone industry further from parks, schools and downtown.", 0, null, 300); _dear = 0;
         if (PowerUsed > PowerMade * 0.98f && PowerMade > 0) Tell("power", "The grid is out of capacity. Homes are going dark.", 3, null, 60);

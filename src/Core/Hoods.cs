@@ -42,12 +42,14 @@ public sealed partial class City
 
     // ------------------------------------------------------------ what each neighborhood has
 
+    /// <summary>What each kind wants in all; 0 in a town, 1 in a city of 80,000 and more, where demand is worked out more carefully; and floors that stand empty and fill up before anybody builds new ones.</summary>
+    readonly float[] Wanted = new float[(int)Dev.Count]; float Grown => Math.Clamp((Population - 20000) / 60000f, 0, 1); public readonly float[] Spare = new float[(int)Dev.Count];
     void HoodCensus()
     {
-        UpdateHoods(); float work = WorkShare; foreach (var h in Hoods) { Array.Clear(h.Pop); Array.Clear(h.Workers); Array.Clear(h.Offered); Array.Clear(h.Supply); Array.Clear(h.Room); Array.Clear(h.JobsW); h.TownHomes = h.TownJobs = h.People = h.Jobs = h.Kids = h.InSchool = h.Land = 0; h.Education = 0; }
+        UpdateHoods(); Array.Clear(Spare); float grown = Grown; if (grown > 0) foreach (var b in _grown) if (!b.IsHome && b.State == BuildState.Active) Spare[(int)b.Dev] += b.Capacity * Math.Max(0, 0.8f - b.Occupancy) * grown; float work = WorkShare; foreach (var h in Hoods) { Array.Clear(h.Pop); Array.Clear(h.Workers); Array.Clear(h.Offered); Array.Clear(h.Supply); Array.Clear(h.Room); Array.Clear(h.JobsW); h.TownHomes = h.TownJobs = h.People = h.Jobs = h.Kids = h.InSchool = h.Land = 0; h.Education = 0; }
         foreach (var b in Buildings.Values)
         {
-            var h = HoodOf(b); if (h == null || b.State == BuildState.Abandoned) continue; int c = b.Count; if (b.Civic == null) h.Supply[(int)b.Dev] += b.State == BuildState.Construction ? b.Capacity * 0.9f : b.Capacity * Math.Max(b.Occupancy, 0.75f); if (b.State != BuildState.Active || c == 0) continue;
+            var h = HoodOf(b); if (h == null || b.State == BuildState.Abandoned) continue; int c = b.Count; if (b.Civic == null) h.Supply[(int)b.Dev] += b.State == BuildState.Construction ? b.Capacity * 0.9f : b.Capacity * Math.Max(b.Occupancy, b.IsHome ? 0.75f : Mathf.Lerp(0.75f, 0.45f, Grown)); if (b.State != BuildState.Active || c == 0) continue;
             if (b.Zone == Zone.ComHigh) { if (b.IsHome) h.TownHomes += c; else h.TownJobs += c * 1.4f; }
             if (b.IsHome)
             {
@@ -129,23 +131,27 @@ public sealed partial class City
     /// Homes follow jobs, shops follow spending, offices and industry follow the workers who can reach them, each spread over
     /// the neighborhoods by travel time and by how much zoned room they have. The city's bars are the sum of its neighborhoods.
     /// </summary>
-    void ComputeDemand()
+    float _trip = -1; void ComputeDemand()
     {
         int conn = 0, exits = 0; foreach (var n in Net.Nodes.Values) if (n.Outside && n.Legs.Length > 0) { exits++; conn += n.Legs[0].E.T.Rank >= 4 ? 3 : n.Legs[0].E.T.Rank == 3 ? 2 : 1; } Connections = conn; Exits = exits; int H = Hoods.Count; float pop = Population, share = WorkShare, outside = OutsideJobs();
         float capR = 0, capC = 0, capI = 0; foreach (var b in Buildings.Values) if (b.Civic != null && b.State == BuildState.Active) { capR += b.Civic.CapR; capC += b.Civic.CapC; capI += b.Civic.CapI; }
         float push = (1.05f + Math.Clamp((Rating - 40) / 200f, -0.10f, 0.14f)) * (0.55f + 0.45f * Region); foreach (var h in Hoods) Array.Clear(h.Want); var loose = new float[(int)Dev.Count]; // wanted, but nowhere zoned for it
         if (_access.Length != H * H) { _access = new float[H * H]; for (int i = 0; i < H; i++) for (int j = 0; j < H; j++) _access[i * H + j] = Reach(HoodTime(Hoods[i], Hoods[j])); }
 
-        // Homes near work
+        // Homes near work. In a big city people come for posts that somebody can really take: a desk that has stood empty for months draws only a few.
+        // And where getting to work takes long all over a big city, fewer families want to come at all, until the roads and lines catch up.
+        float big = Grown; _trip = _trip < 0 ? AvgCommute : _trip + (AvgCommute - _trip) * 0.05f; float Draw(Hood h) { float o = h.Offered[0] + h.Offered[1] + h.Offered[2], f = o < 1 ? 1 : Math.Clamp((h.Filled[0] + h.Filled[1] + h.Filled[2]) / o, 0, 1); return Mathf.Lerp(1, 0.35f + 0.65f * f, big); }
         float[] cap = { 0, 1e9f, 3500 + capR * 3 + conn * 600, 600 + capR * 1.3f + conn * 120 }, start = { 0, 240, 110, 10 }, outShare = { 0, 0.55f, 0.37f, 0.08f }; var size = new float[H];
         for (int w = 1; w <= 3; w++)
         {
             int d = w - 1; foreach (var h in Hoods) size[h.Index] = (h.Supply[0] + h.Supply[1] + h.Supply[2] + h.Room[d] * 5) * (w == 1 ? 1 : w == 2 ? 0.5f + h.Land : 0.15f + 1.7f * h.Land) + 0.01f;
-            foreach (var h in Hoods) if (h.JobsW[w] > 0) Spread(h.Index, h.JobsW[w] / share * push, 1, size, d); SpreadEven(outside * outShare[w] / share * push + start[w], size, d, true);
+            foreach (var h in Hoods) if (h.JobsW[w] > 0) Spread(h.Index, h.JobsW[w] * Draw(h) / share * push, 1, size, d); SpreadEven(outside * outShare[w] / share * push + start[w], size, d, true);
             // Fewer come where neighbours are out of work, more where pay is good and schools teach.
             float total = 0; foreach (var h in Hoods) { float hs = h.People > 0 ? Diploma(h.Education) : Diploma(Education), deg = h.People > 0 ? Degree(h.Education) : Degree(Education); h.Want[d] *= Math.Clamp(1 - 1.5f * Math.Max(0, h.JoblessOf(w) - 0.06f), 0.4f, 1) * (0.90f + 0.10f * h.IncomeOf(w)) * (w == 1 ? 1.12f - 0.22f * hs : w == 2 ? 0.82f + 0.36f * hs : 0.75f + 1.1f * deg); total += h.Want[d]; }
             total += loose[d]; Capped[d] = total > cap[w]; if (Capped[d]) Scale(d, cap[w] / total);
         }
+        // Long trips keep newcomers away, all of them from 38 minutes on. Nobody who lives here is driven out by that alone.
+        if (big > 0 && _trip > 24) { float want = 0, have = 0; for (int d = 0; d < 3; d++) { want += loose[d]; foreach (var h in Hoods) { want += h.Want[d]; have += h.Supply[d]; } } if (want > have) { float to = (have + (want - have) * Mathf.Lerp(1, Math.Clamp((38 - _trip) / 14, 0, 1), big)) / want; for (int d = 0; d < 3; d++) Scale(d, to); } }
         // Shops where the spending is
         for (int c = 0; c < 3; c++)
         {
@@ -166,6 +172,11 @@ public sealed partial class City
         }
         float Total(int d) => Hoods.Sum(h => h.Want[d]) + loose[d]; float o2 = Total((int)Dev.CO2), o3 = Total((int)Dev.CO3), it = ind.Sum(Total);
         if (Capped[(int)Dev.CO2] = o2 > capO) Scale((int)Dev.CO2, capO / o2); if (Capped[(int)Dev.CO3] = o3 > capO * 0.8f) Scale((int)Dev.CO3, capO * 0.8f / o3); bool ic = it > capInd; foreach (int d in ind) { Capped[d] = ic; if (ic) Scale(d, capInd / it); }
+        // Nobody opens a business that will find no staff: where workers are short all over the city, no more posts are wanted than there are hands for them.
+        if (big > 0 && Offered[0] + Offered[1] + Offered[2] is var all && all > 1 && (Filled[0] + Filled[1] + Filled[2]) / all is var taken && taken < 0.92f)
+        {
+            float grown = 0, sum = 0; foreach (var b in _grown) if (!b.IsHome && b.State == BuildState.Active) grown += b.Count; for (int d = (int)Dev.CS1; d < (int)Dev.Count; d++) sum += Total(d); float most = Math.Max(0, LabourForce * 0.97f + InCommuters - Math.Max(0, all - grown) * taken); if (sum > most) for (int d = (int)Dev.CS1; d < (int)Dev.Count; d++) Scale(d, Mathf.Lerp(1, most / sum, big * Math.Min(1, (0.92f - taken) * 12)));
+        }
 
         for (int d = 0; d < (int)Dev.Count; d++)
         {
@@ -173,7 +184,13 @@ public sealed partial class City
             {
                 h.Want[d] *= tax * (d > (int)Dev.R3 ? 0.45f + 0.55f * h.Staffed[d] : 1); want += h.Want[d]; float gap = h.Want[d] - h.Supply[d]; h.Bar[d] += (Math.Clamp(gap / (h.Want[d] * 0.14f + 14), -1, 1) - h.Bar[d]) * 0.2f;
             }
-            if (Boost) want += 6000 * Push; Demand[d] = want - Supply[d]; DemandBar[d] += (Math.Clamp(Demand[d] / (want * 0.10f + 60), -1, 1) - DemandBar[d]) * 0.25f;
+            if (Boost) want += 6000 * Push; Wanted[d] = want; Demand[d] = want - Supply[d];
+        }
+        // Who finds no home of the kind they are after takes another one: most of what is missing is shared among all three.
+        if (big > 0) { float want = Wanted[0] + Wanted[1] + Wanted[2], gap = Demand[0] + Demand[1] + Demand[2]; if (want > 1) for (int d = 0; d < 3; d++) Demand[d] = Mathf.Lerp(Demand[d], gap * Wanted[d] / want, 0.75f * big); }
+        for (int d = 0; d < (int)Dev.Count; d++)
+        {
+            float want = Wanted[d]; DemandBar[d] += (Math.Clamp(Demand[d] / (want * 0.10f + 60), -1, 1) - DemandBar[d]) * 0.25f;
         }
 
         float Buys(Hood h, int c) { float p1 = h.Pop[1] * h.Spending(1), p2 = h.Pop[2] * h.Spending(2), p3 = h.Pop[3] * h.Spending(3); return c == 0 ? p1 * .095f + p2 * .045f : c == 1 ? p1 * .035f + p2 * .115f + p3 * .06f : p2 * .018f + p3 * .19f; }

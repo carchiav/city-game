@@ -39,7 +39,7 @@ public partial class Hud
         ["Residents"] = "People living here now, out of how many fit. A building fills up when its spot is wanted and there is work within reach, and empties when that changes.",
         ["Homes"] = "How many households the lot has room for, and how densely that fills the land.",
         ["Income"] = "What the people here earn. Higher incomes pay more tax, own more cars and expect better land, cleaner air and good schools.",
-        ["Trip to work"] = "Average minutes from door to work, one way, however people here travel. Up to about 14 minutes nobody minds. At 45 it is one of the main reasons to leave.",
+        ["Trip to work"] = "Average minutes from door to work, one way, however people here travel. Up to about 14 minutes nobody minds. At 45 it is one of the main reasons to leave. In a big city, fewer families move in once the average passes 24 minutes.",
         ["Rent, two bedrooms"] = "What a two-bedroom home here costs a month. It follows the land value, who the building is meant for and prices in general.",
         ["Would sell for"] = "The market price of this home, from its kind, the land, its level and the schools nearby. Property tax follows it.",
         ["Each would sell for"] = "The market price of one home here, from its kind, the land, its level and the schools nearby. Property tax follows it.",

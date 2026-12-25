@@ -15,7 +15,7 @@ public partial class Mend : Node3D
     void Run()
     {
         _c = SaveGame.Load(ShotRig.Arg("city")); _c.CivicSize = BuildingFactory.CivicSize; _c.NameMaker = Names.Make; bool free = _c.Free; double money = _c.Money, ev = _c.NextEvent; _c.Free = true; _c.NextEvent = 1e9; GD.Print($"  {City.Evicted} buildings stood on a road or a ramp"); int was = _c.Population, b0 = _c.Buildings.Count, parts = Parts();
-        Links(); int cut = 0; for (int turn = 0; turn < 3; turn++) { int n = Short(turn > 0) + Narrow(turn > 0) + Inside(); cut += n; GD.Print($"  turn {turn + 1}: {n} cut back"); if (n == 0 && turn > 0) break; }
+        if (ShotRig.Arg("trumpet") is { Length: > 0 } horn) Loop(horn); GD.Print($"  {Level()} bridges over a freeway"); GD.Print($"  {Stumps()} pieces of street that led nowhere are gone"); Links(); int cut = 0; for (int turn = 0; turn < 4; turn++) { _must = turn > 1; int n = Short(turn > 0) + Narrow(turn > 0) + Inside(); cut += n; GD.Print($"  turn {turn + 1}: {n} cut back"); if (n == 0 && turn > 1) break; }
         int soft = _c.Soften(new Rect2I(1, 1, W.HN - 2, W.HN - 2), null, true); GD.Print($"  {soft} points of ground laid back; {b0} buildings, now {_c.Buildings.Count}; {parts} separate street nets, now {Parts()}");
         _c.Free = free; _c.Money = money; for (int i = 0; i < 2; i++) _c.TrafficNow(); _c.NextEvent = ev; foreach (var l in _c.MyLines.Where(l => l.Trouble != null)) GD.Print($"  line {l.Name}: {l.Trouble}"); string name = ShotRig.Arg("name", _c.Name); SaveGame.Save(_c, name).Wait(); GD.Print($"saved {System.IO.Path.Combine(SaveGame.Dir, name + ".city")}, {was:N0} people before, {_c.Population:N0} now");
     }
@@ -31,7 +31,7 @@ public partial class Mend : Node3D
         var mid = e.C.At(e.A == n ? cut / 2 : e.Length - cut / 2); _c.Net.Split(e, e.A == n ? cut : e.Length - cut); _c.Net.Commit(); var stub = n.Edges.Where(Plain).OrderBy(x => { x.C.Closest(mid, out float d); return d; }).First(); _c.Bulldoze(stub); return true;
     }
     /// <summary>Not a main road, nor the only way over something.</summary>
-    static bool Minor(RoadEdge e, bool far) => !far ? Minor(e) : !e.AnyBridge && e.Cars[0] + e.Cars[1] < 6500 && Detour(e) < 520;
+    static bool _must; static bool Minor(RoadEdge e, bool far) => _must ? !e.AnyBridge && e.Cars[0] + e.Cars[1] < 16000 && Detour(e) < 900 : !far ? Minor(e) : !e.AnyBridge && e.Cars[0] + e.Cars[1] < 6500 && Detour(e) < 520;
     static float Detour(RoadEdge gone) { var d = new Dictionary<RoadNode, float> { [gone.A] = 0 }; var q = new PriorityQueue<RoadNode, float>(); q.Enqueue(gone.A, 0); while (q.TryDequeue(out var u, out float s) && s < 900) { if (u == gone.B) return s; foreach (var x in u.Edges) if (x != gone && Plain(x)) { var o = x.Other(u); float t = s + x.Length; if (!d.TryGetValue(o, out float w) || t < w) { d[o] = t; q.Enqueue(o, t); } } } return 9999; }
     static bool Minor(RoadEdge e) => !e.AnyBridge && e.T.Rank <= RoadType.Of(RoadKind.Road).Rank && e.Cars[0] + e.Cars[1] < 5000;
     static float Weight(RoadEdge e) => e.T.Rank * 4000 + e.Cars[0] + e.Cars[1];
@@ -63,7 +63,7 @@ public partial class Mend : Node3D
     {
         int done = 0; for (int guard = 0; guard < 40; guard++)
         {
-            RoadEdge bad = null; foreach (var e in _c.Net.Edges.Values) { if (!Plain(e)) continue; for (float s = e.CutA + 1; s < e.Length - e.CutB - 1 && bad == null; s += 4) { var p = e.C.At(s); foreach (var o in _c.Net.EdgesIn(new Rect2(p, Vector2.Zero).Grow(e.T.Half))) { if (o == e || !Plain(o) || o.A == e.A || o.A == e.B || o.B == e.A || o.B == e.B) continue; float t = o.C.Closest(p, out float d); if (t < o.CutA + 1 || t > o.Length - o.CutB - 1 || e.T.Half + o.T.Half - d < 1.5f || MathF.Abs(o.HeightAt(t) - e.HeightAt(s)) > 3.5f) continue; var less = Weight(e) < Weight(o) ? e : o; var more = less == e ? o : e; if (Around(less, less.A, less.B)) bad = less; else if (Around(more, more.A, more.B)) bad = more; } } if (bad != null) break; }
+            RoadEdge bad = null; foreach (var e in _c.Net.Edges.Values) { if (!Plain(e)) continue; for (float s = e.CutA + 1; s < e.Length - e.CutB - 1 && bad == null; s += 4) { var p = e.C.At(s); foreach (var o in _c.Net.EdgesIn(new Rect2(p, Vector2.Zero).Grow(e.T.Half))) { if (o == e || !Plain(o) || o.A == e.A || o.A == e.B || o.B == e.A || o.B == e.B) continue; float t = o.C.Closest(p, out float d); if (t < o.CutA + 1 || t > o.Length - o.CutB - 1 || e.T.Half + o.T.Half - d < 1.5f || MathF.Abs(o.HeightAt(t) - e.HeightAt(s)) > 3.5f) continue; var less = Weight(e) < Weight(o) ? e : o; var more = less == e ? o : e; if (_must || Around(less, less.A, less.B)) bad = less; else if (Around(more, more.A, more.B)) bad = more; } } if (bad != null) break; }
             if (bad == null) break; GD.Print($"  {bad.T.Kind} {bad.Name} at {At(bad.C.At(bad.Length / 2))} lay in another road"); _c.Bulldoze(bad); done++;
         }
         return done;

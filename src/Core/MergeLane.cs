@@ -164,8 +164,37 @@ public sealed partial class City
         foreach (var (x, links, id) in ends) if (links.Length > 0 && Net.Nodes.ContainsKey(x.Id) && x.Edges.FirstOrDefault(e => news.Contains(e)) is { } e1) { x.Links = links; RoadNetwork.Rename(x, id, e1.Id); Net.SetLinks(x, x.Links); }
         Net.Commit(); made.AddRange(news); return true;
     }
+    /// <summary>
+    /// Where a ramp slips off a street, both lie side by side for some 60 metres and must be equally high there. Before 4.1 the street was made level around that spot and
+    /// then rose steeply, while the ramp stayed low: the ground of the one covered the other. Returns how many places were put right.
+    /// </summary>
+    public int LevelRamps(List<RoadEdge> made)
+    {
+        int k = 0; foreach (var n in Net.Nodes.Values.ToArray())
+        {
+            if (n.Legs.Length < 3 || !n.Edges.Any(e => e.T.Kind == RoadKind.Ramp)) continue; var main = n.Legs.Where(l => l.E.T.Kind != RoadKind.Ramp).ToArray(); if (main.Length != 2 || main.Any(l => l.E.T.Fast || l.E.T.IsPath || l.E.T.IsRail) || main[0].Dir(0).Dot(main[1].Dir(0)) > -0.97f) continue; bool any = false;
+            // The street: one even slope through the junction in place of the level spot.
+            float wide = n.Edges.Max(e => e.T.Half) + 5; float To(in Leg l) => Math.Min(wide, l.E.Length * 0.35f) + Math.Min(26, l.E.Length * 0.3f) + 3; float a0 = To(main[0]), a1 = To(main[1]); if (main.Any(l => MathF.Abs(l.Y(To(l)) - n.Y) > 0.7f && MathF.Abs(l.Y(Math.Min(wide, l.E.Length * 0.35f) - 2) - n.Y) < 0.06f))
+            {
+                float up = ((main[0].Y(a0) - n.Y) / a0 - (main[1].Y(a1) - n.Y) / a1) * 0.5f; for (int q = 0; q < 2; q++)
+                {
+                    var l = main[q]; float to = q == 0 ? a0 : a1, y1 = l.Y(to), m0 = (q == 0 ? up : -up) * to, m1 = (l.Y(Math.Min(l.E.Length, to + 6)) - y1) / 6 * to; int c = l.E.Y.Length; var y = (float[])l.E.Y.Clone();
+                    for (int i = 0; i < c; i++) { float s = l.E.Length * i / (c - 1); if (!l.AtStart) s = l.E.Length - s; if (s >= to) continue; float t = s / to, t2 = t * t, t3 = t2 * t; y[i] = (2 * t3 - 3 * t2 + 1) * n.Y + (t3 - 2 * t2 + t) * m0 + (3 * t2 - 2 * t3) * y1 + (t3 - t2) * m1; }
+                    Net.Reheight(l.E, y); made.Add(l.E); any = true;
+                }
+            }
+            foreach (var l in n.Legs)
+            {
+                if (l.E.T.Kind != RoadKind.Ramp) continue; var m = main[0].Dir(0).Dot(l.Dir(0)) > 0 ? main[0] : main[1]; float side = Math.Min(l.Cut + 5, l.E.Length * 0.5f), off = 0; float High(float s) { float q = m.E.C.Closest(l.At(s), out _); return m.E.HeightAt(q); }
+                for (float s = 4; s <= side; s += 4) off = Math.Max(off, MathF.Abs(High(s) - l.Y(s))); if (off < 0.25f) continue; float d = High(side) - l.Y(side), fade = Math.Min(l.E.Length - side - 6, Math.Max(60, MathF.Abs(d) * 40)); if (fade < 25) continue;
+                int c = l.E.Y.Length; var y = (float[])l.E.Y.Clone(); for (int i = 0; i < c; i++) { float s = l.E.Length * i / (c - 1); if (!l.AtStart) s = l.E.Length - s; y[i] = s <= side ? High(s) : y[i] + d * (1 - Mathf.SmoothStep(side, side + fade, s)); } Net.Reheight(l.E, y); made.Add(l.E); any = true;
+            }
+            if (any) k++;
+        }
+        return k;
+    }
     /// <summary>Does that for all ramps that meet a highway here.</summary>
     public void RefitAt(RoadNode n, List<RoadEdge> made) { foreach (var e in n.Edges.ToArray()) if (e.T.Kind == RoadKind.Ramp && Net.Edges.ContainsKey(e.Id)) Refit(n, e, made); }
     /// <summary>Ramps in cities from before 3.4 set out from the middle of the highway, and came out of it at an angle.</summary>
-    internal int RefitAll() { int k = 0; var made = new List<RoadEdge>(); foreach (var n in Net.Nodes.Values.ToArray()) { if (!Net.Nodes.ContainsKey(n.Id) || !n.Edges.Any(e => e.T.Kind == RoadKind.Ramp) || !n.Edges.Any(e => e.T.TakesMergeLane)) continue; int was = made.Count; RefitAt(n, made); if (made.Count > was) k++; } MergeLane.Tidy(Net); foreach (var n in Net.Nodes.Values.ToArray()) if (n.Edges.Count == 2 && !n.Outside && n.Edges.All(e => e.T.TakesMergeLane) && n.Edges.Min(e => e.Length) < 60) Net.TryMerge(n); Net.Commit(); if (made.Count > 0) AfterRoads(made, null); return k; }
+    internal int RefitAll() { int k = 0; var made = new List<RoadEdge>(); foreach (var n in Net.Nodes.Values.ToArray()) { if (!Net.Nodes.ContainsKey(n.Id) || !n.Edges.Any(e => e.T.Kind == RoadKind.Ramp) || !n.Edges.Any(e => e.T.TakesMergeLane)) continue; int was = made.Count; RefitAt(n, made); if (made.Count > was) k++; } LevelRamps(made); MergeLane.Tidy(Net); foreach (var n in Net.Nodes.Values.ToArray()) if (n.Edges.Count == 2 && !n.Outside && n.Edges.All(e => e.T.TakesMergeLane) && n.Edges.Min(e => e.Length) < 60) Net.TryMerge(n); Net.Commit(); if (made.Count > 0) AfterRoads(made, null); return k; }
 }
