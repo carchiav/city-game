@@ -15,8 +15,8 @@ public enum MapKind { RiverValley, Coast, Lakes, Plains, SanDiegoCoast, SanDiego
 public static partial class MapGenerator
 {
     const int C = 1025;          // working grid: 8 m cells
-    const float Mid = W.Size / 2;
-    const int TreeTarget = 124000;
+    const float Mid = W.Home / 2;
+    const int TreeTarget = 124000, HomeChunks = 64;
     const float Channel = 14000; // upstream area in square metres at which a stream starts to cut
 
     struct RiverPoint { public float X, Z, Half; }
@@ -32,8 +32,8 @@ public static partial class MapGenerator
         /// <summary>World to layout coordinates (flip and transpose).</summary>
         public void ToLayout(ref float x, ref float z)
         {
-            if ((Turn & 1) != 0) x = W.Size - x;
-            if ((Turn & 2) != 0) z = W.Size - z;
+            if ((Turn & 1) != 0) x = W.Home - x;
+            if ((Turn & 2) != 0) z = W.Home - z;
             if ((Turn & 4) != 0) (x, z) = (z, x);
         }
 
@@ -68,7 +68,7 @@ public static partial class MapGenerator
                 float shore = 5750 + 620 * Perlin(z / 2900f, 3.3f, Seed + 21) + 330 * Fbm(x / 1500f, z / 1100f, Seed + 22, 4) + 26 * Fbm(x / 150f, z / 150f, Seed + 23, 2);
                 float d = shore - x;
                 // a few islands off the coast
-                float rim = MathF.Min(MathF.Min(z, W.Size - z), W.Size - x);
+                float rim = MathF.Min(MathF.Min(z, W.Home - z), W.Home - x);
                 float isle = Fbm(x / 1000f, z / 1000f, Seed + 24, 4) - 0.33f - 0.8f * Smooth(900, 250, rim);
                 if (d < -550) d = MathF.Max(d, MathF.Min(isle * 900, -d - 1100));
                 if (d < 60) deep = Lerp(9, 25, Smooth(60, -500, d));
@@ -176,11 +176,11 @@ public static partial class MapGenerator
         int s = rng.Next(1 << 16);
         float x = xStart, z = zStart - 1500, phase = (float)rng.NextDouble() * 6.28f, len = 0;
         const float ds = 40;
-        while (z < W.Size + 1500 && pts.Count < 900)
+        while (z < W.Home + 1500 && pts.Count < 900)
         {
             float half1 = half * (1 + 0.28f * Perlin(len / 800f, 0.5f, s));
             pts.Add(new RiverPoint { X = x, Z = z, Half = half1 });
-            float want = Lerp(xStart, xEnd, Math.Clamp(z / W.Size, 0, 1)) + 420 * Perlin(z / 3600f, 7.7f, s + 3);
+            float want = Lerp(xStart, xEnd, Math.Clamp(z / W.Home, 0, 1)) + 420 * Perlin(z / 3600f, 7.7f, s + 3);
             float mean = MathF.Atan((want - x) / 2600f);
             float w = wave * (1 + 0.55f * Perlin(len / 1900f, 1.5f, s + 1));
             float a = swing * (1 + 0.8f * Perlin(len / 1700f, 2.5f, s + 2));
@@ -226,7 +226,7 @@ public static partial class MapGenerator
     static float[] Erode(int n, float[] prev, int pn, float[] water, float[] relief, float[] mount, int steps, float dt, int seed, float[] areaOut, Shape shape = null)
     {
         int step = (C - 1) / (n - 1), count = n * n;
-        float dx = W.Size / (n - 1), cell = dx * dx;
+        float dx = W.Home / (n - 1), cell = dx * dx;
         var h = new float[count]; var tmp = new float[count]; var up = new float[count]; var soft = new float[count];
         var wet = new bool[count]; var steep = new float[count]; var start = new float[count]; var cap = new float[count];
         Parallel.For(0, n, iz =>
@@ -324,7 +324,7 @@ public static partial class MapGenerator
     /// <summary>Twice the resolution with a smooth (Catmull-Rom) curve through the samples.</summary>
     static float[] Upsample(float[] s)
     {
-        int N = W.HN; var o = new float[N * N];
+        int N = W.HomeN; var o = new float[N * N];
         Parallel.For(0, C, iz =>
         {
             int a = iz * C, b = iz * 2 * N;
@@ -345,7 +345,7 @@ public static partial class MapGenerator
     static void Compose(Layout lay, float[] h, float[] water, float[] deep, float[] mount, HeightField hf)
     {
         var hh = Upsample(h); var ww = Upsample(water);
-        int N = W.HN, seed = lay.Seed;
+        int N = W.HomeN, seed = lay.Seed;
         Parallel.For(0, N, iz =>
         {
             for (int ix = 0; ix < N; ix++)
@@ -380,7 +380,7 @@ public static partial class MapGenerator
     static void Plant(Layout lay, HeightField hf, float[] water, float[] mount, float[] area, TreeField trees)
     {
         const float cell = 8f; const int per = (int)(TreeField.ChunkSize / cell);
-        int seed = lay.Seed + 900, n = TreeField.ChunkN * per;
+        int seed = lay.Seed + 900, n = HomeChunks * per;
         // forest score per cell: noise clumps, more in valleys and on lower mountain slopes, less around the middle
         var score = new float[n * n]; var limit = new float[n * n];
         Parallel.For(0, n, iz =>
@@ -413,9 +413,9 @@ public static partial class MapGenerator
         }
         float cut = (lo + hi) / 2;
 
-        Parallel.For(0, TreeField.ChunkN * TreeField.ChunkN, c =>
+        Parallel.For(0, HomeChunks * HomeChunks, c =>
         {
-            int cx = c % TreeField.ChunkN * per, cz = c / TreeField.ChunkN * per;
+            int cx = c % HomeChunks * per, cz = c / HomeChunks * per;
             var list = trees.Chunks[c]; list.Clear();
             for (int j = 0; j < per; j++)
                 for (int i = 0; i < per; i++)

@@ -32,7 +32,7 @@ public partial class Game
     (float lo, float hi) _statRange; public (float lo, float hi) StatRange => _statRange;
     void Tint()
     {
-        const int G = City.HoodGrid; var map = City.HoodMap(); Array.Clear(_dataPx); int up = W.SimN / G; var col = new Color[City.Hoods.Count]; bool all = View == DataView.Hoods; if (all)
+        int G = City.HoodGrid; var map = City.HoodMap(); Array.Clear(_dataPx); int up = W.SimN / G; var col = new Color[City.Hoods.Count]; bool all = View == DataView.Hoods; if (all)
         {
             var (_, of, _, good) = HoodStats[HoodStat]; var v = City.Hoods.Select(h => h.People + h.Jobs < 5 ? float.NaN : of(City, h)).ToArray(); var ok = v.Where(x => !float.IsNaN(x)).OrderBy(x => x).ToArray(); float lo = ok.Length == 0 ? 0 : ok[(int)(ok.Length * 0.05f)], hi = ok.Length == 0 ? 1 : ok[Math.Min(ok.Length - 1, (int)(ok.Length * 0.95f))]; if (hi - lo < 1e-4f) hi = lo + 1e-4f; _statRange = (lo, hi); for (int i = 0; i < col.Length; i++) col[i] = float.IsNaN(v[i]) ? new Color(0.5f, 0.5f, 0.52f, 0.35f) : new Color(Ramp((v[i] - lo) / (hi - lo), good), City.Hoods[i] == SelH ? 0.95f : 0.78f);
         }

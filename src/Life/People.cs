@@ -9,7 +9,7 @@ namespace CityGame;
 public sealed class Person
 {
     public int Home, Index, Seed, Work; public string First, Last; public int Age, Since; public bool Female, Retired; public byte Avatar, Tint, Wealth, Paint; public float Scale; public string Job; public VehicleKind Car; /* set once the player has met them */ public Known Tie;
-    public string Name => $"{First} {Last}"; public string They => Female ? "She" : "He"; public string Their => Female ? "her" : "his";
+    /* on the way from somewhere else to somewhere else */ public bool Passing; public string Name => $"{First} {Last}"; public string They => Female ? "She" : "He"; public string Their => Female ? "her" : "his";
 }
 
 /// <summary>Makes people and their stories out of what the simulation knows about their home, street and work.</summary>
@@ -32,6 +32,8 @@ public static class People
         p.Car = p.Wealth == 1 ? Pick(r, VehicleKind.Sedan, VehicleKind.Hatchback, VehicleKind.Hatchback, VehicleKind.Pickup, VehicleKind.Van) : p.Wealth == 2 ? Pick(r, VehicleKind.Sedan, VehicleKind.Suv, VehicleKind.Hatchback, VehicleKind.Sedan, VehicleKind.Pickup) : Pick(r, VehicleKind.Suv, VehicleKind.Sedan, VehicleKind.SportsCar, VehicleKind.Suv);
         p.Paint = (byte)VehicleRenderer.RandomPaint(r); return p;
     }
+    /// <summary>Somebody who lives elsewhere and only drives by. Looks like people here do, but has no home, work or story in this city.</summary>
+    public static Person Stranger(City c, Building like, int index, int seed) { var p = Of(c, like, index); return new Person { Passing = true, Index = -1, Seed = Mix(seed, p.Seed), Wealth = p.Wealth, First = p.First, Last = p.Last, Age = p.Age, Female = p.Female, Avatar = p.Avatar, Tint = p.Tint, Paint = p.Paint, Scale = p.Scale, Car = p.Car, Job = "Passing through" }; }
     static T Pick<T>(Random r, params T[] a) => a[r.Next(a.Length)];
 
     /// <summary>A job this person could really have: taken from the sampled commutes that leave the same home or street.</summary>

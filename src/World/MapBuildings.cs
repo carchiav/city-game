@@ -14,7 +14,7 @@ namespace CityGame;
 /// </summary>
 public sealed partial class MapBuildings : Node3D
 {
-    const int N = 16; const float Side = W.Size / N, Small = 2.2f; // parts thinner than about two metres are noise on a map
+    static int N => W.Tiles * 8; const float Side = 512, Small = 2.2f; // parts thinner than about two metres are noise on a map
     City _c; readonly MeshInstance3D[] _at = new MeshInstance3D[N * N]; readonly ArrayMesh[] _tall = new ArrayMesh[N * N], _flat = new ArrayMesh[N * N]; readonly HashSet<int> _dirty = new(); readonly Dictionary<int, int> _drawn = new(); ShaderMaterial _still, _moving, _lit; MeshInstance3D _pick; Building _picked; float _rise = -1; double _wait; readonly ConcurrentQueue<(int q, int run, Out tall, Out flat)> _done = new(); int _run, _busy;
 
     public void Init(City c)

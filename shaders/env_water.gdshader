@@ -7,6 +7,8 @@ uniform sampler2DArray height_tex : filter_nearest, repeat_disable;
 uniform sampler2D ripple_tex : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform vec3 shallow_col : source_color = vec3(0.23, 0.40, 0.36);
 uniform vec3 deep_col : source_color = vec3(0.050, 0.170, 0.205);
+uniform sampler2D far_tex : filter_linear, repeat_disable;   // the bed beyond the map: far_box holds its corner and its size
+uniform vec4 far_box;
 uniform float detail = 1.0;         // 0 on Low: fewer ripple layers
 
 varying vec3 v_world;
@@ -14,7 +16,7 @@ varying vec3 v_world;
 // Bed height with bilinear filtering by hand (R32F textures cannot be filtered on every GPU).
 float bed_at(vec2 xz) {
 	vec3 t = env_tile_uv(xz);
-	vec2 p = t.xy * 131.0 - 0.5, i = floor(p), f = p - i;
+	vec2 p = t.xy * (map_dims.y + 3.0) - 0.5, i = floor(p), f = p - i;
 	ivec3 c = ivec3(ivec2(i), int(t.z + 0.5));
 	float a = texelFetch(height_tex, c, 0).r, b = texelFetch(height_tex, c + ivec3(1, 0, 0), 0).r;
 	float d = texelFetch(height_tex, c + ivec3(0, 1, 0), 0).r, e = texelFetch(height_tex, c + ivec3(1, 1, 0), 0).r;
@@ -26,9 +28,9 @@ void vertex() { v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
 	vec2 p = v_world.xz;
 	float depth = -bed_at(p);
-	vec2 o = max(max(-p, p - 8192.0), vec2(0.0));
+	vec2 o = max(max(-p, p - map_dims.x), vec2(0.0));
 	float out_by = max(o.x, o.y);
-	if (out_by > 0.0) { depth = mix(max(depth, 0.5), 14.0, smoothstep(0.0, 500.0, out_by)); }   // out there the land itself hides the water
+	if (out_by > 0.0) { vec2 u = (p - far_box.xy) / far_box.zw; float bed = u == clamp(u, vec2(0.0), vec2(1.0)) ? (1.0 - texture(far_tex, u).r) * 40.0 - 1.0 : 14.0; depth = mix(max(depth, 0.5), max(bed, 0.5), smoothstep(0.0, 300.0, out_by)); }   // out there the land itself hides the water
 	if (depth <= 0.0) { discard; }
 
 	vec3 to_cam = env_cam - v_world;

@@ -79,8 +79,8 @@ public sealed partial class MapMode : Node3D
 
     // ------------------------------------------------------------ the land
 
-    const int N = 1024;
-    void Take(byte[] px) { using var img = Image.CreateFromData(N, N, false, Image.Format.Rgba8, px); if (_land == null) _land = ImageTexture.CreateFromImage(img); else _land.Update(img); }
+    static int N => W.Tiles * 512;
+    void Take(byte[] px) { using var img = Image.CreateFromData(N, N, false, Image.Format.Rgba8, px); if (_land == null || _land.GetWidth() != N) _land = ImageTexture.CreateFromImage(img); else _land.Update(img); }
     /// <summary>Works out the light on the hills and where the woods are, one texel every 8 m. The lists are copied here, the rest happens on other threads.</summary>
     static Task<byte[]> Land(City c)
     {

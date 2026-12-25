@@ -8,7 +8,7 @@ namespace CityGame;
 /// <summary>Draws the road network in 256 m chunks, with lamps, signals, signs and bridge piers as instanced props.</summary>
 public partial class RoadView : Node3D
 {
-    const float Chunk = 256f; const int N = 32;
+    const float Chunk = 256f; static int N => W.Tiles * 16;
     public const int DataW = 128, KerbW = 512, KerbH = DataW * DataW / 16; // 32 bytes for each road, see City.KerbMarks
     RoadNetwork _net; HeightField _hf;
     ShaderMaterial _mat; public ShaderMaterial GhostMat;

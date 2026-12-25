@@ -145,7 +145,7 @@ public partial class EnvTest : Node3D
         Add("bed", P(wash, 1.8f), P(wash + wd * 60, 1.5f), 65, 9.5f, 40);
     }
 
-    const float Mid = W.Size / 2;
+    const float Mid = W.Home / 2;
 
     List<ShotRig.Shot> Shots()
     {

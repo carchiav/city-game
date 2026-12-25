@@ -37,8 +37,8 @@ public static partial class MapGenerator
 
         public void ToLayout(ref float x, ref float z)
         {
-            if ((Turn & 1) != 0) x = W.Size - x;
-            if ((Turn & 2) != 0) z = W.Size - z;
+            if ((Turn & 1) != 0) x = W.Home - x;
+            if ((Turn & 2) != 0) z = W.Home - z;
             if ((Turn & 4) != 0) (x, z) = (z, x);
         }
 
@@ -146,8 +146,8 @@ public static partial class MapGenerator
                 l.Turn = rng.Next(2) * 2;
                 l.BayZ = R(5000, 5700); l.BayX = 2050 + 1030; l.HeadZ = l.BayZ - R(2500, 3000);
                 // drawn from the hills to the bay, then mirrored: this map has its sea at low x
-                l.Stream = SideRiver(rng, -1300, l.BayZ + R(-1100, 900), W.Size - l.BayX, l.BayZ + R(-150, 150), 17);
-                for (int i = 0; i < l.Stream.Length; i++) l.Stream[i].X = W.Size - l.Stream[i].X;
+                l.Stream = SideRiver(rng, -1300, l.BayZ + R(-1100, 900), W.Home - l.BayX, l.BayZ + R(-150, 150), 17);
+                for (int i = 0; i < l.Stream.Length; i++) l.Stream[i].X = W.Home - l.Stream[i].X;
                 l.Axis = Middle(l.Stream, 330);
                 float iz = l.BayZ + (rng.Next(2) * 2 - 1) * R(260, 420);
                 l.Inlet = new RiverPoint[] { new() { X = l.BayX - 1700, Z = iz + 130, Half = 110 }, new() { X = l.BayX - 900, Z = iz, Half = 72 }, new() { X = l.BayX - 250, Z = l.BayZ, Half = 95 } };
@@ -156,7 +156,7 @@ public static partial class MapGenerator
                 l.Turn = 4 + rng.Next(4);
                 l.Stream = River(rng, R(3500, 4100), R(3700, 4700), 0, 15, 1300, 0.50f);
                 l.Axis = Middle(l.Stream, 440);
-                l.PeakX = R(7000, 7500); l.PeakZ = R(900, 1500); if (rng.Next(2) == 0) l.PeakZ = W.Size - l.PeakZ;
+                l.PeakX = R(7000, 7500); l.PeakZ = R(900, 1500); if (rng.Next(2) == 0) l.PeakZ = W.Home - l.PeakZ;
                 break;
             default:
                 l.Turn = rng.Next(8);
@@ -297,7 +297,7 @@ public static partial class MapGenerator
 
     static void ComposeDry(DryLayout lay, float[] h, float[] water, float[] deep, float[] shelf, float[] sea, HeightField hf)
     {
-        var hh = Upsample(h); var ww = Upsample(water); int N = W.HN, seed = lay.Seed;
+        var hh = Upsample(h); var ww = Upsample(water); int N = W.HomeN, seed = lay.Seed;
         bool granite = lay.Kind == MapKind.SanDiegoValley, coast = lay.Kind == MapKind.SanDiegoCoast;
         Parallel.For(0, N, iz =>
         {
@@ -346,7 +346,7 @@ public static partial class MapGenerator
     static void PlantDry(DryLayout lay, HeightField hf, float[] water, float[] sea, float[] creek, TreeField trees)
     {
         const float cell = 8f; const int per = (int)(TreeField.ChunkSize / cell);
-        int seed = lay.Seed + 900, n = TreeField.ChunkN * per;
+        int seed = lay.Seed + 900, n = HomeChunks * per;
         bool coast = lay.Kind == MapKind.SanDiegoCoast;
         var tree = new float[n * n]; var shrub = new float[n * n]; var bluff = new float[n * n];
         Parallel.For(0, n, iz =>
@@ -368,9 +368,9 @@ public static partial class MapGenerator
         });
         float kt = Budget(tree, DryTrees, 0.62f), ks = Budget(shrub, DryShrubs, 0.80f);
 
-        Parallel.For(0, TreeField.ChunkN * TreeField.ChunkN, c =>
+        Parallel.For(0, HomeChunks * HomeChunks, c =>
         {
-            int cx = c % TreeField.ChunkN * per, cz = c / TreeField.ChunkN * per;
+            int cx = c % HomeChunks * per, cz = c / HomeChunks * per;
             var list = trees.Chunks[c]; list.Clear();
             for (int j = 0; j < per; j++)
                 for (int i = 0; i < per; i++)

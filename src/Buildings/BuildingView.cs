@@ -32,7 +32,7 @@ public partial class BuildingView : Node3D
     static bool OwnMesh => Gfx.Preset <= GfxPreset.Medium;
     readonly record struct Baked(Block Block, int Version, bool[] Did, ArrayMesh[] Mesh, View[] Views); readonly record struct Fitted(View View, ArrayMesh Mesh);
 
-    const float Side = 256; const int N = (int)(W.Size / Side), Levels = 3;
+    const float Side = 256; const int Levels = 3; static int N => W.Tiles * 16;
     City _c; Rid _scenario; readonly Block[] _blocks = new Block[N * N]; readonly List<View> _near = new(); readonly HashSet<Building> _todo = new(); readonly Queue<Building> _line = new(); readonly HashSet<Block> _stale = new(), _fresh = new(); readonly ConcurrentQueue<Baked> _baked = new(); readonly ConcurrentQueue<Fitted> _fitted = new(); readonly List<(float d, View v)> _ask = new();
     readonly HashSet<Building> _rising = new(); /* building sites: they grow a little every frame */ Building _lit; MeshInstance3D _ghost; Look _ghostLook = Look.Count; Vector3 _at = new(1e9f, 0, 0); bool _again = true, _left; int _jobs, _fitting, _unseen; double _trim;
     /// <summary>Tests set this to 0 to see the merged version of everything.</summary>

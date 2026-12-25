@@ -11,7 +11,7 @@ namespace CityGame;
 /// </summary>
 public partial class YardView : Node3D
 {
-    const float Size = 256; City _c; Shader _sh; ShaderMaterial _mat; readonly Dictionary<int, MeshInstance3D> _tiles = new(), _cross = new(); ShaderMaterial _paved; readonly HashSet<int> _dirty = new(); readonly Dictionary<int, List<(Vector3 p, Vector3 d)>> _spots = new(); float _wait; const int N = (int)(W.Size / Size);
+    const float Size = 256; City _c; Shader _sh; ShaderMaterial _mat; readonly Dictionary<int, MeshInstance3D> _tiles = new(), _cross = new(); ShaderMaterial _paved; readonly HashSet<int> _dirty = new(); readonly Dictionary<int, List<(Vector3 p, Vector3 d)>> _spots = new(); float _wait; static int N => W.Tiles * 16;
     public void Init(City c)
     {
         _c = c; _sh = GD.Load<Shader>("res://shaders/yard.gdshader"); _mat = new ShaderMaterial { Shader = _sh }; _mat.SetShaderParameter("grass_a", GD.Load<Texture2D>("res://assets/textures/grass_a/color.jpg")); _mat.SetShaderParameter("paving", GD.Load<Texture2D>("res://assets/textures/asphalt_a/color.jpg"));

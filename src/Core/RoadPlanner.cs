@@ -92,7 +92,7 @@ public sealed class RoadPlanner
         foreach (var p in plan.Pieces)
         {
             if (p.IsArc && p.R < Math.Max(type.Half + 3.9f, type.MinRadius)) plan.Error ??= "Curve is too tight";
-            if (!W.Inside(p.A.X, p.A.Y, -1) || !W.Inside(p.B.X, p.B.Y, -1)) plan.Error ??= "Outside the map";
+            for (int i = 0, n = Math.Max(1, (int)(p.Length / 32)); i <= n; i++) { var q = p.At(p.Length * i / n); if (!W.Inside(q.X, q.Y, -1)) { plan.Error ??= "Outside your land"; break; } }
         }
         float[] ground; if (exact != null) ExactProfile(plan, exact, out ground); else if (type.IsSubway) TunnelProfile(plan, out ground); else RawProfile(plan, elevStart, elevEnd, out ground);
         FindCrossings(plan); if (Other != null) MeetOther(plan); if (type.IsRail) Switches(plan);

@@ -108,7 +108,7 @@ public partial class Life
 
     void StepCar(Car v, RoadEdge e, Car lead, float dt)
     {
-        v.Lights = v.Urgent ? CarLights.Beacon : CarLights.None; bool last = v.I == v.T.Edges.Length - 1 && v.Line == null; if (v.Fade > 0 && !(last && v.Rolls)) { v.V = 0; return; } float line = e.Length - CutOut(e, v.Way), v0 = TopSpeed(v, e), room = 1e9f, lv = 0;
+        v.Lights = v.Urgent ? CarLights.Beacon : CarLights.None; bool last = v.I == v.T.Edges.Length - 1 && v.Line == null; if (v.Fade > 0 && !(last && v.Rolls)) { v.V = 0; return; } float line = e.Length - CutOut(e, v.Way), v0 = TopSpeed(v, e) * (v.Urgent ? 1 : _c.WaveAt(e, v.Way, v.S + 12, _rails)), room = 1e9f, lv = 0;
         int why = 1; v.For = 0; void Take(float g, float s) { if (g < room) { room = g; lv = s; v.For = why; } }
         if (lead != null) Take(lead.Tail - v.Nose - Gap + 0.6f, lead.V);
         why = 2; // Whoever is halfway into or out of the lane beside us is in our way as well.

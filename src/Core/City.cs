@@ -15,7 +15,7 @@ public sealed partial class City
     public readonly RoadNetwork Net = new(); public readonly RoadPlanner Planner; public readonly ZoneGrid Zones;
     public readonly Dictionary<int, Building> Buildings = new();
     int _nextBuilding = 1;
-    readonly List<Building>[] _bhash = new List<Building>[128 * 128];
+    readonly List<Building>[] _bhash = new List<Building>[W.Tiles * W.Tiles * 64 * 64];
     public double Money = 65e6;
 
     public event Action<Building> BuildingAdded, BuildingRemoved, BuildingChanged;
@@ -39,8 +39,8 @@ public sealed partial class City
 
     static void Hash(Rect2 r, Action<int> f)
     {
-        int x0 = Math.Clamp((int)(r.Position.X / 64), 0, 127), x1 = Math.Clamp((int)(r.End.X / 64), 0, 127), z0 = Math.Clamp((int)(r.Position.Y / 64), 0, 127), z1 = Math.Clamp((int)(r.End.Y / 64), 0, 127);
-        for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) f(z * 128 + x);
+        int x0 = Math.Clamp((int)(r.Position.X / 64), 0, W.Tiles * 64 - 1), x1 = Math.Clamp((int)(r.End.X / 64), 0, W.Tiles * 64 - 1), z0 = Math.Clamp((int)(r.Position.Y / 64), 0, W.Tiles * 64 - 1), z1 = Math.Clamp((int)(r.End.Y / 64), 0, W.Tiles * 64 - 1);
+        for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) f(z * W.Tiles * 64 + x);
     }
 
     public IEnumerable<Building> BuildingsIn(Rect2 r)
@@ -473,7 +473,7 @@ public sealed partial class City
     {
         public string What; public Rect2 Area; public double Cost, Paid; public RoadNetwork.Snapshot Roads, Tracks; public readonly HeightPatch Heights = new();
         public readonly List<Building> Removed = new(), Added = new(); public readonly List<TreeInst> Trees = new(); public readonly List<(Vector2 c, Zone z)> Zoned = new();
-        public (Vector2 p, float r)? Island; public List<(Vector2 P, float R)> Centers; /// <summary>Something was done in it, even if it was free, like turning a one-way road around.</summary>
+        public (Vector2 p, float r)? Island; public List<Center> Centers; /// <summary>Something was done in it, even if it was free, like turning a one-way road around.</summary>
         public bool Any;
     }
     readonly List<UndoStep> _undo = new();

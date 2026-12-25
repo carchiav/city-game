@@ -261,8 +261,8 @@ public sealed class RoadNetwork
     public bool ByHand { get; private set; }
 
     // Buckets of 128 m for quick lookups.
-    const float BucketSize = 128f; const int BN = 64;
-    readonly List<RoadEdge>[] _buckets = new List<RoadEdge>[BN * BN];
+    const float BucketSize = 128f; static int BN => W.Tiles * 32;
+    readonly List<RoadEdge>[] _buckets = new List<RoadEdge>[W.Tiles * 32 * W.Tiles * 32];
 
     /// <summary>Raised after an edit is complete with everything whose shape changed.</summary>
     public event Action<HashSet<RoadEdge>, HashSet<RoadNode>, HashSet<int>, Rect2> Changed; /// <summary>Only the looks of these roads changed.</summary>

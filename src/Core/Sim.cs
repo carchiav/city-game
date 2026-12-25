@@ -12,7 +12,7 @@ namespace CityGame;
 /// </summary>
 public sealed partial class City
 {
-    const int N = W.SimN;
+    static int N => W.SimN;
     public readonly float[] LandValue = new float[N * N], Air = new float[N * N], Noise = new float[N * N], Crime = new float[N * N], Garbage = new float[N * N];
     public readonly float[] CovPolice = new float[N * N], CovFire = new float[N * N], CovHealth = new float[N * N], CovSchool = new float[N * N], CovHigh = new float[N * N], CovCollege = new float[N * N], CovCulture = new float[N * N], CovPark = new float[N * N];
     readonly float[] _nature = new float[N * N], _civicValue = new float[N * N], _tmp = new float[N * N], _tmp2 = new float[N * N];

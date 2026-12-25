@@ -7,6 +7,7 @@ global uniform vec3 env_sun_dir;    // unit vector towards the sun (or the moon 
 global uniform vec3 env_sun_col;
 global uniform vec3 env_zenith;
 global uniform vec3 env_horizon;
+global uniform vec4 map_dims;       // metres along one side of the map, samples in one texture tile, tiles along one side
 global uniform vec3 env_region;     // x: 0 temperate, 1 Southern California. y: granite boulders. z: surf from the west
 
 // Clear-sky colour in a direction. Used by the sky itself and by water reflections, so both always agree.
@@ -20,11 +21,11 @@ vec3 env_sky(vec3 d) {
 	return c;
 }
 
-// Position in the tiled terrain textures (16 x 16 layers of 131 x 131 texels, one texel of border).
+// Position in the tiled terrain textures (16 x 16 layers of 131 x 131 texels on the first map, one texel of border).
 vec3 env_tile_uv(vec2 xz) {
-	vec2 p = clamp(xz * 0.25, vec2(0.0), vec2(2048.0));
-	vec2 t = min(floor(p / 128.0), vec2(15.0));
-	return vec3((p - t * 128.0 + 1.5) / 131.0, t.y * 16.0 + t.x);
+	vec2 p = clamp(xz * 0.25, vec2(0.0), vec2(map_dims.x * 0.25));
+	vec2 t = min(floor(p / map_dims.y), vec2(map_dims.z - 1.0));
+	return vec3((p - t * map_dims.y + 1.5) / (map_dims.y + 3.0), t.y * map_dims.z + t.x);
 }
 
 // Screen-door pattern for LOD fades.

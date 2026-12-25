@@ -36,7 +36,7 @@ public sealed partial class MapLabels : Control
 
     static readonly Color Halo = new(1, 1, 1, 0.92f), Grey = new(0.36f, 0.38f, 0.41f), Hoods = new(0.38f, 0.40f, 0.45f);
     Game _g; MapLabels _of; List<Tag> _tags = new(); readonly List<Tag> _shown = new(); readonly List<(float score, Tag t)> _ask = new(); readonly List<Rect2> _boxes = new(); readonly Dictionary<(int, int), List<int>> _grid = new(); readonly List<Vector2> _path = new(), _back = new(); readonly Dictionary<string, List<Vector2>> _same = new();
-    Font _font, _bold, _caps; Transform3D _cam; float _wait, _rise = 1, _far; byte[] _high; ulong _now; const int HN = 1024; bool _moved = true, _asked = true; (int, int, int, int) _made = (-1, -1, -1, -1); double _again; Vector2 _size; public bool Stops; public float Rise { set { if (value != _rise) { _rise = value; _moved = _asked = true; } } }
+    Font _font, _bold, _caps; Transform3D _cam; float _wait, _rise = 1, _far; byte[] _high; ulong _now; static int HN => W.Tiles * 512; bool _moved = true, _asked = true; (int, int, int, int) _made = (-1, -1, -1, -1); double _again; Vector2 _size; public bool Stops; public float Rise { set { if (value != _rise) { _rise = value; _moved = _asked = true; } } }
 
     public MapLabels() { }
     public MapLabels(Game g) { _g = g; MouseFilter = MouseFilterEnum.Ignore; TextureFilter = TextureFilterEnum.LinearWithMipmaps; _font = new FontVariation { BaseFont = Theme_.Font, VariationEmbolden = 0.15f }; _bold = Theme_.Bold; _caps = new FontVariation { BaseFont = Theme_.Bold, SpacingGlyph = 3, SpacingSpace = 4 }; }
@@ -126,7 +126,7 @@ public sealed partial class MapLabels : Control
     static float Tall(Building b) => BuildingFactory.Shape(b.Shape)?.Height ?? BuildingFactory.HeightFor(b.Look, b.Spec.Stage);
     void Heights(City c)
     {
-        _high ??= new byte[HN * HN]; Array.Clear(_high); foreach (var b in c.Buildings.Values) { byte h = (byte)Math.Min(255, Tall(b) * 0.92f / 1.5f); var mid = b.Center; for (int z = Math.Max(0, (int)(b.Box.Position.Y / 8)); z <= Math.Min(HN - 1, (int)(b.Box.End.Y / 8)); z++) for (int x = Math.Max(0, (int)(b.Box.Position.X / 8)); x <= Math.Min(HN - 1, (int)(b.Box.End.X / 8)); x++) { var q = new Vector2(x + 0.5f, z + 0.5f) * 8; if (Poly.Contains(b.Ground, mid + (q - mid) * 1.18f)) _high[z * HN + x] = h; } }
+        if (_high?.Length != HN * HN) _high = new byte[HN * HN]; Array.Clear(_high); foreach (var b in c.Buildings.Values) { byte h = (byte)Math.Min(255, Tall(b) * 0.92f / 1.5f); var mid = b.Center; for (int z = Math.Max(0, (int)(b.Box.Position.Y / 8)); z <= Math.Min(HN - 1, (int)(b.Box.End.Y / 8)); z++) for (int x = Math.Max(0, (int)(b.Box.Position.X / 8)); x <= Math.Min(HN - 1, (int)(b.Box.End.X / 8)); x++) { var q = new Vector2(x + 0.5f, z + 0.5f) * 8; if (Poly.Contains(b.Ground, mid + (q - mid) * 1.18f)) _high[z * HN + x] = h; } }
     }
     bool Free(int from)
     {

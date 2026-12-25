@@ -15,7 +15,7 @@ namespace CityGame;
 /// </summary>
 public partial class FarTest : Node3D
 {
-    const float Mid = W.Size / 2;
+    const float Mid = W.Home / 2;
     Game _g; City _c; string _dir;
 
     SignalAwaiter Frame() => ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);

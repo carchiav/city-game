@@ -528,7 +528,7 @@ public sealed class RoadTool : ITool
         return new Anchor { P = Inside(q) };
     }
     /// <summary>The map edge pulls too: a road that nearly reaches it is meant to leave the city.</summary>
-    Vector2 Inside(Vector2 q) { float m = Mathf.Clamp(Overlay.MetresPerPixel * 18, 8, 60); if (q.X < m) q.X = 0; if (q.Y < m) q.Y = 0; if (q.X > W.Size - m) q.X = W.Size; if (q.Y > W.Size - m) q.Y = W.Size; return q; }
+    Vector2 Inside(Vector2 q) { float m = Mathf.Clamp(Overlay.MetresPerPixel * 18, 8, 60); return W.ToBorder(q, m); }
 
     /// <summary>The best point to join a road: square across from where we come from, on a straight or half-right line, or at a whole plot.</summary>
     float Mark(RoadEdge e, float s, Vector2? from, float reach)

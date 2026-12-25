@@ -4,50 +4,96 @@ using Godot;
 
 namespace CityGame;
 
-/// <summary>World constants. Units are metres, Y is up, the map spans x,z in [0, Size).</summary>
+/// <summary>
+/// The size of the world. Units are metres, Y is up. The land is bought in tiles of 4096 m; the city lies in the smallest square of tiles
+/// that holds all it owns, x and z in [0, Size). The corner of that square is always at 0: when land is added to the west or the north,
+/// everything in the city moves over (SaveGame.Grow). TX and TZ say where the corner lies, counted in tiles from the corner of the first map.
+/// </summary>
 public static class W
 {
-    public const float Size = 8192f;
-    /// <summary>Terrain height samples: one every 4 m, 2049 x 2049.</summary>
+    /// <summary>One piece of land for sale, a quarter of the first map; and that first map, two by two pieces.</summary>
+    public const float Tile = 4096f, Home = 8192f; public const int TileN = 1024, HomeN = 2049;
+    /// <summary>Tiles along one side of the square.</summary>
+    public static int Tiles { get; private set; } = 2;
+    public static int TX { get; private set; } public static int TZ { get; private set; }
+    static bool[] _own = { true, true, true, true }; static bool _all = true;
+    public static float Size { get; private set; } = 8192f;
+    /// <summary>Terrain height samples: one every 4 m, 2049 x 2049 on the first map.</summary>
     public const float HStep = 4f;
-    public const int HN = 2049;
+    public static int HN { get; private set; } = 2049;
     /// <summary>Zone cell size (lots are whole multiples of this).</summary>
     public const float Cell = 8f;
-    /// <summary>Simulation raster: 512 x 512 cells of 16 m (the SimCity 4 tile size).</summary>
+    /// <summary>Simulation raster: cells of 16 m (the SimCity 4 tile size), 512 x 512 on the first map.</summary>
     public const float SimCell = 16f;
-    public const int SimN = 512;
+    public static int SimN { get; private set; } = 512;
     public const float Water = 0f;
 
-    public static bool Inside(float x, float z, float margin = 0) => x >= margin && z >= margin && x < Size - margin && z < Size - margin;
+    /// <summary>Sets the square and which of its tiles belong to the city. Only before a city is made or read: every map in it takes its size from here.</summary>
+    public static void Set(int tiles, int tx, int tz, bool[] own)
+    {
+        Tiles = tiles; TX = tx; TZ = tz; _own = own; _all = Array.TrueForAll(own, x => x); Size = tiles * Tile; HN = tiles * TileN + 1; SimN = tiles * 256;
+    }
+    public static void Reset() => Set(2, 0, 0, new[] { true, true, true, true });
+    /// <summary>The square as it stands, to go back to when a city cannot be opened.</summary>
+    public static (int tiles, int tx, int tz, bool[] own) Now => (Tiles, TX, TZ, _own);
+    public static bool Owned(int x, int z) => x >= 0 && z >= 0 && x < Tiles && z < Tiles && _own[z * Tiles + x];
+    public static bool OwnedAt(float x, float z) => Owned((int)MathF.Floor(x / Tile), (int)MathF.Floor(z / Tile));
+    public static int OwnedCount { get { int n = 0; foreach (bool b in _own) if (b) n++; return n; } }
+
+    /// <summary>The metres from the corner of the first map to the corner of the square. Noise that belongs to a place counts from there, so nothing changes when the city moves over.</summary>
+    public static Vector2 Origin => new(TX * Tile, TZ * Tile);
+
+    /// <summary>The longest side the land may have. Every tile costs about 60 MB of memory, owned or not, once it lies inside the square.</summary>
+    public static int Most { get; } = (int)(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / (1L << 30)) switch { >= 44 => 16, >= 22 => 10, >= 11 => 6, _ => 4 };
+    /// <summary>The smallest square around land that is owned and land that is added. Everything counts in tiles; "more" from the corner of the square as it is.</summary>
+    public static (int tiles, int tx, int tz, bool[] own) Frame(int n, int tx, int tz, bool[] own, IEnumerable<(int x, int z)> more)
+    {
+        if (more == null) return (n, tx, tz, own); var all = new HashSet<(int x, int z)>(more); for (int i = 0; i < own.Length; i++) if (own[i]) all.Add((i % n, i / n));
+        int x0 = int.MaxValue, z0 = int.MaxValue, x1 = int.MinValue, z1 = int.MinValue; foreach (var (x, z) in all) { x0 = Math.Min(x0, x); z0 = Math.Min(z0, z); x1 = Math.Max(x1, x); z1 = Math.Max(z1, z); }
+        int m = Math.Max(x1 - x0, z1 - z0) + 1; var o = new bool[m * m]; foreach (var (x, z) in all) o[(z - z0) * m + x - x0] = true; return (m, tx + x0, tz + z0, o);
+    }
+
+    /// <summary>Whether a spot is on land of the city, and at least so many metres from where it ends. A negative margin allows that much beyond.</summary>
+    public static bool Inside(float x, float z, float margin = 0)
+    {
+        if (!(x >= margin && z >= margin && x < Size - margin && z < Size - margin)) return false; if (_all) return true; if (margin == 0) return OwnedAt(x, z);
+        bool a = OwnedAt(x - margin, z - margin), b = OwnedAt(x + margin, z - margin), c = OwnedAt(x - margin, z + margin), d = OwnedAt(x + margin, z + margin); return margin > 0 ? a && b && c && d : a || b || c || d;
+    }
+    /// <summary>Pulls a point onto the end of the land when it is closer than that.</summary>
+    public static Vector2 ToBorder(Vector2 q, float reach)
+    {
+        if (q.X < reach) q.X = 0; if (q.Y < reach) q.Y = 0; if (q.X > Size - reach) q.X = Size; if (q.Y > Size - reach) q.Y = Size; if (_all) return q;
+        float lx = MathF.Round(q.X / Tile) * Tile, lz = MathF.Round(q.Y / Tile) * Tile; int cx = (int)MathF.Floor(q.X / Tile), cz = (int)MathF.Floor(q.Y / Tile), ix = (int)MathF.Round(q.X / Tile), iz = (int)MathF.Round(q.Y / Tile);
+        if (MathF.Abs(q.X - lx) < reach && Owned(ix - 1, cz) != Owned(ix, cz)) q.X = lx; if (MathF.Abs(q.Y - lz) < reach && Owned(cx, iz - 1) != Owned(cx, iz)) q.Y = lz; return q;
+    }
     public static int SimIndex(float x, float z)
     {
-        int cx = Math.Clamp((int)(x / SimCell), 0, SimN - 1), cz = Math.Clamp((int)(z / SimCell), 0, SimN - 1);
-        return cz * SimN + cx;
+        int n = SimN, cx = Math.Clamp((int)(x / SimCell), 0, n - 1), cz = Math.Clamp((int)(z / SimCell), 0, n - 1);
+        return cz * n + cx;
     }
 }
-
 /// <summary>The ground. H[z * HN + x] is the height in metres at (x * 4, z * 4). Water surface is y = 0.</summary>
 public sealed class HeightField
 {
-    public readonly float[] H = new float[W.HN * W.HN];
+    public readonly int N = W.HN; public readonly float[] H = new float[W.HN * W.HN];
 
     /// <summary>Raised on the main thread after heights change. Rect is in sample indices.</summary>
     public event Action<Rect2I> Changed;
 
     public float At(int ix, int iz)
     {
-        ix = Math.Clamp(ix, 0, W.HN - 1); iz = Math.Clamp(iz, 0, W.HN - 1);
-        return H[iz * W.HN + ix];
+        ix = Math.Clamp(ix, 0, N - 1); iz = Math.Clamp(iz, 0, N - 1);
+        return H[iz * N + ix];
     }
 
     /// <summary>Height exactly as the rendered triangles have it (quad split along the x+z diagonal).</summary>
     public float Sample(float x, float z)
     {
-        float fx = Math.Clamp(x / W.HStep, 0, W.HN - 1.001f), fz = Math.Clamp(z / W.HStep, 0, W.HN - 1.001f);
+        float fx = Math.Clamp(x / W.HStep, 0, N - 1.001f), fz = Math.Clamp(z / W.HStep, 0, N - 1.001f);
         int ix = (int)fx, iz = (int)fz;
         float tx = fx - ix, tz = fz - iz;
-        int i = iz * W.HN + ix;
-        float h00 = H[i], h10 = H[i + 1], h01 = H[i + W.HN], h11 = H[i + W.HN + 1];
+        int i = iz * N + ix;
+        float h00 = H[i], h10 = H[i + 1], h01 = H[i + N], h11 = H[i + N + 1];
         if (tx + tz <= 1f) return h00 + (h10 - h00) * tx + (h01 - h00) * tz;
         return h11 + (h01 - h11) * (1 - tx) + (h10 - h11) * (1 - tz);
     }
@@ -65,7 +111,7 @@ public sealed class HeightField
         return MathF.Sqrt(gx * gx + gz * gz);
     }
 
-    public bool Raycast(Vector3 from, Vector3 dir, out Vector3 hit, float maxDist = 20000f)
+    public bool Raycast(Vector3 from, Vector3 dir, out Vector3 hit, float maxDist = 60000f)
     {
         hit = default;
         dir = dir.Normalized();
@@ -107,12 +153,12 @@ public struct TreeInst
     public byte Kind;
 }
 
-/// <summary>Every natural or planted tree, bucketed in 128 m chunks (64 x 64).</summary>
+/// <summary>Every natural or planted tree, bucketed in 128 m chunks (64 x 64 on the first map).</summary>
 public sealed class TreeField
 {
     public const int Species = 9; // 0 oak, 1 maple, 2 birch, 3 pine, 4 bush, 5 fan palm, 6 eucalyptus, 7 live oak, 8 chaparral
     public const float ChunkSize = 128f;
-    public const int ChunkN = 64;
+    public static int ChunkN => W.Tiles * 32;
     public readonly List<TreeInst>[] Chunks = new List<TreeInst>[ChunkN * ChunkN];
     public event Action<int> ChunkChanged;
 

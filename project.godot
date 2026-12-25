@@ -46,6 +46,10 @@ environment/defaults/default_clear_color=Color(0.5, 0.6, 0.7, 1)
 
 [shader_globals]
 
+map_dims={
+"type": "vec4",
+"value": Vector4(8192, 128, 16, 0)
+}
 night={
 "type": "float",
 "value": 0.0

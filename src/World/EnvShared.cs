@@ -48,6 +48,7 @@ public static class EnvShared
         Add("env_zenith", RenderingServer.GlobalShaderParameterType.Vec3, new Vector3(0.11f, 0.29f, 0.68f));
         Add("env_horizon", RenderingServer.GlobalShaderParameterType.Vec3, new Vector3(0.62f, 0.78f, 0.95f));
         Add("env_region", RenderingServer.GlobalShaderParameterType.Vec3, Vector3.Zero);
+        Add("map_dims", RenderingServer.GlobalShaderParameterType.Vec4, new Vector4(8192, 128, 16, 0));
         PushRegion();
     }
 

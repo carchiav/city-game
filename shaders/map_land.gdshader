@@ -13,7 +13,7 @@ uniform vec2 grid_center;
 uniform float grid_radius = 200.0;
 
 void fragment() {
-	vec3 t = texture(map_land_tex, v_world.xz / 8192.0).rgb; float lit = t.r * 2.0 - 1.0, wet = 1.0 - step(0.5, t.b);
+	vec3 t = texture(map_land_tex, v_world.xz / map_dims.x).rgb; float lit = t.r * 2.0 - 1.0, wet = 1.0 - step(0.5, t.b);
 	vec2 p = v_world.xz * 0.25, f = fract(p); float per = max(fwidth(p.x), fwidth(p.y));
 	if (t.b > 0.01 && t.b < 0.99) {
 		// The shore comes from the finest heights, so it keeps its shape however far away it is.
@@ -24,7 +24,7 @@ void fragment() {
 	vec3 c = mix(map_rgb(0xF5F3EF), map_rgb(0xDCEBD2), smoothstep(0.12, 0.45, t.g) * 0.85);
 	c = lit < 0.0 ? mix(c, c * map_rgb(0xDAD7D1), min(-lit * 1.2, 1.0)) : mix(c, vec3(1.0), min(lit, 1.0) * 0.45);
 	c = mix(c, map_rgb(0xAFD9F2), wet);
-	if (overlay_strength > 0.0) { vec4 o = texture(overlay_tex, v_world.xz / 8192.0); c = mix(c, o.rgb, o.a * overlay_strength * 0.8); }
+	if (overlay_strength > 0.0) { vec4 o = texture(overlay_tex, v_world.xz / map_dims.x); c = mix(c, o.rgb, o.a * overlay_strength * 0.8); }
 	if (grid_strength > 0.0) {
 		float r = distance(v_world.xz, grid_center);
 		if (r < grid_radius) {

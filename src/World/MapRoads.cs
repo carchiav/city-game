@@ -16,7 +16,7 @@ public sealed partial class MapRoads : Node3D
     /// <summary>What a ribbon looks like; the numbers stand in the shader as well.</summary>
     enum Class { Street, Avenue, Ramp, Highway, Path, Rail, Subway, Streetcar, Line }
     enum Layer { Path, Street, Avenue, Highway, Rail, Upper, Thin, Count }
-    const int N = 4; const float Square = W.Size / N; const int OneWay = 1, OpenA = 2, OpenB = 4;
+    static int N => W.Tiles * 2; const float Square = 2048; const int OneWay = 1, OpenA = 2, OpenB = 4;
 
     City _c; readonly bool[] _dirty = new bool[N * N]; readonly MeshInstance3D[,] _mesh = new MeshInstance3D[N * N, (int)Layer.Count * 2]; readonly ShaderMaterial[] _mat = new ShaderMaterial[(int)Layer.Count * 2 + 2]; readonly MeshInstance3D[] _lines = new MeshInstance3D[2];
     readonly byte[] _state = new byte[RoadView.DataW * RoadView.DataW * 4]; Image _img; ImageTexture _tex; Shader _shader; Dictionary<RoadEdge, Color> _paint = new(); int _linesFor = -1;

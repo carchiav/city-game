@@ -112,7 +112,7 @@ public sealed partial class City
     // ------------------------------------------------------------ which neighborhood a spot is in
 
     /// <summary>The ground in squares of 32 metres, each with the neighborhood of the nearest street, or -1 in open country.</summary>
-    public const int HoodGrid = 256; public const float HoodCell = 32; readonly short[] _hoodMap = new short[HoodGrid * HoodGrid]; readonly float[] _hoodFar = new float[HoodGrid * HoodGrid]; int _hoodMapFor = -1;
+    public static int HoodGrid => W.Tiles * 128; public const float HoodCell = 32; readonly short[] _hoodMap = new short[HoodGrid * HoodGrid]; readonly float[] _hoodFar = new float[HoodGrid * HoodGrid]; int _hoodMapFor = -1;
     public short[] HoodMap()
     {
         if (_hoodMapFor == HoodVersion) return _hoodMap; _hoodMapFor = HoodVersion; Array.Fill(_hoodMap, (short)-1); Array.Fill(_hoodFar, 1e9f); const float reach = 104; foreach (var h in Hoods) foreach (var e in h.Edges) for (float s = 0; ; s += 20)

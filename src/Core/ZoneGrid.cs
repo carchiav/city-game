@@ -116,7 +116,7 @@ public sealed class ZoneGrid
 {
     readonly RoadNetwork _net; readonly HeightField _hf;
     public readonly Dictionary<int, Strip[]> Strips = new();
-    const float BS = 64f; const int BN = 128;
+    const float BS = 64f; static int BN => W.Tiles * 64;
     readonly List<ZoneCell>[] _hash = new List<ZoneCell>[BN * BN];
     /// <summary>Buildings standing inside a rectangle. Set by the city.</summary>
     public Func<Rect2, IEnumerable<Building>> BuildingsIn = _ => Array.Empty<Building>();

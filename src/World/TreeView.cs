@@ -11,7 +11,7 @@ namespace CityGame;
 /// </summary>
 public partial class TreeView : Node3D
 {
-    const int CN = TreeField.ChunkN, BlockChunks = 4, BN = CN / BlockChunks, Stride = 16;
+    static int CN => TreeField.ChunkN; const int BlockChunks = 4, Stride = 16; static int BN => CN / BlockChunks;
 
     HeightField _hf; TreeField _trees; Rid _scenario;
     readonly ArrayMesh[,] _mesh = new ArrayMesh[2, TreeField.Species];
@@ -52,7 +52,7 @@ public partial class TreeView : Node3D
         _farMat.SetShaderParameter("half_size", TreeMeshes.ImpostorHalf);
         _quad = Quad(_farMat);
 
-        EnvShared.Cover ??= new byte[W.HN * W.HN];
+        if (EnvShared.Cover?.Length != W.HN * W.HN) EnvShared.Cover = new byte[W.HN * W.HN];
         Array.Clear(EnvShared.Cover);
         Parallel.For(0, CN, cz => { for (int cx = 0; cx < CN; cx++) Range(cz * CN + cx); });
         // every other row at a time, so blobs that reach into the next chunk never race

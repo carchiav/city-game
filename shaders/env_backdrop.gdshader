@@ -13,7 +13,7 @@ void vertex() {
 
 void fragment() {
 	vec3 n = normalize(v_normal);
-	float out_by = max(max(-v_world.x, v_world.x - 8192.0), max(-v_world.z, v_world.z - 8192.0));
+	float out_by = max(max(-v_world.x, v_world.x - map_dims.x), max(-v_world.z, v_world.z - map_dims.x));
 	float wood = gc_noise(v_world.xz * 0.0017 + 11.0) * 0.6 + gc_noise(v_world.xz * 0.0071) * 0.4 + (gc_noise(v_world.xz * 0.05) - 0.5) * 0.12;
 	wood = smoothstep(0.50, 0.58, wood) * smoothstep(1.5, 6.0, v_world.y) * smoothstep(0.0, 120.0, out_by);
 	wood *= 1.0 - env_region.x;      // no woods in dry country, the ground paints its own scrub

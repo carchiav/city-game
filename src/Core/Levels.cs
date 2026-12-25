@@ -5,6 +5,16 @@ using Godot;
 
 namespace CityGame;
 
+/// <summary>What the player made a city center into. Saves store the number.</summary>
+public enum CenterKind : byte { Downtown, Hub, Suburban }
+/// <summary>The heart of a skyline: where it peaks, how far it reaches, and how tall it may get.</summary>
+public readonly record struct Center(Vector2 P, float R, CenterKind Kind = CenterKind.Downtown)
+{
+    public void Deconstruct(out Vector2 p, out float r) { p = P; r = R; }
+    public static implicit operator Center((Vector2 p, float r) t) => new(t.p, t.r);
+    public static string Name(CenterKind k) => k switch { CenterKind.Hub => "Satellite hub", CenterKind.Suburban => "Suburban center", _ => "Main downtown" };
+}
+
 /// <summary>Fires that start, grow, spread and have to be put out by somebody who gets there in time.</summary>
 public sealed partial class City
 {
@@ -107,16 +117,19 @@ public sealed partial class City
 
     /// <summary>
     /// Points the player chose as the hearts of the city, each with its reach. They shape every high-rise zone: mixed use, homes and offices. One makes a single peak that steps down all around;
-    /// several share the height. At the edge of the circle mixed use is no taller than Apartments and towers are the smallest there are; beyond it there are none.
+    /// each has its own height by what kind it is, however many there are. At the edge of the circle mixed use is no taller than Apartments and towers are the smallest there are; beyond it there are none.
     /// </summary>
-    public readonly List<(Vector2 P, float R)> Centers = new(); public const float CenterMin = 150, CenterMax = 1600;
+    public readonly List<Center> Centers = new(); /// <summary>Floors in the middle of a main downtown.</summary>
+    public const float Peak = 48; public const float CenterMin = 150, CenterMax = 1600;
+    /// <summary>How tall a center gets, measured against a main downtown.</summary>
+    public static float Height(CenterKind k) => k switch { CenterKind.Hub => 0.5f, CenterKind.Suburban => 1 / 3f, _ => 1 };
     /// <summary>
     /// Floors a tall building should have at a spot: a straight line from the peak in the middle of a center down to the apartments that stand around the edge of its circle (Rim).
     /// Every block and every lot goes a little over or under that line, so the skyline is ragged and never a cone, but nothing is lower than those apartments. Null outside the circles.
     /// </summary>
     public float? FloorsAt(Vector2 p, float peak = 60, bool rough = true)
     {
-        if (Centers.Count == 0) return null; float away = 99; int near = 0; for (int i = 0; i < Centers.Count; i++) { float d = Centers[i].P.DistanceTo(p) / Centers[i].R; if (d < away) { away = d; near = i; } } if (away > 1) return null; float edge = Rim(near), x = 1 - away, top = Math.Min(Centers.Count switch { 1 => 48, 2 => 41, 3 => 36, _ => 32 }, peak); top = Math.Max(top, edge);
+        if (Centers.Count == 0) return null; float away = 99; int near = 0; for (int i = 0; i < Centers.Count; i++) { float d = Centers[i].P.DistanceTo(p) / Centers[i].R; if (d < away) { away = d; near = i; } } if (away > 1) return null; float edge = Rim(near), x = 1 - away, much = Height(Centers[near].Kind), top = Math.Max(Math.Min(Peak, peak) * much, edge); /* half or a third of what the main downtown can reach today, also while the city is still small */ if (much < 1) peak = Math.Min(Peak, peak) * much * 1.15f; p += W.Origin;
         float line = edge + (top - edge) * x; if (!rough) return line;
         float block = Math.Clamp(EnvNoise.Fbm(p.X / 95, p.Y / 95, 41, 2) * 1.7f, -1, 1), lot = Hash(MathF.Floor(p.X / 30), MathF.Floor(p.Y / 30)) * 2 - 1, wild = 0.5f + 0.5f * Math.Clamp(x * 2.5f, 0, 1); float f = line * MathF.Exp(wild * (0.24f * block + 0.27f * lot)); if (x > 0.12f && Hash(MathF.Floor(p.Y / 30) + 311, MathF.Floor(p.X / 30)) < 0.09f) f *= 1.28f; return Math.Clamp(f, edge, Math.Max(peak, edge));
         static float Hash(float a, float b) { uint h = (uint)(int)a * 374761393u + (uint)(int)b * 668265263u; h = (h ^ (h >> 13)) * 1274126177u; return ((h ^ (h >> 16)) & 0xffff) / 65535f; }
@@ -161,7 +174,7 @@ public sealed partial class City
     /// <summary>Whether high-rises may be zoned here: anywhere without a center, otherwise only inside a circle.</summary>
     public bool TownAllowed(Vector2 p) { if (Centers.Count == 0) return true; foreach (var (c, r) in Centers) if (c.DistanceTo(p) <= r) return true; return false; }
     /// <summary>Takes over circles the player has just drawn. Empty high-rise plots that now lie outside lose their zoning; what is built stays. Returns how many plots that were.</summary>
-    public int SetCenters(List<(Vector2 P, float R)> was)
+    public int SetCenters(List<Center> was)
     {
         var u = Begin("center", new Rect2(0, 0, 1, 1), false); u.Centers = was; int n = 0; var r = new Rect2(); if (Centers.Count > 0) foreach (var ss in Zones.Strips.Values) foreach (var s in ss) foreach (var c in s.Cells) if (c is { B: null } && HighRise(c.Zone) && !TownAllowed(c.C)) { u.Zoned.Add((c.C, c.Zone)); c.Zone = Zone.None; r = n++ == 0 ? new Rect2(c.C, Vector2.Zero) : r.Expand(c.C); }
         if (n > 0) { u.Area = r; Zones.Touch(r.Grow(12)); } Dig(); return n;

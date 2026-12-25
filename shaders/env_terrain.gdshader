@@ -17,7 +17,7 @@ void fragment() {
 	vec3 col; float rough;
 	ground_surface(v_world, n, sh.b, sh.a, col, rough);
 	if (overlay_strength > 0.0) {
-		vec4 o = texture(overlay_tex, v_world.xz / 8192.0);
+		vec4 o = texture(overlay_tex, v_world.xz / map_dims.x);
 		col = mix(col, o.rgb, o.a * overlay_strength);
 	}
 	if (grid_strength > 0.0) {

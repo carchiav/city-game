@@ -17,6 +17,7 @@ public partial class Demo : Node
     {
         BuildingFactory.Init(); _dir = ShotRig.Arg("out"); System.IO.Directory.CreateDirectory(_dir);
         if (ShotRig.Arg("part") == "maps") { foreach (string s in ShotRig.Arg("seeds").Split(',')) { var k = (MapKind)int.Parse(ShotRig.Arg("kind")); _c = Game.Fresh("x", k, int.Parse(s), Difficulty.Relaxed, true); Draw(512).SavePng(System.IO.Path.Combine(_dir, $"{(int)k} {s}.png")); GD.Print($"{k} {s}"); } return; }
+        if (ShotRig.Arg("plus") is { } small) { Plus(small); return; }
         if (ShotRig.Arg("touch") is { } old) { _c = SaveGame.Load(old); _c.CivicSize = BuildingFactory.CivicSize; _c.NameMaker = Names.Make; _c.NextEvent = 1e9; Touch(); return; }
         _c = Game.Fresh("Harbor Mesa", MapKind.SanDiegoCoast, 3, Difficulty.Relaxed, true); _c.CivicSize = BuildingFactory.CivicSize; _c.NameMaker = Names.Make; Level(); _c.Prepare(); _c.ChapterNo = City.Chapters.Length; _c.NextEvent = 1e9;
         Roads(); GD.Print($"roads: {_c.Net.Edges.Count} pieces, {_c.Net.Edges.Values.Sum(e => e.Length) / 1000:0} km, {_c.Net.Edges.Values.Where(e => e.T.Kind == RoadKind.Ramp).Count()} ramp pieces, {_no} refused, {_c.Net.Edges.Values.GroupBy(e => e.Comp).Count()} separate nets, ways out {_c.Connections}"); Draw(1024).SavePng(System.IO.Path.Combine(_dir, "roads.png")); if (ShotRig.Arg("stop") == "roads") return; Tracks(); Services(); Zones(); Grow();
@@ -166,7 +167,7 @@ public partial class Demo : Node
     /// <summary>Downtown stands on ground that was levelled long ago.</summary>
     void Level()
     {
-        const int n = W.HN; var h = _c.Hf.H; int x0 = 3640 / 4, x1 = 4640 / 4, z0 = 2740 / 4, z1 = 4620 / 4; float Edge(int x, int z) => Soft(3700, 3800, x * 4) * Soft(4640, 4570, x * 4) * Soft(2740, 2810, z * 4) * Soft(4620, 4540, z * 4);
+        int n = W.HN; var h = _c.Hf.H; int x0 = 3640 / 4, x1 = 4640 / 4, z0 = 2740 / 4, z1 = 4620 / 4; float Edge(int x, int z) => Soft(3700, 3800, x * 4) * Soft(4640, 4570, x * 4) * Soft(2740, 2810, z * 4) * Soft(4620, 4540, z * 4);
         for (int k = 0; k < 260; k++) { var o = (float[])h.Clone(); for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) { int i = z * n + x; if (o[i] < W.Water + 0.8f) continue; float s = 0; int c = 0; foreach (int d in new[] { -3, 3, -3 * n, 3 * n }) if (o[i + d] > W.Water + 0.8f) { s += o[i + d]; c++; } if (c > 0) h[i] = Mathf.Lerp(o[i], s / c, 0.8f * Edge(x, z)); } }
     }
 

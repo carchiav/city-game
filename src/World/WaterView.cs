@@ -20,9 +20,9 @@ public partial class WaterView : Node3D
         {
             _mat.SetShaderParameter("shallow_col", new Color(0.29f, 0.52f, 0.50f)); _mat.SetShaderParameter("deep_col", new Color(0.020f, 0.135f, 0.245f));
         }
-        if (_terrain != null) _mat.SetShaderParameter("height_tex", _terrain.HeightTexture);
+        if (_terrain != null) { _mat.SetShaderParameter("height_tex", _terrain.HeightTexture); _mat.SetShaderParameter("far_tex", _terrain.FarBed); _mat.SetShaderParameter("far_box", _terrain.FarBox); }
         else GD.PushError("WaterView.Init needs an initialised TerrainView in the scene");
-        var plane = new PlaneMesh { Size = Vector2.One * (W.Size + 2 * Reach), SubdivideWidth = 24, SubdivideDepth = 24, Material = _mat };
+        var plane = new PlaneMesh { Size = Vector2.One * (W.Size + 2 * Reach + 6000), SubdivideWidth = 24, SubdivideDepth = 24, Material = _mat };
         AddChild(new MeshInstance3D { Mesh = plane, Position = new Vector3(W.Size / 2, W.Water, W.Size / 2), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         ApplyPreset();
         Gfx.Changed += ApplyPreset;
