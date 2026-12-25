@@ -16,7 +16,7 @@ public partial class Life
     /// <summary>No traffic of its own.</summary>
     public bool Empty;
     /// <summary>Puts one car on a road of its trip, as far along as told.</summary>
-    public Car Put(Person p, Trip t, VehicleKind kind, int leg, float s) { if (!_c.Net.Edges.TryGetValue(t.Edges[leg], out var e)) return null; var v = MakeCar(p, t, kind); if (v == null) return null; v.I = leg; v.Turn = TurnAhead(v); int lane = PickLane(v, e); v.Want = lane; if (!Join(v, e, v.Way, lane, s)) return null; v.V = 0; v.Lat = Side(e, v.Way, lane, s); v.Pos = Place(e, v.Way, s, v.Lat, out v.Dir); Cars.Add(v); return v; }
+    public Car Put(Person p, Trip t, VehicleKind kind, int leg, float s, int only = -1) { if (!_c.Net.Edges.TryGetValue(t.Edges[leg], out var e)) return null; var v = MakeCar(p, t, kind); if (v == null) return null; v.I = leg; v.Turn = TurnAhead(v); int lane = only >= 0 ? only : PickLane(v, e); v.Want = lane; if (!Join(v, e, v.Way, lane, s)) return null; v.V = 0; v.Lat = Side(e, v.Way, lane, s); v.Pos = Place(e, v.Way, s, v.Lat, out v.Dir); Cars.Add(v); return v; }
     /// <summary>Sends one person on foot along a trip, from the door they start at.</summary>
     public Walker PutWalker(Person p, Trip t) { var w = MakeWalker(p, t); if (w == null) return null; PlaceWalker(w); Walkers.Add(w); return w; }
     /// <summary>The crossing somebody is on right now: a junction and its arm, or minus the road and how far along it, in tenths of a metre.</summary>
