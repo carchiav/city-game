@@ -127,7 +127,7 @@ public partial class Hud : Control
     {
         var t = _g.RoadT; t.Exit(); /* draws the tray once more, still for the old heading */ _roadTab = tab; _built = null; if (tab == "Parking") { _g.CivicT.Def = null; _g.SetTool(_g.CivicT); _open = "Roads"; _roadTab = tab; _built = null; RefreshTool(); return; }
         if (tab == "Layouts") { if (_g.Tool != _g.LayoutT) _g.SetTool(_g.LayoutT); _open = "Roads"; _roadTab = tab; _built = null; RefreshTool(); return; }
-        var kinds = RoadTabs.First(r => r.tab == tab).kinds; if (kinds == null) t.Mode = tab == "Extras" ? RoadMode.Extras : RoadMode.Junction; else { if (t.Mode is RoadMode.Extras or RoadMode.Junction) t.Mode = RoadMode.Straight; if (!kinds.Contains(t.Kind)) t.Kind = _lastRoad.TryGetValue(tab, out var k) ? k : kinds[tab == "Streets" ? 1 : tab == "Highways" ? 2 : 0]; }
+        var kinds = RoadTabs.First(r => r.tab == tab).kinds; if (kinds == null) t.Mode = tab == "Extras" ? RoadMode.Extras : RoadMode.Junction; else { if (t.Mode is RoadMode.Extras or RoadMode.Junction) t.Mode = RoadMode.Straight; if (!kinds.Contains(t.Kind)) t.Kind = _lastRoad.TryGetValue(tab, out var k) ? k : kinds[tab == "Streets" ? 1 : tab == "Highways" ? 3 : 0]; }
         if (_g.Tool != t) _g.SetTool(t); RefreshTool();
     }
     public void OpenLayouts() { if (_open == "Roads" && _roadTab == "Layouts") { _open = null; _g.SetTool(null); return; } _open = "Roads"; RoadTab("Layouts"); }
