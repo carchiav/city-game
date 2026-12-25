@@ -77,18 +77,18 @@ public sealed partial class City
             for (int s = 0; s < S; s++) { seats[s] = SeatsOf(sch[s].Civic, lv) * Math.Min(1.05f, 0.35f + 0.65f * Fund(sch[s].Civic)) * (sch[s].Powered ? 1 : 0.3f) * SchoolStaff; total += seats[s]; }
             Seats[lv] = total; SchoolAge[lv] = 0; Enrolled[lv] = 0; var kids = new float[homes.Length]; for (int h = 0; h < kids.Length; h++) { kids[h] = Pupils(homes[h], lv); SchoolAge[lv] += kids[h]; }
             if (S == 0) { foreach (var b in homes) { b.Schooled[lv] = 0; b.Taught[lv] = 0; } continue; }
-            var w = new float[S];
+            var at = sch.Select(x => x.Center).ToArray(); var wide = sch.Select(x => x.Civic.Radius).ToArray(); var apps = new float[Fast.Parts][]; var went = new float[Fast.Parts]; int level = lv;
             for (int it = 0; it < 4; it++)
             {
                 Array.Clear(app); bool last = it == 3; if (last) Array.Clear(_seatUse = new float[S]);
-                for (int h = 0; h < homes.Length; h++)
+                Fast.InParts(homes.Length, (part, from, to) => { var app = apps[part] = new float[S]; var w = new float[S]; int lv = level; float placed = 0; for (int h = from; h < to; h++)
                 {
-                    var b = homes[h]; float sum = 0, near = 1; for (int s = 0; s < S; s++) { float x = b.Center.DistanceTo(sch[s].Center) / sch[s].Civic.Radius; w[s] = x < 1.25f ? seats[s] * bal[s] * MathF.Exp(-2.2f * x * x) : 0; sum += w[s]; near = Math.Min(near, x); }
+                    var b = homes[h]; float sum = 0, near = 1; for (int s = 0; s < S; s++) { float x = b.Center.DistanceTo(at[s]) / wide[s]; w[s] = x < 1.25f ? seats[s] * bal[s] * MathF.Exp(-2.2f * x * x) : 0; sum += w[s]; near = Math.Min(near, x); }
                     // Some stay away: distance, poverty and, for teenagers, a home without work.
                     float go = sum <= 0 ? 0 : Math.Clamp(1 - 0.03f - 0.30f * near * near - (b.Wealth == 1 ? lv == 0 ? 0.03f : 0.12f : 0) - (lv == 1 ? 0.25f * (b.Edge?.Jobless ?? 0) : 0), 0, 1); float got = 0, q = 0;
                     if (sum > 0) for (int s = 0; s < S; s++) { if (w[s] <= 0) continue; float a = kids[h] * go * w[s] / sum; app[s] += a; if (last) { float fit = Math.Min(1, _fit[s]); got += a * fit; q += a * fit * _teach[s]; } }
-                    if (last) { b.Schooled[lv] = kids[h] > 0.01f ? got / kids[h] : go; b.Taught[lv] = got > 0.01f ? q / got : 0; Enrolled[lv] += got; }
-                }
+                    if (last) { b.Schooled[lv] = kids[h] > 0.01f ? got / kids[h] : go; b.Taught[lv] = got > 0.01f ? q / got : 0; placed += got; }
+                } went[part] = placed; }); for (int p = 0; p < Fast.Parts; p++) { for (int s = 0; s < S; s++) app[s] += apps[p][s]; Enrolled[lv] += went[p]; }
                 _fit = new float[S]; _teach = new float[S]; for (int s = 0; s < S; s++) { float over = app[s] / Math.Max(1, seats[s]); _fit[s] = 1.2f / Math.Max(1.2f, over); _teach[s] = Math.Clamp(1.12f - 0.45f * Math.Max(0, Math.Min(over, 1.2f) - 0.85f) / 0.35f, 0.5f, 1) * (0.55f + 0.45f * Math.Min(1.1f, Fund(sch[s].Civic))); if (!last) bal[s] *= MathF.Pow(1 / Math.Max(0.4f, over), 0.7f); else { sch[s].Users = Math.Min(app[s], seats[s] * 1.2f); sch[s].Places = seats[s]; } }
             }
         }

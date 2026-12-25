@@ -14,13 +14,13 @@ public partial class Design : Node3D
 {
     Game _g; City _c; int _bad; float _hour; double _hold = -1; void Check(string n, bool ok, string more = "") { if (!ok) _bad++; GD.Print($"{(ok ? "ok  " : "BAD ")} {n}   {more}"); }
     static float Num(string k, string d) => float.Parse(ShotRig.Arg(k, d), System.Globalization.CultureInfo.InvariantCulture);
-    SignalAwaiter Frame() { if (_c != null) { while (_c.Current is { } m) _c.Answer(m, 0); if (_c.Paused) _c.Paused = false; if (_hold > 0 && MathF.Abs(_c.Hour - _hour) > 0.9f) _c.Day = _hold; } return ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+    SignalAwaiter Frame() { if (_c != null) { while (_c.Current is { } m) _c.Answer(m, 0); if (_c.Paused) _c.Paused = false; if (_hold > 0 && MathF.Abs(_c.Hour - _hour) > 0.9f) _c.SetHour(_hour); } return ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
     public override async void _Ready() { try { await All(); } catch (Exception e) { _bad++; GD.Print("BAD  stopped: " + e); } GD.Print(_bad == 0 ? "DESIGN COUNTS" : $"{_bad} PROBLEMS"); GetTree().Quit(); }
 
     readonly record struct Look(string Name, float Cap, float Fill, float Queue, float Wait, float Cars, float Out);
     async Task All()
     {
-        string file = ShotRig.Arg("city"); Game.TestCity = () => SaveGame.Load(file); _g = new Game(); AddChild(_g); while (_g.Life == null || _g.Busy) await Frame(); _c = _g.City; _hour = Num("hour", "17"); double hold = Math.Floor(_c.Day); for (int i = 0; i < 60; i++) { _c.Day = hold + i * 0.5; if (MathF.Abs(_c.Hour - _hour) < 0.5f) { _hold = _c.Day; break; } } _c.Speed = 1; _c.Money = 1e9;
+        string file = ShotRig.Arg("city"); Game.TestCity = () => SaveGame.Load(file); _g = new Game(); AddChild(_g); while (_g.Life == null || _g.Busy) await Frame(); _c = _g.City; _hour = Num("hour", "17"); _c.SetHour(_hour); _hold = 1; _c.Speed = 1; _c.Money = 1e9;
         var n = _c.Net.Nodes.Values.Where(x => x.Legs.Length == 4 && x.Shape == JunctionShape.Junction && x.Control == NodeControl.Signals && x.Links.Length == 0 && x.Legs.All(l => l.CanArrive && l.CanLeave && !l.E.T.Fast && !l.E.Has(RoadOpt.Tram))).OrderByDescending(x => x.Legs.Sum(l => l.E.TotalCars)).ElementAt((int)Num("spot", "0")); var at = n.P; int id = n.Id;
         float far = 3000; var away = new Vector2(at.X > W.Size / 2 ? at.X - far : at.X + far, at.Y); _g.Rig.Focus = new Vector3(away.X, 0, away.Y); _g.Rig.Dist = 200; _g.Rig.Jump(); GD.Print($"junction {id} at {at.X:0},{at.Y:0}: {string.Join(", ", n.Legs.Select(l => $"{l.E.T.Kind} {l.E.TotalCars:0} a day"))}; camera {away.DistanceTo(at):0} m away"); var seen = new List<Look>();
 

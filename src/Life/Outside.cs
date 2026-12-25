@@ -56,8 +56,8 @@ public partial class Life
     /// <summary>After dark a few stay under the lamps.</summary>
     static readonly float[] LampShare = { .03f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, .30f, .26f, .16f, .08f };
 
-    /// <summary>Months pass like days here, so every month is a day of the week: 0 is Monday. The small hours belong to the night before.</summary>
-    static int Weekday(City c, float hour, out int day) { var d = c.Date; day = d.Year * 12 + d.Month - (hour < 4 ? 1 : 0); return HoldWeekday ?? day % 7; }
+    /// <summary>The day of the week by the clock on the streets: 0 is Monday. The small hours belong to the night before.</summary>
+    static int Weekday(City c, float hour, out int day) { day = (int)Math.Floor(c.Clock / 24) + 700 - (hour < 4 ? 1 : 0); return HoldWeekday ?? day % 7; }
     internal static float OutShare(Haunt what, float hour, int weekday, bool lit)
     {
         bool end = weekday >= 5; if (what <= Haunt.Court) { float a = Junctions.At(HomeDay, hour), b = Junctions.At(HomeEnd, hour), late = Math.Clamp((hour - 15) / 2, 0, 1); if (hour < 4) late = 1; return weekday == 4 ? Mathf.Lerp(a, b, late) : weekday == 6 ? Mathf.Lerp(b, a, late * 0.35f) : end ? b : a; }

@@ -38,7 +38,7 @@ public static class Junctions
         for (int i = 0; i < k; i++)
         {
             cap[i] = 0; if (!L[i].CanArrive) continue; var e = L[i].E; int w = L[i].Way, lanes = Math.Max(1, e.CarLanes(w)); bool pocket = Lanes.Pocket(e, w); shut = e.Crash > 0 ? 0.45f : 1;
-            if (k < 3 || n.Shape != JunctionShape.Junction && n.Shape != JunctionShape.Merge) { cap[i] = Sat * lanes * shut; continue; }
+            if (k < 3 || n.Shape != JunctionShape.Junction && n.Shape != JunctionShape.Merge) { if (k == 2 && L[1 - i].CanLeave && L[1 - i].E.CarLanes(1 - L[1 - i].Way) is > 0 and var on && on < lanes) shut *= on * 0.95f / lanes; /* fewer lanes go on than arrive: they take turns, and the rest wait */ cap[i] = Sat * lanes * shut; continue; }
             float left = LeftShare(n, i, out float opp, q); bool hand = n.Linked(i); // lanes joined by hand: what counts is how well the traffic spreads over them (LaneRules.Usable)
             switch (n.Control)
             {

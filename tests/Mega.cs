@@ -123,5 +123,5 @@ public sealed partial class City
     public void TearDown(Building b) => Unregister(b); public void CountWork() { Census(); Labour(); }
     public void UpdateServicesNow() => UpdateServices();
     /// <summary>Takes in the route run that is under way, as the game does between frames.</summary>
-    public void TrafficDone() { _traffic?.Wait(); PumpTraffic(); }
+    public void TrafficDone() { _traffic?.Wait(); do PumpTraffic(); while (_arriving.Count > 0); }
 }

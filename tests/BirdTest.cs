@@ -13,8 +13,8 @@ public partial class BirdTest : Node3D
     void Check(string n, bool ok, string more = "") { if (!ok) _bad++; GD.Print($"{(ok ? "ok  " : "BAD ")} {n}   {more}"); }
     async Task Shot(string n) { if (Blind) return; await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SavePng(System.IO.Path.Combine(_dir, n + ".png")); }
     public override async void _Ready() { try { await All(); } catch (Exception e) { _bad++; GD.Print("BAD  stopped: " + e); } GD.Print(_bad == 0 ? "BIRDS GOOD" : $"{_bad} PROBLEMS"); GetTree().Quit(); }
-    async Task Tick() { await Frame(); if (_c.Paused) _c.Paused = false; while (_c.Current is { } q) _c.Answer(q, 0); if (MathF.Abs(_c.Hour - _hour) > 1) _c.Day = _hold; }
-    void At(float h) { double d = Math.Floor(_c.Day); for (int i = 0; i < 60; i++) { _c.Day = d + i * 0.5; if (MathF.Abs(_c.Hour - h) < 0.5f) break; } _hour = h; _hold = _c.Day; }
+    async Task Tick() { await Frame(); if (_c.Paused) _c.Paused = false; while (_c.Current is { } q) _c.Answer(q, 0); if (MathF.Abs(_c.Hour - _hour) > 1) _c.SetHour(_hour); }
+    void At(float h) { _c.SetHour(h); _hour = h; }
 
     async Task All()
     {

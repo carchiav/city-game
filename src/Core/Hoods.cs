@@ -72,8 +72,8 @@ public sealed partial class City
     void Labour()
     {
         int H = Hoods.Count; float away = OutsideJobs(); Array.Clear(Workers); Array.Clear(Offered); Array.Clear(Filled); OutCommuters = InCommuters = Employed = 0; foreach (var h in Hoods) h.Away = 0; if (H == 0) { LabourForce = Unemployment = OpenJobs = 0; return; }
-        var A = new float[H * H]; var ex = new float[H]; for (int i = 0; i < H; i++) { for (int j = 0; j < H; j++) A[i * H + j] = Reach(HoodTime(Hoods[i], Hoods[j])); ex[i] = Connections > 0 ? MathF.Exp(-Hoods[i].Exit / 420f) : 0; } _access = A;
-        var left = new float[H, 3]; var got = new float[H]; var pay = new float[H, 3]; var paid = new float[H, 3]; var job = new float[H]; var app = new float[H * H]; var ask = new float[H]; var rem = new float[H];
+        var A = Access(); var ex = new float[H]; for (int i = 0; i < H; i++) ex[i] = Connections > 0 ? MathF.Exp(-Hoods[i].Exit / 420f) : 0;
+        var left = new float[H, 3]; var got = new float[H]; var pay = new float[H, 3]; var paid = new float[H, 3]; var job = new float[H]; var app = new float[H * H]; var ask = new float[H]; var rem = new float[H]; var toOut = new float[H]; var takes = new float[H]; var pays = new float[H]; var sums = new float[H]; var seeks = new bool[H];
         foreach (var h in Hoods) { h.Employed = 0; Array.Clear(h.Filled); }
         // Even in good times some people are between two jobs, a few more when the region is doing badly.
         float between = 0.032f * Math.Clamp(1.8f - 0.8f * Region, 0.8f, 1.4f);
@@ -82,17 +82,16 @@ public sealed partial class City
             float outLeft = away * NeedsAway[k]; for (int i = 0; i < H; i++) { left[i, k] = Hoods[i].Workers[k] * (1 - between); rem[i] = 0; for (int q = k; q < 3; q++) rem[i] += left[i, q]; got[i] = rem[i]; job[i] = Hoods[i].Offered[k]; }
             for (int round = 0; round < 5; round++)
             {
-                Array.Clear(ask); Array.Clear(app); float outAsk = 0; var toOut = new float[H];
+                Array.Clear(ask); Array.Clear(toOut); Array.Clear(seeks); Array.Clear(sums); float outAsk = 0;
                 for (int i = 0; i < H; i++)
                 {
-                    if (rem[i] < 0.02f) continue; float pull = 0; for (int j = 0; j < H; j++) pull += job[j] * A[i * H + j]; float ext = outLeft * ex[i], all = pull + ext; if (all < 0.01f) continue; float seek = rem[i] * (1 - MathF.Exp(-1.8f * all / Math.Max(1, rem[i])));
-                    for (int j = 0; j < H; j++) { float a = seek * job[j] * A[i * H + j] / all; app[i * H + j] = a; ask[j] += a; } toOut[i] = seek * ext / all; outAsk += toOut[i];
+                    if (rem[i] < 0.02f) continue; var near = A.AsSpan(i * H, H); float pull = Fast.Dot(job, near); float ext = outLeft * ex[i], all = pull + ext; if (all < 0.01f) continue; float seek = rem[i] * (1 - MathF.Exp(-1.8f * all / Math.Max(1, rem[i])));
+                    seeks[i] = true; Fast.Ask(app.AsSpan(i * H, H), ask, job, near, seek / all); toOut[i] = seek * ext / all; outAsk += toOut[i];
                 }
                 float of = Math.Min(1, outLeft / Math.Max(0.01f, outAsk)); for (int i = 0; i < H; i++) { float t = toOut[i] * of; if (t <= 0) continue; rem[i] -= t; OutCommuters += t; Hoods[i].Away += t; pay[i, k] += t * (0.9f + 0.15f * Region); paid[i, k] += t; } outLeft -= outAsk * of;
-                for (int j = 0; j < H; j++)
-                {
-                    if (ask[j] <= 0) continue; float f = Math.Min(1, job[j] / ask[j]), w = Hoods[j].Wage[k], sum = 0; for (int i = 0; i < H; i++) { float t = app[i * H + j] * f; if (t <= 0) continue; rem[i] -= t; sum += t; pay[i, k] += t * w; paid[i, k] += t; } job[j] = Math.Max(0, job[j] - sum); Hoods[j].Filled[k] += sum;
-                }
+                for (int j = 0; j < H; j++) { takes[j] = ask[j] <= 0 ? 0 : Math.Min(1, job[j] / ask[j]); pays[j] = takes[j] * Hoods[j].Wage[k]; }
+                for (int i = 0; i < H; i++) { if (!seeks[i]) continue; var row = app.AsSpan(i * H, H); float t = Fast.Dot(row, takes); if (t <= 0) continue; rem[i] -= t; paid[i, k] += t; pay[i, k] += Fast.Dot(row, pays); Fast.Add(sums, row, takes, 1); }
+                for (int j = 0; j < H; j++) { job[j] = Math.Max(0, job[j] - sums[j]); Hoods[j].Filled[k] += sums[j]; }
             }
             // Whoever is left keeps looking one level down, whatever they trained for.
             for (int i = 0; i < H; i++) { float keep = got[i] > 0 ? Math.Clamp(rem[i] / got[i], 0, 1) : 0; Hoods[i].Employed += got[i] - rem[i]; for (int q = k; q < 3; q++) left[i, q] *= keep; }
@@ -114,7 +113,14 @@ public sealed partial class City
         for (int d = (int)Dev.CS1; d < (int)Dev.Count; d++) { float s = 0, n = 0; foreach (var h in Hoods) { s += h.Staffed[d] * h.Supply[d]; n += h.Supply[d]; } Staffed[d] = n > 0 ? s / n : 1; }
         static float Ease(float a, float b) => a + (b - a) * 0.2f;
     }
-    float[] _access = Array.Empty<float>();
+    /// <summary>How well each neighborhood reaches each other one, and two powers of it: how far people go for shops, and how far firms look for workers. Only a new traffic result or new borders change it, so it is kept until then.</summary>
+    float[] _access = Array.Empty<float>(), _shopping = Array.Empty<float>(), _hiring = Array.Empty<float>(); object _accessOf; int _accessFor = -1;
+    float[] Access()
+    {
+        int H = Hoods.Count; if (_accessOf == (object)Traffic && _accessFor == HoodVersion && _access.Length == H * H) return _access;
+        var a = new float[H * H]; var s = new float[H * H]; var w = new float[H * H]; Fast.InParts(H, (_, from, to) => { for (int i = from; i < to; i++) for (int j = 0; j < H; j++) { float x = Reach(HoodTime(Hoods[i], Hoods[j])); a[i * H + j] = x; s[i * H + j] = MathF.Pow(x, 2.2f); w[i * H + j] = MathF.Pow(x, 0.9f); } });
+        (_accessOf, _accessFor, _shopping, _hiring) = (Traffic, HoodVersion, s, w); return _access = a;
+    }
 
     /// <summary>Wages rise where jobs stay open and fall where people near by are out of work. Neighboring neighborhoods pull each other along.</summary>
     void WageMonth()
@@ -136,7 +142,7 @@ public sealed partial class City
         int conn = 0, exits = 0; foreach (var n in Net.Nodes.Values) if (n.Outside && n.Legs.Length > 0) { exits++; conn += n.Legs[0].E.T.Rank >= 4 ? 3 : n.Legs[0].E.T.Rank == 3 ? 2 : 1; } Connections = conn; Exits = exits; int H = Hoods.Count; float pop = Population, share = WorkShare, outside = OutsideJobs();
         float capR = 0, capC = 0, capI = 0; foreach (var b in Buildings.Values) if (b.Civic != null && b.State == BuildState.Active) { capR += b.Civic.CapR; capC += b.Civic.CapC; capI += b.Civic.CapI; }
         float push = (1.05f + Math.Clamp((Rating - 40) / 200f, -0.10f, 0.14f)) * (0.55f + 0.45f * Region); foreach (var h in Hoods) Array.Clear(h.Want); var loose = new float[(int)Dev.Count]; // wanted, but nowhere zoned for it
-        if (_access.Length != H * H) { _access = new float[H * H]; for (int i = 0; i < H; i++) for (int j = 0; j < H; j++) _access[i * H + j] = Reach(HoodTime(Hoods[i], Hoods[j])); }
+        Access(); var add = new float[H];
 
         // Homes near work. In a big city people come for posts that somebody can really take: a desk that has stood empty for months draws only a few.
         // And where getting to work takes long all over a big city, fewer families want to come at all, until the roads and lines catch up.
@@ -145,7 +151,7 @@ public sealed partial class City
         for (int w = 1; w <= 3; w++)
         {
             int d = w - 1; foreach (var h in Hoods) size[h.Index] = (h.Supply[0] + h.Supply[1] + h.Supply[2] + h.Room[d] * 5) * (w == 1 ? 1 : w == 2 ? 0.5f + h.Land : 0.15f + 1.7f * h.Land) + 0.01f;
-            foreach (var h in Hoods) if (h.JobsW[w] > 0) Spread(h.Index, h.JobsW[w] * Draw(h) / share * push, 1, size, d); SpreadEven(outside * outShare[w] / share * push + start[w], size, d, true);
+            foreach (var h in Hoods) if (h.JobsW[w] > 0) Spread(h.Index, h.JobsW[w] * Draw(h) / share * push, _access, size, d); Settle(d); SpreadEven(outside * outShare[w] / share * push + start[w], size, d, true);
             // Fewer come where neighbours are out of work, more where pay is good and schools teach.
             float total = 0; foreach (var h in Hoods) { float hs = h.People > 0 ? Diploma(h.Education) : Diploma(Education), deg = h.People > 0 ? Degree(h.Education) : Degree(Education); h.Want[d] *= Math.Clamp(1 - 1.5f * Math.Max(0, h.JoblessOf(w) - 0.06f), 0.4f, 1) * (0.90f + 0.10f * h.IncomeOf(w)) * (w == 1 ? 1.12f - 0.22f * hs : w == 2 ? 0.82f + 0.36f * hs : 0.75f + 1.1f * deg); total += h.Want[d]; }
             total += loose[d]; Capped[d] = total > cap[w]; if (Capped[d]) Scale(d, cap[w] / total);
@@ -156,7 +162,7 @@ public sealed partial class City
         for (int c = 0; c < 3; c++)
         {
             int d = (int)Dev.CS1 + c; foreach (var h in Hoods) size[h.Index] = h.Supply[d] + h.Room[d] * 3 + 0.001f; if (Hoods.All(h => h.Room[d] + h.Supply[d] <= 0)) { foreach (var h in Hoods) loose[d] += Buys(h, c) * push; loose[d] += c == 0 ? 24 : c == 1 ? 12 : 0; continue; }
-            foreach (var h in Hoods) { float x = Buys(h, c) * push; if (x > 0.05f) Spread(h.Index, x, 2.2f, size, d); } SpreadEven(c == 0 ? 24 : c == 1 ? 12 : 0, size, d, false);
+            foreach (var h in Hoods) { float x = Buys(h, c) * push; if (x > 0.05f) Spread(h.Index, x, _shopping, size, d); } Settle(d); SpreadEven(c == 0 ? 24 : c == 1 ? 12 : 0, size, d, false);
         }
         // Offices and industry where the right workers are
         float capO = 1200 + capC * 1.6f + conn * 300, capInd = 700 + conn * 2600 + capI, com = 0; foreach (var h in Hoods) for (int d = (int)Dev.CS1; d <= (int)Dev.CO3; d++) com += h.Supply[d]; float free = LabourForce > 1 ? Math.Clamp(1 - (com * 0.92f + outside * 0.6f) / LabourForce, 0, 1) : 0, big2 = Math.Clamp((pop - 600) / Math.Max(1, pop), 0, 1), big3 = Math.Clamp((pop - 5000) / Math.Max(1, pop), 0, 1);
@@ -166,8 +172,9 @@ public sealed partial class City
             foreach (var h in Hoods)
             {
                 if (h.Labour <= 0) continue; float hs = (h.Workers[1] + h.Workers[2]) / h.Labour, deg = h.Workers[2] / h.Labour, hd = Math.Clamp(1.0f - hs * 0.85f, 0.08f, 0.85f), ht = Math.Clamp((deg - 0.07f) * 1.7f, 0, 0.60f);
-                float x = (Dev)d switch { Dev.CO2 => h.People * big2 * 0.085f * (0.30f + 0.75f * hs + 0.5f * deg), Dev.CO3 => h.People * big3 * 0.17f * deg, Dev.IR => h.People * 0.006f, Dev.ID => h.Labour * free * push * hd, Dev.IM => h.Labour * free * push * Math.Max(0, 1 - hd - ht), _ => h.Labour * free * push * ht } * Region; if (d == (int)Dev.ID && TaxHoliday > 0) x *= 1.3f; if (none) loose[d] += x; else if (x > 0.02f) Spread(h.Index, x, 0.9f, size, d);
+                float x = (Dev)d switch { Dev.CO2 => h.People * big2 * 0.085f * (0.30f + 0.75f * hs + 0.5f * deg), Dev.CO3 => h.People * big3 * 0.17f * deg, Dev.IR => h.People * 0.006f, Dev.ID => h.Labour * free * push * hd, Dev.IM => h.Labour * free * push * Math.Max(0, 1 - hd - ht), _ => h.Labour * free * push * ht } * Region; if (d == (int)Dev.ID && TaxHoliday > 0) x *= 1.3f; if (none) loose[d] += x; else if (x > 0.02f) Spread(h.Index, x, _hiring, size, d);
             }
+            Settle(d);
             float seed = (Dev)d switch { Dev.IR => 24, Dev.ID => 80, Dev.IM => 40, _ => 0 }; if (none) loose[d] += seed; else SpreadEven(seed, size, d, false);
         }
         float Total(int d) => Hoods.Sum(h => h.Want[d]) + loose[d]; float o2 = Total((int)Dev.CO2), o3 = Total((int)Dev.CO3), it = ind.Sum(Total);
@@ -195,7 +202,8 @@ public sealed partial class City
 
         float Buys(Hood h, int c) { float p1 = h.Pop[1] * h.Spending(1), p2 = h.Pop[2] * h.Spending(2), p3 = h.Pop[3] * h.Spending(3); return c == 0 ? p1 * .095f + p2 * .045f : c == 1 ? p1 * .035f + p2 * .115f + p3 * .06f : p2 * .018f + p3 * .19f; }
         void Scale(int d, float f) { foreach (var h in Hoods) h.Want[d] *= f; loose[d] *= f; }
-        void Spread(int from, float x, float near, float[] sz, int d) { float sum = 0; for (int j = 0; j < H; j++) sum += sz[j] * MathF.Pow(_access[from * H + j], near); if (sum <= 0) { loose[d] += x; return; } for (int j = 0; j < H; j++) Hoods[j].Want[d] += x * sz[j] * MathF.Pow(_access[from * H + j], near) / sum; }
+        void Spread(int from, float x, float[] near, float[] sz, int d) { var row = near.AsSpan(from * H, H); float sum = Fast.Dot(sz, row); if (sum <= 0) { loose[d] += x; return; } Fast.Add(add, sz, row, x / sum); }
+        void Settle(int d) { foreach (var h in Hoods) h.Want[d] += add[h.Index]; Array.Clear(add); }
         void SpreadEven(float x, float[] sz, int d, bool exits) { float sum = 0; foreach (var h in Hoods) sum += sz[h.Index] * (exits ? MathF.Exp(-h.Exit / 420f) + 0.05f : 1); if (sum <= 0) { loose[d] += x; return; } foreach (var h in Hoods) h.Want[d] += x * sz[h.Index] * (exits ? MathF.Exp(-h.Exit / 420f) + 0.05f : 1) / sum; }
     }
 

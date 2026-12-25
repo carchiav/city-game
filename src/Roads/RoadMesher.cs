@@ -388,6 +388,7 @@ public static class RoadMesher
             }
         }
 
+        var carried = k == 2 && blend == null ? RoadBlend.Corner(n) : null; var rim = new List<(Vector2 p, float y)>();
         for (int i = 0; i < k; i++)
         {
             var li = L[i]; var lj = L[(i + 1) % k];
@@ -406,6 +407,7 @@ public static class RoadMesher
                 int prev = Flat(li.At(li.Cut), li.Y(li.Cut), SPlain, Vector3.Up, kind);
                 foreach (var (p, y) in kerb) { int v = Flat(p, y, SPlain, Vector3.Up, kind); m.Tri(c, prev, v); prev = v; }
                 int last = Flat(lj.At(lj.Cut), lj.Y(lj.Cut), SPlain, Vector3.Up, kind); m.Tri(c, prev, last);
+                if (carried != null) { rim.Add((li.At(li.Cut), li.Y(li.Cut))); rim.AddRange(kerb); if (i == 1) { rim.Add(rim[0]); carried.Draw(m, F, FNoPark, KerbH, p => OnFan(n, rim, p) + 0.016f); } }
             }
             bool walk = li.E.T.HasWalk || lj.E.T.HasWalk;
             if (right && !walk && Main(i) && Main((i + 1) % k))
@@ -459,6 +461,12 @@ public static class RoadMesher
                 m.Add(V(p1 + r, y), Vector3.Up, w, 1.35f, SCross, -1, w, 99, 99, F); m.Add(V(p1 - r, y), Vector3.Up, w, -1.35f, SCross, -1, w, 99, 99, F);
                 m.Quad(v, v + 1, v + 2, v + 3);
             }
+    }
+
+    /// <summary>How high the asphalt of a junction lies at a point: it is a fan from its middle to the points along its rim.</summary>
+    static float OnFan(RoadNode n, List<(Vector2 p, float y)> rim, Vector2 p)
+    {
+        var q = p - n.P; for (int i = 0; i + 1 < rim.Count; i++) { Vector2 a = rim[i].p - n.P, b = rim[i + 1].p - n.P; float d = a.Cross(b); if (MathF.Abs(d) < 0.01f) continue; float u = q.Cross(b) / d, v = a.Cross(q) / d; if (u >= -0.01f && v >= -0.01f && u + v <= 1.05f) return n.Y + u * (rim[i].y - n.Y) + v * (rim[i + 1].y - n.Y); } return n.Y;
     }
 
     /// <summary>Streetcar rails across a junction, a strip just above its surface.</summary>

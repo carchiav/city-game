@@ -71,7 +71,7 @@ public partial class Relief : Node
         if (any) GD.Print("   " + note); return any;
     }
     /// <summary>Whole days of traffic and queues while nobody moves in or out: how the roads settle after a change, in seconds and not in months.</summary>
-    void Nights(int k) { double d0 = _c.Day; for (int d = 0; d < k; d++) { for (int i = 0; i < 21; i++) { _c.Day += 1.5; _c.WarmUp(); } _c.TrafficNow(); } _c.Day = d0; _c.WarmUp(); foreach (var e in _c.Net.Edges.Values) for (int w = 0; w < 2; w++) e.Held[w] = e.Blocked[w]; }
+    void Nights(int k) { for (int d = 0; d < k; d++) { _c.PlanDay(); _c.TrafficNow(); } _c.WarmUp(); foreach (var e in _c.Net.Edges.Values) for (int w = 0; w < 2; w++) e.Held[w] = e.Blocked[w]; }
     void Say(string s) => GD.Print($"{s}: people {_c.Population:N0}, content {_c.Rating:0.0}, trip {_c.AvgCommute:0.0} min, lost {Ways().Sum(x => City.Lost(x.e, x.w)) / 1e6:0.0}M s, blocked {_c.Net.Edges.Values.Sum(e => e.Blocked[0] + e.Blocked[1]):0}, power {_c.PowerUsed:0}/{_c.PowerMade:0}, water {_c.WaterUsed:0}/{_c.WaterMade:0}, open jobs {_c.OpenJobs:0}, leave {_c.OutCommuters:0}, come {_c.InCommuters:0}, {Parts()}, {_clock.Elapsed.TotalSeconds:0} s");
     /// <summary>What a trip is made of, over everybody: minutes by car, by transit, looking for parking, and how people travel.</summary>
     string Parts() { double n = Math.Max(1, _c.Hoods.Sum(h => h.People)); double M(Func<Hood, float> f) => _c.Hoods.Sum(h => (double)f(h) * h.People) / n; var t = _c.Traffic; return $"drive {M(h => h.DriveMin):0.0} ride {M(h => h.RideMin):0.0} parking {M(h => h.SearchMin):0.0} min, car {t.CarShare:P0} transit {t.BusShare + t.RailShare:P0} walk {t.WalkShare:P0}"; }

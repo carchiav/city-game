@@ -245,7 +245,7 @@ public partial class Life
                 float done = v.S - CutIn(e, v.Way); for (int k = v.I - 1; k >= 0 && done < 900; k--) { if (!_c.Net.Edges.TryGetValue(v.T.Edges[k], out var x) || !x.T.TakesMergeLane || !x.Merge(v.T.Dirs[k])) break; done += x.Length; }
                 bool over = (done > 14 + 0.55f * v.Habit(7) * Math.Max(0, done + left - 110) || lead != null && lead.V < v.V - 2 && lead.Tail - v.Nose < 40) && !(runs && d < 25) /* not right at a joint: whoever comes behind would see them too late */; v.Want = over ? lanes - 1 : lanes; if (over && (_tick + v.P.Seed) % 3 == 0) Shift(v, e, lanes - 1); if (v.Lane < lanes) return;
             }
-            if (e.TaperOut(v.Way) || !mine && !runs && n.Legs.Length > 2) { float g = line - (e.TaperOut(v.Way) ? e.TaperLength * 0.7f : 2) - v.Nose; if (g < brake + 20) { take(Math.Max(0.15f, g + 1), 0); v0 = Math.Min(v0, MathF.Sqrt(9 + 3.2f * Math.Max(0, g))); } }
+            if (e.TaperOut(v.Way) || !mine && !runs && n.Legs.Length > 2) { bool closes = e.TaperOut(v.Way); float g = line - (closes ? e.TaperLength * 0.7f : 14) - v.Nose; /* where there is still room to move over from a standstill */ if (!closes && v.Wait > 8 && v.Gave < 3 && v.Line == null && v.Fire == null && line - v.Nose < 30 && (_tick + v.P.Seed) % 9 == 0 && LegOf(n, e, v.Way == 1) is >= 0 and var at && OtherWay(v, e, n, at) is { } way) { v.Gave++; Adopt(v, e, way); Calm(v); return; } /* nobody lets them in: they take the exit like everybody behind them */ if (g < brake + 20) { take(Math.Max(0.15f, g + 1), 0); v0 = Math.Min(v0, MathF.Sqrt(9 + 3.2f * Math.Max(0, g))); } }
         }
         else
         {
@@ -428,7 +428,7 @@ public partial class Life
         bool hand = n.Linked(leg) && next > 0 && v.Line is not { Kind: TransitKind.Streetcar }; if (hand && !v.Urgent && v.Lost < 3 && (LaneRules.LanesTo(n, leg, outLeg) >> (v.Lane + 1) & 1) == 0) { _why = 6; return false; }
         // Whoever has waited long for people behind the junction drives in and waits in front of them; but never through a red light or into somebody.
         bool feet = Walked(n, leg, Side(e, v.Way, v.Lane, v.S), v); if (feet || Walked(n, outLeg, -Side(f, w2, LaneInto(f, w2, v), CutIn(f, w2)), v)) { if (v.V < 0.3f && line < 3) ForPeople += dt; if (!v.Urgent && (feet ? n.Control == NodeControl.Signals || v.Wait < 40 : v.Wait < 16)) return false; } _why = 2;
-        if (n.Shape == JunctionShape.Taper && e.T.Merges && !Zip(v, e, n, LaneInto(f, w2, v), outLeg)) return false;
+        if (n.Shape == JunctionShape.Taper && (e.T.Merges || e.CarLanes(v.Way) > f.CarLanes(w2)) && !Zip(v, e, n, LaneInto(f, w2, v), outLeg)) return false;
         // Nobody on the next piece: always go. A long truck may be longer than the piece; it stands across the joint then, which is in nobody's way.
         if ((n.Shape is JunctionShape.Through or JunctionShape.Bend or JunctionShape.Taper) && Queue(f.Id, w2, LaneInto(f, w2, v)).Count == 0 && !Shut(f, w2) && !InNode(n.Id).Any(o => o != v && o.To == outLeg && o.NextLane == LaneInto(f, w2, v))) return true;
         if (n.Shape == JunctionShape.Through && e.T.Fast && !Shut(f, w2)) { int lt = LaneInto(f, w2, v); var ql = Queue(f.Id, w2, lt); if (ql.Count > 0 && ql[0].V > 6 && ql[0].Tail - CutIn(f, w2) > 0.3f && !InNode(n.Id).Any(o => o != v && o.To == outLeg && o.NextLane == lt)) return true; } // a joint in the middle of a highway: whoever moves along ahead of us is followed, the joint itself holds nobody

@@ -75,7 +75,7 @@ sealed class LotPlan
             l[i] = s with { Drive = which, Along = along }; if (which >= 0) ends[which] = MathF.Max(ends[which], along);
         }
         // drives end at their last bay, and those without a bay go
-        var name = new int[lines.Count]; int kept = 0, first = 0; for (int i = 0; i < name.Length; i++) { name[i] = kept; if (ends[i] <= 0) continue; if (i < shared) first++; lines[kept++] = Cut(lines[i], ends[i]); } shared = first; lines.RemoveRange(kept, lines.Count - kept); for (int i = 0; i < l.Count; i++) if (l[i].Drive >= 0) l[i] = l[i] with { Drive = name[l[i].Drive] };
+        var name = new int[lines.Count]; int kept = 0, first = 0; for (int i = 0; i < name.Length; i++) { name[i] = -1; /* a bay whose drive goes is reached straight from the street */ if (ends[i] <= 0) continue; name[i] = kept; if (i < shared) first++; lines[kept++] = Cut(lines[i], ends[i]); } shared = first; lines.RemoveRange(kept, lines.Count - kept); for (int i = 0; i < l.Count; i++) if (l[i].Drive >= 0) l[i] = l[i] with { Drive = name[l[i].Drive] };
         return new LotParking(l.ToArray(), lines.ToArray());
     }
     static Vector3[] Cut(Vector3[] q, float end)

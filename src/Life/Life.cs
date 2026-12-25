@@ -50,11 +50,15 @@ public partial class Life : Node3D
     {
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp(); var (maxCars, maxPeds, reach, feet) = Limits; if (FarCars.On) reach = Math.Min(reach, _fits); var at = new Vector2(focus.X, focus.Z);
         if (_roads != _c.RoadsVersion) { _roads = _c.RoadsVersion; DropLost(); Recount(); _tour.Clear(); _parkScan = 0; }
-        if (at.DistanceTo(_warmAt) > reach * 0.45f) { _warm = 1; _warmAt = at; _parkScan = 0; _scan = 0; } _warm -= dt;
-        dt = Math.Min(dt, 0.1f); float move = _c.Paused ? 0 : dt * Pace[Math.Clamp(_c.Speed - 1, 0, 2)]; bool near = camDist < Math.Max(2600, reach * 1.8f); _clock += dt; Moved = move; Real = !FarCars.On ? 1e9f : camDist < (Gfx.Preset == GfxPreset.Ultra ? 2600 : 1700) ? reach : 0; _drawAt = at;
-        if ((_parkScan -= dt) <= 0) { _parkScan = 1.5f; if (camDist < 900 * Math.Max(1, Gfx.Reach * 0.7f)) Park(at, Math.Min(reach, 420 * Math.Max(1, Gfx.Reach * 0.8f)), cam); else _standing.Clear(); }
+        if (at.DistanceTo(_warmAt) > reach * 0.45f) { _warm = 1; _warmAt = at; _parkScan = 0; _scan = 0; }
+        dt = Math.Min(dt, 0.1f); float move = _c.Paused ? 0 : dt * Pace[Math.Clamp(_c.Speed - 1, 0, 2)]; bool near = camDist < Math.Max(2600, reach * 1.8f);
+        // On the map and from far up nobody is sent out, and those on their way arrive one by one: whoever looks at the streets again finds them filled at once, with the jams that are there.
+        // The same in the first seconds after a city opens, until the routes are counted: before that nobody knows who drives where.
+        bool blank = near && !_c.Counted; if (!near || blank) _warm = 1; else { if (_away) { _scan = 0; _parkScan = 0; } _warm -= Math.Min(dt, 0.02f); } _away = !near || blank; _clock += dt; Moved = move; Real = !FarCars.On ? 1e9f : camDist < (Gfx.Preset == GfxPreset.Ultra ? 2600 : 1700) ? reach : 0; _drawAt = at;
+        long t1 = t0; void Lap(int k) { long t = System.Diagnostics.Stopwatch.GetTimestamp(); double ms = (t - t1) * 1000.0 / System.Diagnostics.Stopwatch.Frequency; Laps[k] += ms; City.Timed?.Invoke(LapNames[k], ms); t1 = t; } Lap(5);
+        if ((_parkScan -= dt) <= 0) { _parkScan = 1.5f; if (camDist < 900 * Math.Max(1, Gfx.Reach * 0.7f)) Park(at, Math.Min(reach, 420 * Math.Max(1, Gfx.Reach * 0.8f)), cam); else _standing.Clear(); } Lap(9);
         if ((_scan -= dt) <= 0) { _scan = 0.4f; Scan(at, reach, feet); DropOldLines(); if (near) SpawnTrams(at, reach); if (_c.Blazes.Count > 0) StepEngines(at, reach); }
-        long t1 = System.Diagnostics.Stopwatch.GetTimestamp(); void Lap(int k) { long t = System.Diagnostics.Stopwatch.GetTimestamp(); Laps[k] += (t - t1) * 1000.0 / System.Diagnostics.Stopwatch.Frequency; t1 = t; }
+        Lap(10);
         if (near) { Spawn(at, maxCars, maxPeds, cam); StationFolk(at, feet, move, maxPeds); } Lap(0);
         StepGates(move, at, reach); _urgent.Clear(); foreach (var v in Cars) if (v.Urgent) _urgent.Add(v);
         // Small steps however fast the clock runs, so nobody drives through anybody at triple speed on a slow computer.
@@ -65,11 +69,11 @@ public partial class Life : Node3D
         var view = GetViewport()?.GetCamera3D(); for (int i = Cars.Count - 1; i >= 0; i--) { var v = Cars[i]; float far = Flat(v.Pos).DistanceTo(at); if (!v.Gone && v != Selected && far > reach * 1.3f && (FarCars.On || far > reach * 2.6f || view == null || !view.IsPositionInFrustum(v.Pos))) { Quit(v); v.Gone = true; if (v.Spot != null && v.Spot.Since > 1e8) v.Spot.Since = _clock; } if (v.Gone) { Cars.RemoveAt(i); if (v == Selected) Arrived(v); } }
         Lap(5); StepRails(move, at, reach, cam); StepPlatforms(move); Lap(6); StepOutside(dt, move, cam, near && !Empty); Draw(cam); Lap(7); Laps[8]++; double ms = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds; StepMs += (ms - StepMs) * 0.05; StepWorst = Math.Max(StepWorst, ms);
     }
-    /// <summary>For tests: milliseconds spent so far on new cars, gates, people, driving, people indoors, leaving, rails and drawing, and the frames.</summary>
-    public static readonly double[] Laps = new double[9];
+    /// <summary>For tests: milliseconds spent so far on new cars, gates, people, driving, people indoors, leaving, rails and drawing, the frames, parked cars, and counting what belongs here.</summary>
+    public static readonly double[] Laps = new double[11]; static readonly string[] LapNames = { "life new cars", "life gates", "life people", "life driving", "life indoors", "life leaving", "life rails", "life drawing", "", "life parked", "life count" };
     static Vector2 Flat(Vector3 v) => new(v.X, v.Z);
 
-    Vector2 _drawAt;
+    Vector2 _drawAt; bool _away;
     /// <summary>What the equations put on one direction of a road at this hour: cars that move, and cars that stand in the queue at its end.</summary>
     public static (float moving, float wait, float light) OnRoad(RoadEdge e, int w, float h)
     {
@@ -158,9 +162,10 @@ public partial class Life : Node3D
 
     void Spawn(Vector2 at, int maxCars, int maxPeds, Vector3 cam)
     {
-        if (_near.Count == 0 || Empty) return; int tries = Math.Max(1, maxCars / 210) * (_warm > 0 ? 60 : 5); var view = GetViewport().GetCamera3D();
+        if (_near.Count == 0 || Empty) return; int tries = Math.Max(1, maxCars / 210) * (_warm > 0 ? 60 : 5); var view = GetViewport().GetCamera3D(); long began = System.Diagnostics.Stopwatch.GetTimestamp();
         for (int k = 0; k < tries; k++)
         {
+            if ((k & 7) == 7 && System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds > 8) break; /* filling the streets takes a second either way; no frame waits for it */
             float pick = (float)_r.NextDouble(); var q = _near[Math.Min(_near.Count - 1, (int)(_near.Count * (_warm > 0 ? pick * pick * pick : pick)))]; /* where the player looks first, then further out */ var e = q.E; if (!_c.Net.Edges.ContainsKey(e.Id)) continue; var have = _count.GetValueOrDefault(e.Id); int here = q.Way == 0 ? have.c0 : have.c1;
             bool seen = _warm <= 0 && view != null && e.Pos(e.Length / 2).DistanceTo(cam) < 600 && (view.IsPositionInFrustum(e.Pos(e.Length / 2)) || view.IsPositionInFrustum(e.Pos(4)) || view.IsPositionInFrustum(e.Pos(e.Length - 4)));
             if (Cars.Count < maxCars && Chance(q.Cars - here) && !Crowded(Flat(e.Pos(e.Length / 2))) && AddCar(e, q.Way, _c.Traffic.CarTrips, false, seen, q.Queue)) { if (q.Way == 0) have.c0++; else have.c1++; _count[e.Id] = have; var b = BlockOf(Flat(e.Pos(e.Length / 2))); var a = _area.GetValueOrDefault(b); a.have++; _area[b] = a; }
@@ -174,9 +179,10 @@ public partial class Life : Node3D
     /// <summary>A trip by how many it stands for and how likely it is at this hour.</summary>
     Trip PickTrip(List<Trip> l, Func<Trip, bool> ok)
     {
-        float h = _c.Hour, a = Junctions.At(Junctions.Out, h), b = Junctions.At(Junctions.Home, h), o = Junctions.At(Junctions.Other, h), f = Junctions.At(Junctions.Lorry, h), sum = 0; float Weigh(Trip t) => (t.Weight + 0.1f) * (t.Purpose == Purpose.Work ? t.Back ? b : a : t.Purpose == Purpose.Freight ? f : o) + 1e-5f;
-        foreach (var t in l) if (ok(t)) sum += Weigh(t); if (sum <= 0) return null; float u = (float)_r.NextDouble() * sum; foreach (var t in l) if (ok(t)) { u -= Weigh(t); if (u <= 0) return t; } return null;
+        _picks.Clear(); float h = _c.Hour, a = Junctions.At(Junctions.Out, h), b = Junctions.At(Junctions.Home, h), o = Junctions.At(Junctions.Other, h), f = Junctions.At(Junctions.Lorry, h), sum = 0; float Weigh(Trip t) => (t.Weight + 0.1f) * (t.Purpose == Purpose.Work ? t.Back ? b : a : t.Purpose == Purpose.Freight ? f : o) + 1e-5f;
+        foreach (var t in l) if (ok(t)) { float w = Weigh(t); sum += w; _picks.Add((t, w)); } if (sum <= 0) return null; float u = (float)_r.NextDouble() * sum; foreach (var (t, w) in _picks) { u -= w; if (u <= 0) return t; } return null;
     }
+    readonly List<(Trip t, float w)> _picks = new();
     // ------------------------------------------------------------ who is it
 
     Person Rider(Trip t)

@@ -35,7 +35,11 @@ public sealed class Trip
 public sealed partial class City
 {
     /// <summary>The traffic run in progress belongs to another network after loading.</summary>
-    void ForgetTraffic() { _traffic = null; _trafficQueued = false; Traffic = new(); }
+    void ForgetTraffic() { _traffic = null; _trafficQueued = false; _arriving.Clear(); Traffic = new(); Counted = false; }
+    /// <summary>Whether the routes were counted once since the city opened. It says nothing about how many there are: a town without cars has been counted too.</summary>
+    public bool Counted { get; private set; }
+    /// <summary>What a finished run still has to change in the city, one piece a frame, so that nobody sees the picture stop.</summary>
+    readonly Queue<Action> _arriving = new();
     Task<TrafficResult> _traffic; int _trafficRoads = -1; bool _trafficQueued;
     public TrafficResult Traffic { get; private set; } = new();
     public event Action TrafficUpdated;
@@ -70,7 +74,7 @@ public sealed partial class City
 
     public void StartTraffic()
     {
-        if (_traffic != null) { _trafficQueued = true; return; }
+        if (_traffic != null || _arriving.Count > 0) { _trafficQueued = true; return; }
         if (Net.Edges.Count == 0) return;
         UpdateHoods(); _trafficRoads = RoadsVersion; var s = TakeSnap();
         _traffic = Task.Run(() => { var sw = System.Diagnostics.Stopwatch.StartNew(); var r = Assign(s); r.Millis = sw.Elapsed.TotalMilliseconds; return r; });
@@ -83,13 +87,14 @@ public sealed partial class City
     }
 
     /// <summary>For tests and loading: run one assignment to completion.</summary>
-    public void TrafficNow() { StartTraffic(); _traffic?.Wait(); PumpTraffic(); }
+    public void TrafficNow() { while (_arriving.Count > 0) PumpTraffic(); StartTraffic(); _traffic?.Wait(); do PumpTraffic(); while (_arriving.Count > 0); }
 
     void PumpTraffic()
     {
+        if (_arriving.Count > 0) { _arriving.Dequeue()(); return; }
         if (_traffic == null || !_traffic.IsCompleted) return;
         var t = _traffic; _traffic = null;
-        if (t.IsFaulted) { GD.PushError(t.Exception?.InnerException?.ToString()); return; }
+        if (t.IsFaulted) { Counted = true; GD.PushError(t.Exception?.InnerException?.ToString()); return; }
         var r = t.Result;
         for (int i = 0; i < r.EdgeId.Length; i++)
         {
@@ -103,8 +108,11 @@ public sealed partial class City
             float hu = e.Hood == null || e.Hood.Labour < 1 ? Unemployment : e.Hood.Unemployed / e.Hood.Labour; e.Jobless = r.Jobless[i] < 0 ? hu : Math.Clamp(hu + (r.Jobless[i] - r.JoblessAvg) * 0.35f, 0, 0.9f); e.JobsNear = r.JobsNear[i];
         }
         for (int i = 0; i < r.NodeId.Length; i++) if (Net.Nodes.TryGetValue(r.NodeId[i], out var n) && n.Legs.Length == r.NodeLegs[i]) { int k2 = r.NodeLegs[i] * r.NodeLegs[i]; if (n.Turn.Length != k2) n.Turn = new float[k2]; Array.Copy(r.Turn, r.NodeAt[i], n.Turn, 0, k2); }
-        LotUse.Clear(); for (int i = 0; i < r.LotId.Length; i++) LotUse[r.LotId[i]] = (r.LotDay[i], r.LotNight[i]); Retime(); LoadStops(r); Traffic = r; foreach (var h in Hoods) if (r.HoodAt.TryGetValue(h.Id, out int hi) && hi < r.HoodExit.Length) { h.Exit = r.HoodExit[hi]; if (r.HoodMode != null && hi * 8 + 7 < r.HoodMode.Length) { int q = hi * 8; h.SearchMin = r.HoodMode[q + 6] > 1 ? r.HoodMode[q + 7] / r.HoodMode[q + 6] / 60 : 0; float all = r.HoodMode[q] + r.HoodMode[q + 1] + r.HoodMode[q + 2]; if (all > 0.5f) { h.OnFoot = r.HoodMode[q] / all; h.Riding = r.HoodMode[q + 1] / all; h.Driving = r.HoodMode[q + 2] / all; } float both = r.HoodMode[q + 3]; h.RideMin = both > 1 ? r.HoodMode[q + 4] / both / 60 : 0; h.DriveMin = both > 1 ? r.HoodMode[q + 5] / both / 60 : 0; } } TrafficUpdated?.Invoke();
-        if (_trafficQueued) { _trafficQueued = false; StartTraffic(); }
+        LotUse.Clear(); for (int i = 0; i < r.LotId.Length; i++) LotUse[r.LotId[i]] = (r.LotDay[i], r.LotNight[i]); _arriving.Enqueue(() => Clocked("retime", Retime)); _arriving.Enqueue(() => Clocked("stops", () => LoadStops(r))); _arriving.Enqueue(() => Clocked("hoods of traffic", () => Arrived(r))); _arriving.Enqueue(() => { if (_trafficQueued) { _trafficQueued = false; Clocked("next traffic", StartTraffic); } });
+    }
+    void Arrived(TrafficResult r)
+    {
+        Traffic = r; Counted = true; foreach (var h in Hoods) if (r.HoodAt.TryGetValue(h.Id, out int hi) && hi < r.HoodExit.Length) { h.Exit = r.HoodExit[hi]; if (r.HoodMode != null && hi * 8 + 7 < r.HoodMode.Length) { int q = hi * 8; h.SearchMin = r.HoodMode[q + 6] > 1 ? r.HoodMode[q + 7] / r.HoodMode[q + 6] / 60 : 0; float all = r.HoodMode[q] + r.HoodMode[q + 1] + r.HoodMode[q + 2]; if (all > 0.5f) { h.OnFoot = r.HoodMode[q] / all; h.Riding = r.HoodMode[q + 1] / all; h.Driving = r.HoodMode[q + 2] / all; } float both = r.HoodMode[q + 3]; h.RideMin = both > 1 ? r.HoodMode[q + 4] / both / 60 : 0; h.DriveMin = both > 1 ? r.HoodMode[q + 5] / both / 60 : 0; } } TrafficUpdated?.Invoke();
     }
 
     Snap TakeSnap()
@@ -122,21 +130,26 @@ public sealed partial class City
             Blds = new List<(int, int, byte, bool, float, float, float)>[m], Dist = new int[m], Kids = new float[m], HasCar = new float[m * 4], CarN = new float[m * 4], HomeN = new float[m * 4], Seat = new float[m], Fill = new float[m * 4], Head = new int[all], Next = new int[m * 2 + joins], To = new int[m * 2 + joins], From = new int[m * 2 + joins], ArcEdge = new int[m * 2 + joins], ArcDir = new byte[m * 2 + joins], OutJobs = OutsideJobs(), Seed = (int)(Day * Beats) * 31 + 7, BalPrev = new float[m * 4], Free = new float[m], Link = new float[m], D0 = new float[m], D1 = new float[m], Tr0 = new float[m], Tr1 = new float[m], Wave = new float[6][][]
         };
         // What every arm of every junction can take in the morning and in the evening, with the traffic there was last time.
-        float[] qa = new float[16], qp = new float[16], ca = new float[16], cp = new float[16]; var arm = new Dictionary<(int, int), (float a, float p)>(m * 2);
-        for (int i = 0; i < nodes.Length; i++)
+        var index = new Dictionary<int, int>(m); for (int i = 0; i < m; i++) index[edges[i].Id] = i; var armA = new float[m * 2]; var armP = new float[m * 2]; Array.Fill(armA, 1e6f); Array.Fill(armP, 1e6f);
+        for (int i = 0; i < nodes.Length; i++) { int k = nodes[i].Legs.Length; s.NodeAt[i] = s.TurnSize; s.NodeLegs[i] = k; s.TurnSize += k * k; }
+        Fast.InParts(nodes.Length, (_, first, end) => { float[] qa = new float[16], qp = new float[16], ca = new float[16], cp = new float[16]; for (int i = first; i < end; i++)
         {
-            var n = nodes[i]; int k = Math.Min(16, n.Legs.Length); s.NodeAt[i] = s.TurnSize; s.NodeLegs[i] = n.Legs.Length; s.TurnSize += n.Legs.Length * n.Legs.Length; if (k == 0 || n.Legs.Length > 16) continue;
+            var n = nodes[i]; int k = Math.Min(16, n.Legs.Length); if (k == 0 || n.Legs.Length > 16) continue;
             for (int j = 0; j < k; j++) { var l = n.Legs[j]; qa[j] = l.CanArrive ? Junctions.Flow(l.E, l.Way, Junctions.Am + 0.5f) : 0; qp[j] = l.CanArrive ? Junctions.Flow(l.E, l.Way, Junctions.Pm + 0.5f) : 0; }
-            Junctions.Capacity(n, qa, ca, true); Junctions.Capacity(n, qp, cp, true); for (int j = 0; j < k; j++) if (n.Legs[j].CanArrive) { float open = 1 - 0.8f * n.Legs[j].E.Blocked[n.Legs[j].Way]; arm[(n.Legs[j].E.Id, n.Legs[j].Way)] = (ca[j] * open, cp[j] * open); }
-        }
+            Junctions.Capacity(n, qa, ca, true); Junctions.Capacity(n, qp, cp, true); for (int j = 0; j < k; j++) if (n.Legs[j].CanArrive) { float open = 1 - 0.8f * n.Legs[j].E.Blocked[n.Legs[j].Way]; int me = index[n.Legs[j].E.Id] * 2 + n.Legs[j].Way; armA[me] = ca[j] * open; armP[me] = cp[j] * open; }
+        } });
         foreach (var (real, q) in twin) { s.NodeAt[q] = s.NodeAt[real]; s.NodeLegs[q] = s.NodeLegs[real]; } foreach (var (real, q) in hand) for (int g = 0; g < s.NodeLegs[real] * 2; g++) { s.NodeAt[q + g] = s.NodeAt[real]; s.NodeLegs[q + g] = s.NodeLegs[real]; }
-        Array.Fill(s.Head, -1); Array.Fill(s.WHead, -1); var index = new Dictionary<int, int>(m);
+        Array.Fill(s.Head, -1); Array.Fill(s.WHead, -1);
         float Delay(RoadNode n, RoadEdge e) { if (n.Shape is JunctionShape.Through or JunctionShape.Bend) return 0; if (n.Control == NodeControl.Signals) return 9; if (n.Control == NodeControl.AllStop) return 6; if (n.Control == NodeControl.RightOnly) { int me = Array.FindIndex(n.Legs, l => l.E == e); return me == n.MainA || me == n.MainB ? 0 : e.T.Merges ? 1 : 4; } if (n.Control == NodeControl.Stop) foreach (var l in n.Legs) if (l.E == e) return l.Stop ? 5 : 1; return 1; }
-        for (int i = 0; i < m; i++)
+        Fast.InParts(m, (_, first, end) => { for (int i = first; i < end; i++)
         {
-            var e = edges[i]; index[e.Id] = i; s.Id[i] = e.Id; s.A[i] = e.A.Index; s.B[i] = e.B.Index; s.A0[i] = At(e.A, e, true, true); s.A1[i] = At(e.A, e, true, false); s.B0[i] = At(e.B, e, false, false); s.B1[i] = At(e.B, e, false, true); s.Len[i] = e.Length; s.D0[i] = Delay(e.B, e); s.D1[i] = Delay(e.A, e); s.Around[i] = Crossing(e); s.Free[i] = e.FreeTime * (1 + 0.35f * e.Wear) + Pushed(e).car * e.Cross.Length; /* red while people cross */ s.Link[i] = Junctions.Sat * (e.T.Kind == RoadKind.Street ? 0.6f : 1) * Math.Max(1, e.CarLanes(0)) * (e.Crash > 0 ? 0.45f : 1) * (1 - Pushed(e).red); (s.CapA0[i], s.CapP0[i]) = arm.GetValueOrDefault((e.Id, 0), (1e6f, 1e6f)); (s.CapA1[i], s.CapP1[i]) = arm.GetValueOrDefault((e.Id, 1), (1e6f, 1e6f)); if (e.B.Legs.Length < 3) s.CapA0[i] = s.CapP0[i] = 1e6f; if (e.A.Legs.Length < 3) s.CapA1[i] = s.CapP1[i] = 1e6f;
+            var e = edges[i]; s.Id[i] = e.Id; s.A[i] = e.A.Index; s.B[i] = e.B.Index; s.A0[i] = At(e.A, e, true, true); s.A1[i] = At(e.A, e, true, false); s.B0[i] = At(e.B, e, false, false); s.B1[i] = At(e.B, e, false, true); s.Len[i] = e.Length; s.D0[i] = Delay(e.B, e); s.D1[i] = Delay(e.A, e); s.Around[i] = Crossing(e); s.Free[i] = e.FreeTime * (1 + 0.35f * e.Wear) + Pushed(e).car * e.Cross.Length; /* red while people cross */ s.Link[i] = Junctions.Sat * (e.T.Kind == RoadKind.Street ? 0.6f : 1) * Math.Max(1, e.CarLanes(0)) * (e.Crash > 0 ? 0.45f : 1) * (1 - Pushed(e).red); s.CapA0[i] = armA[i * 2]; s.CapP0[i] = armP[i * 2]; s.CapA1[i] = armA[i * 2 + 1]; s.CapP1[i] = armP[i * 2 + 1]; if (e.B.Legs.Length < 3) s.CapA0[i] = s.CapP0[i] = 1e6f; if (e.A.Legs.Length < 3) s.CapA1[i] = s.CapP1[i] = 1e6f;
             s.Search[i] = e.ParkSearch; s.NoTruck[i] = e.Has(RoadOpt.NoTrucks); s.LegA[i] = Array.FindIndex(e.A.Legs, l => l.E == e && l.AtStart); s.LegB[i] = Array.FindIndex(e.B.Legs, l => l.E == e && !l.AtStart); e.Drives = 0; s.BusV[i] = e.Has(RoadOpt.BusLane) ? 1 : 0; s.Tr0[i] = e.Trucks[0] * 2; s.Tr1[i] = e.Trucks[1] * 2;
             s.OneWay[i] = e.T.OneWay; s.Walk[i] = e.T.HasWalk; s.Path[i] = e.T.IsPath; s.Mid[i] = e.C.At(e.Length / 2); s.Dist[i] = e.Hood?.Index ?? 0; s.Blds[i] = new();
+        } });
+        for (int i = 0; i < m; i++)
+        {
+            var e = edges[i];
             if (!e.T.IsPath) { Arc(s.A0[i], s.B0[i], i, 0); if (!e.T.OneWay) Arc(s.B1[i], s.A1[i], i, 1); }
             if (e.T.HasWalk) { Foot(e.A.Index, e.B.Index, i, 0); Foot(e.B.Index, e.A.Index, i, 1); }
             for (int w = 1; w <= 3; w++) { s.BalPrev[i * 4 + w] = _balance.GetValueOrDefault(e.Id * 4 + w, 1); s.Fill[i * 4 + w] = _fill.GetValueOrDefault(e.Id * 4 + w, 1); }
@@ -145,29 +158,31 @@ public sealed partial class City
         // Bring over what each wave drove last time. Roads built since start out empty.
         s.Share = Math.Clamp(ThroughShare, 0, 1); s.Pass = new[] { new float[m], new float[m] }; s.Fast = edges.Select(e => e.T.Fast).ToArray(); s.Rank = edges.Select(e => e.T.Rank).ToArray(); s.At_ = nodes.Select(n => n.P).ToArray(); if (Traffic.Pass != null) for (int k = 0; k < Traffic.EdgeId.Length; k++) if (index.TryGetValue(Traffic.EdgeId[k], out int i)) { s.Pass[0][i] = Traffic.Pass[0][k]; s.Pass[1][i] = Traffic.Pass[1][k]; }
         s.Fresh = Traffic.Wave == null; for (int c = 0; c < 6; c++) { s.Wave[c] = new float[Waves][]; for (int b = 0; b < Waves; b++) s.Wave[c][b] = new float[m]; }
-        if (!s.Fresh) for (int k = 0; k < Traffic.EdgeId.Length; k++) if (index.TryGetValue(Traffic.EdgeId[k], out int i)) for (int c = 0; c < 6; c++) for (int b = 0; b < Waves; b++) s.Wave[c][b][i] = Traffic.Wave[c][b][k];
+        if (!s.Fresh) { var was = Traffic; var now = new int[was.EdgeId.Length]; for (int k = 0; k < now.Length; k++) now[k] = index.TryGetValue(was.EdgeId[k], out int i) ? i : -1; Parallel.For(0, 6 * Waves, q => { var from = was.Wave[q / Waves][q % Waves]; var to = s.Wave[q / Waves][q % Waves]; for (int k = 0; k < now.Length; k++) if (now[k] >= 0) to[now[k]] = from[k]; }); }
         void Arc(int a, int b, int e, byte d) { int k = s.Arcs++; s.To[k] = b; s.From[k] = a; s.ArcEdge[k] = e; s.ArcDir[k] = d; s.Next[k] = s.Head[a]; s.Head[a] = k; }
         void Foot(int a, int b, int e, byte d) { int k = s.WArcs++; s.WTo[k] = b; s.WEdge[k] = e; s.WDir[k] = d; s.WNext[k] = s.WHead[a]; s.WHead[a] = k; }
-        s.H = Math.Max(1, Hoods.Count); s.HoodPos = Hoods.Select(h => h.Center).ToArray(); if (Traffic.HoodTime != null) { int n0 = Traffic.HoodAt.Count; s.HoodWas = new float[s.H * s.H]; var at0 = Hoods.Select(h => Traffic.HoodAt.TryGetValue(h.Id, out int k) ? k : -1).ToArray(); for (int i = 0; i < Hoods.Count; i++) for (int j = 0; j < Hoods.Count; j++) if (at0[i] >= 0 && at0[j] >= 0) s.HoodWas[i * s.H + j] = Traffic.HoodTime[at0[i] * n0 + at0[j]]; } s.HoodAt = Hoods.ToDictionary(h => h.Id, h => h.Index); s.HoodNode = Hoods.Select(h => { var mid = h.Edges.OrderBy(e => (e.T.IsPath ? 1e9f : hand.ContainsKey(e.B.Index) ? 1e8f : 0) + e.C.At(e.Length / 2).DistanceSquaredTo(h.Center)).First(); return hand.ContainsKey(mid.B.Index) && index.TryGetValue(mid.Id, out int me) ? s.B0[me] : mid.B.Index; }).ToArray();
+        s.H = Math.Max(1, Hoods.Count); s.HoodPos = Hoods.Select(h => h.Center).ToArray(); if (Traffic.HoodTime != null) { int n0 = Traffic.HoodAt.Count; s.HoodWas = new float[s.H * s.H]; var at0 = Hoods.Select(h => Traffic.HoodAt.TryGetValue(h.Id, out int k) ? k : -1).ToArray(); for (int i = 0; i < Hoods.Count; i++) for (int j = 0; j < Hoods.Count; j++) if (at0[i] >= 0 && at0[j] >= 0) s.HoodWas[i * s.H + j] = Traffic.HoodTime[at0[i] * n0 + at0[j]]; } s.HoodAt = Hoods.ToDictionary(h => h.Id, h => h.Index); s.HoodNode = Hoods.Select(h => { var mid = h.Edges.MinBy(e => (e.T.IsPath ? 1e9f : hand.ContainsKey(e.B.Index) ? 1e8f : 0) + e.C.At(e.Length / 2).DistanceSquaredTo(h.Center)); return hand.ContainsKey(mid.B.Index) && index.TryGetValue(mid.Id, out int me) ? s.B0[me] : mid.B.Index; }).ToArray();
         foreach (var n in nodes) if (n.Outside && n.Legs.Length > 0) s.Exits.Add(n.Index);
-        foreach (var b in Buildings.Values)
+        // What takes long for each building is worked out side by side, then added up in the same order as ever.
+        var all_ = Buildings.Values.ToArray(); var on = new int[all_.Length]; var known = new (float cars, float kids, float own, float jobless)[all_.Length]; Fast.InParts(all_.Length, (_, first, end) => { for (int k = first; k < end; k++) { var b = all_[k]; on[k] = -1; if (b.State != BuildState.Active || b.Edge == null || !index.TryGetValue(b.Edge.Id, out int i)) continue; on[k] = i; float kids = 0; if (b.IsHome) for (int lv = 0; lv < 3; lv++) kids += Pupils(b, lv) * b.Schooled[lv]; known[k] = (b.IsHome ? CarsPerHome(b) : 0, kids, OwnBays(b), b.IsHome && HoodOf(b) is { Labour: > 1 } hd ? hd.Unemployed / hd.Labour : 0); } });
+        for (int nr = 0; nr < all_.Length; nr++)
         {
-            if (b.State != BuildState.Active || b.Edge == null || !index.TryGetValue(b.Edge.Id, out int i)) continue; int c = b.Count;
+            int i = on[nr]; if (i < 0) continue; var b = all_[nr]; int c = b.Count;
             float shop = 0, park = 0, seat = 0, share = WorkShare;
-            if (b.IsHome) { s.Work[b.Wealth][i] += c * share * (HoodOf(b) is { Labour: > 1 } hd ? 1 - hd.Unemployed / hd.Labour : 1); // people out of work do not commute
-                { float homes = b.Homes * b.Occupancy, cars = homes * CarsPerHome(b); s.Cars_[i] += cars; s.CarN[i * 4] += cars; s.CarN[i * 4 + b.Wealth] += cars; s.HasCar[i * 4] += c * share; s.HasCar[i * 4 + b.Wealth] += c * share; s.HomeN[i * 4] += homes; } s.Res[i] += c; for (int lv = 0; lv < 3; lv++) s.Kids[i] += Pupils(b, lv) * b.Schooled[lv]; }
+            if (b.IsHome) { s.Work[b.Wealth][i] += c * share * (1 - known[nr].jobless); // people out of work do not commute
+                { float homes = b.Homes * b.Occupancy, cars = homes * known[nr].cars; s.Cars_[i] += cars; s.CarN[i * 4] += cars; s.CarN[i * 4 + b.Wealth] += cars; s.HasCar[i * 4] += c * share; s.HasCar[i * 4 + b.Wealth] += c * share; s.HomeN[i * 4] += homes; } s.Res[i] += c; s.Kids[i] += known[nr].kids; }
             else
             {
                 for (int w = 1; w <= 3; w++) s.JobsW[w][i] += c * JobShare(b, w); if (b.Civic?.Students > 0) { seat = Math.Max(1, b.Users); s.Seat[i] += seat; }
                 if (b.Civic == null && b.Dev <= Dev.CS3) shop = c; else if (b.Civic != null) park = (b.Civic.Park + b.Civic.Culture) * 60;
                 s.Shop[i] += shop; s.Park[i] += park; if (b.Dev is Dev.ID or Dev.IM or Dev.IHT or Dev.IR && b.Civic == null) s.Goods[i] += c * (b.Dev == Dev.ID ? 0.24f : 0.10f); else if (shop > 0) s.Goods[i] += c * 0.02f; // loads a day for each job, out and in
             }
-            float own = OwnBays(b); s.Own[i] += own; if (own >= 1) b.Edge.Drives += Math.Min(b.Width, 2 * DriveRoom(b.Edge, b)); if (c > 0 || park > 0) s.Blds[i].Add((b.Id, c, (byte)b.Wealth, b.IsHome, shop, park, seat));
+            float own = known[nr].own; s.Own[i] += own; if (own >= 1) b.Edge.Drives += Math.Min(b.Width, 2 * DriveRoom(b.Edge, b)); if (c > 0 || park > 0) s.Blds[i].Add((b.Id, c, (byte)b.Wealth, b.IsHome, shop, park, seat));
         }
-        for (int i = 0; i < m; i++) s.Bays[i] = KerbBays(edges[i]);
+        Fast.InParts(m, (_, first, end) => { for (int i = first; i < end; i++) s.Bays[i] = KerbBays(edges[i]); });
         // How likely a trip finds a car free at home: cars against workers, by income.
         for (int i = 0; i < m * 4; i++) s.HasCar[i] = CarFree(s.CarN[i], s.HasCar[i]);
-        s.Lots = Buildings.Values.Where(b => b.Civic?.Bays > 0 && b.State == BuildState.Active).Select(b => (b.Id, b.Center, (float)b.Civic.Bays)).ToArray(); s.Stops = BuildStops(index); if (s.Stops.Count > 0) FindStops(s);
+        s.Lots = Buildings.Values.Where(b => b.Civic?.Bays > 0 && b.State == BuildState.Active).Select(b => (b.Id, b.Center, (float)b.Civic.Bays)).ToArray(); Clocked("snap stops", () => s.Stops = BuildStops(index)); if (s.Stops.Count > 0) Clocked("snap near stops", () => FindStops(s));
         return s;
     }
     /// <summary>The stops people can walk to from each road: the nearest one of each line.</summary>

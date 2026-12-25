@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Godot;
 
 namespace CityGame;
@@ -29,13 +30,16 @@ public sealed partial class City
     void Measure()
     {
         _factsAt = Day; _factsFor = HoodVersion; _facts.Clear(); foreach (var h in Hoods) { _facts[h.Id] = new Facts(); h.Homes = 0; h.Buildings = 0; } var stops = Stops.Select(s => (s.P, r: CircleOf(s.Kind))).ToArray();
-        foreach (var b in Buildings.Values)
+        var all = Buildings.Values.ToArray(); var rides = new bool[all.Length]; var lives = new int[all.Length]; Fast.InParts(all.Length, (_, from, to) => { for (int k = from; k < to; k++) { var b = all[k]; lives[k] = HoodOf(b)?.Id ?? -1; if (b.Civic != null || b.Edge == null || b.State != BuildState.Active) continue; if (b.Edge.Bus) { rides[k] = true; continue; } var at = b.Center; foreach (var (p, r) in stops) if (p.DistanceSquaredTo(at) < r * r) { rides[k] = true; break; } } });
+        // Every neighborhood adds up its own buildings, all of them side by side.
+        var inHood = _facts.Keys.ToDictionary(id => id, _ => new List<int>()); for (int k = 0; k < all.Length; k++) if (inHood.TryGetValue(lives[k], out var some)) some.Add(k);
+        Parallel.ForEach(Hoods, h => { var f = _facts[h.Id]; foreach (int nr in inHood[h.Id])
         {
-            var h = HoodOf(b); if (h == null || !_facts.TryGetValue(h.Id, out var f)) continue; if (b.State == BuildState.Abandoned) { f.Empty++; continue; } if (b.State != BuildState.Active) continue; h.Buildings++; if (b.Civic != null) { if (b.Civic.Group != "Parks") f.Hectares += Poly.Area(b.Ground) / 10000; continue; } int i = W.SimIndex(b.Center.X, b.Center.Y); float c = Math.Max(1, b.Count); f.Weight += c; f.Hectares += Poly.Area(b.Ground) / 10000 * 1.35f; if (b.Burnt > 0.02f) f.Burnt++;
+            var b = all[nr]; if (b.State == BuildState.Abandoned) { f.Empty++; continue; } if (b.State != BuildState.Active) continue; h.Buildings++; if (b.Civic != null) { if (b.Civic.Group != "Parks") f.Hectares += Poly.Area(b.Ground) / 10000; continue; } int i = W.SimIndex(b.Center.X, b.Center.Y); float c = Math.Max(1, b.Count); f.Weight += c; f.Hectares += Poly.Area(b.Ground) / 10000 * 1.35f; if (b.Burnt > 0.02f) f.Burnt++;
             f.Fire += Math.Min(1, CovFire[i]) * c; f.Police += Math.Min(1, CovPolice[i]) * c; f.Health += Math.Min(1, CovHealth[i]) * c; f.Parks += Math.Min(1, CovPark[i]) * c; f.Air += Air[i] * c; f.Noise += Noise[i] * c; f.Crime += Crime[i] * c; f.Land += LandValue[i] * c; if (!b.Powered) f.Dark += c; if (!b.Watered && b.Spec.Stage > 1) f.Dry += c;
-            bool ride = b.Edge.Bus; foreach (var (p, r) in stops) if (!ride && p.DistanceSquaredTo(b.Center) < r * r) ride = true; if (ride) f.Transit += c; if (b.IsHome) { f.Homes += b.Homes; { float own = CarsPerHome(b); f.Cars += own * b.Homes; f.CarHomes += NoCar(own) * b.Homes; } h.Homes += b.Homes; f.Commute += b.Commute * c; f.Value += (float)(Worth(b) / Math.Max(1, b.Homes)) * b.Homes; f.Rent += (float)RentOf(b) * b.Homes; float k0 = Pupils(b, 0), k1 = Pupils(b, 1); f.Kids0 += k0; f.Kids1 += k1; f.Seated0 += k0 * b.Schooled[0]; f.Seated1 += k1 * b.Schooled[1]; }
-        }
-        foreach (var h in Hoods)
+            if (rides[nr]) f.Transit += c; if (b.IsHome) { f.Homes += b.Homes; { float own = CarsPerHome(b); f.Cars += own * b.Homes; f.CarHomes += NoCar(own) * b.Homes; } h.Homes += b.Homes; f.Commute += b.Commute * c; f.Value += (float)(Worth(b) / Math.Max(1, b.Homes)) * b.Homes; f.Rent += (float)RentOf(b) * b.Homes; float k0 = Pupils(b, 0), k1 = Pupils(b, 1); f.Kids0 += k0; f.Kids1 += k1; f.Seated0 += k0 * b.Schooled[0]; f.Seated1 += k1 * b.Schooled[1]; }
+        } });
+        Parallel.ForEach(Hoods, h =>
         {
             var f = _facts[h.Id]; float len = 0, jam = 0, jw = 0, way = 0; RoadEdge choke = null;
             // The roads people here really take, wherever they lie: time lost in traffic on their trips against the same trips on empty roads.
@@ -47,10 +51,10 @@ public sealed partial class City
             foreach (var e in h.Edges)
             {
                 if (e.T.IsPath) continue; len += e.Length; f.Wear += e.Wear * e.Length; f.Bays += KerbBays(e); float act = _along.GetValueOrDefault(e.Id).Act, lack = ParkLack(e); f.Lack += lack * act; f.LackCars += act; if (lack > 0.05f && (f.WorstPark == null || lack * act > ParkLack(f.WorstPark) * _along.GetValueOrDefault(f.WorstPark.Id).Act)) f.WorstPark = e; if (f.WorstRoad == null || e.Wear * e.TotalCars > f.WorstRoad.Wear * f.WorstRoad.TotalCars) f.WorstRoad = e;
-                for (int w = 0; w < (e.T.OneWay ? 1 : 2); w++) { float full = Math.Max(e.Fill[w], e.Blocked[w] * 1.4f), cars = e.Cars[w] + 1; jam += Math.Clamp((full - 0.75f) / 0.6f, 0, 1) * cars; jw += cars; if (f.WorstJam == null || full * cars > Math.Max(f.WorstJam.Fill[0], f.WorstJam.Fill[1]) * (f.WorstJam.TotalCars + 1)) f.WorstJam = e; }
+                for (int w = 0; w < (e.T.OneWay ? 1 : 2); w++) { float full = Math.Max(e.Plan.Fill[w], e.Blocked[w] * 1.4f), cars = e.Cars[w] + 1; jam += Math.Clamp((full - 0.75f) / 0.6f, 0, 1) * cars; jw += cars; if (f.WorstJam == null || full * cars > Math.Max(f.WorstJam.Plan.Fill[0], f.WorstJam.Plan.Fill[1]) * (f.WorstJam.TotalCars + 1)) f.WorstJam = e; }
             }
             f.Wear /= Math.Max(1, len); f.Jam = jw > 60 ? jam / jw : 0; if (way * 0.9f > f.Jam && choke != null) { f.Jam = way * 0.9f; f.WorstJam = choke; } f.Lack = f.LackCars > 20 ? f.Lack / f.LackCars : 0; float t = Math.Max(1, f.Weight), p = Math.Max(1, h.People); f.Fire /= t; f.Police /= t; f.Health /= t; f.Parks /= t; f.Air /= t; f.Noise /= t; f.Crime /= t; f.Land /= t; f.Dark /= t; f.Dry /= t; f.Transit /= t; f.Commute /= p; if (f.Homes > 0) { f.Value /= f.Homes; f.Rent /= f.Homes; h.CarsAHome = f.Cars / f.Homes; h.WithoutCar = f.CarHomes / f.Homes; } foreach (var st in Stops) if (st.Road?.Hood == h || st.P.DistanceTo(h.Center) < ReachOf(st.Kind) * 0.7f + h.Span * 0.3f) { float c = CrowdAt(st); if (c > f.Crowd) { f.Crowd = c; f.WorstStop = st; } }
-        }
+        });
     }
     /// <summary>How far people walk to a stop of each kind: further the more it is worth it.</summary>
     /// <summary>Metres a second people walk, and how far from a stop somebody can live and still walk to it: a straight line, since streets make the walk about a quarter longer.</summary>
@@ -96,7 +100,7 @@ public sealed partial class City
             NeedKind.Parks => ("There is hardly any green within a walk.", "Land value stays low and families with money look elsewhere.", "Pocket parks and playgrounds are cheap and reach the nearest blocks. A city park reaches much further."),
             NeedKind.Parking => ($"{P(f.Lack)} of the drivers who stop here find no place, mostly around {At(f.WorstPark)}. There are {f.Bays:N0} places in the street.", "They circle and slow everyone down, then give up: shops lose customers and homes lose appeal." + cap, "A parking lot or garage within a short walk, even across the border in the next neighborhood. Angled parking streets and transit help too."),
             NeedKind.Transit => ($"{f.Weight:N0} people and jobs on {(Units.Metric ? $"{f.Hectares:0} hectares" : $"{f.Hectares * 2.471f:0} acres")}, and only {P(f.Transit)} can walk to a stop.", "Everyone has to bring a car." + cap, "A bus line, a streetcar or a station. A big station on the edge serves both sides."),
-            NeedKind.Traffic => (Math.Max(f.WorstJam?.Fill[0] ?? 0, f.WorstJam?.Fill[1] ?? 0) is var over && (over < 1.05f || f.Late > 1.5f) ? $"Trips by car take {1 + f.Late:0.0} times as long as on empty roads. Most of that is lost on {At(f.WorstJam)}." : $"The worst spot is {At(f.WorstJam)}, {over:0.0} times as much as it can take.", "Trips take longer, so jobs and shops drift out of reach, and fire engines get stuck." + cap, "Turn lanes, an extra lane, another way round, or a line that takes cars off the road."),
+            NeedKind.Traffic => (Math.Max(f.WorstJam?.Plan.Fill[0] ?? 0, f.WorstJam?.Plan.Fill[1] ?? 0) is var over && (over < 1.05f || f.Late > 1.5f) ? $"Trips by car take {1 + f.Late:0.0} times as long as on empty roads. Most of that is lost on {At(f.WorstJam)}." : $"The worst spot is {At(f.WorstJam)}, {over:0.0} times as much as it can take.", "Trips take longer, so jobs and shops drift out of reach, and fire engines get stuck." + cap, "Turn lanes, an extra lane, another way round, or a line that takes cars off the road."),
             NeedKind.Roads => ($"The streets are {P(f.Wear)} worn. {At(f.WorstRoad)} is the worst.", "Driving is slower, there are more crashes, homes along them are less wanted, and putting it off makes the bill grow.", "Money window: repair the worst streets now, and keep the roads budget at 100%."),
             NeedKind.Power => ($"{P(f.Dark)} of it is without power.", "Homes and businesses empty out within weeks.", "Another power plant, or a road that joins this part to one."),
             NeedKind.Water => ($"{P(f.Dry)} of it has no running water.", "Nothing bigger than a house can be built.", "Another pump or water tower."),

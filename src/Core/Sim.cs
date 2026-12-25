@@ -20,12 +20,18 @@ public sealed partial class City
     // Time
     public int Speed = 1; public bool Paused; public double Day; float _acc;
     public DateTime Date => new DateTime(2025, 1, 1).AddDays((int)Day);
-    /// <summary>One month passes in one day and night, so the streets have a morning, a rush hour and an evening while people age by a month. Real seconds for that at each speed.</summary>
+    /// <summary>Real seconds for a month at each speed: growth, money, aging and the news go by it.</summary>
     public static readonly float[] MonthSeconds = { 600, 330, 180 };
+    /// <summary>The day on the streets takes this much longer than a month in the calendar, so that a rush hour lasts about 10 minutes at normal speed and 3 at the fastest: time to watch a jam grow and to do something about it.</summary>
+    public const float LongDay = 20;
+    /// <summary>The clock on the streets, in hours. Whole days count on, for the days of the week. A new city begins in the morning.</summary>
+    public double Clock = 8; public void SetHour(double h) => Clock = Math.Floor(Clock / 24) * 24 + h;
     /// <summary>The city lives through four rounds of growth, moving and working for every date in the calendar.</summary>
     public const int Beats = 4; int _beat; readonly Queue<Action> _jobs = new(); int DaysNow => DateTime.DaysInMonth(Date.Year, Date.Month);
-    /// <summary>Time on the clock, 0 to 24. The first of the month starts at midnight.</summary>
-    public float Hour { get { var d = Date; return Mathf.PosMod((float)((d.Day - 1 + (Day - Math.Floor(Day)) + Math.Min(_acc, 1) / Beats) / DateTime.DaysInMonth(d.Year, d.Month) * 24), 24); } }
+    /// <summary>Time of day on the streets, 0 to 24.</summary>
+    public float Hour => (float)(Clock - Math.Floor(Clock / 24) * 24);
+    /// <summary>The hour in the day that drivers plan by. They learn from a whole day once a month, however long the day outside takes, so this one runs with the calendar: the first of the month starts at midnight.</summary>
+    public float PlanHour { get { var d = Date; return Mathf.PosMod((float)((d.Day - 1 + (Day - Math.Floor(Day)) + Math.Min(_acc, 1) / Beats) / DateTime.DaysInMonth(d.Year, d.Month) * 24), 24); } }
     /// <summary>Beats since the city was opened, with the part of the present one.</summary>
     public double BeatTime => _beat + _acc;
     public event Action DayPassed, MonthPassed;
@@ -67,16 +73,18 @@ public sealed partial class City
     /// <summary>Advances the city by real seconds. Returns quickly; heavy traffic work runs on another thread.</summary>
     public void Tick(float dt)
     {
-        PumpTraffic();
-        if (ServicesDirty) { UpdateServices(); ServicesDirty = false; }
+        Clocked("traffic result", PumpTraffic);
+        if (ServicesDirty) { Clocked("services", UpdateServices); ServicesDirty = false; }
         if (Paused) return;
-        float days = Math.Min(dt, 0.25f) / MonthSeconds[Math.Clamp(Speed - 1, 0, 2)] * DaysNow; Flowing(days / DaysNow * 24); Crashes(days / DaysNow * 24); BurnFires(dt); _acc += days * Beats;
+        float days = Math.Min(dt, 0.25f) / MonthSeconds[Math.Clamp(Speed - 1, 0, 2)] * DaysNow; double hours = Math.Min(dt, 0.25f) / MonthSeconds[Math.Clamp(Speed - 1, 0, 2)] * 24.0; Clock += hours / LongDay; Clocked("queues", () => Flowing(hours, hours / LongDay)); Crashes(days / DaysNow * 24); BurnFires(dt); _acc += days * Beats;
         // One piece of work a frame, so a big city never holds a frame up for all of it.
-        if (_jobs.Count > 0) _jobs.Dequeue()(); else if (_acc >= 1) { _acc -= 1; Beat(); }
+        if (_jobs.Count > 0) { var j = _jobs.Dequeue(); Clocked(j.Method.Name, j); } else if (_acc >= 1) { _acc -= 1; Beat(); }
     }
+    /// <summary>For tests: told what each step of the city is called and how many milliseconds it took.</summary>
+    public static Action<string, double> Timed; internal static void Clocked(string what, Action a) { if (Timed == null) { a(); return; } long t = System.Diagnostics.Stopwatch.GetTimestamp(); a(); Timed(what, System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds); }
 
     /// <summary>A whole date at once, for tests and for catching up.</summary>
-    public void StepDay() { while (_jobs.Count > 0) _jobs.Dequeue()(); for (int k = 0; k < Beats; k++) { Flowing(24.0 / DaysNow / Beats); Crashes(24f / DaysNow / Beats); BurnFires(MonthSeconds[0] / DaysNow / Beats); Beat(); while (_jobs.Count > 0) _jobs.Dequeue()(); } }
+    public void StepDay() { while (_jobs.Count > 0) _jobs.Dequeue()(); for (int k = 0; k < Beats; k++) { double h = 24.0 / DaysNow / Beats; Clock += h; Flowing(h, h, true); Crashes(24f / DaysNow / Beats); BurnFires(MonthSeconds[0] / DaysNow / Beats); Beat(); while (_jobs.Count > 0) _jobs.Dequeue()(); } }
 
     void Beat()
     {
@@ -114,21 +122,22 @@ public sealed partial class City
             for (int x = -r; x <= r; x++) s += a[o + Math.Clamp(x, 0, N - 1)];
             for (int x = 0; x < N; x++) { _tmp2[o + x] = s * k; s += a[o + Math.Min(x + r + 1, N - 1)] - a[o + Math.Max(x - r, 0)]; }
         });
-        Parallel.For(0, N, x =>
+        // Down the map in strips of 64 columns: memory lies in rows, so a column on its own would fetch a new piece of it at every step.
+        const int Strip = 64; Parallel.For(0, (N + Strip - 1) / Strip, q =>
         {
-            float s = 0;
-            for (int z = -r; z <= r; z++) s += _tmp2[Math.Clamp(z, 0, N - 1) * N + x];
-            for (int z = 0; z < N; z++) { a[z * N + x] = s * k; s += _tmp2[Math.Min(z + r + 1, N - 1) * N + x] - _tmp2[Math.Max(z - r, 0) * N + x]; }
+            int x0 = q * Strip, w = Math.Min(N - x0, Strip); Span<float> s = stackalloc float[Strip]; s.Clear();
+            for (int z = -r; z <= r; z++) { var row = _tmp2.AsSpan(Math.Clamp(z, 0, N - 1) * N + x0, w); for (int x = 0; x < w; x++) s[x] += row[x]; }
+            for (int z = 0; z < N; z++) { var to = a.AsSpan(z * N + x0, w); var next = _tmp2.AsSpan(Math.Min(z + r + 1, N - 1) * N + x0, w); var gone = _tmp2.AsSpan(Math.Max(z - r, 0) * N + x0, w); for (int x = 0; x < w; x++) { to[x] = s[x] * k; s[x] += next[x] - gone[x]; } }
         });
     }
 
-    static void Stamp(float[] a, Vector2 c, float radius, float v, bool max)
+    static void Stamp(float[] a, Vector2 c, float radius, float v, bool max, int top = 0, int below = int.MaxValue)
     {
         int r = (int)(radius / 16) + 1, cx = (int)(c.X / 16), cz = (int)(c.Y / 16);
-        for (int z = Math.Max(0, cz - r); z <= Math.Min(N - 1, cz + r); z++) for (int x = Math.Max(0, cx - r); x <= Math.Min(N - 1, cx + r); x++)
+        float one = 1 / (radius * radius); for (int z = Math.Max(top, cz - r); z <= Math.Min(Math.Min(N, below) - 1, cz + r); z++) for (int x = Math.Max(0, cx - r); x <= Math.Min(N - 1, cx + r); x++)
         {
-            float d = new Vector2(x * 16 + 8, z * 16 + 8).DistanceTo(c) / radius; if (d >= 1) continue;
-            float f = v * (1 - d * d); int i = z * N + x;
+            float dx = x * 16 + 8 - c.X, dz = z * 16 + 8 - c.Y, dd = (dx * dx + dz * dz) * one; if (dd >= 1) continue;
+            float f = v * (1 - dd); int i = z * N + x;
             if (max) a[i] = Math.Max(a[i], f); else a[i] += f;
         }
     }
@@ -137,21 +146,17 @@ public sealed partial class City
 
     void UpdateServices()
     {
-        foreach (var a in new[] { CovPolice, CovFire, CovHealth, CovSchool, CovHigh, CovCollege, CovCulture, CovPark, _civicValue }) Array.Clear(a);
+        // Each map on its own thread: a big city has many hundred parks and stations, and some of them reach a kilometer.
+        var maps = new[] { CovPolice, CovFire, CovHealth, CovSchool, CovHigh, CovCollege, CovCulture, CovPark, _civicValue }; var marks = maps.Select(_ => new List<(Vector2 at, float radius, float v)>()).ToArray();
         foreach (var b in Buildings.Values)
         {
             var d = b.Civic; if (d == null || b.State != BuildState.Active) continue;
             float f = Fund(d) * (b.Powered || d.Group == "Parks" ? 1 : 0.35f) * Load(b); float room = b.Places > 1 && d.Students > 0 ? Math.Clamp(1.1f * b.Places / Math.Max(1, b.Users), 0.35f, 1) * SchoolStaff : 1;
-            if (d.Police > 0) Stamp(CovPolice, b.Center, d.Radius, d.Police * f, true);
-            if (d.Fire > 0) Stamp(CovFire, b.Center, d.Radius, d.Fire * f, true);
-            if (d.Health > 0) Stamp(CovHealth, b.Center, d.Radius, d.Health * f, true);
-            if (d.School > 0) Stamp(CovSchool, b.Center, d.Radius, d.School * f * room, true);
-            if (d.High > 0) Stamp(CovHigh, b.Center, d.Radius, d.High * f * room, true);
-            if (d.College > 0) Stamp(CovCollege, b.Center, d.Radius, d.College * f * room, true);
-            if (d.Culture > 0) Stamp(CovCulture, b.Center, d.Radius, d.Culture * f, true);
-            if (d.Park > 0) Stamp(CovPark, b.Center, d.Radius, d.Park * (0.4f + 0.6f * f), false);
-            if (d.Value != 0) Stamp(_civicValue, b.Center, d.Radius, d.Value, false);
+            void Mark(int map, float v) => marks[map].Add((b.Center, d.Radius, v));
+            if (d.Police > 0) Mark(0, d.Police * f); if (d.Fire > 0) Mark(1, d.Fire * f); if (d.Health > 0) Mark(2, d.Health * f); if (d.School > 0) Mark(3, d.School * f * room); if (d.High > 0) Mark(4, d.High * f * room);
+            if (d.College > 0) Mark(5, d.College * f * room); if (d.Culture > 0) Mark(6, d.Culture * f); if (d.Park > 0) Mark(7, d.Park * (0.4f + 0.6f * f)); if (d.Value != 0) Mark(8, d.Value);
         }
+        const int Bands = 24; Parallel.For(0, maps.Length * Bands, q => { int k = q / Bands, top = N * (q % Bands) / Bands, below = N * (q % Bands + 1) / Bands; Array.Clear(maps[k], top * N, (below - top) * N); foreach (var (at, radius, v) in marks[k]) Stamp(maps[k], at, radius, v, k < 7, top, below); });
     }
 
     void UpdateAir()
@@ -169,7 +174,7 @@ public sealed partial class City
             for (float s = 8; s < e.Length; s += 16) { var p = e.C.At(s); Air[W.SimIndex(p.X, p.Y)] += t; }
         }
         Blur(Air, 4); Blur(Air, 9);
-        for (int i = 0; i < Air.Length; i++) Air[i] = 1 - MathF.Exp(-Air[i] * 2.4f);
+        Parallel.For(0, N, z => { for (int i = z * N, end = i + N; i < end; i++) Air[i] = 1 - MathF.Exp(-Air[i] * 2.4f); });
     }
 
     void UpdateNoise()
@@ -201,7 +206,7 @@ public sealed partial class City
             Crime[W.SimIndex(b.Center.X, b.Center.Y)] += b.State == BuildState.Abandoned ? 1.6f : b.Count * 0.010f * w * (1 + (HoodOf(b)?.JoblessOf(b.Wealth) ?? Unemployment) * 3) * (1.3f - b.Education / 200f);
         }
         Blur(Crime, 3); Blur(Crime, 5);
-        for (int i = 0; i < Crime.Length; i++) Crime[i] = (1 - MathF.Exp(-Crime[i] * 4.2f)) * (1 - 0.74f * Math.Min(1, CovPolice[i] * 1.15f));
+        Parallel.For(0, N, z => { for (int i = z * N, end = i + N; i < end; i++) Crime[i] = (1 - MathF.Exp(-Crime[i] * 4.2f)) * (1 - 0.74f * Math.Min(1, CovPolice[i] * 1.15f)); });
     }
 
     void UpdateLand()
@@ -213,12 +218,12 @@ public sealed partial class City
             _tmp[W.SimIndex(b.Center.X, b.Center.Y)] += b.State == BuildState.Abandoned ? -1.6f : b.Civic != null ? 0 : b.Wealth == 3 ? 2.2f : b.Wealth == 2 ? 0.8f : b.Dev == Dev.ID ? -2.6f : b.Dev == Dev.IM ? -1.5f : -0.15f;
         }
         Blur(_tmp, 3); Blur(_tmp, 6);
-        for (int i = 0; i < LandValue.Length; i++)
+        Parallel.For(0, N, z => { for (int i = z * N, end = i + N; i < end; i++)
         {
             float t = 0.17f + _nature[i] * 0.60f + Math.Min(0.35f, CovPark[i] * 0.26f) + _civicValue[i] * 0.8f + Math.Clamp(_tmp[i] * 2.2f, -0.3f, 0.24f)
                 + CovSchool[i] * 0.05f + CovCulture[i] * 0.06f - Air[i] * 0.55f - Crime[i] * 0.30f - Noise[i] * 0.12f - GarbageLoad * 0.12f;
             LandValue[i] += (Math.Clamp(t, 0, 1) - LandValue[i]) * 0.35f;
-        }
+        } });
     }
 
     // ------------------------------------------------------------ totals

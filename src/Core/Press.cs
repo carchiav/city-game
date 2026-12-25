@@ -61,8 +61,8 @@ public sealed partial class City
         // The one junction that holds up the most people.
         if (all.All(s => s.Desk != "Traffic"))
         {
-            RoadNode jam = null; float most = 0; foreach (var n in Net.Nodes.Values) if (n.Factor > 1.1f) { float cars = 0; foreach (var l in n.Legs) cars += l.E.TotalCars; if (cars * n.Factor > most) { most = cars * n.Factor; jam = n; } }
-            if (jam != null) { var st = jam.Legs.Select(l => l.E.Name).Where(x => x != null).Distinct().Take(2).ToList(); Add("Traffic", st.Count > 1 ? $"Long lines at {st[0]} and {st[1]}" : $"Long lines on {(st.Count > 0 ? st[0] : "the way into town")}", $"In the rush, {jam.Factor * 100 - 100:0}% more cars arrive than get through.", 2, 0.55f + Math.Min(0.6f, jam.Factor - 1), new Vector3(jam.P.X, Hf.Sample(jam.P.X, jam.P.Y), jam.P.Y), "Turn lanes, another lane, or another way round."); }
+            RoadNode jam = null; float most = 0; foreach (var n in Net.Nodes.Values) if (n.PlanFactor > 1.1f) { float cars = 0; foreach (var l in n.Legs) cars += l.E.TotalCars; if (cars * n.PlanFactor > most) { most = cars * n.PlanFactor; jam = n; } }
+            if (jam != null) { var st = jam.Legs.Select(l => l.E.Name).Where(x => x != null).Distinct().Take(2).ToList(); Add("Traffic", st.Count > 1 ? $"Long lines at {st[0]} and {st[1]}" : $"Long lines on {(st.Count > 0 ? st[0] : "the way into town")}", $"In the rush, {jam.PlanFactor * 100 - 100:0}% more cars arrive than get through.", 2, 0.55f + Math.Min(0.6f, jam.PlanFactor - 1), new Vector3(jam.P.X, Hf.Sample(jam.P.X, jam.P.Y), jam.P.Y), "Turn lanes, another lane, or another way round."); }
         }
         _press.RemoveAll(x => x.Until < Day); foreach (var (until, s) in _press) all.Add(s);
 

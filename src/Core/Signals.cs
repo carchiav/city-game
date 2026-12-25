@@ -63,9 +63,9 @@ public sealed partial class City
                 if (n.Control is not (NodeControl.Stop or NodeControl.AllStop) || n.Set != 0 || n.Legs.Length < 3) continue; float major = 0, minor = 0; bool all = n.Control == NodeControl.AllStop || Array.TrueForAll(n.Legs, l => l.Stop); foreach (var l in n.Legs) if (l.CanArrive) { float f = Math.Max(Junctions.Flow(l.E, l.Way, Junctions.Am + 0.5f), Junctions.Flow(l.E, l.Way, Junctions.Pm + 0.5f)) * Junctions.Real; if (l.Stop && !all) minor = Math.Max(minor, f); else { major += f; minor = Math.Max(minor, f * 0.5f); } }
                 // The usual yardstick for new lights: enough traffic on both roads for hours, and the signs can't cope with it. A junction is swamped for
                 // a few hours a day at most, so quiet hours say nothing: only a whole day and night without a jam starts the count again.
-                bool now = n.Factor > 1.08f && major > 420 && minor > 90 || n.Factor > 1.6f && major + minor > 700 && minor > 50; if (now) { n.Hot++; n.HotAt = Day; } else if (n.HotAt == 0) n.HotAt = Day; else if (Day - n.HotAt > 38) n.Hot = 0; if (n.Hot >= 4) due.Add(n);
+                bool now = n.PlanFactor > 1.08f && major > 420 && minor > 90 || n.PlanFactor > 1.6f && major + minor > 700 && minor > 50; if (now) { n.Hot++; n.HotAt = Day; } else if (n.HotAt == 0) n.HotAt = Day; else if (Day - n.HotAt > 38) n.Hot = 0; if (n.Hot >= 4) due.Add(n);
             }
-            if (due.Count == 0) return; foreach (var n in due.OrderByDescending(n => n.Factor * n.Legs.Sum(l => l.E.TotalCars)).Take(3)) { n.Hot = 0; Net.SetControl(n, RoadNetwork.AutoLights); } Net.Commit();
+            if (due.Count == 0) return; foreach (var n in due.OrderByDescending(n => n.PlanFactor * n.Legs.Sum(l => l.E.TotalCars)).Take(3)) { n.Hot = 0; Net.SetControl(n, RoadNetwork.AutoLights); } Net.Commit();
         }
 
         var late = new List<RoadNode>(); float h = Hour; var plan = new Dictionary<RoadNode, (float cycle, float green, float left0, float left1)>();
