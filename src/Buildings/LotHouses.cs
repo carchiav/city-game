@@ -229,6 +229,25 @@ sealed partial class Lot
         Yard(wealth, vols, zB - (t == 4 ? 1.4f : 0), doorX, driveX, drv && detachedGarage ? driveX : float.NaN, driveW);
     }
 
+    /// <summary>For lots two plots deep or one wide: a short front yard, a shallow house and a strip of garden behind it. On one plot there is no drive, on three a garage.</summary>
+    void SmallHouse()
+    {
+        int wealth = S.Wealth, t = Var % 4; var h = PickHouseLook(wealth); bool narrow = W < 12, garage = W > 20; float gs = R.Sign(), fs = Math.Clamp(D * 0.22f, 3.4f, 6f), bd = Math.Clamp(D * 0.41f, 6.2f, 8.2f), zF = hd - fs, zB = zF - bd, bw = narrow ? W - 1.7f : garage ? 10.8f : MathF.Min(W - 5.4f, 10.4f), gw = garage ? 4.4f : 0, o = narrow ? 0 : garage ? -gs * gw / 2 : -gs * ((W - bw) / 2 - 1.1f);
+        bool flat = t == 3 && wealth > 1; if (flat) { h.Wall = M(Tex.Plaster, R.Pick<uint>(0xDCDAD5, 0xCFCBC2, 0xB9B6AF), true); h.Trim = h.Casing = M(Tex.Plain, 0x2F3336); h.Frame = Trim.DarkGrey; h.Shutters = h.Corners = false; h.Y0 = 0.25f; }
+        Base(Lawn, 0x8A867C); _snug = true; var vols = new List<Vol> { new(o - bw / 2, o + bw / 2, zB, zF, narrow && wealth > 1 && Var % 2 == 0 ? 2 : 1, flat ? 'F' : t == 2 && !narrow ? 'H' : 'G', !(narrow || t == 0), narrow ? 0.75f : t == 0 ? 0.5f : 0.58f) { Fh = flat ? 3.1f : 2.8f } };
+        if (garage) vols.Add(new Vol(o + gs * bw / 2, o + gs * (bw / 2 + gw), zB + 1.2f, zF - 0.8f, 1, flat ? 'F' : 'G', true, 0.5f) { Fh = 2.6f, GarageFront = true });
+        float doorX = o + (narrow ? gs * bw * 0.22f : t == 0 ? -gs * bw * 0.2f : R.F(-0.12f, 0.12f) * bw), driveX = garage ? o + gs * (bw + gw) / 2 : gs * (hw - 1.9f), driveW = narrow ? 0 : 2.8f, driveZ = garage ? zF - 0.8f : zF - 2.2f, porchD = t % 2 == 0 || narrow ? 0 : 1.5f; if (flat) porchD = 0;
+        var main = vols[0]; main.HasDoor = true; main.DoorX = doorX; vols[0] = main; var pivot = new Vector2(o, (zF + zB) / 2); Rigid(pivot.X, pivot.Y); for (int i = 0; i < vols.Count; i++) { HouseVol(vols, i, h); if (vols[i].GarageFront) GarageFront(vols[i], h); }
+        Push(0, 0, zF); Door(doorX, h.Y0, 0.95f, 2.1f, h.DoorCol, h.Trim, true);
+        if (porchD > 0) Porch(main.X0 + 0.1f, main.X1 - 0.1f, porchD, h.Y0 - 0.03f, h.Y0 + 2.4f, R.Chance(0.5f) ? Conc : M(Tex.Plank, 0x8C7A66), h.Trim, h.Roof, h.Trim, R.Chance(0.6f), doorX, false, 0.16f, false);
+        else { Box(doorX - 0.8f, 0, 0, doorX + 0.8f, h.Y0 - 0.02f, 1f, Conc, Side.Front | Side.Left | Side.Right | Side.Top); Steps(doorX, 1f, 1.3f, h.Y0 - 0.02f, Conc); if (flat) { var s = To; To &= Lod.Near; Box(doorX - 1.1f, h.Y0 + 2.35f, 0, doorX + 1.1f, h.Y0 + 2.5f, 1.2f, h.Trim, Side.All); To = s; } else ShedRoof(doorX - 0.9f, doorX + 0.9f, 0, 0.95f, h.Y0 + 2.35f, h.Y0 + 2.7f, h.Roof, h.Trim, 0.1f); }
+        Pop(); float ye = main.Eaves(h.Y0), half = main.RidgeX || main.Roof == 'H' ? bd / 2 : bw / 2; if (!flat) { if (R.Chance(0.45f)) Chimney(o + R.F(-1, 1) * bw * 0.2f, pivot.Y - 0.8f, ye, ye + half * main.Pitch + 0.8f, 0.8f, 0.6f, R.Pick(Bricks)); Vent(o + R.F(-1.2f, 1.2f), ye + half * main.Pitch * 0.45f, pivot.Y - half * 0.4f, 0.7f); } else AcUnit(o, ye + 0.05f, pivot.Y, 1.1f, 0.8f, 0.9f);
+        PlantBed(main.X0, main.X1, zF, doorX, porchD, wealth, narrow ? 1e6f : driveX, driveW); Box2Ground(vols); Warped();
+        if (!narrow) { Path(driveX - driveW / 2, driveX + driveW / 2, hd, driveX - driveW / 2, driveX + driveW / 2, driveZ, pivot, wealth == 1 ? Pebbles : R.Pick(Tarmac, M(Tex.Concrete, 0xA3A097), Slabs)); if (!garage || hd - driveZ > 5) Park(driveX, garage ? hd - 2.5f : MathF.Min(hd - 2.5f, zF + 0.6f), 1, pivot, driveZ); }
+        Path(doorX - 0.55f, doorX + 0.55f, hd, doorX - 0.55f, doorX + 0.55f, zF + (porchD > 0 ? porchD : 1f) + 0.3f, pivot, wealth == 3 ? Setts : R.Chance(0.5f) ? Slabs : M(Tex.Concrete, 0xA3A097), 0.085f);
+        Yard(wealth, vols, zB, doorX, narrow ? doorX : driveX, narrow || garage ? float.NaN : driveX, narrow ? 1 : driveW);
+    }
+
     /// <summary>Darkened strip of ground around the walls so houses do not look pasted on the grass.</summary>
     void Box2Ground(List<Vol> vols)
     {
@@ -303,7 +322,7 @@ sealed partial class Lot
         float bs = driveX < 0 ? 1 : -1; Bin(bs * (hw - 0.8f), zMid + 0.9f); Bin(bs * (hw - 1.5f), zMid + 0.9f, 0x2F4A66); // away from the drive
         if (R.Chance(0.6f)) Mailbox(doorX + 1.2f, hd - 0.7f);
         // trees: one or two in front, more behind
-        float fx = MathF.Abs(driveX - doorX) > 1 ? -MathF.Sign(driveX) * hw * R.F(0.45f, 0.7f) : hw * 0.6f; if (R.Chance(0.75f)) Tree(fx, hd - R.F(2f, 3f), 5.5f, wealth == 3 ? 10f : 8.5f);
+        float fx = MathF.Abs(driveX - doorX) > 1 ? -MathF.Sign(driveX) * hw * R.F(0.45f, 0.7f) : hw * 0.6f; if (R.Chance(0.75f) && hd - vols[0].Z1 > 4.2f) Tree(fx, hd - R.F(2f, 3f), 5.5f, wealth == 3 ? 10f : 8.5f);
         int nb = Math.Max(1, (int)(W * MathF.Max(0, yardD - 3) / 95f)); for (int i = 0; i < nb; i++) Tree(R.F(-hw + 1.6f, hw - 1.6f), -hd + R.F(1.4f, MathF.Max(1.8f, yardD - 5f)), 5f, wealth == 3 ? 12f : 9.5f);
     }
     static float S1(float v) => v < 0 ? -1 : 1;

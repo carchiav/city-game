@@ -7,7 +7,7 @@ global uniform vec3 env_sun_dir;    // unit vector towards the sun (or the moon 
 global uniform vec3 env_sun_col;
 global uniform vec3 env_zenith;
 global uniform vec3 env_horizon;
-global uniform vec4 map_dims;       // metres along one side of the map, samples in one texture tile, tiles along one side
+global uniform vec4 map_dims;       // metres along one side of the map, samples in one texture tile, tiles along one side, metres of land around it that the textures hold too
 global uniform vec3 env_region;     // x: 0 temperate, 1 Southern California. y: granite boulders. z: surf from the west
 
 // Clear-sky colour in a direction. Used by the sky itself and by water reflections, so both always agree.
@@ -21,11 +21,16 @@ vec3 env_sky(vec3 d) {
 	return c;
 }
 
-// Position in the tiled terrain textures (16 x 16 layers of 131 x 131 texels on the first map, one texel of border).
+// Position in the tiled terrain textures (16 x 16 layers of 131 x 131 texels on the first map, one texel of border). After those come the tiles around the map: the row north, the row south, west, east.
+int env_layer(ivec2 t, int k) {
+	if (t.x >= 0 && t.y >= 0 && t.x < k && t.y < k) { return t.y * k + t.x; }
+	return k * k + (t.y < 0 ? t.x + 1 : t.y >= k ? k + 3 + t.x : 2 * k + 4 + (t.x < 0 ? t.y : k + t.y));
+}
 vec3 env_tile_uv(vec2 xz) {
-	vec2 p = clamp(xz * 0.25, vec2(0.0), vec2(map_dims.x * 0.25));
-	vec2 t = min(floor(p / map_dims.y), vec2(map_dims.z - 1.0));
-	return vec3((p - t * map_dims.y + 1.5) / (map_dims.y + 3.0), t.y * map_dims.z + t.x);
+	vec2 p = clamp(xz, vec2(-map_dims.w), vec2(map_dims.x + map_dims.w)) * 0.25;
+	float ring = step(1.0, map_dims.w);
+	vec2 t = clamp(floor(p / map_dims.y), vec2(-ring), vec2(map_dims.z - 1.0 + ring));
+	return vec3((p - t * map_dims.y + 1.5) / (map_dims.y + 3.0), float(env_layer(ivec2(t), int(map_dims.z))));
 }
 
 // Screen-door pattern for LOD fades.

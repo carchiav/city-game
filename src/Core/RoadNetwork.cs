@@ -5,7 +5,7 @@ using Godot;
 
 namespace CityGame;
 
-public enum RoadKind : byte { Street, Road, OneWay, Avenue, Highway, Ramp, Path, Road4, OneWay3, Boulevard, HighwayWide, Rail, Subway, Angled, AngledOneWay, RoadWide, AvenueWide, Road4Wide, BoulevardWide, Highway1, Highway2, Count }
+public enum RoadKind : byte { Street, Road, OneWay, Avenue, Highway, Ramp, Path, Road4, OneWay3, Boulevard, HighwayWide, Rail, Subway, Angled, AngledOneWay, RoadWide, AvenueWide, Road4Wide, BoulevardWide, Highway1, Highway2, HighwayNarrow, Count }
 
 /// <summary>What the player has added to a stretch of road. Saved with it, and drawn by the road shader.</summary>
 [Flags] public enum RoadOpt : ushort { None = 0, BusLane = 1, Tram = 2, NoParking = 4, TurnA = 8, TurnB = 16, NoTrucks = 32, /* what grows beside the lanes: trees when neither is set, both together are shrubs */ Grass = 64, Paved = 128, Verge = 192, /* streetcar track in one direction only, along the road or against it; with neither there is a track each way */ TramFwd = 256, TramBack = 512, OneRail = 768 }
@@ -29,7 +29,7 @@ public sealed class RoadType
     public int Rank;
     public bool OneWay => Back == 0;
     public bool IsPath => Kind == RoadKind.Path;
-    public bool Fast => Kind is RoadKind.Highway or RoadKind.Ramp or RoadKind.HighwayWide or RoadKind.Highway1 or RoadKind.Highway2; /// <summary>One-way highways and ramps: traffic joins and leaves in motion, nobody ever stops.</summary>
+    public bool Fast => Kind is RoadKind.Highway or RoadKind.Ramp or RoadKind.HighwayWide or RoadKind.HighwayNarrow or RoadKind.Highway1 or RoadKind.Highway2; /// <summary>One-way highways and ramps: traffic joins and leaves in motion, nobody ever stops.</summary>
     public bool Merges => Fast && OneWay; /// <summary>The road this one is a repainted version of. Same width, same kerbs, one more lane each way instead of parking.</summary>
     public RoadKind Shape => Kind switch { RoadKind.RoadWide => RoadKind.Road, RoadKind.AvenueWide => RoadKind.Avenue, RoadKind.Road4Wide => RoadKind.Road4, RoadKind.BoulevardWide => RoadKind.Boulevard, _ => Kind };
     /// <summary>The version with an extra lane each way where cars used to park, or null when there is no room for one.</summary>
@@ -39,7 +39,8 @@ public sealed class RoadType
     public bool IsSubway => Kind == RoadKind.Subway;
     public bool Divided => MedianHalf > 0;
     public int Lanes(int way) => way == 0 ? Fwd : Back; /// <summary>Highways can carry an extra lane beside a ramp (see MergeLane), and get this much wider on that side for it.</summary>
-    public bool TakesMergeLane => Fast && Kind != RoadKind.Ramp;
+    public bool TakesMergeLane => Fast && !IsRamp;
+    public bool IsRamp => Kind == RoadKind.Ramp;
     public float MergeW => (OneWay ? Fwd * LaneW * 0.5f : MedianHalf + Fwd * LaneW) + LaneW + 0.7f - Asphalt;
     /// <summary>Whether there is room for a turn pocket at a junction: it takes the place of the parking lane.</summary>
     public bool CanPocket => HasWalk && !IsPath && Parking > 0;
@@ -102,6 +103,8 @@ public sealed class RoadType
             Half = 8, Asphalt = 6.3f, LaneW = 3.7f, Fwd = 1, Back = 1, SpeedKmh = 90, Capacity = 7600, MaxGrade = 0.10f, Rank = 6 },
         new() { Kind = RoadKind.Highway2, Name = "Four-lane highway", Blurb = "Two fast lanes each way with a barrier between them, built as one road. Ramps join on the right, bigger roads can cross it at lights.",
             Half = 12, Asphalt = 10.8f, MedianHalf = 1.2f, LaneW = 3.6f, Fwd = 2, Back = 2, SpeedKmh = 105, Capacity = 16500, MaxGrade = 0.09f, Rank = 7 },
+        new() { Kind = RoadKind.HighwayNarrow, Name = "Narrow highway", Blurb = "Two fast one-way lanes. For quieter links, and for interchanges: two ramps can part from it or run into it, each with a lane of its own.",
+            Half = 6.2f, Asphalt = 5.5f, LaneW = 3.6f, Fwd = 2, Back = 0, SpeedKmh = 100, Capacity = 14000, MaxGrade = 0.09f, Rank = 6 },
     };
     public static RoadType Of(RoadKind k) => All[(int)k];
 }
@@ -449,7 +452,7 @@ public sealed class RoadNetwork
     public void ChangeType(RoadEdge e, RoadType t, bool flip)
     {
         var (y, b) = (e.Y, e.Bridge); var c = e.C; var a = e.A; var z = e.B;
-        var opt = Allowed(t, e.Opt); if (t.TakesMergeLane != e.T.TakesMergeLane || flip && t.TakesMergeLane) opt &= ~(RoadOpt.TurnA | RoadOpt.TurnB); /* turn lanes and merge lanes share their switches */
+        var opt = Allowed(t, e.Opt); if (t.TakesMergeLane != e.T.TakesMergeLane || flip && t.TakesMergeLane) opt &= ~(RoadOpt.TurnA | RoadOpt.TurnB); if (t.IsRamp != e.T.IsRamp || flip && t.IsRamp) opt &= ~MergeLane.Notes; /* turn lanes and merge lanes share their switches */
         if (flip) { opt = Turned(opt); c = c.Reversed(); (a, z) = (z, a); y = y.Reverse().ToArray(); b = b.Reverse().ToArray(); bool ta = (opt & RoadOpt.TurnA) != 0, tb = (opt & RoadOpt.TurnB) != 0; opt &= ~(RoadOpt.TurnA | RoadOpt.TurnB); if (ta) opt |= RoadOpt.TurnB; if (tb) opt |= RoadOpt.TurnA; }
         Drop(e);
         var m = AddEdge(a, z, t, c, y, b, e.Name, 0, opt); if (t.HasWalk && !t.IsPath) m.Cross = flip ? e.Cross.Select(q => e.Length - q).Reverse().ToArray() : e.Cross; if (flip || t.Fwd != e.T.Fwd || t.Back != e.T.Back) { Forget(a, e.Id); Forget(z, e.Id); } else { Rename(a, e.Id, m.Id); Rename(z, e.Id, m.Id); }
@@ -465,7 +468,7 @@ public sealed class RoadNetwork
     /// <summary>Extras this kind of road can carry.</summary>
     public static RoadOpt Allowed(RoadType t, RoadOpt o)
     {
-        if (!t.HasWalk || t.IsPath) return o & (t.TakesMergeLane ? RoadOpt.NoTrucks | RoadOpt.TurnA | RoadOpt.TurnB : RoadOpt.NoTrucks); if (t.Parking <= 0) o &= ~RoadOpt.NoParking; if (Math.Max(t.Fwd, t.Back) < 2) o &= ~RoadOpt.BusLane; if (!t.CanPocket) o &= ~(RoadOpt.TurnA | RoadOpt.TurnB); if (t.OneWay || (o & RoadOpt.Tram) == 0 || (o & RoadOpt.OneRail) == RoadOpt.OneRail) o &= ~RoadOpt.OneRail; return o;
+        if (t.IsRamp) return o & (RoadOpt.NoTrucks | MergeLane.Notes); if (!t.HasWalk || t.IsPath) return o & (t.TakesMergeLane ? RoadOpt.NoTrucks | RoadOpt.TurnA | RoadOpt.TurnB : RoadOpt.NoTrucks); if (t.Parking <= 0) o &= ~RoadOpt.NoParking; if (Math.Max(t.Fwd, t.Back) < 2) o &= ~RoadOpt.BusLane; if (!t.CanPocket) o &= ~(RoadOpt.TurnA | RoadOpt.TurnB); if (t.OneWay || (o & RoadOpt.Tram) == 0 || (o & RoadOpt.OneRail) == RoadOpt.OneRail) o &= ~RoadOpt.OneRail; return o;
     }
     /// <summary>The same extras on a road that runs the other way round.</summary>
     public static RoadOpt Turned(RoadOpt o) => o & ~RoadOpt.OneRail | ((o & RoadOpt.TramFwd) != 0 ? RoadOpt.TramBack : 0) | ((o & RoadOpt.TramBack) != 0 ? RoadOpt.TramFwd : 0);
@@ -504,7 +507,7 @@ public sealed class RoadNetwork
         int roads = n.Edges.Count(e => !e.T.IsPath);
         float wide = n.Edges.Max(e => e.T.Half) + 5f;
         // Where a ramp slips off a highway or on to it both simply follow the slope: a level spot there would be a bump, and each would have its own.
-        Vector2 Out(RoadEdge e) => e.A == n ? e.C.Dir(0) : -e.C.Dir(e.Length); if (roads > 2 && n.Edges.All(e => !e.T.IsPath) && n.Edges.Any(e => e.T.Kind == RoadKind.Ramp) && n.Edges.Count(e => e.T.Kind != RoadKind.Ramp) == 2 && n.Edges.All(e => MathF.Abs(Out(e).Dot(Out(n.Edges[0]))) > 0.97f)) roads = 2;
+        Vector2 Out(RoadEdge e) => e.A == n ? e.C.Dir(0) : -e.C.Dir(e.Length); if (roads > 2 && n.Edges.All(e => !e.T.IsPath) && n.Edges.Any(e => e.T.Kind == RoadKind.Ramp) && (n.Edges.Count(e => e.T.Kind != RoadKind.Ramp) == 2 || n.Edges.All(e => e.T.Merges)) && n.Edges.All(e => MathF.Abs(Out(e).Dot(Out(n.Edges[0]))) > 0.97f)) roads = 2;
         foreach (var e in n.Edges)
         {
             // A path joining a road never flattens the road, only itself.
@@ -659,7 +662,7 @@ public sealed class RoadNetwork
                 SetWalkCorners(n, L); return;
             }
             n.Shape = JunctionShape.Taper;
-            if (bend < 0.3f) { float ease = L[0].E.T.Fast || L[1].E.T.Fast ? 16 : 9; L[0].Cut = Math.Min(ease, L[0].E.Length * 0.4f); L[1].Cut = Math.Min(ease, L[1].E.Length * 0.4f); SetWalkCorners(n, L); return; }
+            if (bend < 0.3f) { float ease = L[0].E.T.Fast || L[1].E.T.Fast ? 16 : 9; if (L[0].E.T.Merges && L[1].E.T.Merges) ease += 12 * Math.Abs(L[0].E.T.Fwd - L[1].E.T.Fwd); /* lanes of a freeway end slowly */ L[0].Cut = Math.Min(ease, L[0].E.Length * 0.4f); L[1].Cut = Math.Min(ease, L[1].E.Length * 0.4f); SetWalkCorners(n, L); return; }
         }
 
         for (int i = 0; i < k; i++)

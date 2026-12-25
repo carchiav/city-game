@@ -68,7 +68,7 @@ public sealed class RoadPlanner
 
     public RoadPlanner(RoadNetwork net, HeightField hf) { _net = net; _hf = hf; }
 
-    static float CornerRadius(RoadType t) => t.Kind switch { RoadKind.Avenue => 40, RoadKind.Highway => 72, RoadKind.Ramp => 40, RoadKind.Path => 10, RoadKind.Boulevard => 48, RoadKind.Road4 => 32, RoadKind.HighwayWide => 80, RoadKind.Rail => 140, _ => 24 };
+    static float CornerRadius(RoadType t) => t.Kind switch { RoadKind.Avenue => 40, RoadKind.Highway => 72, RoadKind.Ramp => 40, RoadKind.Path => 10, RoadKind.Boulevard => 48, RoadKind.Road4 => 32, RoadKind.HighwayWide => 80, RoadKind.HighwayNarrow => 60, RoadKind.Rail => 140, _ => 24 };
 
     /// <summary>Where the two streets of a rounded corner would meet if they ran on straight, or null when this is no such corner.</summary>
     public static Vector2? Tip(RoadEdge arc)
@@ -427,11 +427,13 @@ public sealed class RoadPlanner
         if (wide) foreach (var c in plan.Cross)
         {
             bool start = c.S < 1; if (c.Over || !start && c.S < plan.Length - 1) continue; plan.At(c.S, out var d); if (!start) d = -d; RoadEdge sharp = null;
-            if (c.Node != null) { foreach (var e in c.Node.Edges) if (!e.T.Fast && !e.T.IsPath && !plan.Trims.Any(t => t.e == e) && d.Dot(e.A == c.Node ? e.C.Dir(0) : -e.C.Dir(e.Length)) > 0.92f) sharp = e; }
+            if (c.Node != null) { foreach (var e in c.Node.Edges) if (!e.T.Fast && !e.T.IsPath && !plan.Trims.Any(t => t.e == e) && !Parts(c.Node, e, plan.Type, start) && d.Dot(e.A == c.Node ? e.C.Dir(0) : -e.C.Dir(e.Length)) > 0.92f) sharp = e; }
             else if (!c.E.T.Fast && !c.E.T.IsPath && !plan.Trims.Any(t => t.e == c.E) && !plan.Square.Any(q => q.e == c.E) && MathF.Abs(d.Dot(c.E.C.Dir(c.ES))) > 0.92f) sharp = c.E;
             if (sharp != null) plan.Error ??= $"Meets {sharp.Name ?? "another road"} at too sharp an angle";
         }
     }
+    /// <summary>A pair of one-way roads, one going where the other comes from: they lie close to each other on purpose where a two-way road parts into them.</summary>
+    static bool Parts(RoadNode n, RoadEdge e, RoadType t, bool leaves) => t.OneWay && e.T.OneWay && e.B == n == leaves;
     /// <summary>Metres of the planned road that the junction here takes, 0 where it only carries on another road, or where a highway is involved: those come together at narrow angles and have rules of their own.</summary>
     static float TakenBy(RoadPlan plan, in RoadPlan.Crossing c)
     {
@@ -523,7 +525,7 @@ public sealed class RoadPlanner
     string NewName(RoadType t)
     {
         int i = _nameCounter++; var rng = new Random(NameSeed * 7919 + i * 104729);
-        if (t.Kind is RoadKind.Highway or RoadKind.HighwayWide) return $"Highway {rng.Next(2, 99)}";
+        if (t.Kind is RoadKind.Highway or RoadKind.HighwayWide or RoadKind.HighwayNarrow) return $"Highway {rng.Next(2, 99)}";
         if (t.Kind == RoadKind.Ramp) return "Ramp"; if (t.IsRail) return $"{First[rng.Next(First.Length)]} {(t.IsSubway ? "Subway" : "Line")}";
         if (t.IsPath) return $"{First[rng.Next(First.Length)]} {new[] { "Path", "Walk", "Trail", "Passage" }[rng.Next(4)]}";
         string suffix = t.Kind switch
@@ -643,7 +645,7 @@ public sealed class RoadPlanner
             {
                 var p = new Vector2(ix * W.HStep, iz * W.HStep);
                 float h0 = hf.H[iz * W.HN + ix], h = h0, bestIn = 0, setY = 0, sum = 0, wsum = 0, closest = 1e9f; bool inside = false, mine = false;
-                float lo = -1e9f, hi = 1e9f, under = 1e9f;
+                float lo = -1e9f, hi = 1e9f, under = 1e9f, cap = 1e9f, rails = 1e9f;
                 foreach (var (e, bb, my) in near)
                 {
                     if (!bb.HasPoint(p)) continue;
@@ -651,6 +653,8 @@ public sealed class RoadPlanner
                     float s = e.C.Closest(p, out float d);
                     if (d > pad + Reach) continue; if (e.BridgeAt(s)) { if (d < pad + 12) under = Math.Min(under, e.HeightAt(s) - 1.1f + Math.Max(0, d - pad) * 0.42f); continue; } /* the ground never comes up through a low bridge */
                     float y = e.HeightAt(s) - 0.2f, outD = d - pad;
+                    // Beside a lower road the bank of a higher one has to wait: from one point to the next the ground is a straight slope, and it would come up through the lanes.
+                    float beside = d - (e.T.HasWalk ? e.Side : e.T.Asphalt + e.Side - e.T.Half); if (beside < W.HStep + 0.5f) { float most = beside <= 0 ? y : y + 0.1f + 0.2f * beside / (W.HStep + 0.6f - beside); if (e.T.IsRail) rails = Math.Min(rails, most); else cap = Math.Min(cap, most); }
                     if (outD <= 0)
                     {
                         // Under a road: the closest road wins.
@@ -658,11 +662,11 @@ public sealed class RoadPlanner
                     }
                     else if (!inside)
                     {
-                        if (!e.T.IsPath) { float w = 1 / (outD * outD + 9); sum += y * w; wsum += w; closest = Math.Min(closest, outD); mine |= my; }
+                        if (!e.T.IsPath && !e.T.Fast) /* a highway gets its own banks and leaves the land beside it as it is */ { float w = 1 / (outD * outD + 9); sum += y * w; wsum += w; closest = Math.Min(closest, outD); mine |= my; }
                         if (my && outD < 30) { float room = outD * 0.42f + outD * outD * 0.02f; lo = Math.Max(lo, y - room); hi = Math.Min(hi, y + room); }
                     }
                 }
-                if (inside) { hf.H[iz * W.HN + ix] = setY; continue; } bool low = h0 > under;
+                if (inside) { /* at a level crossing the tracks lie a little lower than the road */ hf.H[iz * W.HN + ix] = Math.Min(setY, setY > rails + 0.5f ? Math.Min(cap, rails) : cap); continue; } bool low = h0 > under;
                 if (mine && h0 > W.Water + 0.5f)
                 {
                     // The ground between streets becomes one even surface that ties them together, and eases back into

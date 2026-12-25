@@ -84,15 +84,41 @@ public sealed partial class City
     void Attach(Building b)
     {
         var f = b.FrontMid;
-        b.Edge = Net.Nearest(f, 22f, out float s, e => Fronts(b.Civic, e) && !e.BridgeAt(e.C.Closest(f, out _)) && FacesRoad(b, e, f));
+        b.Edge = Net.Nearest(f, 22f, out float s, e => Fronts(b.Civic, e) && !e.BridgeAt(e.C.Closest(f, out _)) && FacesRoad(b, e, f, 6.5f)) ?? Net.Nearest(f, 34f, out s, e => Fronts(b.Civic, e) && !e.BridgeAt(e.C.Closest(f, out _)) && FacesRoad(b, e, f, 6.5f));
+        // Where a street got narrower or was laid anew a little further off, a longer front yard still leads to it, as long as nothing stands in the way.
+        b.Edge ??= Net.Nearest(f, 44f, out s, e => Fronts(b.Civic, e) && !e.BridgeAt(e.C.Closest(f, out _)) && FacesRoad(b, e, f, FarFront) && WayOut(b, e, f));
         b.EdgeS = s; if (b.Edge != null) b.EdgeSide = (f - b.Edge.C.At(s)).Dot(b.Edge.C.Right(s)) >= 0 ? 1 : -1;
+    }
+    /// <summary>The longest way from the front of a lot to the pavement of its street.</summary>
+    const float FarFront = 16;
+    /// <summary>Whether the ground between a lot and the pavement is free of other lots, roads and tracks, and about level.</summary>
+    bool WayOut(Building b, RoadEdge e, Vector2 f)
+    {
+        float s = e.C.Closest(f, out float d); if (MathF.Abs(e.HeightAt(s) - b.Y) > 3) return false; var to = (e.C.At(s) - f) / Math.Max(d, 0.1f); if (to.Dot(b.Front) < 0.8f) return false; var box = new Rect2(f, Vector2.Zero).Expand(e.C.At(s)); var lots = BuildingsIn(box).Where(o => o != b).ToList(); var roads = Net.EdgesIn(box).Concat(Rail.EdgesIn(box)).Where(x => x != e && !x.T.IsSubway).ToList();
+        for (float t = 0.8f; t < d - e.T.Half - 0.2f; t += 1) { var p = f + to * t; if (lots.Any(o => Poly.Contains(o.Ground, p)) || roads.Any(x => { x.C.Closest(p, out float w); return w < x.T.Half; })) return false; } return true;
+    }
+    /// <summary>
+    /// A street that got narrower leaves a strip of ground in front of its lots. Their fronts move up to the pavement again, unless something else stands there.
+    /// With a step to undo a copy takes the place of the building, so that taking it back brings the old lot back.
+    /// </summary>
+    bool MoveUp(Building b, UndoStep u)
+    {
+        if (b.Civic != null || b.Fixed || b.Edge is not { } e || !e.T.Zonable || BlazeAt(b) != null) return false; var q = (Vector2[])b.Ground.Clone(); float most = 0;
+        for (int i = 0; i < 2; i++)
+        {
+            var to = (q[i] - q[3 - i]).Normalized(); for (int turn = 0; turn < 4; turn++) { float s = e.C.Closest(q[i], out float d), left = d - e.T.Half - 0.02f; if (left < 0.05f || d < 1) break; var near = (e.C.At(s) - q[i]) / d; float go = to.Dot(near); if (go < 0.6f) { to = near; go = 1; } left /= go; if (left > FarFront + 4) return false; q[i] += to * left; most = Math.Max(most, left); }
+        }
+        if (most < 1) return false; ZoneGrid.StandBack(q, e); float was = Poly.Area(b.Ground), area = Poly.Area(q); if (area < was + 6 || BuildingsIn(Poly.Bounds(q)).Any(o => o != b && Poly.Penetration(o.Ground, q) > 0.4f) || RoadThrough(q)) return false;
+        float wide = Math.Max(4, (b.Ground[0].DistanceTo(b.Ground[1]) + b.Ground[2].DistanceTo(b.Ground[3])) / 2); var (_, _, _, d1) = Lots.SizeWish(b.Look, b.Spec.Stage); int deep = Math.Max(b.Spec.DepthCells, Math.Min(b.Spec.DepthCells + (int)MathF.Round((area - was) / wide / W.Cell), Math.Min(Strip.Rows, d1 + 1)));
+        var n = b; if (u != null) { n = Copy(b); n.State = b.State; n.Progress = b.Progress; n.Y = b.Y; n.Unhappy = b.Unhappy; n.Burnt = b.Burnt; } Unregister(b); if (u != null && !u.Added.Remove(b)) u.Removed.Add(b); n.Spec = n.Spec with { DepthCells = (byte)deep }; n.SetGround(q); n.Homes = Math.Max(n.Homes, Lots.HomesOf(n.Look, n.Spec.Stage, area, n.Wealth)); n.Capacity = Math.Max(n.Capacity, Lots.CapacityOf(n.Look, n.Dev, n.Spec.Stage, area));
+        LevelLot(n, u); Attach(n); Register(n); u?.Added.Add(n); return true;
     }
     /// <summary>Lots face streets; parks may also sit on a foot path.</summary>
     static bool Fronts(CivicDef d, RoadEdge e) => e.T.Zonable || (d?.Group == "Parks" && e.T.IsPath);
-    static bool FacesRoad(Building b, RoadEdge e, Vector2 f)
+    static bool FacesRoad(Building b, RoadEdge e, Vector2 f, float far)
     {
         float s = e.C.Closest(f, out float d);
-        return d < e.T.Half + 6.5f && (d < 0.5f || (e.C.At(s) - f).Normalized().Dot(b.Front) > 0.55f); // on a bend the lot stands a little back
+        return d < e.T.Half + far && (d < 0.5f || (e.C.At(s) - f).Normalized().Dot(b.Front) > 0.55f); // on a bend the lot stands a little back
     }
 
     // ------------------------------------------------------------ roads
@@ -215,7 +241,7 @@ public sealed partial class City
         var c = e.C; Net.ChangeType(e, t, flip); Net.Commit();
         var now = Net.Nearest(c.At(c.Length / 2), 1.5f, out _); if (now == null) return true; var made = new List<RoadEdge> { now };
         // The outer lane lies elsewhere now, and the ramps that meet it come along.
-        if (t.TakesMergeLane) foreach (var n in new[] { now.A, now.B }) if (Net.Nodes.ContainsKey(n.Id)) RefitAt(n, made); AfterRoads(made, u); return true;
+        if (t.TakesMergeLane) foreach (var n in new[] { now.A, now.B }) if (Net.Nodes.ContainsKey(n.Id)) RefitAt(n, made); AfterRoads(made, u); if (t.Half < e.T.Half - 0.1f) foreach (var b in BuildingsIn(now.C.Bounds(e.T.Half + FarFront)).ToList()) if (b.Edge == now) MoveUp(b, u); return true;
     }
     /// <summary>A side road that a wider road here would leave without any room between its two junctions. Those that have none already don't count: it can't get worse.</summary>
     static RoadEdge Squeezed(RoadEdge e, RoadType t)
@@ -465,7 +491,7 @@ public sealed partial class City
     public void Bulldoze(List<RoadEdge> l)
     {
         var face = l.SelectMany(Facing).Distinct().ToList(); var area = l[0].C.Bounds(120); foreach (var e in l) area = area.Merge(e.C.Bounds(120)); var u = Begin("bulldoze", area); Spend(u, l.Sum(ClearCost) + face.Sum(BuyOut)); bool fast = l.Any(e => e.T.TakesMergeLane);
-        foreach (var b in face) { u.Removed.Add(b); Unregister(b); ServicesDirty |= b.Civic != null; } foreach (var e in l) Net.Remove(e); if (fast) MergeLane.Tidy(Net, area.Grow(400)); Net.Commit();
+        foreach (var b in face) { u.Removed.Add(b); Unregister(b); ServicesDirty |= b.Civic != null; } foreach (var e in l) Net.Remove(e); if (fast) MergeLane.Tidy(Net, area.Grow(400)); Net.Commit(); if (l.Any(e => e.T.Fast)) Regrow(area.Grow(400), u);
     }
     /// <summary>All pieces of a ramp from one junction to the next. It is built from a few curves, but to the player it is one thing.</summary>
     public static List<RoadEdge> RampOf(RoadEdge e)

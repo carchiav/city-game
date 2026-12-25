@@ -14,6 +14,7 @@ sealed partial class Lot
         switch (S.Look)
         {
             case Look.CottageLow: House(true); break;
+            case Look.SmallHouse: SmallHouse(); break;
             case Look.House: House(false); break;
             case Look.Mansion: Mansion(); break;
             case Look.Farm: Farm(); break;

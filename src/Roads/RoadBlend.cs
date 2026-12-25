@@ -11,7 +11,7 @@ namespace CityGame;
 /// </summary>
 public sealed class RoadBlend
 {
-    readonly RoadNode _n; readonly Leg _a, _b; readonly Vector2 _p0, _p1; readonly List<(float own, float other)> _fa, _fb; readonly int _flow;
+    readonly RoadNode _n; readonly Leg _a, _b; readonly Vector2 _p0, _p1; readonly List<(float own, float other, bool ends)> _fa, _fb; readonly int _flow;
     public float Length => _a.Cut + _b.Cut;
 
     RoadBlend(RoadNode n) { _n = n; _a = n.Legs[0]; _b = n.Legs[1]; _p0 = _a.At(_a.Cut); _p1 = _b.At(_b.Cut); _flow = _a.E.T.OneWay && _a.AtStart ? -1 : 1; _fa = Marks(_a.E.T, _b.E.T); _fb = Marks(_b.E.T, _a.E.T); }
@@ -24,12 +24,12 @@ public sealed class RoadBlend
     }
 
     static float Yellow(RoadType t) => t.MedianHalf <= 0 ? 0.13f : t.Fast ? t.MedianHalf - 0.14f : t.MedianHalf + 0.28f;
-    /// <summary>The lines of one road from left to right, and where each of them lies on the other road.</summary>
-    static List<(float, float)> Marks(RoadType t, RoadType o)
+    /// <summary>The lines of one road from left to right, and where each of them lies on the other road. Lines of a freeway lane that ends come in from the outside and have closed on the last lane that goes on by the middle.</summary>
+    static List<(float, float, bool)> Marks(RoadType t, RoadType o)
     {
-        var l = new List<(float, float)>(); if (t.OneWay) { float X(RoadType r, int i) => (i - r.Fwd * 0.5f) * r.LaneW; l.Add((-t.Asphalt, -o.Asphalt)); for (int i = 0; i <= t.Fwd; i++) l.Add((X(t, i), X(o, Math.Min(i, o.Fwd)))); l.Add((t.Asphalt, o.Asphalt)); return l; }
+        var l = new List<(float, float, bool)>(); if (t.OneWay) { float X(RoadType r, int i) => (i - r.Fwd * 0.5f) * r.LaneW; l.Add((-t.Asphalt, -o.Asphalt, false)); for (int i = 0; i <= t.Fwd; i++) l.Add((X(t, i), X(o, Math.Min(i, o.Fwd)), i > o.Fwd && t.Merges && o.Merges)); l.Add((t.Asphalt, o.Asphalt, false)); return l; }
         float Y(RoadType r, int i) => Math.Min(r.Asphalt, r.MedianHalf + i * r.LaneW); var half = new List<(float, float)> { (Yellow(t), Yellow(o)) }; for (int i = 1; i <= t.Fwd; i++) half.Add((Y(t, i), Y(o, Math.Min(i, o.Fwd)))); if (half[^1].Item1 < t.Asphalt - 0.05f) half.Add((t.Asphalt, o.Asphalt)); else half[^1] = (t.Asphalt, o.Asphalt);
-        for (int i = half.Count - 1; i >= 0; i--) l.Add((-half[i].Item1, -half[i].Item2)); l.AddRange(half); return l;
+        for (int i = half.Count - 1; i >= 0; i--) l.Add((-half[i].Item1, -half[i].Item2, false)); l.AddRange(half.Select(h => (h.Item1, h.Item2, false))); return l;
     }
 
     public (Vector2 p, float y) At(float t, float x)
@@ -48,12 +48,12 @@ public sealed class RoadBlend
         foreach (bool first in new[] { true, false })
         {
             // Each half wears the paint of its own road, squeezed or stretched to fit.
-            var leg = first ? _a : _b; var marks = first ? _fa : _fb; int side = (first ? !leg.AtStart : leg.AtStart) ? 1 : -1; if (leg.E.T.OneWay && _flow < 0 != side < 0) return;
+            var leg = first ? _a : _b; var marks = first ? _fa : _fb; int side = (first ? !leg.AtStart : leg.AtStart) ? 1 : -1; if (leg.E.T.OneWay && _flow < 0 != side < 0) return; int gone = marks.FindIndex(q => q.ends); float kept = gone > 0 ? marks[gone - 1].own : 0; /* the edge of the lanes that go on */
             for (int j = 0; j + 1 < marks.Count; j++)
             {
                 int prev = -1; for (int q = 0; q <= k; q++)
                 {
-                    float t = (first ? 0 : 0.5f) + 0.5f * q / k, e = Ease(t), s = first ? leg.Cut * (1 - 2 * t) : leg.Cut * (2 * t - 1), along = leg.AtStart ? s : leg.E.Length - s; float X((float own, float other) f) => first ? Mathf.Lerp(f.own, f.other, e) : Mathf.Lerp(f.other, f.own, e);
+                    float t = (first ? 0 : 0.5f) + 0.5f * q / k, e = Ease(t), s = first ? leg.Cut * (1 - 2 * t) : leg.Cut * (2 * t - 1), along = leg.AtStart ? s : leg.E.Length - s; float Lie(float own, float other) => first ? Mathf.Lerp(own, other, e) : Mathf.Lerp(other, own, e); float X((float own, float other, bool ends) f) => f.ends ? Mathf.Lerp(f.own, Lie(kept, f.other), Ease(Math.Min(1, 2 * (first ? t : 1 - t)))) : Lie(f.own, f.other);
                     var (f0, f1) = side > 0 ? (marks[j], marks[j + 1]) : (marks[j + 1], marks[j]); int v = -1; foreach (var f in new[] { f0, f1 }) { var (p, y) = At(t, X(f) * side); int i = m.Add(V(p, y), Vector3.Up, f.own, along, RoadMesher.SAsphalt, -1, (float)leg.E.T.Kind, 99, 99, junction + noPark); if (v < 0) v = i; }
                     if (prev >= 0) m.Quad(prev, prev + 1, v + 1, v); prev = v;
                 }

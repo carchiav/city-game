@@ -442,8 +442,7 @@ public static partial class MapGenerator
     static TreeInst Pick(int gx, int gz, float x, float z, float y, float dense, int seed, float shore)
     {
         float r = Rand(gx, gz, seed + 14), size = Rand(gx, gz, seed + 15);
-        float patch = Perlin(x / 310f, z / 310f, seed + 16), high = Smooth(45, 150, y);
-        float pine = Smooth(0.05f, 0.45f, patch + high * 0.9f) * 0.92f + 0.03f;
+        float pine = Firs(x, z, y, seed, out float patch);
         float birch = Smooth(0.1f, 0.5f, -patch + 0.35f * Smooth(200, 40, shore)) * 0.55f;
         float bush = Lerp(0.3f, 0.05f, Smooth(0.1f, 0.6f, dense));
         byte kind;

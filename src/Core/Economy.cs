@@ -51,7 +51,7 @@ public sealed partial class City
     void ReadAges() { var c = Cohort; var a = Ages; a[0] = c[0]; a[1] = c[1] + 0.8f * c[2]; a[2] = 0.2f * c[2] + 0.6f * c[3]; a[3] = 0.4f * c[3] + 0.6f * c[4]; a[4] = 0.4f * c[4]; for (int k = 5; k < 13; k++) a[4] += c[k]; a[5] = 0; for (int k = 13; k < 18; k++) a[5] += c[k]; }
 
     /// <summary>Families with children look for houses, singles and couples for flats.</summary>
-    static float KidFactor(Look l) => l switch { Look.House or Look.Mansion or Look.CottageLow => 1.35f, Look.RowHouse or Look.Duplex or Look.Triplex => 1.2f, Look.Fourplex => 0.95f, Look.CottageCourt or Look.LiveWork => 0.6f, Look.GardenApartment => 0.8f, Look.ApartmentTower => 0.6f, _ => 0.8f };
+    static float KidFactor(Look l) => l switch { Look.House or Look.Mansion or Look.CottageLow => 1.35f, Look.RowHouse or Look.Duplex or Look.Triplex or Look.SmallHouse => 1.2f, Look.Fourplex => 0.95f, Look.CottageCourt or Look.LiveWork => 0.6f, Look.GardenApartment => 0.8f, Look.ApartmentTower => 0.6f, _ => 0.8f };
     float _kidNorm = 1;
     /// <summary>Children or students of a school level (0 elementary, 1 high school, 2 college) living in a building.</summary>
     public float Pupils(Building b, int level) => b.IsHome ? level < 2 ? b.Count * Ages[1 + level] * KidFactor(b.Look) / _kidNorm : b.Count * Ages[3] * Diploma(b.Education) * (b.Wealth == 1 ? 0.45f : b.Wealth == 2 ? 0.70f : 0.95f) : 0;

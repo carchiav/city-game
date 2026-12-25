@@ -11,7 +11,8 @@ namespace CityGame;
 /// </summary>
 public partial class TreeView : Node3D
 {
-    static int CN => TreeField.ChunkN; const int BlockChunks = 4, Stride = 16; static int BN => CN / BlockChunks;
+    // The chunks here reach one block beyond the TreeField on every side: for the trees that stand outside the city's land (see Beyond).
+    const int Pad = 4; static int CN => TreeField.ChunkN + 2 * Pad; const int BlockChunks = 4, Stride = 16; static int BN => CN / BlockChunks;
 
     HeightField _hf; TreeField _trees; Rid _scenario;
     readonly ArrayMesh[,] _mesh = new ArrayMesh[2, TreeField.Species];
@@ -52,12 +53,12 @@ public partial class TreeView : Node3D
         _farMat.SetShaderParameter("half_size", TreeMeshes.ImpostorHalf);
         _quad = Quad(_farMat);
 
-        if (EnvShared.Cover?.Length != W.HN * W.HN) EnvShared.Cover = new byte[W.HN * W.HN];
+        Beyond(); if (EnvShared.Cover?.Length != W.HN * W.HN) EnvShared.Cover = new byte[W.HN * W.HN];
         Array.Clear(EnvShared.Cover);
         Parallel.For(0, CN, cz => { for (int cx = 0; cx < CN; cx++) Range(cz * CN + cx); });
         // every other row at a time, so blobs that reach into the next chunk never race
-        for (int pass = 0; pass < 2; pass++) Parallel.For(0, CN / 2, r => { for (int cx = 0; cx < CN; cx++) foreach (var t in _trees.Chunks[(r * 2 + pass) * CN + cx]) Shade(t, 0, 0, W.HN - 1, W.HN - 1); });
-        EnvShared.NotifyCover(new Rect2I(0, 0, W.HN, W.HN));
+        for (int pass = 0; pass < 2; pass++) Parallel.For(0, CN / 2, r => { for (int cx = 0; cx < CN; cx++) foreach (var t in Of((r * 2 + pass) * CN + cx, true)) Shade(t, Lowest, Lowest, Highest, Highest); });
+        EnvShared.NotifyCover(new Rect2I(Lowest, Lowest, Highest - Lowest + 1, Highest - Lowest + 1));
         for (int b = 0; b < _far.Length; b++) BuildFar(b);
         ApplyPreset();
         trees.ChunkChanged += OnChunk; hf.Changed += OnHeights; Gfx.Changed += ApplyPreset; VisibilityChanged += OnVisibility;
@@ -69,7 +70,7 @@ public partial class TreeView : Node3D
         _trees.ChunkChanged -= OnChunk; _hf.Changed -= OnHeights; Gfx.Changed -= ApplyPreset;
         for (int l = 0; l < 2; l++) for (int c = 0; c < CN * CN; c++) Drop(l, c);
         for (int b = 0; b < _far.Length; b++) Free(ref _far[b]);
-        _hf = null;
+        _hf = null; _woods?.Dispose(); _woods = null;
     }
 
     public void Rebuild() => ApplyPreset();
@@ -91,18 +92,52 @@ public partial class TreeView : Node3D
         foreach (var m in _mat) m.SetShaderParameter("mesh_shadow", MeshShadow ? 1f : 0f);
         _farMat.SetShaderParameter("mesh_shadow", MeshShadow ? 1f : 0f);
         for (int l = 0; l < 2; l++) for (int c = 0; c < CN * CN; c++) Drop(l, c); // shadow flags may have changed
-        _reselect = true; _first = true;
+        Thin(true); _reselect = true; _first = true;
+    }
+
+    // ---------------------------------------------------------------- outside the city's land
+
+    /// <summary>The strip of land around the square. Null when nobody draws the ground.</summary>
+    Apron _ap; int Lowest => _ap == null ? 0 : -Apron.Quads; int Highest => W.HN - 1 - Lowest; float Lie(float x, float z) => _ap == null ? _hf.Sample(x, z) : _ap.Sample(x, z);
+    /// <summary>Trees on land that is not the city's, per chunk, over half a kilometre: those that grow there, and those that are drawn.</summary>
+    List<TreeInst>[] _wild, _shown; static readonly List<TreeInst> None = new(); ImageTexture _woods; float _deep;
+    /// <summary>How far outside the last real trees stand. They thin out over the second half of that, while painted ones take their place (env_woods).</summary>
+    static float Deep => Gfx.Preset switch { GfxPreset.Low => 160, GfxPreset.Medium => 240, _ => 340 };
+
+    /// <summary>The trees of a chunk; all of them, or only those that are drawn.</summary>
+    List<TreeInst> Of(int c, bool all = false)
+    {
+        if (_wild?[c] != null) return all ? _wild[c] : _shown[c]; int x = c % CN - Pad, z = c / CN - Pad, n = TreeField.ChunkN; return x >= 0 && z >= 0 && x < n && z < n ? _trees.Chunks[z * n + x] : None;
+    }
+
+    /// <summary>Lets the woods grow on beyond the land of the city, and draws the picture of those farther out.</summary>
+    void Beyond()
+    {
+        _ap = EnvShared.Around; if (_ap?.Hf != _hf) _ap = null; if (_ap == null) return; _wild = new List<TreeInst>[CN * CN]; _shown = new List<TreeInst>[CN * CN]; var own = W.Now.own;
+        Parallel.For(0, CN * CN, c =>
+        {
+            int x = c % CN - Pad, z = c / CN - Pad; if (W.OwnedAt((x + 0.5f) * 128, (z + 0.5f) * 128) || FarLand.Nearest(own, (x + 0.5f) * 128, (z + 0.5f) * 128, out _, out _, out _) > Apron.Deep) return;
+            var l = new List<TreeInst>(); _ap.Land.Plant(l, x, z, _trees, own, _ap.Sample, _ap.Normal); _wild[c] = l;
+        });
+        var near = new List<List<TreeInst>>(); foreach (var l in _wild) if (l != null) near.Add(l); if (_ap.Far != null) using (var img = _ap.Land.Woods(_ap, near)) _woods = ImageTexture.CreateFromImage(img); Thin(false);
+    }
+
+    void Thin(bool draw)
+    {
+        if (_ap == null || _deep == Deep) return; float deep = _deep = Deep; var own = W.Now.own; if (_woods != null) _ap.Paint?.Invoke(_woods, deep);
+        Parallel.For(0, CN * CN, c => { if (_wild[c] != null) _shown[c] = _wild[c].FindAll(t => Rnd(t, 7) >= EnvNoise.Smooth(deep * 0.55f, deep, FarLand.Nearest(own, t.X, t.Z, out _, out _, out _))); });
+        if (draw) for (int b = 0; b < _far.Length; b++) { bool any = false; for (int j = 0; j < BlockChunks; j++) for (int i = 0; i < BlockChunks; i++) any |= _wild[(b / BN * BlockChunks + j) * CN + b % BN * BlockChunks + i] != null; if (any) BuildFar(b); }
     }
 
     // ---------------------------------------------------------------- changes
 
-    void OnChunk(int c) => _dirty.Add(c);
+    void OnChunk(int c) => _dirty.Add((c / TreeField.ChunkN + Pad) * CN + c % TreeField.ChunkN + Pad);
 
     void OnHeights(Rect2I r)
     {
-        int q = (int)(TreeField.ChunkSize / W.HStep);
-        int x0 = Math.Clamp(r.Position.X / q, 0, CN - 1), x1 = Math.Clamp(r.End.X / q, 0, CN - 1), z0 = Math.Clamp(r.Position.Y / q, 0, CN - 1), z1 = Math.Clamp(r.End.Y / q, 0, CN - 1);
-        for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) if (_trees.Chunks[z * CN + x].Count > 0) _dirty.Add(z * CN + x);
+        int q = (int)(TreeField.ChunkSize / W.HStep); if (_ap != null && (r.Position.X <= 0 || r.Position.Y <= 0 || r.End.X >= W.HN || r.End.Y >= W.HN)) r = r.Grow(16);
+        int x0 = Math.Clamp((r.Position.X + Pad * q) / q, 0, CN - 1), x1 = Math.Clamp((r.End.X + Pad * q) / q, 0, CN - 1), z0 = Math.Clamp((r.Position.Y + Pad * q) / q, 0, CN - 1), z1 = Math.Clamp((r.End.Y + Pad * q) / q, 0, CN - 1);
+        for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) if (Of(z * CN + x).Count > 0) _dirty.Add(z * CN + x);
     }
 
     void Refresh()
@@ -121,35 +156,35 @@ public partial class TreeView : Node3D
     /// <summary>Ground heights under a chunk, for culling boxes.</summary>
     void Range(int c)
     {
-        float lo = 1e9f, hi = -1e9f; const int q = 32; int x0 = c % CN * q, z0 = c / CN * q;
-        for (int z = 0; z <= q; z += 4) for (int x = 0; x <= q; x += 4) { float h = _hf.H[(z0 + z) * W.HN + x0 + x]; lo = MathF.Min(lo, h); hi = MathF.Max(hi, h); }
+        float lo = 1e9f, hi = -1e9f; const int q = 32; int x0 = (c % CN - Pad) * q, z0 = (c / CN - Pad) * q;
+        for (int z = 0; z <= q; z += 4) for (int x = 0; x <= q; x += 4) { float h = _ap == null ? _hf.At(x0 + x, z0 + z) : _ap[x0 + x, z0 + z]; lo = MathF.Min(lo, h); hi = MathF.Max(hi, h); }
         _lo[c] = lo - 4; _hi[c] = hi + 4;
     }
 
     // ---------------------------------------------------------------- shade on the ground
 
     /// <summary>Adds the soft dark patch under one tree, clipped to a sample rectangle (inclusive).</summary>
-    static void Shade(in TreeInst t, int cx0, int cz0, int cx1, int cz1)
+    void Shade(in TreeInst t, int cx0, int cz0, int cx1, int cz1)
     {
         float r = TreeMeshes.CrownRadius[t.Kind] * t.Height * 1.25f / W.HStep, x = t.X / W.HStep, z = t.Z / W.HStep;
         if (r < 1.1f) r = 1.1f;
         float power = t.Kind is 4 or 8 ? 120 : t.Kind == 5 ? 90 : 215; var cover = EnvShared.Cover;
-        for (int j = Math.Max(cz0, (int)MathF.Ceiling(z - r)); j <= Math.Min(cz1, (int)(z + r)); j++)
-            for (int i = Math.Max(cx0, (int)MathF.Ceiling(x - r)); i <= Math.Min(cx1, (int)(x + r)); i++)
+        for (int j = Math.Max(cz0, (int)MathF.Ceiling(z - r)); j <= Math.Min(cz1, (int)MathF.Floor(z + r)); j++)
+            for (int i = Math.Max(cx0, (int)MathF.Ceiling(x - r)); i <= Math.Min(cx1, (int)MathF.Floor(x + r)); i++)
             {
                 float d = ((i - x) * (i - x) + (j - z) * (j - z)) / (r * r); if (d >= 1) continue;
-                int k = j * W.HN + i; cover[k] = (byte)Math.Min(255, cover[k] + power * (1 - d));
+                ref byte to = ref cover[0]; if (_ap != null && _ap.Out(i, j)) to = ref _ap.Cover[_ap.Index(i, j)]; else to = ref cover[j * W.HN + i]; to = (byte)Math.Min(255, to + power * (1 - d));
             }
     }
 
     void Recover(int c)
     {
-        const int q = 32, pad = 6; int cx = c % CN, cz = c / CN;
-        int x0 = Math.Max(cx * q - pad, 0), x1 = Math.Min((cx + 1) * q + pad, W.HN - 1), z0 = Math.Max(cz * q - pad, 0), z1 = Math.Min((cz + 1) * q + pad, W.HN - 1);
-        for (int z = z0; z <= z1; z++) Array.Clear(EnvShared.Cover, z * W.HN + x0, x1 - x0 + 1);
+        const int q = 32, pad = 6; int cx = c % CN, cz = c / CN, ax = (cx - Pad) * q, az = (cz - Pad) * q;
+        int x0 = Math.Max(ax - pad, Lowest), x1 = Math.Min(ax + q + pad, Highest), z0 = Math.Max(az - pad, Lowest), z1 = Math.Min(az + q + pad, Highest);
+        for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) if (_ap != null && _ap.Out(x, z)) _ap.Cover[_ap.Index(x, z)] = 0; else EnvShared.Cover[z * W.HN + x] = 0;
         for (int j = Math.Max(cz - 1, 0); j <= Math.Min(cz + 1, CN - 1); j++)
             for (int i = Math.Max(cx - 1, 0); i <= Math.Min(cx + 1, CN - 1); i++)
-                foreach (var t in _trees.Chunks[j * CN + i]) Shade(t, x0, z0, x1, z1);
+                foreach (var t in Of(j * CN + i, true)) Shade(t, x0, z0, x1, z1);
         EnvShared.NotifyCover(new Rect2I(x0, z0, x1 - x0 + 1, z1 - z0 + 1));
     }
 
@@ -160,14 +195,14 @@ public partial class TreeView : Node3D
 
     void Write(float[] b, int i, in TreeInst t, bool turn)
     {
-        float wide = t.Height * (0.86f + 0.30f * Rnd(t, 3)), y = _hf.Sample(t.X, t.Z) - 0.012f * t.Height; int k = i * Stride;
+        float wide = t.Height * (0.86f + 0.30f * Rnd(t, 3)), y = Lie(t.X, t.Z) - 0.012f * t.Height; int k = i * Stride;
         float c = turn ? MathF.Cos(t.Rot) : 1, s = turn ? MathF.Sin(t.Rot) : 0;
         b[k] = c * wide; b[k + 1] = 0; b[k + 2] = s * wide; b[k + 3] = t.X;
         b[k + 4] = 0; b[k + 5] = t.Height; b[k + 6] = 0; b[k + 7] = y;
         b[k + 8] = -s * wide; b[k + 9] = 0; b[k + 10] = c * wide; b[k + 11] = t.Z;
         if (turn && t.Kind == 8) // wide low scrub follows the slope it grows on
         {
-            float gx = (_hf.Sample(t.X + 3, t.Z) - _hf.Sample(t.X - 3, t.Z)) / 6, gz = (_hf.Sample(t.X, t.Z + 3) - _hf.Sample(t.X, t.Z - 3)) / 6;
+            float gx = (Lie(t.X + 3, t.Z) - Lie(t.X - 3, t.Z)) / 6, gz = (Lie(t.X, t.Z + 3) - Lie(t.X, t.Z - 3)) / 6;
             b[k + 4] = gx * b[k] + gz * b[k + 8]; b[k + 6] = gx * b[k + 2] + gz * b[k + 10];
         }
         b[k + 12] = Rnd(t, 1); b[k + 13] = t.Kind; b[k + 14] = MathF.Floor(Rnd(t, 2) * 3.999f); b[k + 15] = 0;
@@ -197,9 +232,9 @@ public partial class TreeView : Node3D
 
     void BuildClose(int lod, int c)
     {
-        var list = _trees.Chunks[c]; var e = _close[lod, c] = new Lod(); (lod == 0 ? _live0 : _live1).Add(c);
+        var list = Of(c); var e = _close[lod, c] = new Lod(); (lod == 0 ? _live0 : _live1).Add(c);
         if (list.Count * Stride > _buf.Length) _buf = new float[list.Count * 2 * Stride];
-        var box = new Aabb(new Vector3(c % CN * 128 - 9, _lo[c] - 1, c / CN * 128 - 9), new Vector3(146, _hi[c] - _lo[c] + 28, 146));
+        var box = new Aabb(new Vector3((c % CN - Pad) * 128 - 9, _lo[c] - 1, (c / CN - Pad) * 128 - 9), new Vector3(146, _hi[c] - _lo[c] + 28, 146));
         for (int k = 0; k < TreeField.Species; k++)
         {
             int n = 0;
@@ -219,26 +254,26 @@ public partial class TreeView : Node3D
     {
         Free(ref _far[b]);
         int n = 0, bx = b % BN * BlockChunks, bz = b / BN * BlockChunks; float lo = 1e9f, hi = -1e9f;
-        for (int j = 0; j < BlockChunks; j++) for (int i = 0; i < BlockChunks; i++) n += _trees.Chunks[(bz + j) * CN + bx + i].Count;
+        for (int j = 0; j < BlockChunks; j++) for (int i = 0; i < BlockChunks; i++) n += Of((bz + j) * CN + bx + i).Count;
         if (n == 0) return;
         if (n * Stride > _buf.Length) _buf = new float[n * 2 * Stride];
         n = 0;
         for (int j = 0; j < BlockChunks; j++)
             for (int i = 0; i < BlockChunks; i++)
             {
-                int c = (bz + j) * CN + bx + i; if (_trees.Chunks[c].Count == 0) continue;
+                int c = (bz + j) * CN + bx + i; if (Of(c).Count == 0) continue;
                 lo = MathF.Min(lo, _lo[c]); hi = MathF.Max(hi, _hi[c]);
-                foreach (var t in _trees.Chunks[c]) if (t.Height >= Tall) Write(_buf, n++, t, false);
+                foreach (var t in Of(c)) if (t.Height >= Tall) Write(_buf, n++, t, false);
             }
-        _tall[b] = n; for (int j = 0; j < BlockChunks; j++) for (int i = 0; i < BlockChunks; i++) foreach (var t in _trees.Chunks[(bz + j) * CN + bx + i]) if (t.Height < Tall) Write(_buf, n++, t, false);
+        _tall[b] = n; for (int j = 0; j < BlockChunks; j++) for (int i = 0; i < BlockChunks; i++) foreach (var t in Of((bz + j) * CN + bx + i)) if (t.Height < Tall) Write(_buf, n++, t, false);
         const float size = 128 * BlockChunks;
-        _far[b] = Make(_quad, _buf, n, new Aabb(new Vector3(bx * 128 - 9, lo - 1, bz * 128 - 9), new Vector3(size + 18, hi - lo + 28, size + 18)), true); _lean[b] = false; Lean(b, _lastCam);
+        _far[b] = Make(_quad, _buf, n, new Aabb(new Vector3((bx - Pad) * 128 - 9, lo - 1, (bz - Pad) * 128 - 9), new Vector3(size + 18, hi - lo + 28, size + 18)), true); _lean[b] = false; Lean(b, _lastCam);
     }
 
     /// <summary>Leaves the bushes of a block out when all of it is far away.</summary>
     void Lean(int b, Vector3 p)
     {
-        if (!_far[b].Multi.IsValid) return; const float size = 128 * BlockChunks; float dx = MathF.Max(MathF.Abs(p.X - (b % BN + 0.5f) * size) - size / 2, 0), dz = MathF.Max(MathF.Abs(p.Z - (b / BN + 0.5f) * size) - size / 2, 0), d = MathF.Sqrt(dx * dx + dz * dz + p.Y * p.Y * 0.8f);
+        if (!_far[b].Multi.IsValid) return; const float size = 128 * BlockChunks; float dx = MathF.Max(MathF.Abs(p.X + Pad * 128 - (b % BN + 0.5f) * size) - size / 2, 0), dz = MathF.Max(MathF.Abs(p.Z + Pad * 128 - (b / BN + 0.5f) * size) - size / 2, 0), d = MathF.Sqrt(dx * dx + dz * dz + p.Y * p.Y * 0.8f);
         bool lean = d > (_lean[b] ? _bushEnd * 0.95f : _bushEnd); if (lean == _lean[b]) return; _lean[b] = lean; RenderingServer.MultimeshSetVisibleInstances(_far[b].Multi, lean ? _tall[b] : -1);
     }
 
@@ -276,13 +311,13 @@ public partial class TreeView : Node3D
         foreach (int c in live) if (!Wanted(c, p, from - 8, to + 12)) _drop.Add(c);
         foreach (int c in _drop) Drop(lod, c);
         _drop.Clear();
-        int x0 = Math.Clamp((int)((p.X - to) / 128), 0, CN - 1), x1 = Math.Clamp((int)((p.X + to) / 128), 0, CN - 1);
-        int z0 = Math.Clamp((int)((p.Z - to) / 128), 0, CN - 1), z1 = Math.Clamp((int)((p.Z + to) / 128), 0, CN - 1);
+        int x0 = Math.Clamp((int)((p.X - to) / 128 + Pad), 0, CN - 1), x1 = Math.Clamp((int)((p.X + to) / 128 + Pad), 0, CN - 1);
+        int z0 = Math.Clamp((int)((p.Z - to) / 128 + Pad), 0, CN - 1), z1 = Math.Clamp((int)((p.Z + to) / 128 + Pad), 0, CN - 1);
         for (int z = z0; z <= z1; z++)
             for (int x = x0; x <= x1; x++)
             {
                 int c = z * CN + x;
-                if (_close[lod, c] != null || _trees.Chunks[c].Count == 0 || !Wanted(c, p, from, to)) continue;
+                if (_close[lod, c] != null || Of(c).Count == 0 || !Wanted(c, p, from, to)) continue;
                 if (budget-- <= 0) { _reselect = true; return; }
                 BuildClose(lod, c);
             }
@@ -290,7 +325,7 @@ public partial class TreeView : Node3D
 
     bool Wanted(int c, Vector3 p, float from, float to)
     {
-        float x0 = c % CN * 128, z0 = c / CN * 128, dx = MathF.Max(MathF.Max(x0 - p.X, p.X - x0 - 128), 0), dz = MathF.Max(MathF.Max(z0 - p.Z, p.Z - z0 - 128), 0);
+        float x0 = (c % CN - Pad) * 128, z0 = (c / CN - Pad) * 128, dx = MathF.Max(MathF.Max(x0 - p.X, p.X - x0 - 128), 0), dz = MathF.Max(MathF.Max(z0 - p.Z, p.Z - z0 - 128), 0);
         float dy = MathF.Max(MathF.Max(_lo[c] - p.Y, p.Y - _hi[c]), 0); if (dx * dx + dy * dy + dz * dz > to * to) return false;
         float fx = MathF.Max(MathF.Abs(p.X - x0), MathF.Abs(p.X - x0 - 128)), fz = MathF.Max(MathF.Abs(p.Z - z0), MathF.Abs(p.Z - z0 - 128)), fy = MathF.Max(MathF.Abs(p.Y - _lo[c]), MathF.Abs(p.Y - _hi[c]));
         return from <= 0 || fx * fx + fy * fy + fz * fz > from * from;

@@ -10,8 +10,13 @@ public partial class Life
     /// <summary>Where on this road a streetcar or bus stands when it calls, seen by its own traffic, or null when it doesn't call on this side.</summary>
     float? CallAt(Car v, RoadEdge e, Stop stop)
     {
-        if (stop.Track != e || v.Call == stop.Id) return null; float at = v.Way == 0 ? stop.S : e.Length - stop.S; if (v.Line.Kind == TransitKind.Bus) return v.Line.CallsAt(stop, v.Way) ? at : null;
-        if (Turning(v, e, 1) is { } t) { if (!t.Round && at > t.S0) return null; /* on the other track, when it leaves again */ at = Math.Min(at, t.S0 - 0.05f); } if (Turning(v, e, -1) is { } b) at = Math.Max(at, b.S1); return Math.Max(Math.Min(at, e.Length - CutOut(e, v.Way) - v.Len * 0.5f - 0.9f), CutIn(e, v.Way) + 1); // all of it on this side of the junction
+        if (stop.Track != e || v.Call == stop.Id) return null; float at = v.Way == 0 ? stop.S : e.Length - stop.S, line = e.Length - CutOut(e, v.Way), from = CutIn(e, v.Way); line -= v.Len * 0.5f + ((v.Way == 0 ? e.B : e.A).Zebra && line - from > v.Len + 4.5f ? 3.3f : 0.9f); if (v.Line.Kind == TransitKind.Bus) return v.Line.CallsAt(stop, v.Way) ? Math.Max(Math.Min(at, line), from + 1) : null;
+        if (Turning(v, e, 1) is { } t) { if (!t.Round && at > t.S0) return null; /* on the other track, when it leaves again */ at = Math.Min(at, t.S0 - 0.05f); } if (Turning(v, e, -1) is { } b) at = Math.Max(at, b.S1); return Math.Max(Math.Min(at, line), from + 1); // all of it on this side of the junction, and in front of the crosswalk where there is room
+    }
+    /// <summary>Whether nobody is where a new bus or streetcar would appear, not even somebody between two lanes or in the junction behind it.</summary>
+    bool Vacant(Car v, RoadEdge e, int way, int lane, float s)
+    {
+        var at = Flat(Place(e, way, s, Side(e, way, lane, s), out var go)); var d = Flat(go).Normalized(); float wide = VehicleRenderer.Info(v.Kind).Width; foreach (var c in Cars) { if (c.Gone || c.Off) continue; var q = Flat(c.Pos) - at; if (MathF.Abs(q.Dot(d)) < (c.Len + v.Len) * 0.5f + 2 && MathF.Abs(q.Cross(d)) < (wide + VehicleRenderer.Info(c.Kind).Width) * 0.5f + 0.4f) return false; } return true;
     }
     void Tram(Car v, RoadEdge e, float dt, ref float room, ref float lv)
     {
@@ -81,7 +86,7 @@ public partial class Life
         {
             if (E(i) is not { } e) break; byte way = v.T.Dirs[i]; int j = (i + sg + n) % n; var f = E(j); var t = f == e && n > 1 ? _c.TurnFor(e, sg > 0 ? way : v.T.Dirs[j]) : null; if (t is { Round: false } && sg < 0) t = null; // behind the points it stands with its back to the end of the rails
             float end = t != null ? sg > 0 ? t.S0 : t.S1 : sg > 0 ? e.Length - CutOut(e, way) : CutIn(e, way); if ((end - s0) * sg > 0 && Lane(e, way, s0, end)) return;
-            if (t != null) { if (Around(t, sg > 0 ? 0 : t.L, sg > 0 ? t.L : 0) || !t.Round) break; i = j; s0 = sg > 0 ? t.S1 : t.S0; continue; } if (f == null || f == e) break;
+            if (t != null) { if (Around(t, sg > 0 ? Math.Clamp(s0 - t.S0, 0, TramTurn.Lead) /* rolled a little into the turn before it had to wait: from there on, not back to its beginning first, or all of it would be drawn metres too far back */ : t.L, sg > 0 ? t.L : 0) || !t.Round) break; i = j; s0 = sg > 0 ? t.S1 : t.S0; continue; } if (f == null || f == e) break;
             var (x, wx, y, wy) = sg > 0 ? (e, (int)way, f, (int)v.T.Dirs[j]) : (f, (int)v.T.Dirs[j], e, (int)way); float line = x.Length - CutOut(x, wx), into = CutIn(y, wy);
             var a = Place(x, wx, line, Side(x, wx, 0, line), out var da); var d = Place(y, wy, into, Side(y, wy, 0, into), out var dd); Curve(a, da, d, dd, out var b, out var c); if (Corner(a, b, c, d, sg > 0 ? 0 : 1, sg > 0 ? 1 : 0)) return; i = j; s0 = sg > 0 ? into : line;
         }

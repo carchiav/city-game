@@ -24,7 +24,7 @@ public sealed class RoadTool : ITool
     public RoadOpt Extra = RoadOpt.BusLane; public byte Control; /// <summary>Extras repaints for one more lane each way instead of parking.</summary>
     public bool Widen;
     /// <summary>How long a merge lane new ramps get, and the Merge lane button gives to old ones, in metres. 0 is none.</summary>
-    public float MergeSize = 200; public const byte Merging = 12; /// <summary>Whether the length of merge lanes matters right now.</summary>
+    public float MergeSize = MergeLane.Auto; /* whether the player picked that length: then it is meant exactly, whatever ramps are near */ public bool MergePicked; public const byte Merging = 12; /// <summary>Whether the length of merge lanes matters right now.</summary>
     public bool Merges => Mode == RoadMode.Junction ? Control == Merging : Kind == RoadKind.Ramp && Mode is RoadMode.Straight or RoadMode.Curve or RoadMode.Free && Kind == RoadKind.Ramp;
     /// <summary>Draws a second road beside the first: metres of ground between the two, or -1 for just one. One-way roads run the other way there.</summary>
     public float Gap = -1; public static readonly float[] Gaps = { -1, 0, 8, 16, 24, 40, 80 }; public bool CanPair => !T.IsRail && !T.IsPath && Kind != RoadKind.Ramp && Mode is RoadMode.Straight or RoadMode.Curve or RoadMode.Free && !T.IsRail && !T.IsPath && Kind != RoadKind.Ramp; bool Pair => Gap >= 0 && CanPair; RoadPlan _twin;
@@ -37,7 +37,7 @@ public sealed class RoadTool : ITool
     public float? Aim;
     public event Action Changed;
 
-    struct Anchor { public Vector2 P; public RoadNode Node; public RoadEdge Edge; public float S; public Vector2? Dir, Axis; public float Elev; public readonly bool Tied => Node != null || Edge != null || Axis != null; }
+    struct Anchor { public Vector2 P; public RoadNode Node; public RoadEdge Edge; public float S; public Vector2? Dir, Axis; /* how high over the ground; null at a road that is there already: that has a height of its own, see Lift */ public float? Elev; public readonly bool Tied => Node != null || Edge != null || Axis != null; }
     Anchor? _start; Anchor _hover; Vector2? _bend; RoadPlan _plan; readonly List<RoadPlan> _many = new(); RoadEdge _up; RoadNode _node; string _ringError; float _ring = 24; bool _dragging, _adding;
     readonly List<(Vector2 a, Vector2 b)> _guides = new(); readonly List<Node3D> _ghosts = new(); string _pull = "";
     Vector2 _raw; string _key = ""; readonly List<Vector2> _ink = new(); bool _inking;
@@ -104,7 +104,7 @@ public sealed class RoadTool : ITool
     }
     public void Resize(int d)
     {
-        if (Mode == RoadMode.Grid) { BlockCols = Math.Clamp(BlockCols + d, 5, 30); BlockRows = BlockCols; } else if (Mode == RoadMode.Roundabout) RingRadius = Math.Clamp(RingRadius + d * 4, 20, 56); else if (Pair) Gap = Gaps[Math.Clamp(Array.IndexOf(Gaps, Gap) + d, 1, Gaps.Length - 1)]; else if (Merges) MergeSize = MergeLane.Sizes[Math.Clamp(Array.IndexOf(MergeLane.Sizes, MergeSize) + d, 0, MergeLane.Sizes.Length - 1)];
+        if (Mode == RoadMode.Grid) { BlockCols = Math.Clamp(BlockCols + d, 5, 30); BlockRows = BlockCols; } else if (Mode == RoadMode.Roundabout) RingRadius = Math.Clamp(RingRadius + d * 4, 20, 56); else if (Pair) Gap = Gaps[Math.Clamp(Array.IndexOf(Gaps, Gap) + d, 1, Gaps.Length - 1)]; else if (Merges) { MergeSize = MergeLane.Sizes[Math.Clamp(Array.IndexOf(MergeLane.Sizes, MergeSize) + d, 0, MergeLane.Sizes.Length - 1)]; MergePicked = MergeSize != MergeLane.Auto; }
         _key = "";
     }
 
@@ -133,8 +133,8 @@ public sealed class RoadTool : ITool
             case RoadMode.Roundabout: _ring = _c.FitRoundabout(_hover.P, RingRadius, out _ringError); break;
             case RoadMode.Grid when _start != null: PlanGrid(); break;
             case RoadMode.Straight or RoadMode.Curve or RoadMode.Free when _start != null:
-                var pcs = Path(); if (pcs == null) break;
-                _plan = Planner.Plan(pcs, T, _start.Value.Elev, _hover.Tied ? 0 : Elevation, _from, _to);
+                var pcs = Path(); if (pcs == null) break; (_up0, _up1) = Heights(pcs);
+                _plan = Planner.Plan(pcs, T, _up0, _up1, _from, _to); if (_no != null) _plan.Error = _no; if (!_plan.Ok && !_inking && (_no != null || Kind == RoadKind.Ramp && (Crowded(_start.Value, _main0) || Crowded(_hover, _main1))) && Elsewhere() is { } tip) _plan.Error += ". " + tip;
                 if (Pair) { _twin = Beside(pcs); if (_twin != null && !_twin.Ok) _plan.Error ??= _twin.Error; }
                 if (_plan.Ok && _c.Purse < _plan.Cost + (_twin?.Cost ?? 0)) _plan.Error = "Not enough money";
                 break;
@@ -152,7 +152,7 @@ public sealed class RoadTool : ITool
             if (_ringError != null) { _toast(_ringError, 2); return; }
             _c.BuildRoundabout(_hover.P, _ring); _key = ""; Sfx.Play("road"); return;
         }
-        if (_start == null) { var a = _hover; a.Elev = a.Tied ? 0 : Elevation; _start = a; _bend = null; _chain.Clear(); _key = ""; if (Mode == RoadMode.Free) { _inking = true; _ink.Clear(); _ink.Add(a.P); } Sfx.Play("click"); Changed?.Invoke(); return; }
+        if (_start == null) { var a = _hover; a.Elev = a.Tied ? null : Elevation; _start = a; _bend = null; _chain.Clear(); _key = ""; if (Mode == RoadMode.Free) { _inking = true; _ink.Clear(); _ink.Add(a.P); } Sfx.Play("click"); Changed?.Invoke(); return; }
         if (Mode == RoadMode.Grid)
         {
             if (_many.Count == 0) return; double cost = _many.Sum(m => m.Cost);
@@ -168,12 +168,12 @@ public sealed class RoadTool : ITool
     void Build()
     {
         if (!_plan.Ok) { _toast(_plan.Error, 2); Sfx.Play("deny"); return; }
-        var end = _plan.Pieces[^1]; var endP = end.B; var endD = end.Dir(end.Length); float elev = _hover.Tied ? 0 : Elevation; bool joined = _plan.Cross.Any(x => !x.Over && x.S > _plan.Length - 2);
-        bool ramp = Kind == RoadKind.Ramp && MergeSize > 0, two = _twin is { Ok: true }; if (ramp || two) _c.BeginGroup("upgrade"); var made = T.IsRail ? _c.BuildTrack(_plan) : _c.BuildRoad(_plan); if (two && made != null) { var tw = Planner.Plan(_twin.Pieces, T, T.OneWay ? elev : _start.Value.Elev, T.OneWay ? _start.Value.Elev : elev); if (tw.Ok) _c.BuildRoad(tw); else _toast($"The second road was left out. {tw.Error}", 2); _c.EndGroup(); } if (made == null) { if (ramp || two) _c.EndGroup(); _toast("Not enough money", 2); return; }
+        var end = _plan.Pieces[^1]; var endP = end.B; var endD = end.Dir(end.Length); float elev = _up1; bool joined = _plan.Cross.Any(x => !x.Over && x.S > _plan.Length - 2);
+        bool ramp = Kind == RoadKind.Ramp && MergeSize > 0, two = _twin is { Ok: true }; if (ramp || two) _c.BeginGroup("upgrade"); var made = T.IsRail ? _c.BuildTrack(_plan) : _c.BuildRoad(_plan); if (two && made != null) { var tw = Planner.Plan(_twin.Pieces, T, T.OneWay ? _up1 : _up0, T.OneWay ? _up0 : _up1); if (tw.Ok) _c.BuildRoad(tw); else _toast($"The second road was left out. {tw.Error}", 2); _c.EndGroup(); } if (made == null) { if (ramp || two) _c.EndGroup(); _toast("Not enough money", 2); return; }
         if (ramp)
         {
             // A new ramp brings its merge lane, where there is room for one.
-            string no = null; bool any = false; foreach (var p in new[] { _plan.From ?? _plan.Pieces[0].A, _plan.To ?? endP }) if (_c.Net.NearestNode(p, 2, x => x.Legs.Length > 2) is { } at) foreach (var r in City.RampsAt(at).ToArray()) if (made.Contains(r) && MergeLane.Length(at, r) < 1) { var why = _c.SetMergeLane(at, r, MergeSize); if (why == null) any = true; else { no = why; _c.SetMergeLane(at, r, 0); } }
+            string no = null; bool any = false; foreach (var p in new[] { _plan.From ?? _plan.Pieces[0].A, _plan.To ?? endP }) if (_c.Net.NearestNode(p, 2, x => x.Legs.Length > 2) is { } at) foreach (var r in City.RampsAt(at).ToArray()) if (made.Contains(r)) { var why = _c.SetMergeLane(at, r, MergeSize, MergePicked); if (why == null) any = true; else { no = why; _c.SetMergeLane(at, r, 0); } }
             _c.EndGroup(); if (!any && no != null) _toast($"Built without a merge lane. {no}", 0);
         }
         Sfx.Play("road"); _chain.Add((_c.LastStep, _start.Value)); _bend = null;
@@ -192,7 +192,29 @@ public sealed class RoadTool : ITool
         for (int i = 1; i < l.Count; i++) if (l[i].A.DistanceTo(l[i - 1].B) > 0.5f) return new RoadPlan { Type = T, Error = "Two roads side by side turn with Curve or Freehand" };
         if (Mode == RoadMode.Straight && _start.Value.Dir is { } was && _chain.Count > 0 && was.Dot(first[0].Dir(0)) < 0.99f) return new RoadPlan { Type = T, Error = "Two roads side by side turn with Curve or Freehand" };
         Curve2 To(Curve2 c, Anchor a) { if (c.IsArc || !a.Tied) return c; var d = c.Dir(0); float best = 1e9f; var at = c.B; var hits = new List<(float sa, float sb)>(); var ray = Curve2.Line(c.B - d * Math.Min(60, c.Length - 1), c.B + d * 60); foreach (var e in Net.EdgesIn(ray.Bounds(4))) { hits.Clear(); Curve2.Intersect(ray, e.C, hits); foreach (var (sa, _) in hits) { var p = ray.At(sa); if (p.DistanceTo(c.B) < best) { best = p.DistanceTo(c.B); at = p; } } } return Curve2.Line(c.A, at); }
-        l[^1] = To(l[^1], _hover); l[0] = To(l[0].Reversed(), _start.Value).Reversed(); if (T.OneWay) { l = l.Select(c => c.Reversed()).Reverse().ToList(); } float e0 = _start.Value.Elev, e1 = _hover.Tied ? 0 : Elevation; return Planner.Plan(l, T, T.OneWay ? e1 : e0, T.OneWay ? e0 : e1);
+        l[^1] = To(l[^1], _hover); l[0] = To(l[0].Reversed(), _start.Value).Reversed(); if (T.OneWay) { l = l.Select(c => c.Reversed()).Reverse().ToList(); } return Planner.Plan(l, T, T.OneWay ? _up1 : _up0, T.OneWay ? _up0 : _up1);
+    }
+
+    /// <summary>How high over the ground the road in hand begins and ends.</summary>
+    float _up0, _up1;
+    (float, float) Heights(List<Curve2> way)
+    {
+        bool known = _start.Value.Elev != null, open = !_hover.Tied; float a = _start.Value.Elev ?? Lift(_start.Value, way[0].A, way[0].Dir(0)), b = open ? Elevation : Lift(_hover, way[^1].B, way[^1].Dir(way[^1].Length));
+        // From a raised end down to the ground: one even slope. Where the land comes up to meet the road, as at the far bank of a river, it lands there instead of flying on over it.
+        if (!known && a > 0 && b == 0) a = Land(way, a, true); else if (!open && b > 0 && a == 0) b = Land(way, b, false); return (a, b);
+    }
+    /// <summary>The height of the ground as the plan of a road sees it: across most of its width, and never below the water.</summary>
+    float Under(Vector2 p, Vector2 dir) { var r = Curve2.RightOf(dir) * T.Half * 0.7f; return Math.Max(W.Water, (_c.Hf.Sample(p.X, p.Y) * 2 + _c.Hf.Sample(p.X + r.X, p.Y + r.Y) + _c.Hf.Sample(p.X - r.X, p.Y - r.Y)) * 0.25f); }
+    /// <summary>How far a road that is there already lies over the ground at this spot. 0 where it lies on the ground, or on a bank of earth.</summary>
+    float Lift(Anchor a, Vector2 p, Vector2 dir)
+    {
+        bool raised = a.Edge != null ? a.Edge.BridgeAt(a.S) : a.Node != null && a.Node.Edges.Any(e => e.BridgeAt(e.A == a.Node ? 0 : e.Length)); return raised ? Math.Max(0, (a.Node?.Y ?? a.Edge.HeightAt(a.S)) - Under(p, dir)) : 0;
+    }
+    /// <summary>The most height the raised end can pass on without lifting the road over land that already lies about as high as a straight line to the other end.</summary>
+    float Land(List<Curve2> way, float up, bool atStart)
+    {
+        float len = way.Sum(c => c.Length), at = 0; float y0 = Under(way[0].A, way[0].Dir(0)) + (atStart ? up : 0), y1 = Under(way[^1].B, way[^1].Dir(way[^1].Length)) + (atStart ? 0 : up); float most = up;
+        foreach (var c in way) { for (float s = 0; s < c.Length; s += 8) { float t = (at + s) / len, left = atStart ? 1 - t : t; if (left > 0.05f) most = Math.Min(most, (Math.Max(0, Mathf.Lerp(y0, y1, t) - Under(c.At(s), c.Dir(s))) + 1) / left); } at += c.Length; } return most;
     }
 
     readonly HashSet<int> _touched = new();
@@ -278,7 +300,7 @@ public sealed class RoadTool : ITool
     /// <summary>The ramps here get a merge lane of the chosen length; clicking one that has just that takes it away.</summary>
     void SetMerge()
     {
-        string bad = null; int done = 0; bool off = MergeSize <= 0 || Has(_node); _c.BeginGroup("upgrade"); foreach (var r in City.RampsAt(_node).ToArray()) { if (off && MergeLane.Length(_node, r) < 1) continue; var why = _c.SetMergeLane(_node, r, off ? 0 : MergeSize); if (why == null) done++; else bad = why; } _c.EndGroup(); if (done == 0) { _toast(bad ?? "There is no merge lane here", 2); Sfx.Play("deny"); } else Sfx.Play("road"); _key = "";
+        string bad = null; int done = 0; bool off = MergeSize <= 0 || Has(_node); _c.BeginGroup("upgrade"); foreach (var r in City.RampsAt(_node).ToArray()) { if (off && MergeLane.Length(_node, r) < 1) continue; var why = _c.SetMergeLane(_node, r, off ? 0 : MergeSize, off || MergePicked); if (why == null) done++; else bad = why; } _c.EndGroup(); if (done == 0) { _toast(bad ?? "There is no merge lane here", 2); Sfx.Play("deny"); } else Sfx.Play("road"); _key = "";
         _node = null;
     }
     /// <summary>Whether all ramps here have a merge lane as long as the chosen one, or as long as fits.</summary>
@@ -341,7 +363,9 @@ public sealed class RoadTool : ITool
     // ------------------------------------------------------------ path shapes
 
     /// <summary>Ramps, highways and tracks flow in and out of the road they are tied to instead of meeting it at an angle.</summary>
-    bool Flows => (T.Fast || T.IsRail) && Mode is RoadMode.Straight or RoadMode.Free && (T.Fast || T.IsRail) && _start is { } s && (s.Dir != null || s.Tied || _hover.Tied);
+    bool Flows => (T.Fast || T.IsRail) && Mode is RoadMode.Straight or RoadMode.Free && (T.Fast || T.IsRail) && _start is { } s && (s.Dir != null || s.Tied || _hover.Tied) || Mode == RoadMode.Curve && Kind == RoadKind.Ramp && _start is { } c && (OnHighway(c) || OnHighway(_hover));
+    /// <summary>Whether a ramp would leave or join a highway at this point, somewhere along it and not at its bare end.</summary>
+    static bool OnHighway(Anchor a) => a.Edge != null ? a.Edge.T.TakesMergeLane : a.Node != null && a.Node.Legs.Count(l => l.E.T.TakesMergeLane) > 1;
 
     Vector2? StartDir(Vector2 toward)
     {
@@ -362,15 +386,15 @@ public sealed class RoadTool : ITool
     {
         bool Runs(RoadEdge e) => T.IsRail || T.Fast && e.T.Fast; float Sign(float x) => x >= 0 ? 1 : -1;
         if (a.Edge is { } e) { var t = e.C.Dir(a.S); if (Runs(e)) return e.T.OneWay ? t : T.Merges && !e.T.Merges ? t * Sign(t.Cross(leaving ? v : -v)) /* a ramp leaves and joins on the right-hand side of its own direction */ : t * Sign(t.Dot(v)); var r = Curve2.RightOf(t); return r * Sign(r.Dot(v)); }
-        if (a.Node is not { } n) return null; Vector2? best = null; float bd = T.IsRail ? -1e9f : -2; /* a track runs on from its end even when it has to come round in a wide turn */
+        if (a.Node is not { } n) return null; Vector2? best = null; bool sided = Kind == RoadKind.Ramp && OnHighway(a); float bd = T.IsRail || sided ? -1e9f : -2; /* a track runs on from its end even when it has to come round in a wide turn, and so does a ramp from its highway */ bool Side(RoadEdge e, Vector2 d) => !sided || !e.T.TakesMergeLane || e.T.OneWay || d.Cross(leaving ? v : -v) >= 0; /* on the right-hand side of a two-way highway, as anywhere else along it */
         foreach (var l in n.AnyLegs)
         {
             // Straight on over the junction, or along one of its roads, whichever way traffic really goes there.
             var o = l.Dir(0); bool runs = Runs(l.E); if (!runs && n.Edges.Count > 1) { foreach (var q in new[] { Curve2.RightOf(o), -Curve2.RightOf(o), -o }) if (q.Dot(v) > bd) { bd = q.Dot(v); best = q; } continue; }
             // The bare end of a street: a ramp runs straight on into it, or meets it square when that would mean turning back on itself.
             if (T.Fast && !runs && (leaving ? -o : o).Dot(v) < 0.35f * v.Length()) { best = Curve2.RightOf(o) * Sign(Curve2.RightOf(o).Dot(v)); continue; }
-            if (leaving) { if (l.CanLeave && runs && n.Edges.Count > 1 && o.Dot(v) > bd) { bd = o.Dot(v); best = o; } if (l.CanArrive && -o.Dot(v) > bd) { bd = -o.Dot(v); best = -o; } }
-            else { if (l.CanLeave && o.Dot(v) > bd) { bd = o.Dot(v); best = o; } if (l.CanArrive && runs && n.Edges.Count > 1 && -o.Dot(v) > bd) { bd = -o.Dot(v); best = -o; } }
+            if (sided && !l.E.T.TakesMergeLane) continue; if (leaving) { if (l.CanLeave && runs && n.Edges.Count > 1 && o.Dot(v) > bd && Side(l.E, o)) { bd = o.Dot(v); best = o; } if (l.CanArrive && -o.Dot(v) > bd && Side(l.E, -o)) { bd = -o.Dot(v); best = -o; } }
+            else { if (l.CanLeave && o.Dot(v) > bd && Side(l.E, o)) { bd = o.Dot(v); best = o; } if (l.CanArrive && runs && n.Edges.Count > 1 && -o.Dot(v) > bd && Side(l.E, -o)) { bd = -o.Dot(v); best = -o; } }
         }
         return best is { } b ? b.Normalized() : null;
     }
@@ -381,31 +405,67 @@ public sealed class RoadTool : ITool
         PathMaker.Main Make(float bend, RoadType t) { float side = t.OneWay && (other - a.P).Dot(Curve2.RightOf(dir)) < 0 ? -1 : 1; return Kind == RoadKind.Ramp ? MergeLane.Tie(a.P, dir, bend, t, side, MergeSize > 0) : new(dir, bend, Room(t), side, a.P); }
         float Bend(Curve2 c, bool with) => !c.IsArc ? 0 : MathF.Sign(c.Sweep) * (with ? 1 : -1) / c.R; float Room(RoadType t) => t.Asphalt + T.Asphalt + 1.4f;
         if (a.Edge is { } e) return e.T.Fast && (Kind != RoadKind.Ramp || e.T.TakesMergeLane) ? Make(Bend(e.C, e.C.Dir(a.S).Dot(dir) > 0), e.T) : null;
-        if (a.Node is not { Legs.Length: > 1 } n) return null; int on = Array.FindIndex(n.Legs, l => l.E.T.Fast && (leaving ? l.Dir(0) : -l.Dir(0)).Dot(dir) > 0.985f), back = Array.FindIndex(n.Legs, l => l.E.T.Fast && (leaving ? -l.Dir(0) : l.Dir(0)).Dot(dir) > 0.985f); if (on < 0 || back < 0) return null;
+        if (a.Node is not { Legs.Length: > 1 } n) return null; bool main = Kind == RoadKind.Ramp && OnHighway(a); /* not another ramp that lies along it */ bool Is(RoadEdge e) => main ? e.T.TakesMergeLane : e.T.Fast; int on = Array.FindIndex(n.Legs, l => Is(l.E) && (leaving ? l.Dir(0) : -l.Dir(0)).Dot(dir) > 0.985f), back = Array.FindIndex(n.Legs, l => Is(l.E) && (leaving ? -l.Dir(0) : l.Dir(0)).Dot(dir) > 0.985f); if (on < 0 || back < 0) return null;
         var m = n.Legs[on]; return Kind == RoadKind.Ramp && !m.E.T.TakesMergeLane ? null : Make(Bend(m.E.C, m.AtStart == leaving), m.E.T);
     }
 
     /// <summary>The middle of the highway at either end of the ramp in hand, which itself begins on the outer lane.</summary>
     Vector2? _from, _to; /// <summary>The way of the road in hand, as the blue preview shows it.</summary>
     public IReadOnlyList<Curve2> Preview => _plan?.Pieces;
-    List<Curve2> Path()
+    /// <summary>The highway at either end of the ramp in hand, and why it can't join there, if it can't.</summary>
+    PathMaker.Main? _main0, _main1; string _no;
+    /// <summary>
+    /// A ramp only ever runs out of (or into) the outer lane. At a spot where another ramp does so already on the same side, the two would lie in each other; and too close to the
+    /// highway there is no bend gentle enough.
+    /// </summary>
+    void Mind(List<Curve2> way)
     {
-        _from = _to = null;
+        if (Kind != RoadKind.Ramp || _main0 == null && _main1 == null) return; bool Taken(Anchor a, PathMaker.Main m) => a.Node != null && a.Node.Edges.Any(r => r.T.Kind == RoadKind.Ramp && (r.C.At(r.A == a.Node ? Math.Min(30, r.Length / 2) : r.Length - Math.Min(30, r.Length / 2)) - a.P).Dot(Curve2.RightOf(m.Dir)) * m.Side > 0);
+        if (_main0 is { } f && Taken(_start.Value, f) || _main1 is { } t && Taken(_hover, t)) { _no = "There is a ramp at this spot already"; return; }
+        if (way == null || _main0 is { } g && (way[0].Dir(0).Dot(g.Dir) < 0.985f || way[0].A.DistanceTo(g.At) > 1) || _main1 is { } u && (way[^1].Dir(way[^1].Length).Dot(u.Dir) < 0.985f || way[^1].B.DistanceTo(u.At) > 1)) _no = "No room for a gentle bend here";
+    }
+    /// <summary>Where along the highway the ramp in hand would fit, in words. Null when it fits nowhere near. It really tries: the next place in either direction where the same ramp can be built.</summary>
+    string Elsewhere()
+    {
+        var keep = (_start, _hover, _from, _to, _main0, _main1, _no); string say = null; var ends = new List<(bool leave, Vector2 p, Vector2 dir)>(); if (_main1 is { } t) ends.Add((false, _hover.P, t.Dir)); if (_main0 is { } f) ends.Add((true, _start.Value.P, f.Dir));
+        foreach (var (leave, p, dir) in ends)
+        {
+            var at = new[] { p, p }; var go = new[] { dir, -dir }; for (int d = 20; d <= 200 && say == null; d += 20) for (int k = 0; k < 2 && say == null; k++)
+            {
+                int w = leave ? k : 1 - k; if (go[w] == Vector2.Zero) continue; var e = Net.Nearest(at[w] + go[w] * 20, 8, out float s, x => x.T.TakesMergeLane); if (e == null) { go[w] = Vector2.Zero; continue; } at[w] = e.C.At(s); go[w] = e.C.Dir(s) * (e.C.Dir(s).Dot(go[w]) >= 0 ? 1 : -1); if (s < 14 || s > e.Length - 14) continue;
+                var a = new Anchor { P = at[w], Edge = e, S = s }; if (leave) _start = a; else _hover = a; _no = null; if (Path() is { } way && _no == null) { var (u0, u1) = Heights(way); if (Planner.Plan(way, T, u0, u1, _from, _to).Ok) say = $"{(leave ? "Leave" : "Join")} the highway about {Units.Len(d)} further {(w == 0 ? "on" : "back")}"; }
+                (_start, _hover, _from, _to, _main0, _main1, _no) = keep;
+            }
+            if (say != null) break;
+        }
+        return say;
+    }
+    /// <summary>Whether another ramp meets the highway close to an end of this one.</summary>
+    bool Crowded(Anchor a, PathMaker.Main? m) => m != null && _c.Net.EdgesIn(new Rect2(a.P, Vector2.Zero).Grow(130)).Any(r => r.T.Kind == RoadKind.Ramp && (OnHighway(new Anchor { Node = r.A }) && r.A.P.DistanceTo(a.P) < 130 || OnHighway(new Anchor { Node = r.B }) && r.B.P.DistanceTo(a.P) < 130));
+    List<Curve2> Path() { _from = _to = null; _main0 = _main1 = null; _no = null; var way = Shape(); if (_main0 != null || _main1 != null) Mind(way); return way ?? (_no != null ? PathMaker.Smooth(_start.Value.P, null, _hover.P, null) : null); }
+    List<Curve2> Shape()
+    {
         var a = _start.Value.P; var b = _hover.P; if (a.DistanceTo(b) < 1f) return null; float minR = Math.Max(T.Half + 4, T.MinRadius);
         if (_inking && _ink.Count > 6)
         {
-            var ink = new List<Vector2>(_ink); if (_hover.Tied) ink.Add(b); if (Flows && Kind == RoadKind.Ramp && a.DistanceTo(b) > 90)
+            var ink = new List<Vector2>(_ink); float cut = Math.Min(36, a.DistanceTo(b) * 0.35f); if (_hover.Tied) ink.Add(b); if (Flows && Kind == RoadKind.Ramp)
             {
                 // Drawn by hand the ramp still begins on the outer lane: the first bit of the line, across the highway, does not count.
-                if (_start.Value.Tied && Along(_start.Value, b - a, true) is { } d0 && MainAt(_start.Value, d0, true, b) is { } m0) { ink.RemoveAll(q => q.DistanceTo(a) < 36); ink.Insert(0, m0.At); _from = a; }
-                if (_hover.Tied && Along(_hover, b - a, false) is { } d1 && MainAt(_hover, d1, false, a) is { } m1) { ink.RemoveAll(q => q.DistanceTo(b) < 36); ink.Add(m1.At); _to = b; }
+                if (_start.Value.Tied && Along(_start.Value, b - a, true) is { } d0 && MainAt(_start.Value, d0, true, b) is { } m0) { ink.RemoveAll(q => q.DistanceTo(a) < cut); ink.Insert(0, m0.At); _from = a; _main0 = m0; }
+                if (_hover.Tied && Along(_hover, b - a, false) is { } d1 && MainAt(_hover, d1, false, a) is { } m1) { ink.RemoveAll(q => q.DistanceTo(b) < cut); ink.Add(m1.At); _to = b; _main1 = m1; }
             }
             return PathMaker.Fit(ink, Flows || _start.Value.Tied ? StartDir(ink[Math.Min(4, ink.Count - 1)]) : null, _hover.Tied ? Along(_hover, b - ink[Math.Max(0, ink.Count - 6)], false) : null, minR);
         }
         if (Flows && T.Merges)
         {
             Vector2? da = _start.Value.Dir ?? (_start.Value.Tied ? Along(_start.Value, b - a, true) : null), db = _hover.Tied ? Along(_hover, b - a, false) : null; var from = _start.Value.Dir == null && da is { } u ? MainAt(_start.Value, u, true, b) : null; var to = db is { } w ? MainAt(_hover, w, false, a) : null;
-            if ((from != null || to != null) && (PathMaker.Slip(a, da, from, b, db, to) ?? Tight(from?.At ?? a, da, to?.At ?? b, db)) is { } slip) { if (Kind == RoadKind.Ramp) { _from = from != null ? a : null; _to = to != null ? b : null; } return slip; }
+            if ((from != null || to != null) && (PathMaker.Slip(a, da, from, b, db, to) ?? Tight(from?.At ?? a, da, to?.At ?? b, db)) is { } slip) { if (Kind == RoadKind.Ramp) { _from = from != null ? a : null; _to = to != null ? b : null; _main0 = from; _main1 = to; } return Mode == RoadMode.Curve ? Bends(slip) : slip; }
+            if (Kind == RoadKind.Ramp && (from != null || to != null)) { _main0 = from; _main1 = to; return null; }
+            // With Tab: the same gentle way out of the highway, and then another bend towards an open end.
+            List<Curve2> Bends(List<Curve2> way)
+            {
+                var l = new List<List<Curve2>> { way }; bool open = from != null ? to == null && !_hover.Tied : !_start.Value.Tied && _start.Value.Dir == null; if (open && way.Count > 1 && way.Sum(c => MathF.Abs(c.Sweep)) < 2.6f) { var w = from != null ? way : way.AsEnumerable().Reverse().Select(c => c.Reversed()).ToList(); var c0 = w[0]; var dir = c0.Dir(c0.Length); foreach (float t in new[] { 90f, 45, 135 }) if (PathMaker.Bend(c0.B, dir, w[^1].B, t * (dir.Cross(w[^1].B - c0.B) >= 0 ? 1 : -1)) is { } p && p.All(c => !c.IsArc || c.R >= 30)) { p.Insert(0, c0); l.Add(from != null ? p : p.AsEnumerable().Reverse().Select(c => c.Reversed()).ToList()); } } return l[Math.Abs(Variant) % l.Count];
+            }
             // Where there is no room for a long gentle bend, any that still flows along the highway.
             List<Curve2> Tight(Vector2 p, Vector2? dp, Vector2 q, Vector2? dq) => PathMaker.Smooth(p, dp, q, dq) is { } s && (from == null || s[0].Dir(0).Dot(dp.Value) > 0.99f) && (to == null || s[^1].Dir(s[^1].Length).Dot(dq.Value) > 0.99f) && s.TrueForAll(c => !c.IsArc || c.R >= minR && MathF.Abs(c.Sweep) < 3) ? s : null;
         }

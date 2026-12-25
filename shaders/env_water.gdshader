@@ -30,7 +30,8 @@ void fragment() {
 	float depth = -bed_at(p);
 	vec2 o = max(max(-p, p - map_dims.x), vec2(0.0));
 	float out_by = max(o.x, o.y);
-	if (out_by > 0.0) { vec2 u = (p - far_box.xy) / far_box.zw; float bed = u == clamp(u, vec2(0.0), vec2(1.0)) ? (1.0 - texture(far_tex, u).r) * 40.0 - 1.0 : 14.0; depth = mix(max(depth, 0.5), max(bed, 0.5), smoothstep(0.0, 300.0, out_by)); }   // out there the land itself hides the water
+	if (depth <= 0.0 && out_by < map_dims.w) { discard; }      // before the bed is only guessed: distant ground steps back in depth and would let the water show
+	if (out_by > 0.0) { vec2 u = (p - far_box.xy) / far_box.zw; float bed = u == clamp(u, vec2(0.0), vec2(1.0)) ? (1.0 - texture(far_tex, u).r) * 40.0 - 1.0 : 14.0; depth = mix(depth, max(bed, 0.5), smoothstep(map_dims.w * 0.6, map_dims.w * 0.95, out_by)); }   // out there the land itself hides the water
 	if (depth <= 0.0) { discard; }
 
 	vec3 to_cam = env_cam - v_world;

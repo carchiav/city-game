@@ -11,8 +11,8 @@ namespace CityGame;
 /// <summary>Saved cities: one compressed file each in the user folder.</summary>
 public static class SaveGame
 {
-    /// <summary>Cities saved by the first version (4) and by the second (5) still open. 6 knows lanes that are joined by hand, 7 has no lines that run by themselves, 8 has land bought by the tile, kinds of city centers and traffic that only passes through, 9 has crosswalks between junctions.</summary>
-    const int Version = 9, Oldest = 4; public static string Dir => ProjectSettings.GlobalizePath("user://saves");
+    /// <summary>Cities saved by the first version (4) and by the second (5) still open. 6 knows lanes that are joined by hand, 7 has no lines that run by themselves, 8 has land bought by the tile, kinds of city centers and traffic that only passes through, 9 has crosswalks between junctions, 10 has the narrow highway and ramps that remember the merge lane they asked for.</summary>
+    const int Version = 10, Oldest = 4; public static string Dir => ProjectSettings.GlobalizePath("user://saves");
     public readonly record struct Info(string File, string Name, int Pop, double Money, string Date, DateTime When);
     static string Safe(string n) { foreach (char c in Path.GetInvalidFileNameChars()) n = n.Replace(c, '_'); return n.Trim().Length == 0 ? "City" : n.Trim(); }
 
@@ -226,10 +226,15 @@ public sealed partial class City
     {
         if (b.Civic != null || b.Fixed || b.Edge is not { C.IsArc: true } e) return; var q = (Vector2[])b.Ground.Clone(); float back = ZoneGrid.StandBack(q, e); if (back < 0.1f) return; var (_, _, d0, _) = Lots.SizeWish(b.Look, b.Spec.Stage); int less = (int)MathF.Round(back / W.Cell); if (less > 0) b.Spec = b.Spec with { DepthCells = (byte)Math.Max(Math.Min(d0, (int)b.Spec.DepthCells), b.Spec.DepthCells - less) }; b.SetGround(q); Attach(b); if (b.Edge == null) { b.Edge = e; b.EdgeS = e.C.Closest(b.FrontMid, out _); }
     }
+    /// <summary>Lots that lost their street in an older version. Now that all of them stand again, each looks further for one and moves up to it; what still has none could never be lived in, so it goes.</summary>
+    void Streetless(List<Building> blds)
+    {
+        foreach (var b in blds) { if (b.Edge != null || !Buildings.ContainsKey(b.Id)) continue; Attach(b); if (b.Edge != null) MoveUp(b, null); else if (b.Civic == null && !b.Fixed) { Unregister(b); Evicted++; } }
+    }
     /// <summary>Puts loaded buildings and zones back and gets the simulation going again.</summary>
     internal void Resume(List<Building> blds, List<(Vector2 c, Zone z)> zones)
     {
-        foreach (var b in blds) Attach(b); EaseOld(blds); foreach (var b in blds) { Attach(b); OffTheBend(b); if (b.Civic == null && !b.Fixed && (Pierces(b) || RoadThrough(b.Ground, b.Y, true))) { Evicted++; continue; } /* grew through a road or across a ramp before the game knew better */ bool planted = b.Planted; Register(b); b.Planted = planted; } foreach (var (p, z) in zones) if (Zones.CellAt(p) is { } cell) cell.Zone = z; Zones.Touch(new Rect2(0, 0, W.Size, W.Size)); RefitAll(); ForgetTraffic(); if (_was != null) Traffic = _was; _was = null; GarbageLoad = _wasGarbage; var bars = Hoods.ToDictionary(h => h, h => (float[])h.Bar.Clone()); UpdateHoods(); Prepare(); Utilities(); for (int i = 0; i < 16; i++) { UpdateLand(); UpdateCrime(); } while (_mile < Milestones.Length && Population >= Milestones[_mile]) _mile++;
+        foreach (var b in blds) Attach(b); EaseOld(blds); foreach (var b in blds) { Attach(b); OffTheBend(b); if (b.Civic == null && !b.Fixed && (Pierces(b) || RoadThrough(b.Ground, b.Y, true))) { Evicted++; continue; } /* grew through a road or across a ramp before the game knew better */ bool planted = b.Planted; Register(b); b.Planted = planted; } Streetless(blds); Zones.Zoned(zones); Zones.Touch(new Rect2(0, 0, W.Size, W.Size)); RefitAll(); ForgetTraffic(); if (_was != null) Traffic = _was; _was = null; GarbageLoad = _wasGarbage; var bars = Hoods.ToDictionary(h => h, h => (float[])h.Bar.Clone()); UpdateHoods(); Prepare(); Utilities(); for (int i = 0; i < 16; i++) { UpdateLand(); UpdateCrime(); } while (_mile < Milestones.Length && Population >= Milestones[_mile]) _mile++;
         Here.Apply(); Census(); HoodCensus(); Labour(); Enroll(); ComputeDemand(); foreach (var (h, b) in bars) b.CopyTo(h.Bar, 0); _wasBar.CopyTo(DemandBar, 0); GarbageLoad = _wasGarbage; foreach (string id in _open) Send(id); _open.Clear(); ClearUndo(); ServicesDirty = true;
     }
 }

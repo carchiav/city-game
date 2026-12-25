@@ -29,7 +29,7 @@ public static partial class BuildingFactory
             case Look.TrainTransfer: return $"{word} {(k < 2 ? "Junction" : "Interchange")}";
             case Look.OfficeBlock: case Look.OfficeHigh: case Look.OfficeMid: return k < 2 ? firm : $"{firm} Building";
             case Look.OfficeTower: return $"{firm} {(k < 3 ? "Tower" : "Center")}";
-            case Look.CottageLow or Look.House or Look.Duplex or Look.Triplex or Look.RowHouse: return $"{number} {street} {(k == 0 ? "Lane" : k == 1 ? "Avenue" : "Street")}";
+            case Look.CottageLow or Look.SmallHouse or Look.House or Look.Duplex or Look.Triplex or Look.RowHouse: return $"{number} {street} {(k == 0 ? "Lane" : k == 1 ? "Avenue" : "Street")}";
             case Look.Mansion: return k == 0 ? $"{name} House" : $"{word} {(k == 1 ? "Manor" : k == 2 ? "Hall" : "Lodge")}";
             case Look.Fourplex: return $"{number} {street} Street";
             case Look.CottageCourt: return $"{street} {(k < 2 ? "Cottages" : "Court")}";

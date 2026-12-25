@@ -229,7 +229,7 @@ public static class Lots
         int PerAcre(float u) => Math.Max(4, (int)MathF.Round(area / 4047f * u * (wealth == 1 ? 1.12f : wealth == 3 ? 0.72f : 1f)));
         return look switch
         {
-            Look.CottageLow or Look.House or Look.Mansion or Look.RowHouse or Look.LiveWork => 1, Look.Duplex => 2, Look.Triplex => 3, Look.Fourplex => 4,
+            Look.CottageLow or Look.House or Look.Mansion or Look.RowHouse or Look.LiveWork or Look.SmallHouse => 1, Look.Duplex => 2, Look.Triplex => 3, Look.Fourplex => 4,
             Look.CottageCourt => stage <= 2 ? Math.Clamp((int)MathF.Round(area / 380f), 3, 8) : Math.Clamp((int)MathF.Round(area / 185f), 5, 14), Look.GardenApartment => PerAcre(11), Look.CourtyardApartment => PerAcre(18 + 10 * stage), Look.WalkUp => PerAcre(24 + 12 * stage),
             Look.ApartmentSlab => PerAcre(27 * stage), Look.ApartmentMid => PerAcre(36 * stage), Look.ApartmentTower => PerAcre(45 * stage), _ => 0
         };
@@ -238,7 +238,7 @@ public static class Lots
     /// <summary>People in a full home.</summary>
     public static float Household(Look look, int wealth) => look switch
     {
-        Look.Mansion => 3.4f, Look.CottageLow or Look.House => 3.1f, Look.RowHouse => 2.8f, Look.Duplex or Look.Triplex => 2.6f, Look.Fourplex => 2.4f, Look.LiveWork => 2.3f, Look.CottageCourt => 1.9f, Look.GardenApartment => 2.3f,
+        Look.Mansion => 3.4f, Look.CottageLow or Look.House => 3.1f, Look.RowHouse => 2.8f, Look.Duplex or Look.Triplex => 2.6f, Look.Fourplex => 2.4f, Look.LiveWork or Look.SmallHouse => 2.3f, Look.CottageCourt => 1.9f, Look.GardenApartment => 2.3f,
         _ => wealth == 1 ? 2.5f : wealth == 2 ? 2.1f : 1.8f
     };
 
@@ -264,7 +264,7 @@ public static class Lots
     /// <summary>Preferred lot width and depth in cells.</summary>
     public static (int w0, int w1, int d0, int d1) SizeWish(Look l, int stage) => l switch
     {
-        Look.CottageLow => (2, 2, 3, 6), Look.House => (2, 3, 3, 6), Look.Mansion => (4, 5, 4, 6), Look.RowHouse => (1, 1, 3, 6), Look.LiveWork => (1, 1, 2, 6), Look.Duplex => (2, 3, 3, 6), Look.Triplex => (2, 3, 3, 6), Look.Fourplex => (2, 3, 3, 6), Look.CottageCourt => (4, 6, 4, 6), Look.CourtyardApartment => (4, 6, 4, 6), Look.GardenApartment => (4, 7, 4, 6), Look.OfficeWarehouse => (6, 9, 5, 6), Look.WalkUp => (2, 4, 3, 6),
+        Look.CottageLow => (2, 2, 3, 6), Look.SmallHouse => (1, 3, 2, 6), Look.House => (2, 3, 3, 6), Look.Mansion => (4, 5, 4, 6), Look.RowHouse => (1, 1, 3, 6), Look.LiveWork => (1, 1, 2, 6), Look.Duplex => (2, 3, 3, 6), Look.Triplex => (2, 3, 3, 6), Look.Fourplex => (2, 3, 3, 6), Look.CottageCourt => (4, 6, 4, 6), Look.CourtyardApartment => (4, 6, 4, 6), Look.GardenApartment => (4, 7, 4, 6), Look.OfficeWarehouse => (6, 9, 5, 6), Look.WalkUp => (2, 4, 3, 6),
         Look.ApartmentSlab => (3, 6, 3, 6), Look.ApartmentTower => (4, 6, 4, 6), Look.ApartmentMid or Look.OfficeHigh => (4, 6, 4, 6), Look.MixedTall or Look.OfficeBlock => (3, 5, 3, 6), Look.ShopSmall => (1, 3, 2, 6), Look.Diner => (3, 4, 3, 6), Look.StripMall => (5, 8, 4, 6),
         Look.MixedUse => (2, 4, 2, 6), Look.OfficeSmall => (2, 3, 3, 6), Look.OfficePark => (5, 7, 4, 6), Look.OfficeLow => (3, 5, 3, 6), Look.OfficeMid => (3, 5, 3, 6), Look.OfficeTower => (4, 6, 4, 6), Look.Hotel => (3, 5, 3, 6),
         Look.Farm => (6, 12, 6, 6), Look.Workshop => (3, 5, 3, 6), Look.FlexIndustrial => (3, 6, 3, 6), Look.LightFactory => (4, 7, 4, 6), Look.Warehouse => (5, 8, 5, 6), Look.Distribution => (6, 9, 5, 6), Look.TechCampus => (5, 8, 5, 6),

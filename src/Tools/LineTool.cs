@@ -18,7 +18,7 @@ public sealed class LineTool : ITool
     public bool TakeBack() { if (Line == null || Line.Stops.Count == 0) return false; Line.Stops.RemoveAt(Line.Stops.Count - 1); if (Line.Stops.Count == 0) { _c.DropLine(Line); Line = null; _drawing = false; } else _c.LineChanged(); return true; }
     public void Hover(Vector2 p, bool overUi)
     {
-        _ui = overUi; _p = p; if (Line != null && !_c.MyLines.Contains(Line)) { Line = null; _drawing = false; } _spot = overUi ? null : _c.StopAt(Kind, p, out _why); _over = -1; if (Line != null && !overUi) for (int i = 0; i < Line.Stops.Count; i++) if (Line.Stops[i].P.DistanceTo(p) < (Kind is TransitKind.Train or TransitKind.Subway ? 40 : 16)) { _over = i; break; } if (_drag >= 0 && _spot != null && _spot.P.DistanceTo(Line.Stops[_drag].P) > 18) _pulled = true;
+        _ui = overUi; _p = p; if (Line != null && !_c.MyLines.Contains(Line)) { Line = null; _drawing = false; } _spot = overUi ? null : _c.StopAt(Kind, p, out _why); _over = -1; if (Line != null && !overUi) for (int i = 0; i < Line.Stops.Count; i++) if (Line.Stops[i].At.DistanceTo(p) < (Kind is TransitKind.Train or TransitKind.Subway ? 40 : 16)) { _over = i; break; } if (_drag >= 0 && _spot != null && _spot.P.DistanceTo(Line.Stops[_drag].At) > 18) _pulled = true;
     }
     public void Click(Vector2 p, bool pressed)
     {
@@ -52,9 +52,9 @@ public sealed class LineTool : ITool
     public void DrawOverlay(Overlay o)
     {
         if (Kind == TransitKind.Streetcar) RoadTool.Flow(o, _c);
-        Count(); foreach (var (p, n) in _left) o.Ring(new Vector3(p.X, Math.Max(_c.Hf.Sample(p.X, p.Y), 0) + 2, p.Y), Math.Clamp(MathF.Sqrt(n) * 2.6f, 18, 95), new Color(1f, 0.60f, 0.20f, 0.95f), 4); if (Line != null) foreach (var s in Line.Stops) Reach(o, s.P, new Color(1, 1, 1, 0.28f));
+        Count(); foreach (var (p, n) in _left) o.Ring(new Vector3(p.X, Math.Max(_c.Hf.Sample(p.X, p.Y), 0) + 2, p.Y), Math.Clamp(MathF.Sqrt(n) * 2.6f, 18, 95), new Color(1f, 0.60f, 0.20f, 0.95f), 4); if (Line != null) foreach (var s in Line.Stops) Reach(o, s.At, new Color(1, 1, 1, 0.28f));
         if (!_ui && _spot != null && _over < 0) { Reach(o, _spot.P, new Color(0.45f, 0.8f, 1f, 0.7f)); o.Label(new Vector3(_spot.P.X, _spot.Y + 3, _spot.P.Y), _more > 0 ? $"+{_more:N0} people and jobs in reach" : "Reaches nobody new", _more > 0 ? new Color(0.6f, 1f, 0.7f) : new Color(1, 0.8f, 0.7f), new Vector2(18, 16), 13); o.Label(new Vector3(_spot.P.X, _spot.Y + 3, _spot.P.Y), $"Who lives inside the blue circle can walk here: up to {Foot(Kind)}", new Color(0.7f, 0.9f, 1f), new Vector2(18, 38), 13); }
-        Vector3 V(LineStop s, float up = 2) => new(s.P.X, s.Y + up, s.P.Y); var col = RailRenderer.LineColor(Line?.Paint ?? 0).Lightened(0.15f); if (Line != null)
+        Vector3 V(LineStop s, float up = 2) => new(s.At.X, s.AtY + up, s.At.Y); var col = RailRenderer.LineColor(Line?.Paint ?? 0).Lightened(0.15f); if (Line != null)
         {
             for (int i = 0; i < Line.Stops.Count; i++) { var s = Line.Stops[i]; if (i == _drag && _pulled) continue; bool hot = i == _over; o.Ring(V(s), hot ? 13 : 10, s.Lost ? new Color(1, 0.4f, 0.3f) : hot ? Colors.White : col, 4); o.Label(V(s, 7), $"{i + 1}{(hot ? _drawing ? i == 0 && Line.Stops.Count > 2 ? "  close the loop" : "" : "  click to take out, pull to move" : "")}", Colors.White, new Vector2(0, -8), 13); }
             if (_drawing && _spot != null && _over < 0) o.Line3(V(Line.Stops[^1]), V(_spot), new Color(col, 0.7f), 3, true); if (_drag >= 0 && _pulled && _spot != null) o.Ring(V(_spot), 13, Colors.White, 4);

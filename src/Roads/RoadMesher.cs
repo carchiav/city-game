@@ -313,7 +313,7 @@ public static class RoadMesher
         if (e.T.Fast)
         {
             // On highways these switches have other meanings, because nobody parks, walks or takes a streetcar there: see merge lanes in the shader.
-            f &= FNoTruck; if (e.Merge(0)) f |= FTurnB | (e.TaperIn(0) ? FRightA : 0) | (e.TaperOut(0) ? FRightB : 0); if (e.Merge(1)) f |= FTurnA | (e.TaperIn(1) ? FGrass : 0) | (e.TaperOut(1) ? FPaved : 0);
+            f &= FNoTruck; if (e.Merge(0)) f |= FTurnB | (e.TaperIn(0) ? FRightA : 0) | (e.TaperOut(0) ? FRightB : 0); if (e.Merge(1)) f |= FTurnA | (e.TaperIn(1) ? FGrass : 0) | (e.TaperOut(1) ? FPaved : 0); for (int w = 0; w < 2; w++) if (MergeLane.IntoExit(e, w)) f |= FTurns << w;
         }
         else if (e.A.Control == NodeControl.RightOnly) { int i = Array.FindIndex(e.A.Legs, l => l.E == e && l.AtStart); if (i >= 0 && i != e.A.MainA && i != e.A.MainB && e.A.Legs[i].CanArrive && !e.T.Merges) f |= FRightA; }
         if (!e.T.Fast && e.B.Control == NodeControl.RightOnly) { int i = Array.FindIndex(e.B.Legs, l => l.E == e && !l.AtStart); if (i >= 0 && i != e.B.MainA && i != e.B.MainB && e.B.Legs[i].CanArrive && !e.T.Merges) f |= FRightB; }

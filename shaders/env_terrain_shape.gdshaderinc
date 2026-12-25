@@ -5,9 +5,9 @@ uniform float lod_range[6];
 varying vec3 v_world;
 
 float height_at(ivec2 i) {
-	int q = int(map_dims.y), k = int(map_dims.z); i = clamp(i, ivec2(0), ivec2(q * k));
-	ivec2 t = min(i / q, ivec2(k - 1));
-	return texelFetch(height_tex, ivec3(i - t * q + 1, t.y * k + t.x), 0).r;
+	int q = int(map_dims.y), k = int(map_dims.z), w = int(map_dims.w * 0.25); i = clamp(i, ivec2(-w), ivec2(q * k + w));
+	ivec2 t = clamp((i + q) / q - 1, ivec2(w > 0 ? -1 : 0), ivec2(w > 0 ? k : k - 1));
+	return texelFetch(height_tex, ivec3(i - t * q + 1, env_layer(t, k)), 0).r;
 }
 
 void vertex() {

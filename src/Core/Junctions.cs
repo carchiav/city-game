@@ -60,7 +60,7 @@ public static class Junctions
                 case NodeControl.AllStop: cap[i] = 0.42f * 520 * MathF.Pow(hand ? LaneRules.Usable(n, i, 1) : lanes, 0.6f) * (1 + 0.2f * (4 - k)); break;
                 default:
                 {
-                    bool gives = n.Control == NodeControl.Stop ? L[i].Stop : Yields(n, i); if (gives && e.T.Merges && MergeLane.Free(n, e)) { cap[i] = Sat * 0.95f; break; } if (!gives) { cap[i] = hand ? Sat * LaneRules.Usable(n, i, 0.65f) : Sat * lanes * (pocket ? 1 : 1 - 0.35f * left); break; }
+                    bool gives = n.Control == NodeControl.Stop ? L[i].Stop : Yields(n, i); if (gives && e.T.Merges && MergeLane.Free(n, e)) { cap[i] = Sat * 0.95f; break; } if (!gives) { cap[i] = hand ? Sat * LaneRules.Usable(n, i, 0.65f) : Sat * lanes * (pocket ? 1 : 1 - 0.35f * left); if (!hand && k == 3 && lanes > 1 && e.T.Merges && !e.T.IsRamp && Forked(n, i) is > 0 and var one) cap[i] = Math.Min(cap[i], Sat * Math.Max(1, lanes * 0.5f) / one); break; }
                     float against = 0; for (int j = 0; j < k; j++) if (j != i && L[j].CanArrive && !(n.Control == NodeControl.Stop ? L[j].Stop : Yields(n, j))) against += q[j]; if (e.T.Merges && Array.TrueForAll(L, l => !l.E.T.Fast || l.E.T.Merges)) against = InTheWay(n, i, q); against /= 0.42f;
                     // Entering a stream takes a gap in it: about 6.4 seconds from a stop sign, 4.4 into a roundabout.
                     float gap = n.Control == NodeControl.Stop ? 6.4f : 4.4f, next = n.Control == NodeControl.Stop ? 3.3f : 2.7f, v = against / 3600; cap[i] = 0.42f * MathF.Pow(hand ? LaneRules.Usable(n, i, 1) : lanes, 0.8f) * (v < 1e-4f ? 3600 / next : 3600 * v * MathF.Exp(-v * gap) / (1 - MathF.Exp(-v * next))) * (pocket && !hand ? 1.25f : 1);
@@ -81,6 +81,11 @@ public static class Junctions
         return sum;
     }
 
+    /// <summary>Where a highway parts into two ramps: the share of its traffic that takes the busier one, or 0 where this is no such place. Each has only its own side of the road.</summary>
+    static float Forked(RoadNode n, int i)
+    {
+        var L = n.Legs; int k = L.Length; float all = 0, most = 0; bool known = n.Turn.Length == k * k; for (int j = 0; j < k; j++) { if (j == i) continue; if (!L[j].CanLeave || MergeLane.Fork(n, L[j].E) == 0) return 0; float t = known ? n.Turn[i * k + j] + 0.01f : 1; all += t; most = Math.Max(most, t); } return all > 0 ? most / all : 0;
+    }
     /// <summary>At junctions without signs, whoever joins a ring or a highway gives way to those already on it.</summary>
     public static bool Yields(RoadNode n, int i)
     {

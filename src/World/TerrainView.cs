@@ -14,7 +14,12 @@ public partial class TerrainView : Node3D
 {
     /// <summary>A texture array holds 2048 layers at most, so bigger maps use bigger layers. One texel of border on each side.</summary>
     const int Most = 2048; readonly int Tiles, TileQuads, TileTex, Leaves; const int Levels = 6, Grid = 32;   // leaf patch = 128 m, the largest patch one tile of land
-    public TerrainView() { TileQuads = 128; while (W.Tiles * W.TileN / TileQuads * (W.Tiles * W.TileN / TileQuads) > Most) TileQuads *= 2; Tiles = W.Tiles * W.TileN / TileQuads; TileTex = TileQuads + 3; Leaves = W.Tiles * 32; _dirty = new byte[Tiles * Tiles]; _bufH = new byte[TileTex * TileTex * 4]; _bufS = new byte[TileTex * TileTex * 4]; }
+    public TerrainView() { TileQuads = 128; while ((W.Tiles * W.TileN / TileQuads + 2) * (W.Tiles * W.TileN / TileQuads + 2) > Most) TileQuads *= 2; Tiles = W.Tiles * W.TileN / TileQuads; TileTex = TileQuads + 3; Leaves = W.Tiles * 32; _dirty = new byte[(Tiles + 2) * (Tiles + 2)]; _bufH = new byte[TileTex * TileTex * 4]; _bufS = new byte[TileTex * TileTex * 4]; }
+
+    // The strip of land around the square (Apron) is drawn by the same patches, out of a ring of tiles that comes after the others in the textures. Per level: how many patches of it there are on each side.
+    Apron _ap; static readonly int[] Rim = { 4, 2, 1, 0, 0, 0 }; int Ix(int level, int x, int z) => (z + Rim[level]) * ((Leaves >> level) + 2 * Rim[level]) + x + Rim[level];
+    int Layer(int x, int z) => x >= 0 && z >= 0 && x < Tiles && z < Tiles ? z * Tiles + x : Tiles * Tiles + (z < 0 ? x + 1 : z >= Tiles ? Tiles + 3 + x : 2 * Tiles + 4 + (x < 0 ? z : Tiles + z));
+    (int x, int z) Where(int layer) { int n = Tiles, r = layer - n * n; return r < 0 ? (layer % n, layer / n) : r < n + 2 ? (r - 1, -1) : r < 2 * n + 4 ? (r - n - 3, n) : r < 3 * n + 4 ? (-1, r - 2 * n - 4) : (n, r - 3 * n - 4); }
 
     HeightField _hf;
     ShaderMaterial _mat;
@@ -42,7 +47,7 @@ public partial class TerrainView : Node3D
     FarLand _far;
     public void Init(HeightField hf, FarLand far = null)
     {
-        _hf = hf; _far = far; RenderingServer.GlobalShaderParameterSet("map_dims", new Vector4(W.Size, TileQuads, Tiles, 0));
+        _hf = hf; _far = far ?? new FarLand(1, MapKind.Plains, FarLand.Edge(hf)); EnvShared.Around = _ap = new Apron(hf, _far); RenderingServer.GlobalShaderParameterSet("map_dims", new Vector4(W.Size, TileQuads, Tiles, Apron.Deep));
         ProcessPriority = 1000; // after the camera has moved
         _mat = EnvShared.Material("env_terrain");
         _backMat = EnvShared.Material("env_backdrop");
@@ -54,10 +59,10 @@ public partial class TerrainView : Node3D
         }
         BuildGrid();
         _scenario = GetWorld3D().Scenario;
-        for (int l = 0; l < Levels; l++) { int n = Leaves >> l; _min[l] = new float[n * n]; _max[l] = new float[n * n]; }
+        for (int l = 0; l < Levels; l++) { int n = (Leaves >> l) + 2 * Rim[l]; _min[l] = new float[n * n]; _max[l] = new float[n * n]; }
         _cavity = new byte[W.HN * W.HN];
-        Cavity(new Rect2I(0, 0, W.HN, W.HN));
-        Bounds(new Rect2I(0, 0, W.HN, W.HN));
+        Cavity(All.Grow(1));
+        Bounds(All);
         CreateTextures();
         BuildBackdrop();
         ApplyPreset();
@@ -72,7 +77,7 @@ public partial class TerrainView : Node3D
         if (_hf == null) return;
         _hf.Changed -= OnHeights; EnvShared.CoverChanged -= OnCover; Gfx.Changed -= ApplyPreset;
         foreach (var p in _active.Values) RenderingServer.FreeRid(p.Inst);
-        foreach (var p in _pool) RenderingServer.FreeRid(p.Inst);
+        foreach (var p in _pool) RenderingServer.FreeRid(p.Inst); _ap.Paint = null; if (EnvShared.Around == _ap) EnvShared.Around = null;
         _active.Clear(); _pool.Clear(); _hf = null;
         // give the textures back now, not at the next garbage collection: another city may load right away
         foreach (var r in new Resource[] { _mat, _backMat, _meshRes, _heightTex, _shapeTex }) r.Dispose();
@@ -92,7 +97,7 @@ public partial class TerrainView : Node3D
     bool _mapped; public void SetMap(bool on, Texture2D land = null)
     {
         _mat.Shader = GD.Load<Shader>(on ? "res://shaders/map_land.gdshader" : "res://shaders/env_terrain.gdshader"); _backMat.Shader = GD.Load<Shader>(on ? "res://shaders/map_back.gdshader" : "res://shaders/env_backdrop.gdshader");
-        if (land != null) _mat.SetShaderParameter("map_land_tex", land); if (_mapped != on) { _mapped = on; ApplyPreset(); }
+        if (land != null) _mat.SetShaderParameter("map_land_tex", land); if (_mapped != on) { _mapped = on; _near.Visible = on; ApplyPreset(); }
     }
 
     /// <summary>Soft 8 m grid around a point, for road and zone tools.</summary>
@@ -115,7 +120,7 @@ public partial class TerrainView : Node3D
 
     void OnHeights(Rect2I r)
     {
-        r = Clip(r.Grow(1));
+        if (_ap.Follow(r)) r = r.Grow(16); r = Clip(r.Grow(1));
         Cavity(Clip(r.Grow(6)));
         Bounds(r);
         MarkTiles(r.Grow(7), 2);
@@ -124,25 +129,35 @@ public partial class TerrainView : Node3D
 
     void OnCover(Rect2I r) => MarkTiles(r.Grow(1), 1);
 
-    static Rect2I Clip(Rect2I r) => r.Intersection(new Rect2I(0, 0, W.HN, W.HN));
+    /// <summary>Every sample that is drawn, with the strip around the square.</summary>
+    static Rect2I All => new Rect2I(0, 0, W.HN, W.HN).Grow(Apron.Quads); static Rect2I Clip(Rect2I r) => r.Intersection(All); static int Floor(int a, int b) => a >= 0 ? a / b : -((b - 1 - a) / b);
 
     void MarkTiles(Rect2I r, byte what)
     {
         r = Clip(r); if (r.Size.X <= 0 || r.Size.Y <= 0) return;
-        int x0 = Math.Max(r.Position.X - 1, 0) / TileQuads, x1 = Math.Min(r.End.X / TileQuads, Tiles - 1);
-        int z0 = Math.Max(r.Position.Y - 1, 0) / TileQuads, z1 = Math.Min(r.End.Y / TileQuads, Tiles - 1);
-        for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) _dirty[z * Tiles + x] = Math.Max(_dirty[z * Tiles + x], what);
+        int x0 = Math.Max(Floor(r.Position.X - 1, TileQuads), -1), x1 = Math.Min(Floor(r.End.X, TileQuads), Tiles);
+        int z0 = Math.Max(Floor(r.Position.Y - 1, TileQuads), -1), z1 = Math.Min(Floor(r.End.Y, TileQuads), Tiles);
+        for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) { int t = Layer(x, z); _dirty[t] = Math.Max(_dirty[t], what); }
         _anyDirty = true;
     }
 
     /// <summary>Hollows (over 128) and crests (under 128): height against a 24 m ring and, for whole valleys, a 130 m ring.</summary>
     void Cavity(Rect2I r)
     {
-        var h = _hf.H; int n = W.HN;
+        var h = _hf.H; int n = W.HN; var ap = _ap;
+        // close to the edge and outside of it, where the ring reaches over it
+        void Edge(int x, int z)
+        {
+            float at = ap[x, z], avg = 0.125f * (ap[x - 6, z] + ap[x + 6, z] + ap[x, z - 6] + ap[x, z + 6] + ap[x - 4, z - 4] + ap[x + 4, z - 4] + ap[x - 4, z + 4] + ap[x + 4, z + 4]);
+            float wide = 0.125f * (ap[x - 32, z] + ap[x + 32, z] + ap[x, z - 32] + ap[x, z + 32] + ap[x - 32, z - 32] + ap[x + 32, z - 32] + ap[x - 32, z + 32] + ap[x + 32, z + 32]), d = (avg - at) * 0.24f + (wide - at) * 0.10f;
+            byte v = (byte)Math.Clamp(127.5f + 127.5f * d / (1 + MathF.Abs(d)), 0, 255); if (ap.Out(x, z)) ap.Hollow[ap.Index(x, z)] = v; else _cavity[z * n + x] = v;
+        }
         void Row(int z)
         {
+            if (z < 32 || z >= n - 32) { for (int x = r.Position.X; x < r.End.X; x++) Edge(x, z); return; }
+            for (int x = r.Position.X; x < Math.Min(32, r.End.X); x++) Edge(x, z); for (int x = Math.Max(n - 32, r.Position.X); x < r.End.X; x++) Edge(x, z);
             int zu = Math.Max(z - 6, 0) * n, zd = Math.Min(z + 6, n - 1) * n, zu2 = Math.Max(z - 4, 0) * n, zd2 = Math.Min(z + 4, n - 1) * n;
-            for (int x = r.Position.X; x < r.End.X; x++)
+            for (int x = Math.Max(32, r.Position.X); x < Math.Min(n - 32, r.End.X); x++)
             {
                 int xl = Math.Max(x - 6, 0), xr = Math.Min(x + 6, n - 1), xl2 = Math.Max(x - 4, 0), xr2 = Math.Min(x + 4, n - 1), i = z * n + x;
                 float avg = 0.125f * (h[z * n + xl] + h[z * n + xr] + h[zu + x] + h[zd + x] + h[zu2 + xl2] + h[zu2 + xr2] + h[zd2 + xl2] + h[zd2 + xr2]);
@@ -159,57 +174,57 @@ public partial class TerrainView : Node3D
     void Bounds(Rect2I r)
     {
         const int q = Grid;
-        int x0 = Math.Max(r.Position.X - 1, 0) / q, x1 = Math.Min(r.End.X / q, Leaves - 1), z0 = Math.Max(r.Position.Y - 1, 0) / q, z1 = Math.Min(r.End.Y / q, Leaves - 1);
+        int x0 = Math.Max(Floor(r.Position.X - 1, q), -Rim[0]), x1 = Math.Min(Floor(r.End.X, q), Leaves - 1 + Rim[0]), z0 = Math.Max(Floor(r.Position.Y - 1, q), -Rim[0]), z1 = Math.Min(Floor(r.End.Y, q), Leaves - 1 + Rim[0]);
         for (int z = z0; z <= z1; z++)
             for (int x = x0; x <= x1; x++)
             {
-                float lo = 1e9f, hi = -1e9f;
-                for (int j = 0; j <= q; j++)
+                float lo = 1e9f, hi = -1e9f; if (x < 0 || z < 0 || x >= Leaves || z >= Leaves) for (int j = 0; j <= q; j++) for (int i = 0; i <= q; i++) { float v = _ap[x * q + i, z * q + j]; if (v < lo) lo = v; if (v > hi) hi = v; }
+                else for (int j = 0; j <= q; j++)
                 {
                     var row = _hf.H.AsSpan((z * q + j) * W.HN + x * q, q + 1);
                     foreach (float v in row) { if (v < lo) lo = v; if (v > hi) hi = v; }
                 }
-                _min[0][z * Leaves + x] = lo; _max[0][z * Leaves + x] = hi;
+                _min[0][Ix(0, x, z)] = lo; _max[0][Ix(0, x, z)] = hi;
             }
         for (int l = 1; l < Levels; l++)
         {
-            int n = Leaves >> l, c = n * 2; x0 >>= 1; x1 >>= 1; z0 >>= 1; z1 >>= 1;
+            int n = Leaves >> l; x0 = Math.Max(x0 >> 1, -Rim[l]); x1 = Math.Min(x1 >> 1, n - 1 + Rim[l]); z0 = Math.Max(z0 >> 1, -Rim[l]); z1 = Math.Min(z1 >> 1, n - 1 + Rim[l]);
             for (int z = z0; z <= z1; z++)
                 for (int x = x0; x <= x1; x++)
                 {
-                    int a = z * 2 * c + x * 2, b = a + c; var mn = _min[l - 1]; var mx = _max[l - 1];
-                    _min[l][z * n + x] = MathF.Min(MathF.Min(mn[a], mn[a + 1]), MathF.Min(mn[b], mn[b + 1]));
-                    _max[l][z * n + x] = MathF.Max(MathF.Max(mx[a], mx[a + 1]), MathF.Max(mx[b], mx[b + 1]));
+                    int a = Ix(l - 1, x * 2, z * 2), b = Ix(l - 1, x * 2, z * 2 + 1); var mn = _min[l - 1]; var mx = _max[l - 1];
+                    _min[l][Ix(l, x, z)] = MathF.Min(MathF.Min(mn[a], mn[a + 1]), MathF.Min(mn[b], mn[b + 1]));
+                    _max[l][Ix(l, x, z)] = MathF.Max(MathF.Max(mx[a], mx[a + 1]), MathF.Max(mx[b], mx[b + 1]));
                 }
         }
     }
 
     void FillTile(int tile, byte[] height, byte[] shape)
     {
-        int tx = tile % Tiles * TileQuads - 1, tz = tile / Tiles * TileQuads - 1, n = W.HN;
+        var (px, pz) = Where(tile); int tx = px * TileQuads - 1, tz = pz * TileQuads - 1, n = W.HN; var ap = _ap;
         var h = _hf.H; var hs = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(height.AsSpan()); var cover = EnvShared.Cover; if (cover != null && cover.Length != h.Length) cover = null; // left by a map of another size
         for (int j = 0; j < TileTex; j++)
         {
-            int z = Math.Clamp(tz + j, 0, n - 1), zu = Math.Max(z - 1, 0) * n, zd = Math.Min(z + 1, n - 1) * n, zc = z * n;
+            int fz = tz + j; bool whole = fz > 0 && fz < n - 1; int z = Math.Clamp(fz, 0, n - 1), zu = Math.Max(z - 1, 0) * n, zd = Math.Min(z + 1, n - 1) * n, zc = z * n;
             for (int i = 0; i < TileTex; i++)
             {
-                int x = Math.Clamp(tx + i, 0, n - 1), xl = Math.Max(x - 1, 0), xr = Math.Min(x + 1, n - 1), k = j * TileTex + i;
-                hs[k] = h[zc + x];
-                float nx = h[zc + xl] - h[zc + xr], nz = h[zu + x] - h[zd + x], inv = 1 / MathF.Sqrt(nx * nx + 64 + nz * nz);
+                int fx = tx + i, x = Math.Clamp(fx, 0, n - 1), xl = Math.Max(x - 1, 0), xr = Math.Min(x + 1, n - 1), k = j * TileTex + i; bool deep = whole && fx > 0 && fx < n - 1, off = ap.Out(fx, fz); int o = off ? ap.Index(Math.Clamp(fx, -Apron.R, n - 1 + Apron.R), Math.Clamp(fz, -Apron.R, n - 1 + Apron.R)) : 0;
+                hs[k] = off ? ap[fx, fz] : h[zc + x];
+                float nx = deep ? h[zc + xl] - h[zc + xr] : ap[fx - 1, fz] - ap[fx + 1, fz], nz = deep ? h[zu + x] - h[zd + x] : ap[fx, fz - 1] - ap[fx, fz + 1], inv = 1 / MathF.Sqrt(nx * nx + 64 + nz * nz);
                 nx *= inv; nz *= inv;
                 // square-root coding keeps gentle slopes smooth in 8 bits
                 shape[k * 4] = (byte)(127.5f + 127.4f * MathF.CopySign(MathF.Sqrt(MathF.Abs(nx)), nx) + 0.5f);
                 shape[k * 4 + 1] = (byte)(127.5f + 127.4f * MathF.CopySign(MathF.Sqrt(MathF.Abs(nz)), nz) + 0.5f);
-                shape[k * 4 + 2] = _cavity[zc + x];
-                shape[k * 4 + 3] = cover == null ? (byte)0 : cover[zc + x];
+                shape[k * 4 + 2] = off ? ap.Hollow[o] : _cavity[zc + x];
+                shape[k * 4 + 3] = off ? ap.Cover[o] : cover == null ? (byte)0 : cover[zc + x];
             }
         }
     }
 
     void CreateTextures()
     {
-        var hi = new Image[Tiles * Tiles]; var si = new Image[Tiles * Tiles];
-        Parallel.For(0, Tiles * Tiles, t =>
+        int all = Tiles * Tiles + 4 * Tiles + 4; var hi = new Image[all]; var si = new Image[all];
+        Parallel.For(0, all, t =>
         {
             var a = new byte[TileTex * TileTex * 4]; var b = new byte[TileTex * TileTex * 4];
             FillTile(t, a, b);
@@ -252,6 +267,7 @@ public partial class TerrainView : Node3D
         foreach (var a in _active.Values) a.Used = false;
         int top = Levels - 1, n = Leaves >> top;
         for (int z = 0; z < n; z++) for (int x = 0; x < n; x++) Select(top, x, z, p);
+        if (!_mapped) { const int l = 2; n = Leaves >> l; for (int i = -1; i <= n; i++) { Select(l, i, -1, p); Select(l, i, n, p); if (i < 0 || i == n) continue; Select(l, -1, i, p); Select(l, n, i, p); } }
         foreach (var (key, a) in _active) if (!a.Used) _drop.Add(key);
         foreach (int key in _drop) { var a = _active[key]; _active.Remove(key); RenderingServer.InstanceSetVisible(a.Inst, false); _pool.Push(a); }
         _drop.Clear();
@@ -259,7 +275,7 @@ public partial class TerrainView : Node3D
 
     void Select(int level, int x, int z, Vector3 cam)
     {
-        int n = Leaves >> level; float size = 128 << level, lo = _min[level][z * n + x], hi = _max[level][z * n + x];
+        int at = Ix(level, x, z); float size = 128 << level, lo = _min[level][at], hi = _max[level][at];
         if (level > 0)
         {
             float dx = MathF.Max(MathF.Max(x * size - cam.X, cam.X - (x + 1) * size), 0), dz = MathF.Max(MathF.Max(z * size - cam.Z, cam.Z - (z + 1) * size), 0);
@@ -270,7 +286,7 @@ public partial class TerrainView : Node3D
                 return;
             }
         }
-        int key = level << 20 | z << 10 | x;
+        int key = level << 20 | (z + 8) << 10 | (x + 8);
         if (!_active.TryGetValue(key, out var p))
         {
             if (!_pool.TryPop(out p)) { p = new Patch { Inst = RenderingServer.InstanceCreate2(_mesh, _scenario) }; }
@@ -323,26 +339,34 @@ public partial class TerrainView : Node3D
         _meshRes.SurfaceSetMaterial(0, _mat); _mesh = _meshRes.GetRid();
     }
 
-    /// <summary>The land out to the horizon, one row of points after the other, wider apart the farther they lie. It has the shape it will have when it is bought (FarLand).</summary>
+    MeshInstance3D _near;
+    /// <summary>The land out to the horizon, one row of points after the other, wider apart the farther they lie. It has the shape it will have when it is bought (FarLand). The first half kilometre is only for the web map; otherwise the patches draw that.</summary>
     void BuildBackdrop()
     {
-        _far ??= new FarLand(1, MapKind.Plains, FarLand.Edge(_hf)); float ox = W.TX * W.Tile, oz = W.TZ * W.Tile;
-        var rl = new List<float> { 0 }; for (float d = 0, s = 24; d < 26000; s = Math.Min(s * 1.13f, 900)) rl.Add(d += s); var rings = rl.ToArray();
+        float ox = W.TX * W.Tile, oz = W.TZ * W.Tile; const float from = Apron.Deep;
+        var rl = new List<float> { from, from }; for (float d = from, s = 60; d < 26000; s = Math.Min(s * 1.13f, 900)) rl.Add(d += s); var rings = rl.ToArray(); var close = new List<float> { 0 }; for (float d = 0, s = 24; d < from; s *= 1.13f) { d += s; close.Add(d > from - s ? d = from : d); }
         int per = W.Tiles * 128; float step = W.Size / per; var seam = new FarLand.Seam(); for (int side = 0; side < 4; side++) for (int i = 0; i <= per; i++) { var p = Edge(side, i * step, 0); seam.Add(p.X + ox, p.Z + oz, p.Y - _far.At(p.X + ox, p.Z + oz, out _)); }
-        for (int side = 0; side < 4; side++)
+        float Lie(float x, float z, float d) => d <= from ? _ap.Sample(x, z) : _far.At(x + ox, z + oz, out _) + (d < 1500 ? seam[x + ox, z + oz] : 0); _near = new MeshInstance3D { Name = "Near", Visible = false }; AddChild(_near); var inner = new ArrayMesh();
+        ArrayMesh Sheet(ArrayMesh to, int side, float[] rows, bool skirt)
         {
-            var v = new Vector3[rings.Length * (per + 1)]; var nr = new Vector3[v.Length]; var idx = new int[(rings.Length - 1) * per * 6]; int S = side;
-            Parallel.For(0, rings.Length, r => { for (int i = 0; i <= per; i++) { var p = Edge(S, i * step, rings[r]); if (r > 0) p.Y = _far.At(p.X + ox, p.Z + oz, out _) + (rings[r] < 1500 ? seam[p.X + ox, p.Z + oz] : 0); v[r * (per + 1) + i] = p; } });
-            int n = 0; for (int r = 0; r < rings.Length - 1; r++) for (int i = 0; i < per; i++) { int a = r * (per + 1) + i, b = a + 1, c = a + per + 1, d = c + 1; idx[n++] = a; idx[n++] = b; idx[n++] = c; idx[n++] = b; idx[n++] = d; idx[n++] = c; }
+            var v = new Vector3[rows.Length * (per + 1)]; var nr = new Vector3[v.Length]; var hollow = new Color[v.Length]; var idx = new int[(rows.Length - 1) * per * 6];
+            Parallel.For(0, rows.Length, r => { float d = rows[r]; for (int i = 0; i <= per; i++) { var p = Edge(side, i * step, d); if (d > 0) p.Y = Lie(p.X, p.Z, d); int k = r * (per + 1) + i; v[k] = p; hollow[k] = new Color(0.5f, 0, 0); if (skirt) hollow[k].R = Hollow(p, d); } });
+            int n = 0; for (int r = 0; r < rows.Length - 1; r++) for (int i = 0; i < per; i++) { int a = r * (per + 1) + i, b = a + 1, c = a + per + 1, d = c + 1; idx[n++] = a; idx[n++] = b; idx[n++] = c; idx[n++] = b; idx[n++] = d; idx[n++] = c; }
             for (int i = 0; i < idx.Length; i += 3) { var nn = (v[idx[i + 1]] - v[idx[i]]).Cross(v[idx[i + 2]] - v[idx[i]]); if (nn.Y < 0) nn = -nn; for (int k = 0; k < 3; k++) nr[idx[i + k]] += nn; }
-            for (int i = 0; i < nr.Length; i++) nr[i] = nr[i].Normalized();
-            for (int i = 0; i <= per; i++) nr[i] = _hf.Normal(Math.Clamp(v[i].X, 5, W.Size - 5), Math.Clamp(v[i].Z, 5, W.Size - 5));
-            var arr = new Godot.Collections.Array(); arr.Resize((int)Mesh.ArrayType.Max); arr[(int)Mesh.ArrayType.Vertex] = v; arr[(int)Mesh.ArrayType.Normal] = nr; arr[(int)Mesh.ArrayType.Index] = idx;
-            var mesh = new ArrayMesh(); mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arr); mesh.SurfaceSetMaterial(0, _backMat); AddChild(new MeshInstance3D { Mesh = mesh, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+            for (int i = 0; i < nr.Length; i++) nr[i] = nr[i].LengthSquared() > 0 ? nr[i].Normalized() : Vector3.Up; for (int r = 0; r < (skirt ? 2 : 1); r++) for (int i = 0; i <= per; i++) { int k = r * (per + 1) + i; nr[k] = _ap.Normal(v[k].X, v[k].Z); if (skirt && r == 0) hollow[k].G = 1; } // env_backdrop lets the first row hang down behind the patches, so no gap opens between them
+            var arr = new Godot.Collections.Array(); arr.Resize((int)Mesh.ArrayType.Max); arr[(int)Mesh.ArrayType.Vertex] = v; arr[(int)Mesh.ArrayType.Normal] = nr; arr[(int)Mesh.ArrayType.Color] = hollow; arr[(int)Mesh.ArrayType.Index] = idx; to.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arr); to.SurfaceSetMaterial(to.GetSurfaceCount() - 1, _backMat); return to;
         }
-        // how deep the water is out there, for its colour
-        const int m = 512; float reach = W.Size + 24000, at = -12000; var bed = new byte[m * m]; Parallel.For(0, m, j => { for (int i = 0; i < m; i++) { float x = at + (i + 0.5f) * reach / m, z = at + (j + 0.5f) * reach / m; bed[j * m + i] = (byte)(255 * Math.Clamp((1 - (W.Inside(x, z) ? _hf.Sample(x, z) : _far.At(x + ox, z + oz, out _))) / 40, 0, 1)); } });
-        for (int i = 0; i < bed.Length; i++) bed[i] = (byte)(255 - bed[i]); using var img = Image.CreateFromData(m, m, false, Image.Format.R8, bed); FarBed = ImageTexture.CreateFromImage(img); FarBox = new Vector4(at, at, reach, reach);
+        // whether a place lies in a hollow or on a crest, for its colour, like Cavity but only as fine as the rows are
+        float Hollow(Vector3 p, float d)
+        {
+            float k = 1 - EnvNoise.Smooth(1500, 5000, d); if (k <= 0) return 0.5f; float wide = 0; for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) if (i != 0 || j != 0) wide += 0.125f * _far.At(p.X + ox + i * 128, p.Z + oz + j * 128, out _); float o = (wide - _far.At(p.X + ox, p.Z + oz, out _)) * 0.105f * k; return 0.5f + 0.5f * o / (1 + MathF.Abs(o));
+        }
+        for (int side = 0; side < 4; side++) { AddChild(new MeshInstance3D { Mesh = Sheet(new ArrayMesh(), side, rings, true), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off }); Sheet(inner, side, close.ToArray(), false); }
+        _near.Mesh = inner; _near.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+        // how high the land is out there and how deep the water, for its colour and for the woods
+        const int m = Apron.FarN; float reach = W.Size + 24000, at = -12000; var far = _ap.Far = new float[m * m]; Parallel.For(0, m, j => { for (int i = 0; i < m; i++) { float x = at + (i + 0.5f) * reach / m, z = at + (j + 0.5f) * reach / m; far[j * m + i] = W.Inside(x, z) ? _hf.Sample(x, z) : _far.At(x + ox, z + oz, out _); } });
+        var bed = new byte[m * m]; for (int i = 0; i < bed.Length; i++) bed[i] = (byte)(255 - (byte)(255 * Math.Clamp((1 - far[i]) / 40, 0, 1))); using var img = Image.CreateFromData(m, m, false, Image.Format.R8, bed); FarBed = ImageTexture.CreateFromImage(img); FarBox = _ap.Box = new Vector4(at, at, reach, reach);
+        bool holes = W.OwnedCount < W.Tiles * W.Tiles; _ap.Paint = (woods, last) => { foreach (var q in new[] { _mat, _backMat }) { q.SetShaderParameter("wood_tex", woods); q.SetShaderParameter("wood_box", FarBox); q.SetShaderParameter("wood_from", last); q.SetShaderParameter("wood_holes", holes ? 1f : 0f); } };
     }
     /// <summary>A point "along" metres down one side of the map and "d" metres outside it. Far rows fan out so the four sides meet.</summary>
     Vector3 Edge(int side, float along, float d)

@@ -56,8 +56,16 @@ public partial class RoadView : Node3D
         // Removed edges leave no reference, so refresh every chunk the edit touched.
         int x0 = Math.Clamp((int)(rect.Position.X / Chunk), 0, N - 1), x1 = Math.Clamp((int)(rect.End.X / Chunk), 0, N - 1);
         int z0 = Math.Clamp((int)(rect.Position.Y / Chunk), 0, N - 1), z1 = Math.Clamp((int)(rect.End.Y / Chunk), 0, N - 1);
-        for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) _dirty.Add(z * N + x);
+        for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) _dirty.Add(z * N + x); Bridges(rect);
     }
+    /// <summary>Something below may have changed: the pillars of the bridges over it find their places again. A long bridge is often drawn with another chunk than the one it crosses here.</summary>
+    void Bridges(Rect2 rect) { foreach (var e in _net.EdgesIn(rect)) if (e.AnyBridge) _dirty.Add(ChunkOf(e.C.At(e.Length / 2))); }
+    /// <summary>What the view beside this one draws: the tracks for the roads, the roads for the tracks. Null where there is only one, as in some tests.</summary>
+    RoadNetwork Other
+    {
+        get { if (_other == null && GetParent() is { } up) foreach (var x in up.GetChildren()) if (x is RoadView { _net: not null } v && v != this) { _other = v._net; _other.Changed += (_, _, _, rect) => Bridges(rect); break; } return _other; }
+    }
+    RoadNetwork _other;
 
     public override void _Process(double delta)
     {
@@ -189,29 +197,39 @@ public partial class RoadView : Node3D
                 if (!turn.Round) continue; float mid = TramTurn.Set + TramTurn.Radius(t); var at = e.Pos(way == 0 ? s1 - mid : s0 + mid); var dir = e.C.Dir(way == 0 ? s1 - mid : s0 + mid); var fw = new Vector3(dir.X, 0, dir.Y); props[(int)Prop.TramPole].Add(new Transform3D(new Basis(fw.Cross(Vector3.Up).Normalized() * (wide / 8f), Vector3.Up, -fw), at));
             }
         }
-        if (e.AnyBridge)
-            for (float s = 14; s < len - 8; s += 28)
-            {
-                if (!e.BridgeAt(s)) continue;
-                var p = e.Pos(s); float g = _hf.Sample(p.X, p.Z), h = p.Y - 1.45f - g + 1.5f;
-                if (h < 2.2f) continue;
-                if (UnderRoad(e, new Vector2(p.X, p.Z), p.Y)) continue;
-                var b = Facing(e.C.Dir(s)); b = new Basis(b.X * (t.Half / 8f), b.Y * h, b.Z);
-                props[(int)Prop.Pier].Add(new Transform3D(b, new Vector3(p.X, g - 1.5f, p.Z)));
-            }
+        foreach (var (s, foot, h) in Piers(e, _hf, _net, Other)) { var p = e.C.At(s); var b = Facing(e.C.Dir(s)); props[(int)Prop.Pier].Add(new Transform3D(new Basis(b.X * (t.Half / 8f), b.Y * h, b.Z), new Vector3(p.X, foot, p.Y))); }
     }
 
     /// <summary>A piece of overhead wire from one point of the rails to another.</summary>
     static void Wire(List<Transform3D>[] props, Vector3 a, Vector3 b) { var f = b - a; float l = f.Length(); if (l < 0.05f) return; f /= l; props[(int)Prop.TramWire].Add(new Transform3D(new Basis(f.Cross(Vector3.Up).Normalized(), Vector3.Up, -f * l), a)); }
 
-    bool UnderRoad(RoadEdge self, Vector2 p, float y)
+    /// <summary>The two legs of a pillar, for a road 16 m wide: from the middle of the road to their inner and outer side, and half as thick as they are along it. Wider roads have wider pillars.</summary>
+    public const float LegIn = 2.85f, LegOut = 4.35f, LegDeep = 0.8f; const float Span = 28, Most = 44;
+    /// <summary>
+    /// The pillars of a bridge: where along it, how high its foot lies and how tall it is. One every 28 m. Where a leg would stand on a road or on tracks below, the pillar moves up to 12 m along
+    /// or is left out. Only where that leaves a long stretch without any it may stand on the sidewalk or the verge, but never in the lanes.
+    /// </summary>
+    public static List<(float s, float foot, float high)> Piers(RoadEdge e, HeightField hf, RoadNetwork net, RoadNetwork other)
     {
-        foreach (var e in _net.EdgesIn(new Rect2(p - Vector2.One * 4, Vector2.One * 8)))
+        var l = new List<(float s, float foot, float high)>(); if (!e.AnyBridge) return l; float len = e.Length, k = e.T.Half / 8f; var below = new List<RoadEdge>(); foreach (var n in new[] { net, other }) if (n != null) foreach (var o in n.EdgesIn(e.C.Bounds(e.T.Half))) if (o != e && !o.T.IsSubway) below.Add(o);
+        // 2: clear of everything, 1: clear of lanes and tracks, 0: in the way, -1: no pillar needed here.
+        int Fits(float s, out float foot, out float high)
         {
-            if (e == self) continue; float s = e.C.Closest(p, out float d);
-            if (d < e.Side + 2 && e.HeightAt(s) < y - 3) return true;
+            foot = high = 0; if (s < 4 || s > len - 4 || !e.BridgeAt(s)) return -1; var p = e.Pos(s); float g = hf.Sample(p.X, p.Z); if (p.Y - g + 0.05f < 2.2f) return -1; int fits = 2; var along = e.C.Dir(s) * LegDeep; for (int side = -1; side <= 1; side += 2) for (int i = 0; i < 4; i++) for (int j = -1; j <= 1; j++)
+            {
+                var q = e.C.Offset(s, side * Mathf.Lerp(LegIn, LegOut, i / 3f) * k) + along * j; g = Math.Min(g, hf.Sample(q.X, q.Y)); foreach (var o in below)
+                {
+                    float at = o.C.Closest(q, out float d); if (d > o.Side + 0.5f || o.HeightAt(at) > p.Y - 1.5f) continue; bool lanes = o.T.IsRail || o.BridgeAt(at) || d < o.T.Asphalt + 0.5f || o.Side > o.T.Half && d < o.T.Asphalt + o.T.MergeW + 0.5f; if (lanes) return 0; fits = 1;
+                }
+            }
+            foot = g - 1.5f; high = p.Y - 1.45f - foot; return fits;
         }
-        return false;
+        for (float s = 14; s < len - 8; s += Span) for (int i = 0; i < 13; i++) { float at = s + (i + 1) / 2 * ((i & 1) == 0 ? -2 : 2); int fits = Fits(at, out float foot, out float high); if (i == 0 && fits < 0) break; if (fits < 2 || l.Count > 0 && at - l[^1].s < 16) continue; l.Add((at, foot, high)); break; }
+        for (float a = 0, b = 2; b <= len; b += 2)
+        {
+            if (e.BridgeAt(b) && b + 2 <= len && !l.Exists(q => MathF.Abs(q.s - b) <= 1)) continue; bool more = false; if (b - a >= Most) for (int j = 0; j * 2 < b - a - 32 && !more; j++) { float at = (a + b) / 2 + (j + 1) / 2 * ((j & 1) == 0 ? -2 : 2); if (Fits(at, out float foot, out float high) < 1) continue; l.Add((at, foot, high)); more = true; } if (more) b = a; else a = b;
+        }
+        l.Sort((a, b) => a.s.CompareTo(b.s)); return l;
     }
 
     /// <summary>What a lamp needs to know, small enough for its four numbers: where in the round we are, how long it is, its green (negative for the side road), and both arrows.</summary>

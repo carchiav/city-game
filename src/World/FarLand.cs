@@ -12,7 +12,7 @@ namespace CityGame;
 /// more it goes its own way. Seen from the city it is drawn coarsely (TerrainView); a tile that is bought gets it in full, with trees.
 /// Coordinates here count from the corner of the first map (W.TX and W.TZ give the shift).
 /// </summary>
-public sealed class FarLand
+public sealed partial class FarLand
 {
     /// <summary>Heights all the way round the first map, one every 8 m: north side eastwards, east side southwards, and on.</summary>
     public const int Around = 4096; const float Step = 8, S = W.Home, Loop = 4 * S;
@@ -47,7 +47,8 @@ public sealed class FarLand
 
     float Mean(float s, float half)
     {
-        int n = Math.Clamp((int)(half / Step), 1, Around / 2 - 1), c = (int)MathF.Floor(s / Step) % Around; if (c < 0) c += Around; int a = c - n; if (a < 0) a += Around; return (float)((_sum[a + 2 * n + 1] - _sum[a]) / (2 * n + 1));
+        // whole samples only would make a step in the land every 20 m outwards
+        double n = Math.Clamp(half / Step, 1, Around / 2 - 2), a = (s / Step - n) % Around; if (a < 0) a += Around; double To(double p) { int k = Math.Min((int)p, 2 * Around - 1); return _sum[k] + (p - k) * (_sum[k + 1] - _sum[k]); } return (float)((To(a + 2 * n + 1) - To(a)) / (2 * n + 1));
     }
 
     static float Wander(int i, float d, int seed) => 420 * Perlin(d / 1500 + 0.37f, i * 7.7f, seed + 71) * Smooth(0, 900, d) + 1300 * Perlin(d / 5200 + 0.21f, i * 3.1f, seed + 72) * Smooth(0, 4500, d);
@@ -138,7 +139,7 @@ public sealed class FarLand
     /// <summary>Fills every tile of the square that is not kept: the bought ones in full, the rest only as a view of what lies there.</summary>
     public void Fill(HeightField hf, bool[] kept, bool[] fresh)
     {
-        var done = (bool[])kept.Clone(); Pass(hf, done, fresh, true); for (int i = 0; i < done.Length; i++) done[i] |= fresh[i]; var rest = new bool[done.Length]; for (int i = 0; i < done.Length; i++) rest[i] = !done[i]; Pass(hf, done, rest, false);
+        var done = (bool[])kept.Clone(); _there = (bool[])kept.Clone(); Pass(hf, done, fresh, true); for (int i = 0; i < done.Length; i++) done[i] |= fresh[i]; var rest = new bool[done.Length]; for (int i = 0; i < done.Length; i++) rest[i] = !done[i]; Pass(hf, done, rest, false);
     }
 
     void Pass(HeightField hf, bool[] kept, bool[] make, bool full)
@@ -156,15 +157,15 @@ public sealed class FarLand
             var y = full ? Whole(tx * W.Tile + ox, tz * W.Tile + oz) : Rough(tx * W.Tile + ox, tz * W.Tile + oz); const int c = 128; var fix = new float[(c + 1) * (c + 1)]; int X = tx, Z = tz; Parallel.For(0, c + 1, j => { for (int i = 0; i <= c; i++) fix[j * (c + 1) + i] = seam[(X + i / (float)c) * W.Tile + ox, (Z + j / (float)c) * W.Tile + oz]; });
             Parallel.For(0, q + 1, j => { int a = Math.Min(j >> 3, c - 1); float v = j / 8f - a; for (int i = 0; i <= q; i++) { int b = Math.Min(i >> 3, c - 1), k = a * (c + 1) + b; float u = i / 8f - b; y[j * (q + 1) + i] += Lerp(Lerp(fix[k], fix[k + 1], u), Lerp(fix[k + c + 1], fix[k + c + 2], u), v); } });
             // the last bit, sample by sample, over 60 m: how far off this land is at the nearest point of each tile that is there, corners too, so that two new tiles beside each other do the same
-            var near = new List<(int dx, int dz)>(); for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) if ((dx != 0 || dz != 0) && Has(tx + dx, tz + dz)) near.Add((dx, dz));
+            var near = new List<(int dx, int dz, float[] mx, float[] mz)>(); for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) if ((dx != 0 || dz != 0) && Has(tx + dx, tz + dz)) near.Add((dx, dz, Bends(hf, y, X, Z, dx, dz, true), Bends(hf, y, X, Z, dx, dz, false)));
             if (near.Count > 0)
             {
-                var raw = (float[])y.Clone(); const int reach = 15; Parallel.For(0, q + 1, j =>
+                var raw = (float[])y.Clone(); const int reach = Bent; Parallel.For(0, q + 1, j =>
                 {
                     for (int i = 0; i <= q; i++)
                     {
-                        if (j > reach && j < q - reach && i == reach + 1) i = q - reach; float sum = 0, all = 0, best = 1e9f; foreach (var (dx, dz) in near) { int a = dx < 0 ? 0 : dx > 0 ? q : i, b = dz < 0 ? 0 : dz > 0 ? q : j; float r = (a - i) * (a - i) + (b - j) * (b - j); if (r >= reach * reach) continue; best = Math.Min(best, r); float w = 1 / (r * r + 1e-5f); sum += w * (hf.H[(Z * q + b) * N + X * q + a] - raw[b * (q + 1) + a]); all += w; }
-                        if (all > 0) y[j * (q + 1) + i] += sum / all * (1 - Smooth(0, reach, MathF.Sqrt(best)));
+                        if (j > reach && j < q - reach && i == reach + 1) i = q - reach; float sum = 0, all = 0, best = 1e9f, lean = 0; foreach (var (dx, dz, mx, mz) in near) { int a = dx < 0 ? 0 : dx > 0 ? q : i, b = dz < 0 ? 0 : dz > 0 ? q : j; float r = (a - i) * (a - i) + (b - j) * (b - j); if (r >= reach * reach) continue; best = Math.Min(best, r); float w = 1 / (r * r + 1e-5f); sum += w * (hf.H[(Z * q + b) * N + X * q + a] - raw[b * (q + 1) + a]); all += w; int k = 1 + (int)(MathF.Sqrt(r) / 3); if (mx != null) lean += w * Mid(mx, b, k) * Math.Abs(a - i); if (mz != null) lean += w * Mid(mz, a, k) * Math.Abs(b - j); }
+                        if (all > 0) y[j * (q + 1) + i] = Meet(raw[j * (q + 1) + i], sum / all, lean / all, MathF.Sqrt(best));
                     }
                 });
             }
@@ -187,20 +188,20 @@ public sealed class FarLand
     static float Cubic(float a, float b, float c, float d) => (9 * (b + c) - a - d) * 0.0625f;
 
     /// <summary>One tile in full: every 8 m from the function, a smooth curve between, then rock and gullies where it is steep.</summary>
-    float[] Whole(float ox, float oz)
+    float[] Whole(float ox, float oz, int qx = W.TileN, int qz = W.TileN, Func<int, int, float> bold = null)
     {
-        const int pad = 3, c = W.TileN / 2 + 1 + 2 * pad, q = W.TileN; var g = new float[c * c]; Parallel.For(0, c, j => { for (int i = 0; i < c; i++) g[j * c + i] = At(ox + (i - pad) * 8, oz + (j - pad) * 8, out _); });
+        const int pad = 3; int c = qx / 2 + 1 + 2 * pad, cz = qz / 2 + 1 + 2 * pad; var g = new float[c * cz]; Parallel.For(0, cz, j => { for (int i = 0; i < c; i++) g[j * c + i] = At(ox + (i - pad) * 8, oz + (j - pad) * 8, out _); });
         float G(int i, int j) => (i & 1) == 0 ? (j & 1) == 0 ? g[(j >> 1) * c + (i >> 1)] : Cubic(g[((j >> 1) - 1) * c + (i >> 1)], g[(j >> 1) * c + (i >> 1)], g[((j >> 1) + 1) * c + (i >> 1)], g[((j >> 1) + 2) * c + (i >> 1)]) : Row(i, j); float Row(int i, int j) => Cubic(G(i - 3, j), G(i - 1, j), G(i + 1, j), G(i + 3, j));
-        var o = new float[(q + 1) * (q + 1)]; Parallel.For(0, q + 1, j =>
+        var o = new float[(qx + 1) * (qz + 1)]; Parallel.For(0, qz + 1, j =>
         {
-            for (int i = 0; i <= q; i++)
+            for (int i = 0; i <= qx; i++)
             {
                 int a = i + 2 * pad, b = j + 2 * pad; float y = G(a, b); if (y > 1.5f)
                 {
-                    int ca = a >> 1, cb = b >> 1; float gx = (g[cb * c + ca + 1] - g[cb * c + ca - 1]) / 16, gz = (g[(cb + 1) * c + ca] - g[(cb - 1) * c + ca]) / 16, slope = MathF.Sqrt(gx * gx + gz * gz), rough = Smooth(0.16f, 0.55f, slope) * Smooth(2, 9, y), x = ox + i * 4, z = oz + j * 4;
+                    int ca = a >> 1, cb = b >> 1; float gx = (g[cb * c + ca + 1] - g[cb * c + ca - 1]) / 16, gz = (g[(cb + 1) * c + ca] - g[(cb - 1) * c + ca]) / 16, slope = MathF.Sqrt(gx * gx + gz * gz), rough = Smooth(0.16f, 0.55f, slope) * Smooth(2, 9, y) * (bold?.Invoke(i, j) ?? 1), x = ox + i * 4, z = oz + j * 4;
                     if (rough > 0.01f) y += rough * ((_dry ? 4.5f : 7) * (Ridged(x / (_dry ? 62 : 75), z / (_dry ? 62 : 75), _seed + 81, 3) - 0.5f) + 0.9f * Perlin(x / 11, z / 11, _seed + 82)); y += 0.2f * Smooth(2, 6, y) * Perlin(x / 85, z / 85, _seed + 83);
                 }
-                o[j * (q + 1) + i] = y;
+                o[j * (qx + 1) + i] = y;
             }
         });
         return o;
@@ -211,15 +212,10 @@ public sealed class FarLand
     /// <summary>Trees for one tile that was bought, in the city's own coordinates.</summary>
     public int Plant(HeightField hf, TreeField trees, int tx, int tz)
     {
-        const int per = 16, side = 32; int seed = _seed + 900, all = 0; float ox = tx * W.Tile, oz = tz * W.Tile, ax = ox + W.TX * W.Tile, az = oz + W.TZ * W.Tile;
+        const int side = 32; int all = 0;
         Parallel.For(0, side * side, c =>
         {
-            var list = trees.Chunks[(tz * side + c / side) * TreeField.ChunkN + tx * side + c % side]; list.Clear(); int gx0 = c % side * per, gz0 = c / side * per;
-            for (int j = 0; j < per; j++) for (int i = 0; i < per; i++)
-            {
-                float lx = (gx0 + i + 0.5f) * 8, lz = (gz0 + j + 0.5f) * 8, wx = ax + lx, wz = az + lz; int kx = (int)MathF.Floor(wx / 8), kz = (int)MathF.Floor(wz / 8); float x = ox + lx + 6.9f * (Rand(kx, kz, seed + 12) - 0.5f), z = oz + lz + 6.9f * (Rand(kx, kz, seed + 13) - 0.5f), y = hf.Sample(x, z); if (y < 1.7f) continue; float slope = hf.Slope(x, z);
-                if (_dry) MapGenerator.DryPlant(list, x, z, wx, wz, y, slope, 0.5f - 0.9f * hf.Normal(x, z).Z, kx, kz, seed); else MapGenerator.GreenPlant(list, x, z, wx, wz, y, slope, kx, kz, seed);
-            }
+            var list = trees.Chunks[(tz * side + c / side) * TreeField.ChunkN + tx * side + c % side]; list.Clear(); Plant(list, tx * side + c % side, tz * side + c / side, trees, _there, hf.Sample, hf.Normal);
             System.Threading.Interlocked.Add(ref all, list.Count);
         });
         return all;
@@ -231,16 +227,15 @@ public static partial class MapGenerator
     /// <summary>One 8 m spot of new land in green country: woods in clumps, denser on slopes, thinner high up.</summary>
     internal static void GreenPlant(List<TreeInst> to, float x, float z, float wx, float wz, float y, float slope, int kx, int kz, int seed)
     {
-        float limit = (1 - Smooth(0.6f, 0.9f, slope)) * (1 - Smooth(230, 330, y)); if (limit <= 0) return; float ux = 160 * Perlin(wx / 420, wz / 420, seed + 1), uz = 160 * Perlin(wx / 420, wz / 420, seed + 2);
-        float f = Fbm((wx + ux) / 1150, (wz + uz) / 1150, seed + 3, 5, 0.55f) + 0.14f * Smooth(0.04f, 0.3f, slope) + 0.12f * Smooth(6, 2, y) + 0.15f * Perlin(wx / 260, wz / 260, seed + 4), d = Density(f, 0.27f);
-        if (Rand(kx, kz, seed + 11) < d * limit) to.Add(Pick(kx, kz, x, z, y, d, seed, y < 5 ? 60 : 400));
+        float d = GreenDense(wx, wz, y, slope, seed, out float limit);
+        if (Rand(kx, kz, seed + 11) >= d * limit) return; var t = Pick(kx, kz, wx, wz, y, d, seed, y < 5 ? 60 : 400); t.X = x; t.Z = z; to.Add(t);
     }
 
     /// <summary>One 8 m spot of dry country: scrub on slopes that look north, oaks in the canyons, a few eucalyptus groves on the flats.</summary>
     internal static void DryPlant(List<TreeInst> to, float x, float z, float wx, float wz, float y, float slope, float north, int kx, int kz, int seed)
     {
-        float patch = Fbm(wx / 210, wz / 210, seed + 3, 4, 0.6f), fine = Perlin(wx / 55, wz / 55, seed + 4), grove = Smooth(0.36f, 0.46f, Fbm(wx / 520, wz / 520, seed + 5, 3)) * 0.55f * Smooth(0.2f, 0.1f, slope), hollow = Smooth(0.16f, 0.4f, slope) * Smooth(0.62f, 0.95f, north) * Smooth(0.05f, 0.35f, patch) * 0.22f;
-        float tree = (Math.Max(grove, hollow) + 0.004f) * (1 - Smooth(0.6f, 0.9f, slope)), shrub = (Smooth(0.09f, 0.26f, slope) * (0.25f + 0.75f * Smooth(0.25f, 0.85f, north)) * Smooth(-0.22f, 0.24f, patch + 0.3f * fine) + 0.05f * Smooth(0.10f, 0.4f, patch + 0.3f * fine) + 0.004f) * (1 - Smooth(0.75f, 1.0f, slope));
+        float tree = DryDense(wx, wz, slope, north, seed, out float patch), fine = Perlin(wx / 55, wz / 55, seed + 4);
+        float shrub = (Smooth(0.09f, 0.26f, slope) * (0.25f + 0.75f * Smooth(0.25f, 0.85f, north)) * Smooth(-0.22f, 0.24f, patch + 0.3f * fine) + 0.05f * Smooth(0.10f, 0.4f, patch + 0.3f * fine) + 0.004f) * (1 - Smooth(0.75f, 1.0f, slope));
         float r = Rand(kx, kz, seed + 11), pt = Math.Min(tree * 0.62f, 0.62f), ps = Math.Min(shrub * 0.9f, 0.8f) * (1 - pt); int kind = r < pt ? 6 : r < pt + ps ? 8 : -1; if (kind < 0) return; float size = Rand(kx, kz, seed + 15), t = 0.35f * size + 0.65f * MathF.Sqrt(size);
         if (kind == 6 && Perlin(wx / 170, wz / 170, seed + 16) + 0.5f * (Rand(kx, kz, seed + 14) - 0.5f) < 0.17f) kind = 7;
         to.Add(new TreeInst { X = x, Z = z, Height = kind switch { 6 => Lerp(13, 29, t), 7 => Lerp(5.5f, 12.5f, t), _ => Lerp(1.0f, 3.1f, size * size * 0.6f + size * 0.4f) }, Rot = Rand(kx, kz, seed + 18) * MathF.Tau, Kind = (byte)kind });

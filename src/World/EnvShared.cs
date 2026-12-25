@@ -29,6 +29,8 @@ public static class EnvShared
 
     /// <summary>Shade under trees, one byte per height sample (same layout as HeightField.H). Filled by TreeView.</summary>
     public static byte[] Cover;
+    /// <summary>The strip of land around the square, made by TerrainView. Its trees come from TreeView.</summary>
+    public static Apron Around;
     public static event Action<Rect2I> CoverChanged;
     public static void NotifyCover(Rect2I r) => CoverChanged?.Invoke(r);
 

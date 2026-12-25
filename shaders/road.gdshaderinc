@@ -25,17 +25,17 @@ varying vec3 v_w;
 varying float v_top;
 
 // Indexed by RoadKind: street, road, one-way, avenue, highway, ramp, path, four-lane road, wide one-way, boulevard, wide highway, rail, subway, angled parking, one-way angled parking,
-// then road, avenue, four-lane road and boulevard with an extra lane each way instead of parking, two-lane highway, four-lane highway.
-const float ASPH[21] = float[](4.8, 5.6, 5.6, 11.0, 7.3, 3.3, 1.5, 8.4, 5.2, 14.2, 9.1, 4.6, 3.1, 8.9, 8.8, 5.6, 11.0, 8.4, 14.2, 6.3, 10.8);
-const float PARK[21] = float[](1.9, 2.2, 2.2, 2.4, 0.0, 0.0, 0.0, 2.0, 0.0, 2.3, 0.0, 0.0, 0.0, 5.3, 5.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-const float LANEW[21] = float[](2.9, 3.4, 3.4, 3.3, 3.6, 3.8, 1.5, 3.2, 3.3, 3.3, 3.6, 4.4, 4.6, 3.6, 3.5, 2.8, 3.0, 2.8, 3.05, 3.7, 3.6);
-const float MEDH[21] = float[](0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 2.0, 0.0, 1.2);
-const int LANES[21] = int[](1, 1, 2, 2, 3, 1, 1, 2, 3, 3, 4, 1, 1, 1, 2, 2, 3, 3, 4, 1, 2); // each way, or all of them on one-way roads
-const int ONEW[21] = int[](0, 0, 1, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0);
+// then road, avenue, four-lane road and boulevard with an extra lane each way instead of parking, two-lane highway, four-lane highway, narrow highway.
+const float ASPH[22] = float[](4.8, 5.6, 5.6, 11.0, 7.3, 3.3, 1.5, 8.4, 5.2, 14.2, 9.1, 4.6, 3.1, 8.9, 8.8, 5.6, 11.0, 8.4, 14.2, 6.3, 10.8, 5.5);
+const float PARK[22] = float[](1.9, 2.2, 2.2, 2.4, 0.0, 0.0, 0.0, 2.0, 0.0, 2.3, 0.0, 0.0, 0.0, 5.3, 5.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+const float LANEW[22] = float[](2.9, 3.4, 3.4, 3.3, 3.6, 3.8, 1.5, 3.2, 3.3, 3.3, 3.6, 4.4, 4.6, 3.6, 3.5, 2.8, 3.0, 2.8, 3.05, 3.7, 3.6, 3.6);
+const float MEDH[22] = float[](0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 2.0, 0.0, 1.2, 0.0);
+const int LANES[22] = int[](1, 1, 2, 2, 3, 1, 1, 2, 3, 3, 4, 1, 1, 1, 2, 2, 3, 3, 4, 1, 2, 2); // each way, or all of them on one-way roads
+const int ONEW[22] = int[](0, 0, 1, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1);
 // Flags on a stretch of road
 const int F_STOP_A = 1, F_STOP_B = 2, F_JUNCTION = 4, F_BUS = 8, F_TRAM = 16, F_NOPARK = 32, F_TURN_A = 64, F_TURN_B = 128, F_NOTRUCK = 256, F_RIGHT_A = 512, F_RIGHT_B = 1024, F_GRASS = 2048, F_PAVED = 4096, F_ON_A = 8192, F_ON_B = 16384, F_BEND = 32768; // ON: the same street goes on at this end
 const int F_LOOP_A = 65536, F_LOOP_B = 131072, F_SWAP_A = 262144, F_SWAP_B = 524288, F_RAIL_A = 1048576, F_RAIL_B = 2097152; // streetcars turn back at this end: around a loop, or over to the other track. The numbers are those of TramTurns.cs
-const float LOOPR[21] = float[](0.0, 0.0, 0.0, 9.4, 0.0, 0.0, 0.0, 0.0, 0.0, 12.4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 9.4, 0.0, 12.4, 0.0, 0.0);
+const float LOOPR[22] = float[](0.0, 0.0, 0.0, 9.4, 0.0, 0.0, 0.0, 0.0, 0.0, 12.4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 9.4, 0.0, 12.4, 0.0, 0.0, 0.0);
 const float LOOP_SET = 4.0, LOOP_EASE = 12.0, OPEN_FROM = 1.8, OPEN_TO = 7.6;
 const float POCKET = 40.0, TAPER = 12.0; // length of a turn pocket and of the bit where it opens; the same numbers steer the cars (Lanes.cs)
 void vertex() {
@@ -126,23 +126,26 @@ bool shut(int slot, bool right, int i) {
 // How far a merge lane is open, a metres after it begins and b before it ends (RoadEdge.MergeOpen).
 float merge_open(float a, float b, bool opens, bool closes) { float t = min(40.0, (a + b) * 0.45); return (opens ? smoothstep(0.0, t, a) : 1.0) * (closes ? smoothstep(0.0, t, b) : 1.0); }
 // The line along the outside of a highway, l metres from the middle: solid, broken past a ramp, and moved out by a merge lane behind a row of short thick dashes.
-float edge_line(float x, float l, float lw, float k, bool past, float s, float fx, float fs) {
+float edge_line(float x, float l, float lw, float k, bool past, bool off, float s, float fx, float fs) {
 	if (k <= 0.0) return stripe(x, l, 0.08, fx) * (past ? dashes(s, 1.0, 4.0, fs) : 1.0);
-	return max(stripe(x, l + lw * k, 0.08, fx) * (past ? dashes(s, 1.0, 4.0, fs) : 1.0), stripe(x, l - 0.15, 0.1, fx) * dashes(s, 1.0, 4.0, fs) * step(0.3, k));
+	return max(stripe(x, l + lw * k, 0.08, fx) * (past ? dashes(s, 1.0, 4.0, fs) : 1.0), stripe(x, l - 0.15, off ? 0.16 : 0.1, fx) * dashes(s, off ? 1.6 : 1.0, 4.0, fs) * step(0.3, k));
 }
 
+// The lane beside a highway that leads into an exit: an arrow to the right every now and then, x from its middle, d metres before it leaves.
+float exit_arrows(float x, float d) { if (abs(x) > 1.4 || d > 230.0) return 0.0; float m = mod(d - 14.0, 60.0); return m < 5.0 && d > 14.0 ? arrow(vec2(x * 0.8 + 0.1, (5.0 - m) * 0.62 - 0.2), 1.0) : 0.0; }
 void paint(int t, float x, float s, float d0, float d1, int fl, int slot, out float white, out float yellow) {
 	white = 0.0; yellow = 0.0;
 	float fx = fwidth(x), fs = fwidth(s), ax = abs(x), as = ASPH[t], lw = LANEW[t], pk = (fl & F_NOPARK) != 0 ? 0.0 : PARK[t]; int n = LANES[t];
 	bool stopA = (fl & F_STOP_A) != 0, stopB = (fl & F_STOP_B) != 0, pocketA = (fl & F_TURN_A) != 0, pocketB = (fl & F_TURN_B) != 0;
 	float mergeR = 0.0, mergeL = 0.0; if (t == 4 || t == 10 || t >= 19) { if (pocketB) mergeR = merge_open(d0, d1, (fl & F_RIGHT_A) != 0, (fl & F_RIGHT_B) != 0); if (pocketA) mergeL = merge_open(d1, d0, (fl & F_GRASS) != 0, (fl & F_PAVED) != 0); }
-	if (t == 4 || t == 10) {
+	bool offR = (fl & F_LOOP_A) != 0, offL = (fl & F_LOOP_B) != 0; // on highways: the merge lane on that side ends in an exit
+	if (t == 4 || t == 10 || t == 21) {
 		float e = 0.5 * float(n) * lw + 0.15;
 		for (int i = 1; i < n; i++) white = max(white, stripe(x, (float(i) - 0.5 * float(n)) * lw, 0.065, fx) * dashes(s, 3.5, 12.0, fs));
-		white = max(white, edge_line(x, e, lw, mergeR, (fl & F_ON_A) != 0, s, fx, fs)); yellow = stripe(x, -e, 0.08, fx) * ((fl & F_ON_B) != 0 ? dashes(s, 1.0, 4.0, fs) : 1.0); return;
+		white = max(white, edge_line(x, e, lw, mergeR, (fl & F_ON_A) != 0, offR, s, fx, fs)); if (offR) white = max(white, exit_arrows(x - e - 0.5 * lw, d1)); yellow = stripe(x, -e, 0.08, fx) * ((fl & F_ON_B) != 0 ? dashes(s, 1.0, 4.0, fs) : 1.0); return;
 	}
 	if (t >= 19) { // two-way highways: a solid line at the shoulder, yellow in the middle or beside the barrier
-		float m = MEDH[t]; for (int i = 1; i < n; i++) white = max(white, stripe(ax, m + float(i) * lw, 0.065, fx) * dashes(s, 3.5, 12.0, fs)); white = max(white, edge_line(ax, m + float(n) * lw + 0.12, lw, x > 0.0 ? mergeR : mergeL, (fl & (x > 0.0 ? F_ON_A : F_ON_B)) != 0, s, fx, fs));
+		float m = MEDH[t]; for (int i = 1; i < n; i++) white = max(white, stripe(ax, m + float(i) * lw, 0.065, fx) * dashes(s, 3.5, 12.0, fs)); white = max(white, edge_line(ax, m + float(n) * lw + 0.12, lw, x > 0.0 ? mergeR : mergeL, (fl & (x > 0.0 ? F_ON_A : F_ON_B)) != 0, x > 0.0 ? offR : offL, s, fx, fs)); if (x > 0.0 ? offR : offL) white = max(white, exit_arrows(ax - m - (float(n) + 0.5) * lw, x > 0.0 ? d1 : d0));
 		yellow = m > 0.0 ? stripe(ax, m - 0.14, 0.08, fx) : max(stripe(x, -0.13, 0.055, fx), stripe(x, 0.13, 0.055, fx)); if (stopB && x > m) white = max(white, span(d1, 0.5, 0.95, fs) * step(x, m + float(n) * lw)); if (stopA && x < -m) white = max(white, span(d0, 0.5, 0.95, fs) * step(-x, m + float(n) * lw)); return;
 	}
 	if (t == 5) { white = stripe(x, 2.05, 0.08, fx); yellow = stripe(x, -2.05, 0.08, fx); return; }
@@ -191,7 +194,7 @@ vec3 heat(float v) {
 
 void fragment() {
 	int surf = int(v_surf.x + 0.5);
-	int type = clamp(int(v_c.x + 0.5), 0, 20);
+	int type = clamp(int(v_c.x + 0.5), 0, 21);
 	int fl = int(v_c.w + 0.5);
 	// What the player chose for the strip beside the kerb: grass where there was paving, or paving where there was grass.
 	if (surf == 2 && (fl & F_GRASS) != 0 && abs(UV.x) < ASPH[type] + 1.45) surf = 4; if (surf == 4 && (fl & F_PAVED) != 0) surf = 2;
