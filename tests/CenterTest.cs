@@ -1,0 +1,27 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+
+namespace CityGame;
+
+/// <summary>City centers made smaller, bigger and given another ring, on --city file: high-rise plots outside sleep and wake, towers there stay and don't grow, every center keeps its own ring, also in a save. --days n: how long the city goes on with the small circle.</summary>
+public partial class CenterTest : Node
+{
+    int _bad; void Must(bool ok, string what) { if (!ok) _bad++; GD.Print((ok ? "GOOD  " : "BAD  ") + what); }
+    public override void _Ready() { try { Run(); } catch (Exception e) { _bad++; GD.Print("BAD  stopped: " + e); } GD.Print(_bad == 0 ? "CENTERS GOOD" : $"FOUND {_bad} PROBLEMS"); GetTree().Quit(); }
+    static Dictionary<Vector2, Zone> Tall(City c) => c.Zones.Strips.Values.SelectMany(s => s).SelectMany(s => s.Cells).Where(x => x is { B: null } && City.HighRise(x.Zone)).GroupBy(x => x.C).ToDictionary(g => g.Key, g => g.First().Zone);
+    void Run()
+    {
+        BuildingFactory.Init(); var c = SaveGame.Load(Qa.City); c.CivicSize = BuildingFactory.CivicSize; c.NameMaker = Names.Make; var says = new List<string>(); int i = c.Centers.FindIndex(m => m.Kind == CenterKind.Downtown); var first = c.Centers[i]; Must(c.Centers.All(m => m.Ring == City.Ring), "an old save: every ring as it was");
+        var plots = Tall(c); var before = c.Outside(); GD.Print($"{c.Centers.Count} centers, main one reaches {first.R:0} m; {plots.Count} empty high-rise plots; outside {before}");
+        var tool = new CenterTool(c, (s, _) => says.Add(s)) { Ctrl = false }; void Drag(Vector2 from, Vector2 to, bool ctrl) { tool.Ctrl = ctrl; tool.Hover(from, false); tool.Click(from, true); for (int k = 1; k <= 12; k++) tool.Hover(from.Lerp(to, k / 12f), false); tool.Click(to, false); }
+        var watch = System.Diagnostics.Stopwatch.StartNew(); c.Outside(); double cost = watch.Elapsed.TotalMilliseconds; Drag(first.P, first.P + new Vector2(first.R * 0.6f, 0), false); var small = c.Outside(); Must(MathF.Abs(c.Centers[i].R - first.R * 0.6f) < 1 && c.Centers[i].Ring == first.Ring, $"smaller: reaches {c.Centers[i].R:0} m, the ring keeps its share"); Must(small.plots > before.plots && Tall(c).Count == plots.Count, $"{small.plots} plots wait and keep their zoning, {small.towers} towers outside; counting takes {cost:0.0} ms; says \"{says.LastOrDefault()}\"");
+        var towers = c.Buildings.Values.Where(b => c.Asleep(b.Zone, b.Center)).ToDictionary(b => b.Id, b => (b.Look, b.Spec.Stage, b.Count)); int days = int.Parse(ShotRig.Arg("days", "20")); for (int d = 0; d < days; d++) c.StepDay();
+        foreach (var (id, t) in towers) if (c.Buildings.TryGetValue(id, out var b) && (b.Look, b.Spec.Stage) != (t.Look, t.Stage)) GD.Print($"   changed: {id} {t.Look} size {t.Stage} to {b.Look} size {b.Spec.Stage}, {b.State}, age {b.Age:0}, zone {b.Zone}, {b.Dev}, level {b.Level}, new {b.Capacity}"); int grown = c.Buildings.Values.Count(b => c.Asleep(b.Zone, b.Center) && !towers.ContainsKey(b.Id)), other = towers.Count(t => c.Buildings.TryGetValue(t.Key, out var b) && (b.Look, b.Spec.Stage) != (t.Value.Look, t.Value.Stage)), stay = towers.Keys.Count(c.Buildings.ContainsKey); int was = towers.Values.Sum(t => t.Count), are = towers.Keys.Sum(k => c.Buildings.TryGetValue(k, out var b) ? b.Count : 0); Must(grown == 0 && other == 0, $"after {days} days: {grown} new high-rises outside, {other} of the old ones changed; {stay} of {towers.Count} stand, people and jobs in them {was} to {are}");
+        int wait = c.Outside().plots; Drag(first.P, first.P + new Vector2(first.R, 0), false); Must(c.Outside().plots <= before.plots + 2 && wait > before.plots, $"as big as before: {wait} waited, {c.Outside().plots} do now; says \"{says.LastOrDefault()}\""); c.Undo(); Must(MathF.Abs(c.Centers[i].R - first.R * 0.6f) < 1 && c.Outside().plots == wait, "undo: small again, the same plots wait"); c.Undo(); Must(c.Centers[i] == first, "undo again: as at first");
+        var far = first.P + new Vector2(0, first.R * 2); var others = c.Centers.ToList(); int cellars = c.Buildings.Values.Count(b => b.Cellar); Drag(first.P, far, true); Must(MathF.Abs(c.Centers[i].Ring - 2) < 0.02f && c.Centers[i].R == first.R && c.NearCenter(first.P + new Vector2(0, first.R * 1.95f)), $"Ctrl and drag: ring {c.Centers[i].Ring:0.00}, circle {c.Centers[i].R:0}; garages {cellars} to {c.Buildings.Values.Count(b => b.Cellar)}"); Must(Enumerable.Range(0, others.Count).All(k => k == i || c.Centers[k] == others[k]), "the other centers keep theirs");
+        var again = Qa.Again(c); Must(again.Centers.SequenceEqual(c.Centers), "saved and opened again: the same rings"); c.Undo(); Must(c.Centers[i] == first && c.Buildings.Values.Count(b => b.Cellar) == cellars, "undo: ring and garages as before");
+        Drag(first.P + new Vector2(first.R * 0.9f, 0), first.P + new Vector2(first.R * 0.5f, 0), true); Must(c.Centers[i].Ring == City.RingMin, "pulled in to the circle: no ring"); c.Undo(); int n = c.Centers.Count; Drag(first.P, first.P, true); Must(c.Centers.Count == n && c.Centers[i] == first, "a click with Ctrl changes nothing"); Drag(first.P, first.P, false); Must(c.Centers.Count == n - 1, "a plain click still removes it"); c.Undo(); Must(c.Centers.Count == n && c.Centers.Contains(first), "undo brings it back");
+    }
+}

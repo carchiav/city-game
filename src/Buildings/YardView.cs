@@ -93,17 +93,35 @@ public partial class YardView : Node3D
         }
     }
     const int Fine = 2, Edge_ = 28, Side_ = (int)Size / Fine + 2 * Edge_; readonly byte[] _on = new byte[Side_ * Side_], _how = new byte[Side_ * Side_]; readonly int[] _at = new int[(Side_ + 1) * (Side_ + 1)]; readonly int[] _off = new int[8]; static readonly (int x, int y)[] Eight = { (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1) };
+    /// <summary>What lies where on a tile and around it: 1 a lot, 2 a street, 3 a railway, 4 a plot waiting for a building, 5 a garden or parking court, 0 nothing.</summary>
+    void Survey(Rect2 area)
+    {
+        Array.Clear(_on); var o = area.Position - Vector2.One * Edge_ * Fine; var box = area.Grow(Edge_ * Fine); _built = 0; void Put(Vector2 p, byte k) { int x = (int)MathF.Floor((p.X - o.X) / Fine), y = (int)MathF.Floor((p.Y - o.Y) / Fine); if (x >= 0 && y >= 0 && x < Side_ && y < Side_) _on[y * Side_ + x] = Math.Max(_on[y * Side_ + x], k); }
+        foreach (var b in _c.BuildingsIn(box)) { _built++; int x0 = Math.Max(0, (int)((b.Box.Position.X - o.X) / Fine)), x1 = Math.Min(Side_ - 1, (int)((b.Box.End.X - o.X) / Fine)), y0 = Math.Max(0, (int)((b.Box.Position.Y - o.Y) / Fine)), y1 = Math.Min(Side_ - 1, (int)((b.Box.End.Y - o.Y) / Fine)); for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) if (Poly.Contains(b.Ground, o + new Vector2(x + 0.5f, y + 0.5f) * Fine, 0.2f)) _on[y * Side_ + x] = 1; }
+        foreach (var e in _c.Net.EdgesIn(box)) if (!e.T.IsPath) for (float s = e.A.Shape == JunctionShape.Bend ? e.CutA : 0, end = e.B.Shape == JunctionShape.Bend ? e.Length - e.CutB : e.Length; s <= end; s += 2.5f) if (!e.BridgeAt(s)) for (float t = -e.T.Half; t <= e.T.Half; t += 2.5f) Put(e.C.Offset(s, t), 2); foreach (var (c, half) in Curves(_c.Net.EdgesIn(box))) for (float s = 0; s <= c.Length; s += 2) for (float t = -half; t <= half; t += 2) Put(c.Offset(s, t), 2); foreach (var e in _c.Rail.EdgesIn(box)) if (e.T.Kind == RoadKind.Rail) for (float s = 0; s <= e.Length; s += 2.5f) for (float t = -e.T.Half; t <= e.T.Half; t += 2.5f) Put(e.C.Offset(s, t), 3);
+        // Free plots are drawn by themselves and never twice. Ground that lies open to plots still waiting for a building looks like them.
+        foreach (var c in _c.Zones.CellsIn(box)) if (Use(c).how is not Yard.None and var how) { var r = Poly.Bounds(c.P); for (int y = Math.Max(0, (int)((r.Position.Y - o.Y) / Fine)); y <= Math.Min(Side_ - 1, (int)((r.End.Y - o.Y) / Fine)); y++) for (int x = Math.Max(0, (int)((r.Position.X - o.X) / Fine)); x <= Math.Min(Side_ - 1, (int)((r.End.X - o.X) / Fine)); x++) if (_on[y * Side_ + x] == 0 && Poly.Contains(c.P, o + new Vector2(x + 0.5f, y + 0.5f) * Fine)) _on[y * Side_ + x] = how == Yard.Waiting ? (byte)4 : (byte)5; }
+    }
+    readonly float[] _soft = new float[Side_ * Side_]; int _built; bool _fade; const float Fade = 12;
+    /// <summary>How far each spot of a tile lies from open land, in metres. Plots waiting for a building fade out towards it. A gap of one spot is no open land.</summary>
+    void Soften()
+    {
+        bool Free(int x, int y) => _on[y * Side_ + x] == 0; Array.Fill(_soft, 99); for (int y = 0; y + 1 < Side_; y++) for (int x = 0; x + 1 < Side_; x++) if (Free(x, y) && Free(x + 1, y) && Free(x, y + 1) && Free(x + 1, y + 1)) { int at = y * Side_ + x; _soft[at] = _soft[at + 1] = _soft[at + Side_] = _soft[at + Side_ + 1] = 0; }
+        const float A = Fine, B = Fine * 1.4142f; for (int y = 1; y + 1 < Side_; y++) for (int x = 1; x + 1 < Side_; x++) { int at = y * Side_ + x; _soft[at] = Math.Min(_soft[at], Math.Min(Math.Min(_soft[at - 1], _soft[at - Side_]) + A, Math.Min(_soft[at - Side_ - 1], _soft[at - Side_ + 1]) + B)); }
+        for (int y = Side_ - 2; y > 0; y--) for (int x = Side_ - 2; x > 0; x--) { int at = y * Side_ + x; _soft[at] = Math.Min(_soft[at], Math.Min(Math.Min(_soft[at + 1], _soft[at + Side_]) + A, Math.Min(_soft[at + Side_ + 1], _soft[at + Side_ - 1]) + B)); }
+    }
+    /// <summary>How clearly a spot on a waiting plot shows that it is zoned: 0 beside open land, 1 further in.</summary>
+    float Shown(Vector2 p, Rect2 area)
+    {
+        var q = (p - area.Position) / Fine + Vector2.One * (Edge_ - 0.5f); int x = Math.Clamp((int)q.X, 0, Side_ - 2), y = Math.Clamp((int)q.Y, 0, Side_ - 2), at = y * Side_ + x; float a = q.X - x, b = q.Y - y; return Math.Clamp((Mathf.Lerp(Mathf.Lerp(_soft[at], _soft[at + 1], a), Mathf.Lerp(_soft[at + Side_], _soft[at + Side_ + 1], a), b) - Fine) / Fade, 0, 1);
+    }
     /// <summary>
     /// Ground that belongs to nobody but is shut in by lots and streets on all sides: the middle of a block, a wedge on the inside
     /// of a bend. Next to a street it is lawn, further in it is left to grow.
     /// </summary>
     void Enclosed(Rect2 area, List<Vector3> v, List<Vector2> uv, List<Color> col, List<int> idx)
     {
-        Array.Clear(_on); Array.Clear(_how); var o = area.Position - Vector2.One * Edge_ * Fine; var box = area.Grow(Edge_ * Fine); int built = 0; void Put(Vector2 p, byte k) { int x = (int)MathF.Floor((p.X - o.X) / Fine), y = (int)MathF.Floor((p.Y - o.Y) / Fine); if (x >= 0 && y >= 0 && x < Side_ && y < Side_) _on[y * Side_ + x] = Math.Max(_on[y * Side_ + x], k); }
-        foreach (var b in _c.BuildingsIn(box)) { built++; int x0 = Math.Max(0, (int)((b.Box.Position.X - o.X) / Fine)), x1 = Math.Min(Side_ - 1, (int)((b.Box.End.X - o.X) / Fine)), y0 = Math.Max(0, (int)((b.Box.Position.Y - o.Y) / Fine)), y1 = Math.Min(Side_ - 1, (int)((b.Box.End.Y - o.Y) / Fine)); for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) if (Poly.Contains(b.Ground, o + new Vector2(x + 0.5f, y + 0.5f) * Fine, 0.2f)) _on[y * Side_ + x] = 1; }
-        if (built < 3) return; foreach (var e in _c.Net.EdgesIn(box)) if (!e.T.IsPath) for (float s = e.A.Shape == JunctionShape.Bend ? e.CutA : 0, end = e.B.Shape == JunctionShape.Bend ? e.Length - e.CutB : e.Length; s <= end; s += 2.5f) if (!e.BridgeAt(s)) for (float t = -e.T.Half; t <= e.T.Half; t += 2.5f) Put(e.C.Offset(s, t), 2); foreach (var (c, half) in Curves(_c.Net.EdgesIn(box))) for (float s = 0; s <= c.Length; s += 2) for (float t = -half; t <= half; t += 2) Put(c.Offset(s, t), 2); foreach (var e in _c.Rail.EdgesIn(box)) if (e.T.Kind == RoadKind.Rail) for (float s = 0; s <= e.Length; s += 2.5f) for (float t = -e.T.Half; t <= e.T.Half; t += 2.5f) Put(e.C.Offset(s, t), 3);
-        // Free plots are drawn by themselves and never twice. Ground that lies open to plots still waiting for a building looks like them.
-        foreach (var c in _c.Zones.CellsIn(box)) if (Use(c).how is not Yard.None and var how) { var r = Poly.Bounds(c.P); for (int y = Math.Max(0, (int)((r.Position.Y - o.Y) / Fine)); y <= Math.Min(Side_ - 1, (int)((r.End.Y - o.Y) / Fine)); y++) for (int x = Math.Max(0, (int)((r.Position.X - o.X) / Fine)); x <= Math.Min(Side_ - 1, (int)((r.End.X - o.X) / Fine)); x++) if (_on[y * Side_ + x] == 0 && Poly.Contains(c.P, o + new Vector2(x + 0.5f, y + 0.5f) * Fine)) _on[y * Side_ + x] = how == Yard.Waiting ? (byte)4 : (byte)5; }
+        if (_built < 3) return; Array.Clear(_how); var o = area.Position - Vector2.One * Edge_ * Fine;
         for (int y = Edge_ - 2; y <= Side_ - Edge_ + 1; y++) for (int x = Edge_ - 2; x <= Side_ - Edge_ + 1; x++)
         {
             if (_on[y * Side_ + x] != 0) continue; bool waits = false; int shut = 0, lots = 0, road = 99, slim = 99; for (int w = 0; w < 8; w++) { var (dx, dy) = Eight[w]; int far = dx != 0 && dy != 0 ? 20 : Edge_ - 1, k = 1; for (; k < far; k++) { byte q = _on[(y + dy * k) * Side_ + x + dx * k]; if (q is 0 or 5) continue; if (q == 4) { waits = true; continue; } shut++; if (q == 1) lots++; else if (q == 2) road = Math.Min(road, k); break; } if (shut < w) break; _off[w] = k; if (w >= 4) slim = Math.Min(slim, _off[w - 4] + k); } if (shut < 7 || lots < 3) continue; Shut++;
@@ -169,7 +187,7 @@ public partial class YardView : Node3D
             var a = p[i]; var b = p[(i + 1) % p.Length]; rim[r++] = a; corners++; int n = 0; on[n++] = 0; void Lines(Span<float> t, float from, float to) { if (MathF.Abs(to - from) < 0.01f) return; for (int k = (int)MathF.Ceiling(Math.Min(from, to) / S); k * S < Math.Max(from, to) && n < 38; k++) t[n++] = (k * S - from) / (to - from); } Lines(on, a.P.X, b.P.X); Lines(on, a.P.Y, b.P.Y); Lines(on, a.P.X + a.P.Y, b.P.X + b.P.Y); on[n++] = 1; on[..n].Sort(); if (r + n > 90) { r = 0; break; }
             float G(float t) { var q = a.P.Lerp(b.P, t); return _c.Hf.Sample(q.X, q.Y); } float last = 0, hl = G(0); for (int k = 1; k + 1 < n; k++) { float t = on[k], u = on[k + 1]; if (t - last < 0.01f || u - t < 0.01f) continue; float h = G(t); if (MathF.Abs(h - hl - (G(u) - hl) * (t - last) / (u - last)) < 0.004f) continue; rim[r++] = a.To(b, t); last = t; hl = h; }
         }
-        if (r == corners + 1 && Fits(p)) { Fan(p); return; } if (r > corners + 1) { rim[r++] = rim[1]; if (Fits(rim[..r])) { Fan(rim[..r]); return; } }
+        if (!_fade && r == corners + 1 && Fits(p)) { Fan(p); return; } if (!_fade && r > corners + 1) { rim[r++] = rim[1]; if (Fits(rim[..r])) { Fan(rim[..r]); return; } }
         Span<Pt> a1 = stackalloc Pt[40], a2 = stackalloc Pt[40], a3 = stackalloc Pt[40], a4 = stackalloc Pt[40]; for (int z = (int)MathF.Floor(z0 / S); z * S < z1; z++)
         {
             int n = Cut(p, a1, 0, 1, z * S); n = Cut(a1[..n], a2, 0, -1, -(z + 1) * S); if (n < 3) continue; for (int x = (int)MathF.Floor(x0 / S); x * S < x1; x++) { int m = Cut(a2[..n], a1, 1, 0, x * S); m = Cut(a1[..m], a3, -1, 0, -(x + 1) * S); if (m < 3) continue; float d = (x + z + 1) * S; Fan(a4[..Cut(a3[..m], a4, 1, 1, d)]); Fan(a4[..Cut(a3[..m], a4, -1, -1, -d)]); }
@@ -205,12 +223,12 @@ public partial class YardView : Node3D
     void Lay(int tile)
     {
         if (_tiles.Remove(tile, out var old)) old.QueueFree(); if (_cross.Remove(tile, out old)) old.QueueFree(); var ways = new RoadBuf(); _spots.Remove(tile); var area = new Rect2(tile % N * Size, tile / N * Size, Size, Size); var v = new List<Vector3>(); var uv = new List<Vector2>(); var col = new List<Color>(); var idx = new List<int>(); var spots = new List<(Vector3, Vector3)>();
-        Span<Pt> room = stackalloc Pt[24]; foreach (var c in _c.Zones.CellsIn(area))
+        Survey(area); Soften(); Span<Pt> room = stackalloc Pt[24]; foreach (var c in _c.Zones.CellsIn(area))
         {
             if (!area.HasPoint(c.C)) continue; var (how, b) = Use(c); if (how == Yard.None) continue;
             bool park = how == Yard.Parking; int first = b == null ? 0 : c.Row; if (b != null) while (first > 0 && c.St.At(c.Col, first - 1)?.B == null) first--;
             float kind = b == null ? 1 : park ? 0.5f : 0, tone = (b?.Id * 37 % 100 ?? 50) / 100f; var e = c.St.E; float mid = (c.St.S[c.Col] + c.St.S[c.Col + 1]) * 0.5f; var dir = e.C.Dir(mid); var outw = e.C.Right(mid) * c.St.Side; var at = e.C.At(mid) + outw * e.T.Half;
-            var piece = room[..Math.Min(room.Length, c.P.Length)]; for (int i = 0; i < piece.Length; i++) { var w = c.P[i] - at; piece[i] = new Pt(c.P[i], new Vector2(w.Dot(dir) + c.Col * W.Cell, w.Dot(outw) - first * W.Cell), new Color(kind, tone, 0, 1), 0.05f); } Drape(piece, v.Count, v, uv, col, idx);
+            var piece = room[..Math.Min(room.Length, c.P.Length)]; for (int i = 0; i < piece.Length; i++) { var w = c.P[i] - at; piece[i] = new Pt(c.P[i], new Vector2(w.Dot(dir) + c.Col * W.Cell, w.Dot(outw) - first * W.Cell), new Color(kind, tone, 0, 1), 0.05f); } int from = v.Count; if (b == null) { float least = 1, most = 0; foreach (var q in piece) { float z = Shown(q.P, area); least = Math.Min(least, z); most = Math.Max(most, z); } float m = Shown(c.C, area); _fade = Math.Max(most, m) - Math.Min(least, m) > 0.02f; } Drape(piece, from, v, uv, col, idx); _fade = false; if (b == null) for (int i = from; i < v.Count; i++) col[i] = new Color(0.85f, Shown(new Vector2(v[i].X, v[i].Z), area), 0, 1);
             if (park && c.Row == first && c.Fullness > 0.9f) for (int k = 0; k < 3; k++) { var q = at + dir * (k * 2.6f - 2.6f) + outw * (first * W.Cell + 2.9f); if (Poly.Contains(c.P, q)) spots.Add((new Vector3(q.X, _c.Hf.Sample(q.X, q.Y) + 0.06f, q.Y), new Vector3(outw.X, 0, outw.Y))); }
         }
         foreach (var b in _c.BuildingsIn(area)) if (area.HasPoint(b.Center) && b.Edge != null) { Apron(b, v, uv, col, idx); long t1 = System.Diagnostics.Stopwatch.GetTimestamp(); Crossing(b, ways); CrossMs += System.Diagnostics.Stopwatch.GetElapsedTime(t1).TotalMilliseconds; } Enclosed(area, v, uv, col, idx);

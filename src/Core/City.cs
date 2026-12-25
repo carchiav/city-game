@@ -27,7 +27,7 @@ public sealed partial class City
     public City()
     {
         for (int i = 0; i < _bhash.Length; i++) _bhash[i] = new();
-        Planner = new RoadPlanner(Net, Hf) { Other = Rail, BuildingTest = TestRoad }; RailPlanner = new RoadPlanner(Rail, Hf) { Other = Net, BuildingTest = TestRoad }; Zones = new ZoneGrid(Net, Hf) { BuildingsIn = BuildingsIn, Rail = Rail };
+        Planner = new RoadPlanner(Net, Hf) { Other = Rail, BuildingTest = TestRoad }; RailPlanner = new RoadPlanner(Rail, Hf) { Other = Net, BuildingTest = TestRoad }; Zones = new ZoneGrid(Net, Hf) { BuildingsIn = BuildingsIn, Rail = Rail, Asleep = Asleep };
         Rail.Changed += (edges, _, removed, rect) => { Zones.Rebuild(new HashSet<int>(), rect); Shade(edges, removed, rect); RailVersion++; };
         Net.Changed += (edges, nodes, removed, rect) => { Zones.Rebuild(removed, rect); Reattach(rect); LineStreets(removed, edges.Select(e => e.Id)); Shade(edges, removed, rect); RoadsVersion++; };
     }
@@ -574,7 +574,7 @@ public sealed partial class City
         u.Heights.Restore(Hf);
         if (u.Roads != null) Net.Restore(u.Roads); if (u.Tracks != null) Rail.Restore(u.Tracks);
         if (u.Island is { } isle) Trees.RemoveWhere(new Rect2(isle.p, Vector2.Zero).Grow(isle.r), t => new Vector2(t.X, t.Z).DistanceTo(isle.p) < isle.r);
-        foreach (var t in u.Trees) Trees.Add(t); if (u.Centers != null) { Centers.Clear(); Centers.AddRange(u.Centers); Dig(); }
+        foreach (var t in u.Trees) Trees.Add(t); if (u.Centers != null) { Centers.Clear(); Centers.AddRange(u.Centers); Dig(); Wake(); }
         // Taking a road back again also takes what has been built along it since.
         if (u.Roads != null) foreach (var b in BuildingsIn(u.Area.Grow(40)).ToList()) if (b.Edge != null && Net.Edges.GetValueOrDefault(b.Edge.Id) != b.Edge) { Attach(b); if (b.Edge == null && !b.Fixed) Unregister(b); }
         foreach (var b in u.Removed) { b.Cells.Clear(); Attach(b); Register(b); }

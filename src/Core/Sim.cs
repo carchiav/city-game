@@ -304,7 +304,7 @@ public sealed partial class City
     {
         if (_freeVersion == Zones.Version) return; _freeVersion = Zones.Version;
         foreach (var l in _free) l.Clear();
-        foreach (var ss in Zones.Strips.Values) foreach (var s in ss) for (int c = 0; c < s.Cols; c++) { var x = s.At(c, 0); if (x != null && x.Zone != Zone.None && x.Zone != Zone.Civic) _free[(int)x.Zone].Add(x); }
+        foreach (var ss in Zones.Strips.Values) foreach (var s in ss) for (int c = 0; c < s.Cols; c++) { var x = s.At(c, 0); if (x != null && x.Zone != Zone.None && x.Zone != Zone.Civic && !Asleep(x.Zone, x.C)) _free[(int)x.Zone].Add(x); }
     }
 
     /// <summary>Plots with nothing on them. In a big city they are few among a hundred thousand, and a builder who only looked around at random would hardly ever see one.</summary>
@@ -365,7 +365,7 @@ public sealed partial class City
         // With a center set, distance from it decides how tall every high-rise zone builds.
         int room = Math.Min(8, StageCap(Population) + 2); bool shaped = (HighRise(zone) || zone == Zone.ResHigh) && Centers.Count > 0 && FromCenter(best.C) <= 1;
         // In the ring around a circle Apartments are a little taller than elsewhere.
-        if (zone == Zone.ResHigh && !shaped && Centers.Count > 0 && FromCenter(best.C) is var away && away <= Ring) stage = Math.Clamp(stage + (away < 1 + (Ring - 1) / 2 ? 1 : 0), s0, Math.Max(s0, 5));
+        if (zone == Zone.ResHigh && !shaped && NearCenter(best.C)) stage = Math.Clamp(stage + (InnerRing(best.C) ? 1 : 0), s0, Math.Max(s0, 5));
         // Without parking, transit or fire cover nobody lends money for anything tall. Zones that are only for towers stay empty.
         int roof = Ceiling(st.E.Hood, out _); if (shaped) { if (roof < s0 && zone is Zone.ResTower or Zone.ComTower && roof < s0) return; if (dev <= Dev.R3 && !HasWater(st.E.Comp)) room = 3; if (_rimAge++ % 400 == 0) Rims(); if (FloorsAt(best.C, PeakOf(Math.Min(room, roof))) is { } fl) { GrowTall(best, dev, zone, fl, FloorsAt(best.C, 0, false) ?? LeastFlats, bs); return; } } if (roof < stage) { if (roof < s0 && zone is Zone.ResTower or Zone.ComTower) { if (roof < s0) return; } stage = Math.Max(Math.Min(stage, roof), s0); }
         if (dev <= Dev.R3 && !HasWater(st.E.Comp)) stage = Math.Min(stage, s0);

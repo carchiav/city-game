@@ -59,7 +59,7 @@ public static class Junctions
                 case NodeControl.RightOnly:
                 {
                     // The main road never stops. Everyone else needs a gap in the one stream they turn into.
-                    if (e.T.Merges && MergeLane.Free(n, e)) { cap[i] = Sat * 0.95f; break; } /* a lane of its own to merge from */ if (i == n.MainA || i == n.MainB) { cap[i] = Sat * (hand ? LaneRules.Usable(n, i, 1) : lanes); break; } float by = 0; for (int j = 0; j < k; j++) if ((j == n.MainA || j == n.MainB) && L[j].CanArrive && n.Half(j, false) == n.Half(i, false)) by += q[j]; by /= 0.42f * Math.Max(1, L[n.MainA].E.T.Fwd) * 0.8f; float v = by / 3600; bool ramp = e.T.Merges; float gap = ramp ? 3.6f : 5.2f, next = ramp ? 2.2f : 3.0f;
+                    if (e.T.Merges && MergeLane.Free(n, e)) { cap[i] = Sat * 0.95f; break; } /* a lane of its own to merge from */ if (i == n.MainA || i == n.MainB) { cap[i] = Sat * (hand ? LaneRules.Usable(n, i, 1) : lanes); break; } float by = 0; for (int j = 0; j < k; j++) if ((j == n.MainA || j == n.MainB) && L[j].CanArrive && n.Half(j, false) == n.Half(i, false)) by += q[j]; by /= 0.42f * Math.Max(1, L[n.MainA].E.T.Fwd) * 0.8f; float v = by / 3600; bool ramp = e.T.Merges; float gap = ramp ? 5.0f : 5.2f, next = ramp ? 2.0f : 3.0f; /* ramps: what the cars on screen really do with traffic on every lane (RampGap) */
                     cap[i] = 0.42f * (v < 1e-4f ? 3600 / next : 3600 * v * MathF.Exp(-v * gap) / (1 - MathF.Exp(-v * next))); break;
                 }
                 case NodeControl.AllStop: cap[i] = 0.42f * 520 * MathF.Pow(hand ? LaneRules.Usable(n, i, 1) : lanes, 0.6f) * (1 + 0.2f * (4 - k)); break;

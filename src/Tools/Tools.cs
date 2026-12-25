@@ -69,35 +69,40 @@ public sealed class ZoneTool : ITool
 /// <summary>Sets the hearts of the city: press where the skyline should peak and drag out how far it reaches. Pull an old one to resize it, click it to take it away.</summary>
 public sealed class CenterTool : ITool
 {
-    readonly City _c; readonly Action<string, int> _toast; int _at = -1; bool _down, _fresh, _pulled; Vector2 _p, _from; List<Center> _was; /// <summary>What the next center becomes.</summary>
-    public CenterKind Kind; public CenterTool(City c, Action<string, int> toast) { _c = c; _toast = toast; }
-    public string Hint => _down ? "Drag out how far the high-rises reach.  The dashed ring around it comes with it: taller Apartments, parking below, no high-rises" : _c.Centers.Count == 0 ? "Press where the skyline should peak, and drag out its circle.  Without a center high-rises grow anywhere" : $"Press and drag for a new {Center.Name(Kind).ToLowerInvariant()}.  Pull a center to resize it, click it to remove it, or click one of another kind to change it";
-    public void Enter() { _down = false; } public void Exit() { Drop(); } public bool Cancel() { if (!_down) return false; Drop(); return true; }
+    readonly City _c; readonly Action<string, int> _toast; int _at = -1; bool _down, _fresh, _pulled, _ring; (float r, float ring) _counted; (int towers, int plots) _out; /* for tests: whether Ctrl is held */ public bool? Ctrl; Vector2 _p, _from; List<Center> _was; /// <summary>What the next center becomes.</summary>
+    public CenterKind Kind; /* the zoning colors show while circles are drawn: plots that wait are faint */ public ZoneView View; public CenterTool(City c, Action<string, int> toast) { _c = c; _toast = toast; }
+    public string Hint => _down && _ring ? "Drag out how far the dashed ring reaches.  Taller Apartments in its inner half, parking below, no high-rises.  Pull it in to the circle for no ring" : _down ? "Drag out how far the high-rises reach.  The dashed ring keeps its share.  Towers left outside stay, empty high-rise plots wait" : _c.Centers.Count == 0 ? "Press where the skyline should peak, and drag out its circle.  Without a center high-rises grow anywhere" : $"Press and drag for a new {Center.Name(Kind).ToLowerInvariant()}.  Pull a center to resize it, with Ctrl for its dashed ring.  Click it to remove it, or click one of another kind to change it";
+    public void Enter() { _down = false; View?.Show(true, true); } public void Exit() { Drop(); View?.Show(false); } public bool Cancel() { if (!_down) return false; Drop(); return true; }
     void Drop() { if (_down) { _c.Centers.Clear(); _c.Centers.AddRange(_was); } _down = false; _at = -1; }
     public void Hover(Vector2 p, bool overUi)
     {
-        if (overUi && !_down) return; _p = p; if (!_down || _at < 0) return; float r = _c.Centers[_at].P.DistanceTo(p); if (p.DistanceTo(_from) > 12) _pulled = true; if (_pulled) _c.Centers[_at] = _c.Centers[_at] with { R = Math.Clamp(r, City.CenterMin, City.CenterMax) };
+        if (overUi && !_down) return; _p = p; if (!_down || _at < 0) return; float r = _c.Centers[_at].P.DistanceTo(p); if (p.DistanceTo(_from) > 12) _pulled = true; if (!_pulled) return; var m = _c.Centers[_at]; if (_ring) { float k = Math.Clamp(r / m.R, City.RingMin, City.RingMax); _c.Centers[_at] = m with { Ring = k < 1.08f ? City.RingMin : k }; return; } _c.Centers[_at] = m = m with { R = Math.Clamp(r, City.CenterMin, City.CenterMax) }; if (MathF.Abs(m.R - _counted.r) > 6) { _counted = (m.R, m.Ring); _out = _c.Outside(); }
     }
     public void Click(Vector2 p, bool pressed)
     {
         if (pressed)
         {
-            _from = p; _pulled = false; _down = true; _was = new(_c.Centers); _at = _c.CenterNear(p, Math.Max(26, Overlay.MetresPerPixel * 24)); _fresh = _at < 0; if (!_fresh) return; if (_c.Centers.Count >= 60) { _down = false; _toast("Sixty centers are enough for any city", 2); return; } _c.Centers.Add(new(p, Kind == CenterKind.Downtown ? 420 : Kind == CenterKind.Hub ? 320 : 240, Kind)); _at = _c.Centers.Count - 1; Sfx.Play("click"); return;
+            _from = p; _pulled = false; _down = true; _counted = default; _out = default; _was = new(_c.Centers); _at = _c.CenterNear(p, Math.Max(26, Overlay.MetresPerPixel * 24)); _ring = Ctrl ?? Input.IsKeyPressed(Key.Ctrl);
+            if (_ring) { /* anywhere in a center or its ring will do */ float best = 9; if (_at < 0) for (int i = 0; i < _c.Centers.Count; i++) { var q = _c.Centers[i]; float d = q.P.DistanceTo(p) / q.R; if (d < Math.Max(q.Ring, 1) + 0.15f && d < best) { best = d; _at = i; } } _fresh = false; if (_at < 0) { _down = false; _toast("Hold Ctrl on a center and drag to change its ring", 0); } return; } _fresh = _at < 0; if (!_fresh) return; if (_c.Centers.Count >= 60) { _down = false; _toast("Sixty centers are enough for any city", 2); return; } _c.Centers.Add(new(p, Kind == CenterKind.Downtown ? 420 : Kind == CenterKind.Hub ? 320 : 240, Kind)); _at = _c.Centers.Count - 1; Sfx.Play("click"); return;
         }
-        if (!_down) return; _down = false; if (!_fresh && !_pulled && _at >= 0) { if (_c.Centers[_at].Kind != Kind) { _c.Centers[_at] = _c.Centers[_at] with { Kind = Kind }; _toast($"Now a {Center.Name(Kind).ToLowerInvariant()}", 1); } else { _c.Centers.RemoveAt(_at); _toast("City center removed", 0); } } Sfx.Play("zone"); _at = -1; int n = _c.SetCenters(_was); if (n > 0) _toast($"{n} empty high-rise plots outside the circle are no longer zoned. Ctrl+Z brings them back", 0);
+        if (!_down) return; if (_ring && !_pulled) { Drop(); return; } _down = false; if (!_fresh && !_pulled && _at >= 0) { if (_c.Centers[_at].Kind != Kind) { _c.Centers[_at] = _c.Centers[_at] with { Kind = Kind }; _toast($"Now a {Center.Name(Kind).ToLowerInvariant()}", 1); } else { _c.Centers.RemoveAt(_at); _toast("City center removed", 0); } } Sfx.Play("zone"); _at = -1; int had = _ring ? 0 : Before(); int n = _c.SetCenters(_was); if (!_ring && n != had) _toast(n > had ? $"{n:N0} empty high-rise plots lie outside now. They keep their zoning and wait until a circle covers them" : $"{had - n:N0} high-rise plots are awake again", 0);
     }
     public void DrawOverlay(Overlay o)
     {
-        Circles(o, _c, _at); if (_down && _at >= 0) o.Label(Up(_c, _c.Centers[_at].P, 3), Units.Len(_c.Centers[_at].R), Colors.White, new Vector2(18, -26)); else if (_c.CenterNear(_p, Math.Max(26, Overlay.MetresPerPixel * 24)) < 0) o.Ring(Up(_c, _p, 0.6f), 8, new Color(0.6f, 0.75f, 1f), 2);
+        Circles(o, _c, _at); if (_down && _at >= 0) o.Label(Up(_c, _ring || _pulled ? _p : _c.Centers[_at].P, 3), Says(), Colors.White, new Vector2(18, -26)); else if (_c.CenterNear(_p, Math.Max(26, Overlay.MetresPerPixel * 24)) < 0) o.Ring(Up(_c, _p, 0.6f), 8, new Color(0.6f, 0.75f, 1f), 2);
     }
+    /// <summary>How many plots waited with the circles as they were.</summary>
+    int Before() { var now = _c.Centers.ToList(); _c.Centers.Clear(); _c.Centers.AddRange(_was); int n = _c.Outside().plots; _c.Centers.Clear(); _c.Centers.AddRange(now); return n; }
+    /// <summary>What the drag would do, beside the pointer.</summary>
+    string Says() { var m = _c.Centers[_at]; if (_ring) return m.Ring <= City.RingMin ? "No ring" : $"Ring {Units.Len(m.R * (m.Ring - 1))} wide"; var l = Units.Len(m.R); if (_out.towers > 0) l += $"    {_out.towers:N0} tower{(_out.towers == 1 ? "" : "s")} outside: they stay, but don't grow"; if (_out.plots > 0) l += $"    {_out.plots:N0} empty plot{(_out.plots == 1 ? "" : "s")} would wait"; return l; }
     static Vector3 Up(City c, Vector2 p, float by) => new(p.X, Math.Max(c.Hf.Sample(p.X, p.Y), 0) + by, p.Y);
     public static void Circles(Overlay o, City c, int lit)
     {
         for (int i = 0; i < c.Centers.Count; i++)
         {
             var (q, r) = c.Centers[i]; var kind = c.Centers[i].Kind; var col = i == lit ? new Color(1f, 0.86f, 0.35f) : kind switch { CenterKind.Hub => new Color(0.80f, 0.62f, 1f), CenterKind.Suburban => new Color(0.45f, 0.86f, 0.86f), _ => new Color(0.55f, 0.70f, 1f) }; foreach (float k in new[] { 1f, 0.66f, 0.33f }) { var l = new List<Vector3>(); for (int s = 0; s <= 72; s++) l.Add(Up(c, q + Curve2.Unit(s * MathF.Tau / 72) * r * k, 0.8f)); o.Poly3(l, new Color(col, k == 1 ? 0.95f : 0.35f), k == 1 ? 2.4f : 1.2f); }
-            for (int s = 0; s < 48; s++) { var l = new List<Vector3>(); for (int j = 0; j <= 2; j++) l.Add(Up(c, q + Curve2.Unit((s + j * 0.3f) * MathF.Tau / 48) * r * City.Ring, 0.8f)); o.Poly3(l, new Color(0.62f, 0.86f, 0.62f, 0.9f), 2f); } // the ring around it: no high-rises, taller apartments, garages below
-            if (i == lit || c.Centers.Count == 1) o.Label(Up(c, q + new Vector2(0, r * City.Ring), 3), "Ring: no high-rises, taller Apartments, parking below", Colors.White, Vector2.Zero, 12);
+            float ring = c.Centers[i].Ring; if (ring > City.RingMin) for (int s = 0; s < 48; s++) { var l = new List<Vector3>(); for (int j = 0; j <= 2; j++) l.Add(Up(c, q + Curve2.Unit((s + j * 0.3f) * MathF.Tau / 48) * r * ring, 0.8f)); o.Poly3(l, new Color(0.62f, 0.86f, 0.62f, 0.9f), 2f); } // the ring around it: no high-rises, taller apartments, garages below
+            if (ring > City.RingMin && (i == lit || c.Centers.Count == 1)) o.Label(Up(c, q + new Vector2(0, r * ring), 3), "Ring: no high-rises, taller Apartments, parking below", Colors.White, Vector2.Zero, 12);
             o.Ring(Up(c, q, 1), 9, col, 3); o.Label(Up(c, q, 14), $"{Center.Name(kind)}, {Units.Len(r)}", Colors.White, Vector2.Zero, 13);
         }
     }

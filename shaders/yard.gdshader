@@ -13,7 +13,7 @@ void vertex() {
 	if (PROJECTION_MATRIX[3][3] == 0.0) { POSITION = ground_position(VIEW_MATRIX, PROJECTION_MATRIX, wp, d); }
 }
 void fragment() {
-	// COLOR.r kind (0 garden, 0.35 driveway, 0.5 parking, 0.68 paving, 1 planted), COLOR.g tone, COLOR.b how open the land is there (0 to 1), COLOR.a how wild it grows, UV metres across and deep
+	// COLOR.r kind (0 garden, 0.35 driveway, 0.5 parking, 0.68 paving, 0.85 a plot waiting for a building, 1 planted), COLOR.g tone, or how clearly a waiting plot shows, COLOR.b how open the land is there (0 to 1), COLOR.a how wild it grows, UV metres across and deep
 	vec2 p = wp.xz; float px = max(length(dFdx(p)), length(dFdy(p))), wild = COLOR.r > 0.75 ? max(smoothstep(0.0, 1.0, COLOR.a), smoothstep(0.0, 0.8, COLOR.b)) : 0.0;
 	vec4 sh = texture(shape_tex, env_tile_uv(p)); vec2 e = sh.rg * 2.0 - 1.0; e *= abs(e); vec3 n = vec3(e.x, sqrt(max(1.0 - dot(e, e), 0.01)), e.y), c = vec3(0.0); float rough = 0.95;
 	if (wild < 1.0) {
@@ -32,6 +32,11 @@ void fragment() {
 	}
 	// Left to itself it is the same ground as the land around it, so no edge shows between the two.
 	if (wild > 0.0) { vec3 g; float r; ground_surface(wp, n, sh.b, sh.a, g, r); c = mix(c, g, wild); rough = mix(rough, r, wild); }
+	// A plot that waits for a building is a little greener. Towards open land that thins out in tufts, so no edge shows.
+	if (COLOR.r > 0.75 && COLOR.r < 0.93) {
+		float ragged = gc_noise(p * 0.21 + 7.0) * 0.6 + gc_noise(p * 0.67 + 2.0) * 0.4, k = smoothstep(0.0, 1.0, (COLOR.g - 0.5 * ragged) / 0.5) * (1.0 - smoothstep(800.0, 1400.0, distance(wp, env_cam)));
+		c = mix(c, dot(c, vec3(0.35, 0.55, 0.10)) * vec3(0.92, 1.10, 0.50), k * 0.55);
+	}
 	ALBEDO = mix(c, vec3(0.72, 0.72, 0.70), data_view); ROUGHNESS = rough; SPECULAR = 0.2;
 	AO = (1.0 - 0.28 * sh.a) * mix(1.0, 0.72, sh.b); NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 }

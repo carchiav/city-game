@@ -157,6 +157,8 @@ public sealed class ZoneGrid
 
     void Add(ZoneCell c) => _hash[HashOf(c.C)].Add(c);
     static int HashOf(Vector2 p) => Math.Clamp((int)(p.Y / BS), 0, BN - 1) * BN + Math.Clamp((int)(p.X / BS), 0, BN - 1);
+    /// <summary>High-rise plots outside every city center: they wait, and are drawn faint.</summary>
+    public Func<Zone, Vector2, bool> Asleep;
     public void Touch(Rect2 r) { Version++; Changed?.Invoke(r); }
 
     /// <summary>
