@@ -50,7 +50,7 @@ public sealed partial class City
     }
     static (int, int) Spot(Vector2 q) => ((int)(q.X * 20), (int)(q.Y * 20));
     void Uproot(IReadOnlyList<Vector2> old) { var box = new Rect2(old[0], Vector2.Zero); foreach (var q in old) box = box.Expand(q); var set = new HashSet<(int, int)>(old.Select(Spot)); Trees.RemoveWhere(box.Grow(1), t => IsStreetTree(t) && set.Contains(Spot(new Vector2(t.X, t.Z)))); }
-    bool InMouth(RoadEdge e, float s, int side) { if (_mouths.TryGetValue(e.Id, out var l)) foreach (var (lot, m, k) in l) if (k == side && MathF.Abs(m - s) < MouthRoom && Buildings.ContainsKey(lot)) return true; return false; }
+    bool InMouth(RoadEdge e, float s, int side) { if (e.CrossNear(s, 3)) return true; if (_mouths.TryGetValue(e.Id, out var l)) foreach (var (lot, m, k) in l) if (k == side && MathF.Abs(m - s) < MouthRoom && Buildings.ContainsKey(lot)) return true; return false; }
 
     void LineStreets(IEnumerable<int> gone, IEnumerable<int> now)
     {

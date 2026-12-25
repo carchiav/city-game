@@ -41,6 +41,29 @@ public sealed partial class City
         if (n.Set == set) return "It already works that way"; if (n.Legs.Any(l => l.E.T.Merges)) return "Traffic merges here, it can't stop"; if (set == 1 + (int)NodeControl.RightOnly && !RoadNetwork.CanBeRightOnly(n)) return "Needs a two-way road that runs straight through"; if (set == 1 + (int)NodeControl.RightOnly && n.Legs.Any(l => (l.AtStart ? l.E.B : l.E.A) is { Legs.Length: 1, Outside: false })) return "Somebody would have no way back out of the dead end there"; double cost = ControlCost(set); if (Purse < cost) return "Not enough money";
         var u = Begin("upgrade", new Rect2(n.P, Vector2.Zero).Grow(60)); Spend(u, cost); Net.SetControl(n, set); Net.Commit(); return null;
     }
+    /// <summary>A crosswalk between two junctions. It has a light of its own (Life/Buttons.cs), and nobody has to walk to the corner and back.</summary>
+    public string WhyNoCrosswalk(RoadEdge e, float s) => e.T.IsPath ? "A foot path needs no crosswalk" : e.T.Fast || !e.T.HasWalk ? "Nobody walks along a highway" : e.AnyBridge && e.BridgeAt(s) ? "Not on a bridge" : s < 6 || s > e.Length - 6 || Near(e, e.A, s, 1) || Near(e, e.B, e.Length - s, 0) ? $"Too close to the intersection. Keep {Units.Len(RoadEdge.CrossAway)} away, people cross there already" : e.CrossNear(s, 30) || s + ToCrossing(e, e.A) < 30 && e.A.Legs.Length == 2 || e.Length - s + ToCrossing(e, e.B) < 30 && e.B.Legs.Length == 2 ? "There is a crosswalk right beside it" : null;
+    /// <summary>Whether a real intersection lies too close, d metres from this end of the road, also beyond a bend or a seam. Turn lanes stay clear as well.</summary>
+    static bool Near(RoadEdge e, RoadNode n, float d, int way)
+    {
+        for (int i = 0; i < 6; i++) { if (n.Legs.Length > 2) return d - (e.A == n ? e.CutA : e.CutB) < Math.Max(RoadEdge.CrossAway, Lanes.Pocket(e, way) ? Lanes.PocketLength + Lanes.Taper + 4 : 0); if (n.Legs.Length < 2 || d > 120) return false; var o = n.Legs[0].E == e ? n.Legs[1].E : n.Legs[0].E; if (o == e) return false; d += o.Length; way = o.A == n ? 0 : 1; n = o.A == n ? o.B : o.A; e = o; } return false;
+    }
+    public double CrosswalkCost(RoadEdge e) => (90000 + 12000 * (e.T.Fwd + e.T.Back)) * Here.Build * Prices;
+    public string AddCrosswalk(RoadEdge e, float s)
+    {
+        if (WhyNoCrosswalk(e, s) is { } why) return why; double cost = CrosswalkCost(e); if (Purse < cost) return "Not enough money"; var u = Begin("upgrade", e.C.Bounds(60)); Spend(u, cost); Net.SetCross(e, e.Cross.Append(s).OrderBy(x => x).ToArray()); Net.Commit(); return null;
+    }
+    public string RemoveCrosswalk(RoadEdge e, float at) { var u = Begin("upgrade", e.C.Bounds(60)); Spend(u, 4000 * Here.Build * Prices); Net.SetCross(e, e.Cross.Where(x => MathF.Abs(x - at) > 0.5f).ToArray()); Net.Commit(); return null; }
+    /// <summary>How far it is from this end of a road to the next place where people may cross. Plain bends and seams don't count.</summary>
+    static float ToCrossing(RoadEdge e, RoadNode n)
+    {
+        float d = 0; for (int i = 0; i < 12 && n.Legs.Length == 2 && !n.Zebra; i++) { var o = n.Legs[0].E == e ? n.Legs[1].E : n.Legs[0].E; if (o == e) break; bool fwd = o.A == n; if (o.Cross.Length > 0) return d + (fwd ? o.Cross[0] : o.Length - o.Cross[^1]); d += o.Length; n = fwd ? o.B : o.A; e = o; } return Math.Min(d, 1500);
+    }
+    /// <summary>Metres people walk to get from this spot to the door across the road, by way of the nearest crosswalk. 0 on quiet streets, which they cross anywhere.</summary>
+    public static float WayAcross(RoadEdge e, float s) => WayAcross(e, s, ToCrossing(e, e.A), ToCrossing(e, e.B));
+    static float WayAcross(RoadEdge e, float s, float a, float b) { if (e.T.Kind == RoadKind.Street || e.T.IsPath || !e.T.HasWalk) return 0; float d = Math.Min(s + a, e.Length - s + b); if (e.Cross.Length == 0) return 2 * d; float light = Pushed(e).walk * 1.3f; /* the wait there, as metres of walking */ foreach (float c in e.Cross) d = Math.Min(d, MathF.Abs(c - s) + light / 2); return 2 * d; }
+    /// <summary>What crossing costs on average along a whole road, for trips between its two sides. Half of all doors are on the other side.</summary>
+    static float Crossing(RoadEdge e) { if (e.T.Kind == RoadKind.Street || e.T.IsPath || !e.T.HasWalk) return 0; float a = ToCrossing(e, e.A), b = ToCrossing(e, e.B), sum = 0; for (int i = 0; i < 12; i++) sum += WayAcross(e, e.Length * (i + 0.5f) / 12, a, b); return sum / 24; }
     static IEnumerable<Leg> Arms(RoadNode n) => n.Legs.Where(l => l.CanArrive && l.E.T.CanPocket);
     public double PocketCost(RoadNode n) => Arms(n).Count() * 380000.0 * Here.Build * Prices;
     /// <summary>Gives every arm its own left-turn lane where the parking lane used to be, or takes them away again.</summary>

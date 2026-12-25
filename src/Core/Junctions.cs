@@ -61,7 +61,7 @@ public static class Junctions
                 default:
                 {
                     bool gives = n.Control == NodeControl.Stop ? L[i].Stop : Yields(n, i); if (gives && e.T.Merges && MergeLane.Free(n, e)) { cap[i] = Sat * 0.95f; break; } if (!gives) { cap[i] = hand ? Sat * LaneRules.Usable(n, i, 0.65f) : Sat * lanes * (pocket ? 1 : 1 - 0.35f * left); break; }
-                    float against = 0; for (int j = 0; j < k; j++) if (j != i && L[j].CanArrive && !(n.Control == NodeControl.Stop ? L[j].Stop : Yields(n, j))) against += q[j]; against /= 0.42f;
+                    float against = 0; for (int j = 0; j < k; j++) if (j != i && L[j].CanArrive && !(n.Control == NodeControl.Stop ? L[j].Stop : Yields(n, j))) against += q[j]; if (e.T.Merges && Array.TrueForAll(L, l => !l.E.T.Fast || l.E.T.Merges)) against = InTheWay(n, i, q); against /= 0.42f;
                     // Entering a stream takes a gap in it: about 6.4 seconds from a stop sign, 4.4 into a roundabout.
                     float gap = n.Control == NodeControl.Stop ? 6.4f : 4.4f, next = n.Control == NodeControl.Stop ? 3.3f : 2.7f, v = against / 3600; cap[i] = 0.42f * MathF.Pow(hand ? LaneRules.Usable(n, i, 1) : lanes, 0.8f) * (v < 1e-4f ? 3600 / next : 3600 * v * MathF.Exp(-v * gap) / (1 - MathF.Exp(-v * next))) * (pocket && !hand ? 1.25f : 1);
                     break;
@@ -69,6 +69,16 @@ public static class Junctions
             }
             cap[i] = Math.Max(30, cap[i] * shut);
         }
+    }
+
+    /// <summary>Whether two ways through a junction meet: they end in the same arm, or one crosses the other.</summary>
+    public static bool Meet(int k, int from, int to, int from2, int to2) { if (to == to2) return true; if (from == from2) return false; bool In(int x) { int a = (x - from + k) % k; return a > 0 && a < (to - from + k) % k; } return In(from2) != In(to2) && to2 != from; }
+    /// <summary>What a ramp that ends in a street has to let pass: only what crosses its way or goes where it goes, and there it needs a gap in one lane, not in all.</summary>
+    static float InTheWay(RoadNode n, int i, float[] q)
+    {
+        var L = n.Legs; int k = L.Length; bool known = n.Turn.Length == k * k; float T(int a, int b) => a == b || !L[b].CanLeave ? 0 : known ? n.Turn[a * k + b] + 0.01f : 1; float all = 0, sum = 0; for (int t = 0; t < k; t++) all += T(i, t); if (all <= 0) return 0;
+        for (int t = 0; t < k; t++) { float share = T(i, t) / all; if (share <= 0) continue; for (int j = 0; j < k; j++) { if (j == i || !L[j].CanArrive || Yields(n, j)) continue; float sj = 0; for (int u = 0; u < k; u++) sj += T(j, u); if (sj <= 0) continue; for (int u = 0; u < k; u++) if (T(j, u) > 0 && Meet(k, i, t, j, u)) sum += share * q[j] * T(j, u) / sj / (u == t ? Math.Max(1, L[t].E.CarLanes(1 - L[t].Way) * 0.8f) : 1); } }
+        return sum;
     }
 
     /// <summary>At junctions without signs, whoever joins a ring or a highway gives way to those already on it.</summary>

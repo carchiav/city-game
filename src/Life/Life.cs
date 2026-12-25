@@ -58,7 +58,7 @@ public partial class Life : Node3D
         if (near) { Spawn(at, maxCars, maxPeds, cam); StationFolk(at, feet, move, maxPeds); } Lap(0);
         StepGates(move, at, reach); _urgent.Clear(); foreach (var v in Cars) if (v.Urgent) _urgent.Add(v);
         // Small steps however fast the clock runs, so nobody drives through anybody at triple speed on a slow computer.
-        if (move > 0) { int n = Math.Max(1, (int)MathF.Ceiling(move / 0.12f)); float h = move / n; Lap(1); for (int k = 0; k < n; k++) { CrossingPeople(); foreach (var w in Walkers) StepWalker(w, h); Lap(2); Drive(h); Lap(3); } StepIndoors(move); Lap(4); }
+        if (move > 0) { int n = Math.Max(1, (int)MathF.Ceiling(move / 0.12f)); float h = move / n; Lap(1); for (int k = 0; k < n; k++) { CrossingPeople(); StepButtons(h); foreach (var w in Walkers) StepWalker(w, h); Lap(2); Drive(h); Lap(3); } StepIndoors(move); Lap(4); }
         if (move > 0) foreach (var v in Cars) if (v.Fade > 0 && !v.Gone && (v.Fade += dt / 1.1f) >= 1) { GiveBay(v); Quit(v); v.Gone = true; }
         for (int i = Walkers.Count - 1; i >= 0; i--) { var w = Walkers[i]; if (w.Gone || (w != Selected && Flat(w.Pos).DistanceTo(at) > feet * 1.35f)) { Walkers.RemoveAt(i); if (w == Selected) Arrived(w); } }
         // Cars leave the picture only where nobody can see it.
@@ -255,6 +255,12 @@ public partial class Life : Node3D
             {
                 n = dir > 0 ? e.B : e.A; if (!_c.Net.Edges.TryGetValue(t.Edges[i + 1], out e2)) return false; dir2 = t.Dirs[i + 1] == 0 ? 1 : -1; if ((dir2 > 0 ? e2.A : e2.B) != n) return false;
                 corner = Port(n, e, dir < 0, side, out inP); to = e.C.Closest(inP, out _);
+                // Passing a crosswalk between two junctions: over there when that saves waiting at the corner, and some do anyway.
+                if (e.Cross.Length > 0 && !e.T.IsPath && corner >= 0 && n.Legs.Length > 1)
+                {
+                    float mark = -1; foreach (float c in e.Cross) if (dir > 0 ? c > from + 1 && c < to - 1 : c < from - 1 && c > to + 1) mark = c;
+                    if (mark >= 0) { int far = Port(n, e, dir < 0, -side, out var p2), a = Fewest(n, corner, e2, dir2), b = Fewest(n, far, e2, dir2); if (b < a || b == a && seed % 4 == 0) { int s0 = side; Over_(e, from, mark, side); side = -s0; from = mark; off = e.T.WalkOffset * side; corner = far; inP = p2; to = e.C.Closest(inP, out _); } }
+                }
             }
             if (i == last && tb?.Edge == e && !e.T.IsPath && tb.EdgeSide != side)
             {
@@ -273,9 +279,9 @@ public partial class Life : Node3D
             if (k < 2 || corner < 0) { s2 = 1; if (!e2.T.IsPath && leg2 >= 0) { Port(n, e2, dir2 > 0, 1, out var pa); Port(n, e2, dir2 > 0, -1, out var pb); s2 = pa.DistanceSquaredTo(inP) <= pb.DistanceSquaredTo(inP) ? 1 : -1; } Port(n, e2, dir2 > 0, s2, out outP); if (k == 0 && n.PathLegs.Length > 2) Add(n.P.Lerp((inP + outP) / 2, 0.5f), n.Y + K); }
             else
             {
-                int c1 = Port(n, e2, dir2 > 0, 1, out var pa), c2 = e2.T.IsPath ? c1 : Port(n, e2, dir2 > 0, -1, out _); int Over(int a, int step) { int cost = 0; for (int c = a, left = Math.Abs(step); left > 0; left--) { int leg = step > 0 ? (c + 1) % k : c; var l = n.Legs[leg]; cost += l.Crosswalk || Quiet(l.E) || !l.E.T.HasWalk ? 1 : 20; c = Mathf.PosMod(c + Math.Sign(step), k); } return cost; } /* bigger roads only where there is a crosswalk */
+                int c1 = Port(n, e2, dir2 > 0, 1, out var pa), c2 = e2.T.IsPath ? c1 : Port(n, e2, dir2 > 0, -1, out _); int Over(int a, int step) { int cost = 0; for (int c = a, left = Math.Abs(step); left > 0; left--) { int leg = step > 0 ? (c + 1) % k : c; var l = n.Legs[leg]; cost += l.Crosswalk || n.Zebra || Quiet(l.E) || !l.E.T.HasWalk ? 1 : 20; c = Mathf.PosMod(c + Math.Sign(step), k); } return cost; } /* bigger roads only where there is a crosswalk */
                 int Turns(int a, int b) { int f = Mathf.PosMod(b - a, k), g = f - k; return f == 0 ? 0 : Over(a, f) <= Over(a, g) ? f : g; }
-                int t1 = Turns(corner, c1), t2 = Turns(corner, c2); int o1 = Over(corner, t1), o2 = Over(corner, t2); bool one = o1 < o2 || (o1 == o2 && side == 1); if (i + 1 == last && tb?.Edge == e2 && !e2.T.IsPath && k > 2 && !Quiet(e2) && (tb.EdgeSide == 1 ? o1 : o2) < 20) one = tb.EdgeSide == 1; /* be on the right side before the last block */ int go = one ? t1 : t2; s2 = one ? 1 : -1; Port(n, e2, dir2 > 0, s2, out outP); int c = corner;
+                int t1 = Turns(corner, c1), t2 = Turns(corner, c2); int o1 = Over(corner, t1), o2 = Over(corner, t2); bool one = o1 < o2 || (o1 == o2 && side == 1); if (i + 1 == last && tb?.Edge == e2 && !e2.T.IsPath && (k > 2 || n.Zebra) && !Quiet(e2) && (tb.EdgeSide == 1 ? o1 : o2) < 20 && !(seed % 3 != 0 && OnWay(e2, dir2, tb))) one = tb.EdgeSide == 1; /* many stay on their side when there is a crosswalk further on */ /* be on the right side before the last block */ int go = one ? t1 : t2; s2 = one ? 1 : -1; Port(n, e2, dir2 > 0, s2, out outP); int c = corner;
                 for (; go != 0; go -= Math.Sign(go))
                 {
                     // Corner c lies between leg c and leg c+1: forward crosses leg c+1, backward leg c.
@@ -294,12 +300,27 @@ public partial class Life : Node3D
             var across = (b.Ground[1] - b.Ground[0]).Normalized(); Vector2 At(float z) => b.Center - across * 3.1f + b.Front * z; if (goes) { Add(At(6.2f), b.Y + 0.08f); Add(At(4.9f), b.Y + 0.08f); Add(At(-1.6f), b.Y - 3.9f); } else { Add(At(-1.6f), b.Y - 3.9f); Add(At(4.9f), b.Y + 0.08f); Add(At(6.2f), b.Y + 0.08f); }
         }
 
+        // Whether a crosswalk between two junctions lies on the way to this door, seen from where one enters its street.
+        static bool OnWay(RoadEdge e, int way, Building b) { if (e.Cross.Length == 0) return false; float to = e.C.Closest(b.FrontMid, out _); foreach (float c in e.Cross) if (way > 0 ? c < to : c > to) return true; return false; }
+
+        // How many crossings it takes from this corner to the next road, on whichever side.
+        static int Fewest(RoadNode n, int from, RoadEdge to, int way)
+        {
+            int k = n.Legs.Length, best = 99; if (from < 0) return best; foreach (int sd in new[] { 1, -1 }) { int c1 = Port(n, to, way > 0, sd, out _); if (c1 < 0) continue; foreach (int step in new[] { 1, -1 }) { int cost = 0, c = from; while (c != c1 && cost < 99) { var l = n.Legs[step > 0 ? (c + 1) % k : c]; cost += l.Crosswalk || n.Zebra || Quiet(l.E) || !l.E.T.HasWalk ? 1 : 20; c = Mathf.PosMod(c + step, k); } best = Math.Min(best, cost); } } return best;
+        }
+        void Strip(RoadEdge e, float f0, float f1, int d) { int steps = Math.Max(1, (int)(MathF.Abs(f1 - f0) / (e.C.IsArc ? 2.5f : 9f))); for (int q = 0; q <= steps; q++) { float s = Mathf.Lerp(f0, f1, q / (float)steps); Add(e.C.Offset(s, e.T.WalkOffset * d), e.HeightAt(s) + K); } }
+        // Along the pavement to a crosswalk between two junctions, and over.
+        void Over_(RoadEdge e, float f0, float mark, int sd) { Strip(e, f0, mark, sd); float w0 = e.T.Asphalt + 0.5f, y = e.HeightAt(mark); int i1 = Math.Max(0, pts.Count - 1); Add(e.C.Offset(mark, w0 * sd), y + K); Add(e.C.Offset(mark, (w0 - 0.9f) * sd), y + 0.02f); Add(e.C.Offset(mark, -(w0 - 0.9f) * sd), y + 0.02f); Add(e.C.Offset(mark, -e.T.WalkOffset * sd), y + K); cross.Add((i1, -e.Id, (int)(mark * 10))); }
+
         // To the nearest corner with a crosswalk, over the road there, and back along the other side.
         bool Detour(RoadEdge e, ref float at, int sd, float goal)
         {
-            RoadNode best = null; float bd = 1e9f; foreach (var x in new[] { e.A, e.B }) { if (x.Legs.Length == 2 || x.Legs.Length > 2 && LegOf(x, e, x == e.A) is var lx && (lx < 0 || !x.Legs[lx].Crosswalk)) continue; float d = x == e.A ? at + goal : 2 * e.Length - at - goal; if (d < bd) { bd = d; best = x; } } if (best == null) return false; bool a = best == e.A; Port(best, e, a, sd, out var p1); Port(best, e, a, -sd, out var p2); float s1 = e.C.Closest(p1, out _), s2 = e.C.Closest(p2, out _);
-            void Strip(float f0, float f1, int d) { int steps = Math.Max(1, (int)(MathF.Abs(f1 - f0) / (e.C.IsArc ? 2.5f : 9f))); for (int q = 0; q <= steps; q++) { float s = Mathf.Lerp(f0, f1, q / (float)steps); Add(e.C.Offset(s, e.T.WalkOffset * d), e.HeightAt(s) + K); } }
-            Strip(at, s1, sd); Add(p1, best.Y + K); int leg = LegOf(best, e, a), i0 = Math.Max(0, pts.Count - 1); var u = (p2 - p1).Normalized(); float w = p1.DistanceTo(p2), step = Math.Min(2.1f, w * 0.2f); Add(p1 + u * step, best.Y + 0.02f); Add(p2 - u * step, best.Y + 0.02f); Add(p2, best.Y + K); if (best.Legs.Length > 2) cross.Add((i0, best.Id, leg)); at = s2; return true;
+            RoadNode best = null; float bd = 1e9f; foreach (var x in new[] { e.A, e.B }) { if (x.Legs.Length == 2 && !x.Zebra || x.Legs.Length > 2 && LegOf(x, e, x == e.A) is var lx && (lx < 0 || !x.Legs[lx].Crosswalk)) continue; float d = x == e.A ? at + goal : 2 * e.Length - at - goal; if (d < bd) { bd = d; best = x; } }
+            // A crosswalk on the way, or a shorter way back to one: straight over there.
+            float mark = -1; foreach (float c in e.Cross) { float d = MathF.Abs(at - c) + MathF.Abs(c - goal); if (d < bd) { bd = d; mark = c; } }
+            if (mark >= 0) { Over_(e, at, mark, sd); at = mark; return true; }
+            if (best == null) return false; bool a = best == e.A; Port(best, e, a, sd, out var p1); Port(best, e, a, -sd, out var p2); float s1 = e.C.Closest(p1, out _), s2 = e.C.Closest(p2, out _);
+            Strip(e, at, s1, sd); Add(p1, best.Y + K); int leg = LegOf(best, e, a), i0 = Math.Max(0, pts.Count - 1); var u = (p2 - p1).Normalized(); float w = p1.DistanceTo(p2), step = Math.Min(2.1f, w * 0.2f); Add(p1 + u * step, best.Y + 0.02f); Add(p2 - u * step, best.Y + 0.02f); Add(p2, best.Y + K); if (best.Legs.Length > 2 || best.Zebra) cross.Add((i0, best.Id, leg)); at = s2; return true;
         }
     }
     /// <summary>Where people cross as they please.</summary>
@@ -368,7 +389,7 @@ public partial class Life : Node3D
         if (node < 0)
         {
             // Across a quiet street between junctions: look both ways first.
-            if (!_c.Net.Edges.TryGetValue(-node, out var e)) return true; float s = leg / 10f; for (int w = 0; w < 2; w++) for (int ln = -1; ln < e.T.Lanes(w); ln++) foreach (var v in Queue(e.Id, w, ln)) { float d = (w == 0 ? s : e.Length - s) - v.Nose; if (d > -v.Len - 1.5f && d < (tired ? 3 : v.V * v.V / 5.5f + 3.5f) && (v.V > 0.4f || d < 1.5f) || !tired && v.V < 0.4f && v.Wait > 4 && d > 0 && d < 5) return false; } return true; // they step out once a driver could still stop, and drivers do
+            if (!_c.Net.Edges.TryGetValue(-node, out var e)) return true; float s = leg / 10f; if (e.Cross.Length > 0 && e.CrossNear(s, 0.3f)) return Allowed(e, leg); for (int w = 0; w < 2; w++) for (int ln = -1; ln < e.T.Lanes(w); ln++) foreach (var v in Queue(e.Id, w, ln)) { float d = (w == 0 ? s : e.Length - s) - v.Nose; if (d > -v.Len - 1.5f && d < (tired ? 3 : v.V * v.V / 5.5f + 3.5f) && (v.V > 0.4f || d < 1.5f) || !tired && v.V < 0.4f && v.Wait > 4 && d > 0 && d < 5) return false; } return true; // they step out once a driver could still stop, and drivers do
         }
         if (!_c.Net.Nodes.TryGetValue(node, out var n) || leg >= n.Legs.Length) return true; if (n.Control == NodeControl.Signals) { if (SignalPhase.State(n, leg) != 2 || SignalPhase.Arrow(n, leg) != 2) return false; float over = n.Legs[leg].E.T.Asphalt * 2 / Brisk, red = n.Cycle - SignalPhase.GreenOf(n, SignalPhase.Group(n, leg)); return SignalPhase.UntilGreen(n, leg) > Math.Max(Math.Min(over, red - 4), 0.55f * red); /* only who can still make it all the way */ /* the first part of the round is theirs; after that nobody steps out any more, and the cars that turn get their share */ } if (tired) return true; var l = n.Legs[leg]; byte way = (byte)(l.AtStart ? 1 : 0); float end = l.E.Length - (l.AtStart ? l.E.CutA : l.E.CutB);
         for (int ln = -1; ln < l.E.T.Lanes(way); ln++) foreach (var v in Queue(l.E.Id, way, ln)) { float d = end - v.S; if (v.V > 2.5f && d > -4 && d < v.V * 1.6f + 4 || v.V < 0.5f && v.Wait > 8 && d > 0 && d < v.Len * 0.5f + 5 && (n.Control == NodeControl.None || v.Stopped)) return false; /* they let somebody who has waited long go first */ }
@@ -396,7 +417,7 @@ public partial class Life : Node3D
     Car MakeCar(Person p, Trip t, VehicleKind kind)
     {
         foreach (int id in t.Edges) if (!_c.Net.Edges.ContainsKey(id)) return null; var v = new Car { P = p, T = t, Kind = kind, Paint = p.Paint, Len = VehicleRenderer.Info(kind).Length, Odo = p.Seed % 50 };
-        var last = _c.Net.Edges[t.Edges[^1]]; if (_c.Buildings.TryGetValue(t.To, out var b) && b.Edge == last) { v.End = t.Dirs[^1] == 0 ? b.EdgeS : last.Length - b.EdgeS; v.End = Math.Clamp(v.End, CutIn(last, t.Dirs[^1]) + 6, last.Length - 1); } return v;
+        var last = _c.Net.Edges[t.Edges[^1]]; if (_c.Buildings.TryGetValue(t.To, out var b) && b.Edge == last) { v.End = t.Dirs[^1] == 0 ? b.EdgeS : last.Length - b.EdgeS; v.End = Math.Clamp(v.End, Math.Min(CutIn(last, t.Dirs[^1]) + 6, last.Length - 1), last.Length - 1); /* a very short last street has no room behind its junction */ } return v;
     }
 
     /// <summary>Two engines for every fire: on their way for as long as the city says the crew is, then in front of the burning building until it is out.</summary>

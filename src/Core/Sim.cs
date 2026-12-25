@@ -43,7 +43,7 @@ public sealed partial class City
     public readonly float[] Tax = Enumerable.Repeat(9f, (int)Dev.Count).ToArray();
     public float Education = 40, Health = 50, AvgLand, AvgAir, AvgCrime, AvgCommute = 10, Unemployment, Rating = 50, GarbageLoad;
     public float PowerMade, PowerUsed, WaterMade, WaterUsed, GarbageCap, GarbageMade;
-    public int Connections; public float RoadUpkeep;
+    public int Connections, Exits; public float RoadUpkeep;
     public readonly List<(double day, int pop, int jobs, double money)> History = new();
 
     // Budget
@@ -249,7 +249,8 @@ public sealed partial class City
     }
 
     /// <summary>Jobs that residents can reach beyond the map through road connections.</summary>
-    public float OutsideJobs() => Math.Min(180 + Connections * 420, 140 + Population * 0.22f);
+    /// <summary>Jobs beyond the map that people here would take. More want to leave than a small road carries: what holds them back is the road itself, once it is full.</summary>
+    public float OutsideJobs() => Connections == 0 ? 0 : Math.Min(180 + Connections * 420 + Exits * 1000, 140 + Population * 0.22f);
 
     // ------------------------------------------------------------ desirability
 
@@ -364,7 +365,7 @@ public sealed partial class City
         {
             var b = st.At(side < 0 ? l - 1 : r + 1, 0)?.B; if (b == null || b.Civic != null || b.Zone != zone || b.State != BuildState.Active || b.Edge != st.E) continue; int c0 = 99, c1 = -1; foreach (var c in b.Cells) if (c.St == st && c.Row == 0) { c0 = Math.Min(c0, c.Col); c1 = Math.Max(c1, c.Col); } if (c1 < 0) continue;
             c0 = Math.Min(c0, l); c1 = Math.Max(c1, r); int w = c1 - c0 + 1; if (w > Math.Max(5, b.Spec.WidthCells + 2) || w > b.Spec.WidthCells * 2) continue; bool free = true; for (int c = l; c <= r && free; c++) for (int d = 0; d < b.Spec.DepthCells; d++) { var x = st.At(c, d); if (x == null || x.B != null || x.Zone != zone) { free = false; break; } } if (!free || !ZoneGrid.LotQuad(st, c0, c1 + 1, b.Spec.DepthCells, out var q)) continue;
-            if (BuildingsIn(Poly.Bounds(q)).Any(o => o != b && Poly.Penetration(o.Ground, q) > 0.4f)) continue;
+            if (BuildingsIn(Poly.Bounds(q)).Any(o => o != b && Poly.Penetration(o.Ground, q) > 0.4f) || RoadThrough(q)) continue;
             Unregister(b); b.Spec = b.Spec with { WidthCells = (byte)w }; b.SetGround(q); float area = Poly.Area(q); b.Homes = Math.Max(b.Homes, Lots.HomesOf(b.Look, b.Spec.Stage, area, b.Wealth)); b.Capacity = Math.Max(b.Capacity, Lots.CapacityOf(b.Look, b.Dev, b.Spec.Stage, area)); LevelLot(b, null); Attach(b); Register(b); return true;
         }
         return false;
@@ -382,7 +383,7 @@ public sealed partial class City
             int i = (_infillAt += 7) % n; if (_infillAt > 1 << 28) _infillAt = 0; ZoneCell c = null; foreach (var l in _free) { if (i < l.Count) { c = l[i]; break; } i -= l.Count; } if (c == null || c.St.At(c.Col, c.Row) != c) continue; var st = c.St;
             if (c.B == null) { int a = c.Col, b = c.Col; while (st.At(a - 1, 0) is { B: null } x && x.Zone == c.Zone && c.Col - a < 3) a--; while (st.At(b + 1, 0) is { B: null } y && y.Zone == c.Zone && b - c.Col < 3) b++; if (b - a < 2 && Absorb(st, a, b, c.Zone)) RefreshFree(); continue; }
             var o = c.B; if (o.Civic != null || o.Fixed || o.State != BuildState.Active || o.Edge != st.E || BlazeAt(o) != null) continue; int c0 = 99, c1 = -1, deep = 0; foreach (var q in o.Cells) if (q.St == st) { c0 = Math.Min(c0, q.Col); c1 = Math.Max(c1, q.Col); deep = Math.Max(deep, q.Row + 1); } if (c1 < 0 || deep >= Strip.Rows) continue;
-            int more = deep; for (; more < Strip.Rows; more++) { bool ok = true; for (int x = c0; x <= c1 && ok; x++) ok = st.At(x, more) is { B: null } q && q.Zone == c.Zone; if (!ok) break; } var (_, _, _, d1) = Lots.SizeWish(o.Look, o.Spec.Stage); more = Math.Min(more, Math.Max(deep, d1)); if (more == deep || !ZoneGrid.LotQuad(st, c0, c1 + 1, more, out var quad) || BuildingsIn(Poly.Bounds(quad)).Any(z => z != o && Poly.Penetration(z.Ground, quad) > 0.4f)) continue;
+            int more = deep; for (; more < Strip.Rows; more++) { bool ok = true; for (int x = c0; x <= c1 && ok; x++) ok = st.At(x, more) is { B: null } q && q.Zone == c.Zone; if (!ok) break; } var (_, _, _, d1) = Lots.SizeWish(o.Look, o.Spec.Stage); more = Math.Min(more, Math.Max(deep, d1)); if (more == deep || !ZoneGrid.LotQuad(st, c0, c1 + 1, more, out var quad) || BuildingsIn(Poly.Bounds(quad)).Any(z => z != o && Poly.Penetration(z.Ground, quad) > 0.4f) || RoadThrough(quad)) continue;
             float occ = o.Occupancy; Unregister(o); o.Spec = o.Spec with { DepthCells = (byte)more }; o.SetGround(quad); float area = Poly.Area(quad); o.Homes = Math.Max(o.Homes, Lots.HomesOf(o.Look, o.Spec.Stage, area, o.Wealth)); o.Capacity = Math.Max(o.Capacity, Lots.CapacityOf(o.Look, o.Dev, o.Spec.Stage, area)); LevelLot(o, null); Attach(o); Register(o); o.Occupancy = occ;
         }
     }
@@ -418,7 +419,7 @@ public sealed partial class City
             if (!st.E.C.IsArc) return false; if (want > w0) { want--; if (at.Col >= c0 + want) c0++; continue; } if (zone != Zone.IndHigh || look == Look.FlexIndustrial) return false; look = Look.FlexIndustrial; (w0, w1, d0, d1) = Lots.SizeWish(look, stage); if (want > w1) { c0 = Math.Clamp(at.Col - w1 / 2, c0, c0 + want - w1); want = w1; }
         }
 
-        var old = new HashSet<Building>(); foreach (var b in BuildingsIn(Poly.Bounds(quad))) if (Poly.Penetration(b.Ground, quad) > 0.4f) old.Add(b);
+        if (RoadThrough(quad)) return false; var old = new HashSet<Building>(); foreach (var b in BuildingsIn(Poly.Bounds(quad))) if (Poly.Penetration(b.Ground, quad) > 0.4f) old.Add(b);
         int had = 0; foreach (var b in old) { if (b.Civic != null || b.Fixed || b.State == BuildState.Construction) return false; if (b.State == BuildState.Active) had += b.Capacity; }
         float area = Poly.Area(quad); int people = Lots.CapacityOf(look, dev, stage, area);
         // Replace what stands here only for something clearly bigger, or for a wealthier crowd.

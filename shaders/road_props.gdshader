@@ -22,6 +22,7 @@ void fragment() {
 		float cycle = max(v_d.y, 20.0), g0 = abs(v_d.z), l0 = floor(v_d.w / 32.0 + 0.001), l1 = v_d.w - l0 * 32.0; bool side = v_d.z < 0.0; float g1 = cycle - l0 - l1 - 8.0 - g0;
 		float start = side ? l0 + g0 + 4.0 + l1 : l0, len = side ? g1 : g0, mine = side ? l1 : l0, t = mod(signal_time + v_d.x, cycle) - start;
 		int on = t < 0.0 ? 0 : (t < len ? 2 : (t < len + 3.0 ? 1 : 0)), lens;
+		if (v_d.y < 0.0) on = int(v_d.x + 0.5); // a crosswalk with a button, see RoadView.Blink
 		if (a < 0.395) { lens = a > 0.36 ? 0 : (a > 0.32 ? 1 : 2); float u = t + mine; on = u < 0.0 || u >= mine ? 0 : (u < mine - 1.5 ? 2 : 1); }
 		else lens = a > 0.55 ? 0 : (a > 0.45 ? 1 : 2);
 		float lit = on == lens ? 1.0 : 0.0;

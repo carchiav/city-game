@@ -47,9 +47,9 @@ public partial class Demo : Node
     }
     void Over(Vector2 o, int k, float hub, RoadKind street) { Vector2 P(float x, float y) => o + Turn(V(x, y), k); const float up = 7.6f, w = 48; Lay(street, P(0, -hub), P(0, -w), 0, up); Lay(street, P(0, -w), P(0, w), up, up); Lay(street, P(0, w), P(0, hub), up, 0); }
     /// <summary>The compact trumpet from the shelf: the freeway along (1,0) goes on, the one from (0,1) ends. Turned k quarters.</summary>
-    void Trumpet(Vector2 o, int k)
+    void Trumpet(Vector2 o, int k, float g = 12)
     {
-        const float g = 12, s = 9, R = 46, Rb = 80, South = 330; Vector2 P(float x, float y) => o + Turn(V(x, y), k); Vector2 D(float x, float y) => Turn(V(x, y), k); float b = MergeLane.Tie(Vector2.Zero, V(1, 0), 0, RoadType.Of(RoadKind.Highway), 1, true).At.Y, t = g + b, y0 = t + R, Rq = R + 2 * s, al = 70 * MathF.PI / 180;
+        const float s = 9, R = 46, Rb = 80, South = 330; Vector2 P(float x, float y) => o + Turn(V(x, y), k); Vector2 D(float x, float y) => Turn(V(x, y), k); float b = MergeLane.Tie(Vector2.Zero, V(1, 0), 0, RoadType.Of(RoadKind.Highway), 1, true).At.Y, t = g + b, y0 = t + R, Rq = R + 2 * s, al = 70 * MathF.PI / 180;
         Lay(RoadKind.Highway, P(s, South), P(s, 40), 0, 7.8f); Lay(RoadKind.Highway, P(s, 40), P(s, -y0), 7.8f, 7.8f); Lay(RoadKind.Highway, P(-s, -y0), P(-s, 40), 7.8f, 7.8f); Lay(RoadKind.Highway, P(-s, 40), P(-s, South), 7.8f, 0);
         Ramp(new() { Curve2.ArcFrom(P(s, -y0), D(0, -1), R, MathF.PI * 1.5f) }, null, P(s + R, -g), 200);
         float L = (R + Rq * MathF.Cos(al) - Rb * (1 - MathF.Cos(al))) / MathF.Sin(al), sx = s + R + (Rq + Rb) * MathF.Sin(al) + L * MathF.Cos(al); var a = Curve2.ArcFrom(P(sx, -t), D(-1, 0), Rb, al); var m = Curve2.Line(a.B, a.B + a.Dir(a.Length) * L); Ramp(new() { a, m, Curve2.ArcFrom(m.B, m.Dir(0), Rq, -(MathF.PI / 2 + al)) }, P(sx, -g), null, 200);

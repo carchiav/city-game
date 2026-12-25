@@ -88,7 +88,7 @@ public partial class YardView : Node3D
             foreach (int i in new[] { 0, n }) { var away = (rows[4, i].p - rows[4, n - i].p).Normalized(); Face(rows[4, i], rows[5, i], rows[6, i], rows[6, i], away + Vector3.Up); for (int r = 0; r < 3; r++) { var (p, q) = (rows[r, i], rows[r + 1, i]); float base_ = e.HeightAt(p.s) + 0.05f; if (p.p.Y < base_ + 0.13f && q.p.Y < base_ + 0.13f) continue; var p1 = (new Vector3(p.p.X, base_, p.p.Z), p.x, p.s); var q1 = (new Vector3(q.p.X, base_, q.p.Z), q.x, q.s); Face(p, q, q1, p1, away); } }
         }
     }
-    const int Fine = 4, Edge_ = 14, Side_ = (int)Size / Fine + 2 * Edge_; readonly byte[] _on = new byte[Side_ * Side_]; static readonly (int x, int y)[] Eight = { (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1) };
+    const int Fine = 2, Edge_ = 28, Side_ = (int)Size / Fine + 2 * Edge_; readonly byte[] _on = new byte[Side_ * Side_]; readonly int[] _off = new int[8]; static readonly (int x, int y)[] Eight = { (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1) };
     /// <summary>
     /// Ground that belongs to nobody but is shut in by lots and streets on all sides: the middle of a block, a wedge on the inside
     /// of a bend. Next to a street it is lawn, further in it is left to grow.
@@ -100,8 +100,8 @@ public partial class YardView : Node3D
         if (built < 3) return; foreach (var e in _c.Net.EdgesIn(box)) if (!e.T.IsPath) for (float s = 0; s <= e.Length; s += 2.5f) if (!e.BridgeAt(s)) for (float t = -e.T.Half; t <= e.T.Half; t += 2.5f) Put(e.C.Offset(s, t), 2); foreach (var e in _c.Rail.EdgesIn(box)) if (e.T.Kind == RoadKind.Rail) for (float s = 0; s <= e.Length; s += 2.5f) for (float t = -e.T.Half; t <= e.T.Half; t += 2.5f) Put(e.C.Offset(s, t), 3);
         for (int y = Edge_; y < Side_ - Edge_; y++) for (int x = Edge_; x < Side_ - Edge_; x++)
         {
-            if (_on[y * Side_ + x] != 0) continue; int shut = 0, lots = 0, road = 99; foreach (var (dx, dy) in Eight) { int far = dx != 0 && dy != 0 ? 10 : Edge_; for (int k = 1; k < far; k++) { byte q = _on[(y + dy * k) * Side_ + x + dx * k]; if (q == 0) continue; shut++; if (q == 1) lots++; else if (q == 2) road = Math.Min(road, k); break; } } if (shut < 8 || lots < 3) continue; Shut++;
-            float kind = road <= 2 ? 0 : 1; int a = v.Count; var p = o + new Vector2(x, y) * Fine; bool wet = false; for (int i = 0; i < 4; i++) { var q = p + new Vector2(i & 1, i >> 1) * Fine + new Vector2((i & 1) == 0 ? -1.5f : 1.5f, i < 2 ? -1.5f : 1.5f) * 1f; float h = _c.Hf.Sample(q.X, q.Y); wet |= h < W.Water + 0.3f; v.Add(new Vector3(q.X, h + 0.035f, q.Y)); uv.Add(q); col.Add(new Color(kind, 0.5f, 0, 1)); } if (wet) { v.RemoveRange(a, 4); uv.RemoveRange(a, 4); col.RemoveRange(a, 4); continue; } idx.Add(a); idx.Add(a + 1); idx.Add(a + 2); idx.Add(a + 1); idx.Add(a + 3); idx.Add(a + 2);
+            if (_on[y * Side_ + x] != 0) continue; int shut = 0, lots = 0, road = 99, slim = 99; for (int w = 0; w < 8; w++) { var (dx, dy) = Eight[w]; int far = dx != 0 && dy != 0 ? 20 : Edge_, k = 1; for (; k < far; k++) { byte q = _on[(y + dy * k) * Side_ + x + dx * k]; if (q == 0) continue; shut++; if (q == 1) lots++; else if (q == 2) road = Math.Min(road, k); break; } if (shut <= w) break; _off[w] = k; if (w >= 4) slim = Math.Min(slim, _off[w - 4] + k); } if (shut < 8 || lots < 3) continue; Shut++;
+            float kind = road <= 4 || slim <= 8 ? 0 : 1; /* a strip between two lots is part of their gardens */ int a = v.Count; var p = o + new Vector2(x, y) * Fine; bool wet = false; for (int i = 0; i < 4; i++) { var q = p + new Vector2(i & 1, i >> 1) * Fine + new Vector2((i & 1) == 0 ? -1.5f : 1.5f, i < 2 ? -1.5f : 1.5f) * 1f; float h = _c.Hf.Sample(q.X, q.Y); wet |= h < W.Water + 0.3f; v.Add(new Vector3(q.X, h + 0.035f, q.Y)); uv.Add(q); col.Add(new Color(kind, 0.5f, 0, 1)); } if (wet) { v.RemoveRange(a, 4); uv.RemoveRange(a, 4); col.RemoveRange(a, 4); continue; } idx.Add(a); idx.Add(a + 1); idx.Add(a + 2); idx.Add(a + 1); idx.Add(a + 3); idx.Add(a + 2);
         }
     }
 
@@ -111,12 +111,17 @@ public partial class YardView : Node3D
     {
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp(); _late = false; Lay(tile); TileMs += System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds; if (_late) _again.Add((tile, Time.GetTicksMsec() + 1500));
     }
+    /// <summary>One or two plots left over between lots are too narrow for a building of their own: the neighbor uses them.</summary>
+    static Building Beside(ZoneCell c)
+    {
+        int a = c.Col, z = c.Col; while (z - a < 3 && c.St.At(a - 1, 0) is { B: null }) a--; while (z - a < 3 && c.St.At(z + 1, 0) is { B: null }) z++; if (z - a >= 2) return null; var l = c.St.At(a - 1, 0)?.B; var r = c.St.At(z + 1, 0)?.B; if (l?.Civic != null || l?.State == BuildState.Construction) l = null; if (r?.Civic != null || r?.State == BuildState.Construction) r = null; return l ?? r;
+    }
     void Lay(int tile)
     {
         if (_tiles.Remove(tile, out var old)) old.QueueFree(); if (_cross.Remove(tile, out old)) old.QueueFree(); var ways = new RoadBuf(); _spots.Remove(tile); var area = new Rect2(tile % N * Size, tile / N * Size, Size, Size); var v = new List<Vector3>(); var uv = new List<Vector2>(); var col = new List<Color>(); var idx = new List<int>(); var spots = new List<(Vector3, Vector3)>();
         foreach (var c in _c.Zones.CellsIn(area))
         {
-            if (c.B != null || c.Zone is Zone.None or Zone.Civic or Zone.IndAgri || !area.HasPoint(c.C)) continue; Building b = null; for (int r = c.Row - 1; r >= 0 && b == null; r--) b = c.St.At(c.Col, r)?.B; if (b?.Civic != null) b = null;
+            if (c.B != null || c.Zone is Zone.None or Zone.Civic or Zone.IndAgri || !area.HasPoint(c.C)) continue; Building b = null; for (int r = c.Row - 1; r >= 0 && b == null; r--) b = c.St.At(c.Col, r)?.B; if (b?.Civic != null) b = null; b ??= Beside(c);
             bool park = b != null && !b.IsHome && b.State != BuildState.Construction; int first = b == null ? 0 : c.Row; if (b != null) while (first > 0 && c.St.At(c.Col, first - 1)?.B == null) first--;
             float kind = b == null ? 1 : park ? 0.5f : 0, tone = (b?.Id * 37 % 100 ?? 50) / 100f; int o = v.Count; var e = c.St.E; float mid = (c.St.S[c.Col] + c.St.S[c.Col + 1]) * 0.5f; var dir = e.C.Dir(mid); var outw = e.C.Right(mid) * c.St.Side; var at = e.C.At(mid) + outw * e.T.Half;
             // Fan from the middle, two rings, so the surface follows the ground.

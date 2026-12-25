@@ -223,6 +223,8 @@ public sealed class ZoneGrid
             c.B = owner; if (owner != null) { owner.Cells.Add(c); c.Zone = owner.Zone == Zone.Civic ? Zone.None : owner.Zone; }
             Add(c);
         }
+        // A road or a ramp that runs between two plots of the same row of lots parts them: what lies behind it can't be reached from this street.
+        foreach (var (st, i) in _parted) { float sm = (st.S[i] + st.S[i + 1]) * 0.5f; var from = st.E.C.At(sm) + st.E.C.Right(sm) * st.Side * (st.E.T.Half + 0.5f); for (int r = 0; r < Strip.Rows; r++) { if (st.At(i, r) is not { } c) break; if (c.B == null && Between(st.E, from, c.C)) { for (int q = r; q < Strip.Rows; q++) if (st.At(i, q) is { B: null } far) { _hash[HashOf(far.C)].Remove(far); st.Cells[i * Strip.Rows + q] = null; } break; } from = c.C; } } _parted.Clear();
         // A strip one plot deep is a verge, not a building site.
         foreach (var st in cand.Select(c => c.St).Distinct()) for (int i = 0; i < st.Cols; i++) if (st.At(i, 0) is { B: null } lone && st.At(i, 1) == null) { _hash[HashOf(lone.C)].Remove(lone); st.Cells[i * Strip.Rows] = null; }
         // Carry zones over to whichever new plot now covers the old one.
@@ -239,6 +241,9 @@ public sealed class ZoneGrid
         }
         Touch(area);
     }
+
+    readonly HashSet<(Strip st, int col)> _parted = new();
+    bool Between(RoadEdge own, Vector2 a, Vector2 b) { var box = new Rect2(a, Vector2.Zero).Expand(b).Grow(1); foreach (var e in Rail == null || Rail.Edges.Count == 0 ? _net.EdgesIn(box) : _net.EdgesIn(box).Concat(Rail.EdgesIn(box))) { if (e == own || e.T.IsSubway || e.T.IsPath) continue; for (int k = 0; k <= 8; k++) { float s = e.C.Closest(a.Lerp(b, k / 8f), out float d); if (d < e.Side - 0.8f && s > 0.01f && s < e.Length - 0.01f) return true; } } return false; }
 
     static bool Good(ZoneCell c, float full)
     {
@@ -272,7 +277,7 @@ public sealed class ZoneGrid
             bool hit = false;
             foreach (var p in c.P) { e.C.Closest(p, out float dp); if (dp < lim - 0.15f) { hit = true; break; } }
             if (!hit && d >= lim - 0.15f) continue;
-            if (d < 0.5f) return false;
+            if (d < 0.5f) return false; _parted.Add((c.St, c.Col));
             c.P = Poly.Clip(c.P, on + n * lim, n);
             if (!Good(c, full)) return false;
             // A plot on the inside of a bend is trimmed once more at every corner that still sticks out into the road.

@@ -193,7 +193,7 @@ public sealed partial class City
             var gone = Trees.RemoveWhere(e.C.Bounds(e.T.Half + 3), t => { if (IsStreetTree(t)) return false; float s = e.C.Closest(new Vector2(t.X, t.Z), out float d); return d < e.Side + (e.T.Fast ? 4 : 1.5f); });
             u?.Trees.AddRange(gone);
         }
-        if (rect.Size.X > 0) Hf.NotifyChanged(rect);
+        if (rect.Size.X > 0) { Hf.NotifyChanged(rect); Soften(rect.Grow(10), u); }
     }
 
     public bool UpgradeRoad(RoadEdge e, RoadType t, bool flip, out string why)
@@ -204,7 +204,7 @@ public sealed partial class City
         if (t.Half > e.T.Half + 0.1f)
         {
             var plan = new RoadPlan { Type = t, Length = e.Length, Y = e.Y, Bridge = e.Bridge }; plan.Pieces.Add(e.C);
-            if (HitBy(plan).Any(b => b.Civic != null)) { why = "A placed building is in the way"; return false; }
+            if (HitBy(plan).Any(b => b.Civic != null)) { why = "A placed building is in the way"; return false; } if (InTheWay(e, t) is { } other) { why = $"{other.Name ?? "Another road"} is in the way"; return false; }
         }
         float cost = e.T == t ? 0 : UpgradeCost(e, t); if (t.Half > e.T.Half + 0.1f) { var wide = new RoadPlan { Type = t, Length = e.Length, Y = e.Y, Bridge = e.Bridge }; wide.Pieces.Add(e.C); cost += (float)HitBy(wide).Sum(BuyOut); }
         if (Purse < cost) { why = "Not enough money"; return false; }
@@ -429,7 +429,7 @@ public sealed partial class City
             if (dist < 2.9f) nh = y; else { float room = (dist - 2.9f) * 0.55f; nh = Math.Clamp(h, y - room, y + room); }
             if (nh != h) { Hf.H[i] = nh; any = true; }
         }
-        if (any) Hf.NotifyChanged(new Rect2I(x0, z0, x1 - x0 + 1, z1 - z0 + 1));
+        if (any) Hf.NotifyChanged(new Rect2I(x0, z0, x1 - x0 + 1, z1 - z0 + 1)); Soften(new Rect2I(x0 - 9, z0 - 9, x1 - x0 + 19, z1 - z0 + 19), u);
         var gone = Trees.RemoveWhere(b.Box, t => DistOut(b.Ground, new Vector2(t.X, t.Z)) < 1.5f); u?.Trees.AddRange(gone);
     }
 
@@ -486,8 +486,11 @@ public sealed partial class City
     void Keep(UndoStep u) { _undo.Add(u); if (_undo.Count > UndoDepth) _undo.RemoveAt(0); }
     const int UndoDepth = 60; public UndoStep LastStep => _undo.Count > 0 ? _undo[^1] : null;
 
+    /// <summary>For whole cities drawn by a program: nothing is remembered for Ctrl+Z, which would copy every road each time.</summary>
+    public bool NoUndo;
     UndoStep Begin(string what, Rect2 area, bool zones = true)
     {
+        if (NoUndo) return new UndoStep { What = what, Area = area };
         if (_group != null)
         {
             _group.Area = _group.Cost > 0 || _group.Any ? _group.Area.Merge(area) : area; _group.Any = true;

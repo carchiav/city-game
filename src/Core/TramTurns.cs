@@ -30,7 +30,7 @@ public sealed class TramTurn
     /// <summary>Metres from the end of the road where nobody can park, because the loop comes too close to the kerb.</summary>
     public static float NoParking(RoadType t) { float r = Radius(t), x = t.Asphalt - t.Parking - 1.7f; return Set + r + MathF.Sqrt(Math.Max(0, r * r - x * x)) + 1.5f; }
     /// <summary>Whether the median is open here for a loop.</summary>
-    public static bool Open(RoadEdge e, float s, float more = 0) { bool In(float d) => d > OpenFrom - more && d < OpenTo + more; return (e.Turns & 1) != 0 && In(s - e.CutA) || (e.Turns & 2) != 0 && In(e.Length - e.CutB - s); }
+    public static bool Open(RoadEdge e, float s, float more = 0) { bool In(float d) => d > OpenFrom - more && d < OpenTo + more; return (e.Turns & 1) != 0 && In(s - e.CutA) || (e.Turns & 2) != 0 && In(e.Length - e.CutB - s) || e.CrossNear(s, 1.9f + more); }
 
     public TramTurn(RoadEdge e, byte way)
     {

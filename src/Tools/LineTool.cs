@@ -37,21 +37,23 @@ public sealed class LineTool : ITool
     {
         if (_leftFor.v != _c.LinesVersion || Math.Abs(_c.Day - _leftFor.t) > 2)
         {
-            _leftFor = (_c.LinesVersion, _c.Day); _left.Clear(); var at = new Dictionary<(int, int), (Vector2 s, float n)>(); var stops = _c.Stops.Select(s => (P: s.P, r: City.ReachOf(s.Kind))).Concat(_c.MyLines.SelectMany(l => l.Stops.Select(s => (P: s.P, r: City.ReachOf(l.Kind))))).ToArray();
+            _leftFor = (_c.LinesVersion, _c.Day); _left.Clear(); var at = new Dictionary<(int, int), (Vector2 s, float n)>(); var stops = _c.Stops.Select(s => (P: s.P, r: City.CircleOf(s.Kind))).Concat(_c.MyLines.SelectMany(l => l.Stops.Select(s => (P: s.P, r: City.CircleOf(l.Kind))))).ToArray();
             foreach (var b in _c.Buildings.Values) { float n = b.Count; if (n < 1 || Array.Exists(stops, s => s.P.DistanceSquaredTo(b.Center) < s.r * s.r)) continue; var k = ((int)(b.Center.X / 160), (int)(b.Center.Y / 160)); var (sum, m) = at.GetValueOrDefault(k); at[k] = (sum + b.Center * n, m + n); }
             foreach (var (s, n) in at.Values.OrderByDescending(v => v.n).Where(v => v.n > 25).Take(24)) _left.Add((s / n, n));
         }
-        string key = $"{_c.LinesVersion}|{Line?.Id}|{Line?.Stops.Count}|{(_spot == null || _over >= 0 ? default : _spot.P)}"; if (key == _countFor) return; _countFor = key; _homes = _jobs = _more = 0; float r = City.ReachOf(Kind); r *= r; var own = Line?.Stops.Select(s => s.P).ToArray() ?? Array.Empty<Vector2>(); Vector2? next = _spot != null && _over < 0 ? _spot.P : null;
+        string key = $"{_c.LinesVersion}|{Line?.Id}|{Line?.Stops.Count}|{(_spot == null || _over >= 0 ? default : _spot.P)}"; if (key == _countFor) return; _countFor = key; _homes = _jobs = _more = 0; float r = City.CircleOf(Kind); r *= r; var own = Line?.Stops.Select(s => s.P).ToArray() ?? Array.Empty<Vector2>(); Vector2? next = _spot != null && _over < 0 ? _spot.P : null;
         foreach (var b in _c.Buildings.Values) { int n = b.Count; if (n < 1) continue; if (Array.Exists(own, p => p.DistanceSquaredTo(b.Center) < r)) { if (b.IsHome) _homes += n; else _jobs += n; } else if (next is { } q && q.DistanceSquaredTo(b.Center) < r) _more += n; }
     }
+    /// <summary>How far people walk to this kind of stop, in words.</summary>
+    public static string Foot(TransitKind k) => $"{Units.Len(City.ReachOf(k))} to {(k switch { TransitKind.Train => "a train", TransitKind.Subway => "the subway", TransitKind.Streetcar => "a streetcar", _ => "a bus" })}, about {City.ReachOf(k) / City.OnFoot / 60:0} min";
     /// <summary>The round reach of a stop, laid on the ground.</summary>
-    void Reach(Overlay o, Vector2 p, Color col) { float r = City.ReachOf(Kind); var l = new List<Vector3>(); for (int i = 0; i <= 64; i++) { var q = p + Curve2.Unit(i * MathF.Tau / 64) * r; l.Add(new(q.X, Math.Max(_c.Hf.Sample(q.X, q.Y), 0) + 1, q.Y)); } o.Poly3(l, col, 1.4f); }
+    void Reach(Overlay o, Vector2 p, Color col) { float r = City.CircleOf(Kind); var l = new List<Vector3>(); for (int i = 0; i <= 64; i++) { var q = p + Curve2.Unit(i * MathF.Tau / 64) * r; l.Add(new(q.X, Math.Max(_c.Hf.Sample(q.X, q.Y), 0) + 1, q.Y)); } o.Poly3(l, col, 1.4f); }
 
     public void DrawOverlay(Overlay o)
     {
         if (Kind == TransitKind.Streetcar) RoadTool.Flow(o, _c);
         Count(); foreach (var (p, n) in _left) o.Ring(new Vector3(p.X, Math.Max(_c.Hf.Sample(p.X, p.Y), 0) + 2, p.Y), Math.Clamp(MathF.Sqrt(n) * 2.6f, 18, 95), new Color(1f, 0.60f, 0.20f, 0.95f), 4); if (Line != null) foreach (var s in Line.Stops) Reach(o, s.P, new Color(1, 1, 1, 0.28f));
-        if (!_ui && _spot != null && _over < 0) { Reach(o, _spot.P, new Color(0.45f, 0.8f, 1f, 0.7f)); o.Label(new Vector3(_spot.P.X, _spot.Y + 3, _spot.P.Y), _more > 0 ? $"+{_more:N0} people and jobs in reach" : "Reaches nobody new", _more > 0 ? new Color(0.6f, 1f, 0.7f) : new Color(1, 0.8f, 0.7f), new Vector2(18, 16), 13); }
+        if (!_ui && _spot != null && _over < 0) { Reach(o, _spot.P, new Color(0.45f, 0.8f, 1f, 0.7f)); o.Label(new Vector3(_spot.P.X, _spot.Y + 3, _spot.P.Y), _more > 0 ? $"+{_more:N0} people and jobs in reach" : "Reaches nobody new", _more > 0 ? new Color(0.6f, 1f, 0.7f) : new Color(1, 0.8f, 0.7f), new Vector2(18, 16), 13); o.Label(new Vector3(_spot.P.X, _spot.Y + 3, _spot.P.Y), $"Who lives inside the blue circle can walk here: up to {Foot(Kind)}", new Color(0.7f, 0.9f, 1f), new Vector2(18, 38), 13); }
         Vector3 V(LineStop s, float up = 2) => new(s.P.X, s.Y + up, s.P.Y); var col = RailRenderer.LineColor(Line?.Paint ?? 0).Lightened(0.15f); if (Line != null)
         {
             for (int i = 0; i < Line.Stops.Count; i++) { var s = Line.Stops[i]; if (i == _drag && _pulled) continue; bool hot = i == _over; o.Ring(V(s), hot ? 13 : 10, s.Lost ? new Color(1, 0.4f, 0.3f) : hot ? Colors.White : col, 4); o.Label(V(s, 7), $"{i + 1}{(hot ? _drawing ? i == 0 && Line.Stops.Count > 2 ? "  close the loop" : "" : "  click to take out, pull to move" : "")}", Colors.White, new Vector2(0, -8), 13); }
@@ -71,7 +73,7 @@ public partial class Hud
     void DrawLine(TransitKind k) { _open = "Transit"; _g.LineT.Start(k); _g.SetTool(null); _g.SetTool(_g.LineT); _open = "Transit"; _built = null; RefreshTool(); }
     void LineCards(HBoxContainer cards)
     {
-        foreach (var k in new[] { TransitKind.Train, TransitKind.Subway, TransitKind.Streetcar, TransitKind.Bus }) { var q = k; string need = k switch { TransitKind.Bus => "Needs a bus depot. Stops can be on any street.", TransitKind.Streetcar => "Needs a streetcar depot, and rails in the streets it runs on.", TransitKind.Subway => "Between subway stations whose tunnels are joined.", _ => "Between train stations whose tracks are joined." }; cards.AddChild(Card("line", City.KindName(k) + " line", C.OwnLines(k) ? $"{C.MyLines.Count(l => l.Kind == k)} of yours" : "draw one", $"Click its stops in order. {need}", () => DrawLine(q), _g.Tool == _g.LineT && _g.LineT.Kind == k)); }
+        foreach (var k in new[] { TransitKind.Train, TransitKind.Subway, TransitKind.Streetcar, TransitKind.Bus }) { var q = k; string need = k switch { TransitKind.Bus => "Needs a bus depot. Stops can be on any street.", TransitKind.Streetcar => "Needs a streetcar depot, and rails in the streets it runs on.", TransitKind.Subway => "Between subway stations whose tunnels are joined.", _ => "Between train stations whose tracks are joined." }; cards.AddChild(Card("line", City.KindName(k) + " line", C.OwnLines(k) ? $"{C.MyLines.Count(l => l.Kind == k)} of yours" : "draw one", $"Click its stops in order. {need} People walk up to {LineTool.Foot(k)}.", () => DrawLine(q), _g.Tool == _g.LineT && _g.LineT.Kind == k)); }
         cards.AddChild(Card("layers", "All lines", null, "Riders, vehicles, crowding, names and colors of every line", OpenLines, false));
     }
     void OpenLines()

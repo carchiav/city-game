@@ -68,6 +68,14 @@ public partial class RoadView : Node3D
 
     /// <summary>Redraws the lights of junctions whose timing changed.</summary>
     public void Refresh(IEnumerable<RoadNode> nodes) { foreach (var n in nodes) if (_lamps.TryGetValue(n.Id, out var l)) foreach (var (m, at, leg) in l) if (IsInstanceValid(m) && at < m.InstanceCount && leg < n.Legs.Length) m.SetInstanceCustomData(at, Timing(n, leg)); }
+    /// <summary>The lights at a crosswalk between two junctions. People press a button there, so the lamp is told what to show: 2 green, 1 yellow, 0 red.</summary>
+    public void Blink(int edge, int mark, int on) { if (_lamps.TryGetValue(-edge, out var l)) foreach (var (m, at, leg) in l) if (leg / 2 == mark && IsInstanceValid(m) && at < m.InstanceCount) m.SetInstanceCustomData(at, new Color(on, -1, 1, 0)); }
+    /// <summary>For tests and for a picture drawn anew: what the light at this crosswalk shows now.</summary>
+    public Func<int, float, int> LightNow;
+    void CrossProps(RoadEdge e, List<Transform3D>[] props, List<Color> custom)
+    {
+        foreach (float c in e.Cross) for (int w = 0; w < (e.T.OneWay ? 1 : 2); w++) { float s = c + (w == 0 ? -2.7f : 2.7f); int sg = w == 0 ? 1 : -1; props[(int)Prop.Signal].Add(new Transform3D(Facing(e.C.Dir(s) * sg), e.Pos(s, (e.T.Asphalt + 0.75f) * sg) + Vector3.Up * 0.1f)); custom.Add(new Color((LightNow?.Invoke(e.Id, c) ?? 0) switch { 0 => 2, 1 => 1, _ => 0 }, -1, 1, 0)); _lampOf.Add((-e.Id, (int)(c * 10) * 2 + w)); }
+    }
     public void SetTrafficView(float v) => _mat.SetShaderParameter("traffic_view", v);
 
     /// <summary>Per-road data for the shader: congestion (0..1.5 mapped to 0..1), volume and highlight.</summary>
@@ -95,7 +103,7 @@ public partial class RoadView : Node3D
             if (e.T.IsSubway) continue; nodes.Add(e.A); nodes.Add(e.B);
             if (ChunkOf(e.C.At(e.Length / 2)) != chunk) continue;
             int flags = RoadMesher.EdgeFlags(e); RoadMesher.Edge(buf, e, flags); RoadMesher.Edge(far, e, flags); shade |= e.AnyBridge || !e.T.HasWalk && !e.T.IsPath;
-            EdgeProps(e, props);
+            EdgeProps(e, props); CrossProps(e, props, custom);
         }
         foreach (var n in nodes)
         {
@@ -163,7 +171,7 @@ public partial class RoadView : Node3D
                     if (!rightSide || TramTurn.Open(e, s, 0.6f)) continue;
                     props[(int)Prop.LampDouble].Add(new Transform3D(Facing(e.C.Dir(s)), e.Pos(s) + Vector3.Up * 0.1f)); continue;
                 }
-                if (walls != null && walls.Any(w => w.side == (rightSide ? 1 : -1) && s > w.a - 1 && s < w.b + 1)) continue; float off = (t.HasWalk ? t.Asphalt + 0.55f : t.Asphalt + 0.5f + e.Extra(s, rightSide ? 1 : -1)) * (rightSide ? 1 : -1);
+                if (walls != null && walls.Any(w => w.side == (rightSide ? 1 : -1) && s > w.a - 1 && s < w.b + 1)) continue; if (e.CrossNear(s, 1.8f)) continue; float off = (t.HasWalk ? t.Asphalt + 0.55f : t.Asphalt + 0.5f + e.Extra(s, rightSide ? 1 : -1)) * (rightSide ? 1 : -1);
                 // The arm reaches over the road: local -Z looks from the pole towards the centre line.
                 var toward = e.C.Right(s) * (rightSide ? -1 : 1);
                 props[(int)Prop.Lamp].Add(new Transform3D(Facing(toward), e.Pos(s, off) + Vector3.Up * 0.1f));

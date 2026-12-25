@@ -15,7 +15,7 @@ public sealed class Hood
     public int Id, Index; public string Name; public Vector2 Center; public readonly List<RoadEdge> Edges = new();
     public readonly float[] Pop = new float[4], Workers = new float[3], Offered = new float[3], Filled = new float[3], Jobless = new float[3], Vacant = new float[3], Wage = { 1, 1, 1 }, Income = { 1, 1, 1 };
     public readonly float[] Supply = new float[(int)Dev.Count], Room = new float[(int)Dev.Count], Want = new float[(int)Dev.Count], Bar = new float[(int)Dev.Count], Staffed = Enumerable.Repeat(1f, (int)Dev.Count).ToArray();
-    public readonly float[] JobsW = new float[4]; public float TownHomes, TownJobs, People, Jobs, Labour, Employed, Unemployed, Education = 40, Kids, InSchool, Land, Exit = 600, Span; public double Born = -1e6; /// <summary>How badly each thing is missing here, 0 to 1 (Needs.cs).</summary>
+    public readonly float[] JobsW = new float[4]; public float TownHomes, TownJobs, People, Jobs, Labour, Employed, Unemployed, Education = 40, Kids, InSchool, Land, Exit = 600, Span, /* people from here who work beyond the map */ Away; public double Born = -1e6; /// <summary>How badly each thing is missing here, 0 to 1 (Needs.cs).</summary>
     public readonly float[] Need = new float[(int)NeedKind.Count], Seen = new float[(int)NeedKind.Count]; public float Homes, Trips; public int Buildings; /// <summary>How people here get around: shares of all trips on foot, by transit and by car.</summary>
     public float OnFoot, Riding, Driving = 1; /* share of people near a stop, slowly */ public float Rides; /// <summary>Cars a home owns, homes without one, and minutes door to door by transit and by car, for trips both could make.</summary>
     public float CarsAHome = 1.5f, WithoutCar, RideMin, DriveMin; /// <summary>Minutes people from here spend looking for a place to park where they are going.</summary>
@@ -69,7 +69,7 @@ public sealed partial class City
     /// </summary>
     void Labour()
     {
-        int H = Hoods.Count; float away = OutsideJobs(); Array.Clear(Workers); Array.Clear(Offered); Array.Clear(Filled); OutCommuters = InCommuters = Employed = 0; if (H == 0) { LabourForce = Unemployment = OpenJobs = 0; return; }
+        int H = Hoods.Count; float away = OutsideJobs(); Array.Clear(Workers); Array.Clear(Offered); Array.Clear(Filled); OutCommuters = InCommuters = Employed = 0; foreach (var h in Hoods) h.Away = 0; if (H == 0) { LabourForce = Unemployment = OpenJobs = 0; return; }
         var A = new float[H * H]; var ex = new float[H]; for (int i = 0; i < H; i++) { for (int j = 0; j < H; j++) A[i * H + j] = Reach(HoodTime(Hoods[i], Hoods[j])); ex[i] = Connections > 0 ? MathF.Exp(-Hoods[i].Exit / 420f) : 0; } _access = A;
         var left = new float[H, 3]; var got = new float[H]; var pay = new float[H, 3]; var paid = new float[H, 3]; var job = new float[H]; var app = new float[H * H]; var ask = new float[H]; var rem = new float[H];
         foreach (var h in Hoods) { h.Employed = 0; Array.Clear(h.Filled); }
@@ -86,7 +86,7 @@ public sealed partial class City
                     if (rem[i] < 0.02f) continue; float pull = 0; for (int j = 0; j < H; j++) pull += job[j] * A[i * H + j]; float ext = outLeft * ex[i], all = pull + ext; if (all < 0.01f) continue; float seek = rem[i] * (1 - MathF.Exp(-1.8f * all / Math.Max(1, rem[i])));
                     for (int j = 0; j < H; j++) { float a = seek * job[j] * A[i * H + j] / all; app[i * H + j] = a; ask[j] += a; } toOut[i] = seek * ext / all; outAsk += toOut[i];
                 }
-                float of = Math.Min(1, outLeft / Math.Max(0.01f, outAsk)); for (int i = 0; i < H; i++) { float t = toOut[i] * of; if (t <= 0) continue; rem[i] -= t; OutCommuters += t; pay[i, k] += t * (0.9f + 0.15f * Region); paid[i, k] += t; } outLeft -= outAsk * of;
+                float of = Math.Min(1, outLeft / Math.Max(0.01f, outAsk)); for (int i = 0; i < H; i++) { float t = toOut[i] * of; if (t <= 0) continue; rem[i] -= t; OutCommuters += t; Hoods[i].Away += t; pay[i, k] += t * (0.9f + 0.15f * Region); paid[i, k] += t; } outLeft -= outAsk * of;
                 for (int j = 0; j < H; j++)
                 {
                     if (ask[j] <= 0) continue; float f = Math.Min(1, job[j] / ask[j]), w = Hoods[j].Wage[k], sum = 0; for (int i = 0; i < H; i++) { float t = app[i * H + j] * f; if (t <= 0) continue; rem[i] -= t; sum += t; pay[i, k] += t * w; paid[i, k] += t; } job[j] = Math.Max(0, job[j] - sum); Hoods[j].Filled[k] += sum;
@@ -131,7 +131,7 @@ public sealed partial class City
     /// </summary>
     void ComputeDemand()
     {
-        int conn = 0; foreach (var n in Net.Nodes.Values) if (n.Outside && n.Legs.Length > 0) conn += n.Legs[0].E.T.Rank >= 4 ? 3 : n.Legs[0].E.T.Rank == 3 ? 2 : 1; Connections = conn; int H = Hoods.Count; float pop = Population, share = WorkShare, outside = OutsideJobs();
+        int conn = 0, exits = 0; foreach (var n in Net.Nodes.Values) if (n.Outside && n.Legs.Length > 0) { exits++; conn += n.Legs[0].E.T.Rank >= 4 ? 3 : n.Legs[0].E.T.Rank == 3 ? 2 : 1; } Connections = conn; Exits = exits; int H = Hoods.Count; float pop = Population, share = WorkShare, outside = OutsideJobs();
         float capR = 0, capC = 0, capI = 0; foreach (var b in Buildings.Values) if (b.Civic != null && b.State == BuildState.Active) { capR += b.Civic.CapR; capC += b.Civic.CapC; capI += b.Civic.CapI; }
         float push = (1.05f + Math.Clamp((Rating - 40) / 200f, -0.10f, 0.14f)) * (0.55f + 0.45f * Region); foreach (var h in Hoods) Array.Clear(h.Want); var loose = new float[(int)Dev.Count]; // wanted, but nowhere zoned for it
         if (_access.Length != H * H) { _access = new float[H * H]; for (int i = 0; i < H; i++) for (int j = 0; j < H; j++) _access[i * H + j] = Reach(HoodTime(Hoods[i], Hoods[j])); }
@@ -185,5 +185,7 @@ public sealed partial class City
     /// <summary>What workers here earn in a year, on average.</summary>
     public double PayOf(Hood h) => (h.Income[0] * h.Workers[0] * Here.Salary[0] + h.Income[1] * h.Workers[1] * Here.Salary[1] + h.Income[2] * h.Workers[2] * Here.Salary[2]) / Math.Max(1, h.Labour) * Prices;
     /// <summary>Journeys a day from one neighborhood to another, all purposes or to work only.</summary>
+    /// <summary>How many of the trips between two neighborhoods, there and back, go by transit and by car. The rest walk.</summary>
+    public (float ride, float car) How(Hood a, Hood b) { if (Traffic.FlowRide == null || !Traffic.HoodAt.TryGetValue(a.Id, out int i) || !Traffic.HoodAt.TryGetValue(b.Id, out int j)) return default; int n = Traffic.HoodAt.Count; return (Traffic.FlowRide[i * n + j] + Traffic.FlowRide[j * n + i], Traffic.FlowCar[i * n + j] + Traffic.FlowCar[j * n + i]); }
     public float Flow(Hood a, Hood b, bool work = false) { var f = work ? Traffic.FlowWork : Traffic.FlowAll; if (f == null || !Traffic.HoodAt.TryGetValue(a.Id, out int i) || !Traffic.HoodAt.TryGetValue(b.Id, out int j)) return 0; return f[i * Traffic.HoodAt.Count + j]; }
 }

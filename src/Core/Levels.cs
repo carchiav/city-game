@@ -153,10 +153,10 @@ public sealed partial class City
     bool GrowTall(ZoneCell at, Dev dev, Zone zone, float floors, float least, float score)
     {
 
-        if (_rng.Next(6) > 0) least = Math.Max(least, floors * 0.6f); var tried = new HashSet<(Look, int)>();
+        if (_rng.Next(6) > 0) least = Math.Max(least, floors * 0.6f); var tried = new HashSet<(Look, int)>(); var kinds = TallKinds(zone, dev); bool small = Centers.Any(c => c.Kind != CenterKind.Downtown && c.P.DistanceTo(at.C) < c.R) && !Centers.Any(c => c.Kind == CenterKind.Downtown && c.P.DistanceTo(at.C) < c.R); float most = Math.Max(floors * (small ? 1.06f : 1.25f) + 1, kinds.Min(k => BuildingFactory.Floors(k.look, k.s0)) + 0.1f); // when nothing fits the plot, not something far too tall instead
         for (float f = floors; ; f = Math.Max(f * 0.84f, least))
         {
-            (Look look, int stage) best = default; float off = 99; foreach (var (l, a, b) in TallKinds(zone, dev)) for (int s = a; s <= b; s++) { float o = MathF.Abs(MathF.Log(BuildingFactory.Floors(l, s) / f)) + (BuildingFactory.Floors(l, s) < least - 0.6f ? 5 : 0) + 0.13f * _rng.NextSingle(); if (o < off && !tried.Contains((l, s))) { off = o; best = (l, s); } }
+            (Look look, int stage) best = default; float off = 99; foreach (var (l, a, b) in kinds) for (int s = a; s <= b; s++) { if (BuildingFactory.Floors(l, s) > most) continue; float o = MathF.Abs(MathF.Log(BuildingFactory.Floors(l, s) / f)) + (BuildingFactory.Floors(l, s) < least - 0.6f ? 5 : 0) + 0.13f * _rng.NextSingle(); if (o < off && !tried.Contains((l, s))) { off = o; best = (l, s); } }
             if (off < 99 && tried.Add(best) && GrowAt(at, dev, zone, best.stage, score, best.look)) return true; if (f <= least + 0.01f) return false;
         }
     }
