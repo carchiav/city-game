@@ -200,7 +200,7 @@ public sealed class RoadEdge
     public readonly float[] Why = new float[6];
     /// <summary>What happens where each direction ends, right now: vehicles waiting, how full that arm of the junction is, vehicles an hour getting in.</summary>
     public readonly float[] Queue = new float[2], Fill = new float[2], Inflow = new float[2], /* what the routes wanted here when Inflow was worked out */ Meant = new float[2]; /// <summary>Share of the peak hour that the road ahead was too full to let anyone out.</summary>
-    public readonly float[] Blocked = new float[2], Held = new float[2]; /// <summary>Vehicles an hour the junction at the end lets out right now, by the equations.</summary>
+    public readonly float[] Blocked = new float[2], Held = new float[2]; /* the same, evened out over about an hour, and the road ahead that was too full */ public readonly float[] Shut = new float[2]; public readonly int[] Ahead = new int[2]; /// <summary>Vehicles an hour the junction at the end lets out right now, by the equations.</summary>
     public readonly float[] Out = new float[2];
     /// <summary>Kerbside places, how many are taken at the busiest and at the quietest, and seconds spent looking for one.</summary>
     public float Bays, ParkDay, ParkNight, ParkSearch, Drives; /// <summary>Clock hours until a crash here is cleared.</summary>

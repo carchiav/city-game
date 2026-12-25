@@ -12,7 +12,7 @@ public sealed partial class City
 
     RoadNode[] _flowNodes = Array.Empty<RoadNode>(); int _flowFor = -1, _flowAt; double _flowOwed; readonly float[] _q = new float[16], _cap = new float[16], _out = new float[16], _dem = new float[16], _sh = new float[256]; int _flowDay = -1;
     /// <summary>Clock hours between two looks at the same junction.</summary>
-    const float FlowStep = 0.2f;
+    const float FlowStep = 0.2f; /* how held up a road is, evened out over about an hour: with steps this long a full street empties and fills by turns, and one bad moment is no bad day */ const float ShutStep = 0.25f;
 
     /// <summary>Moves the queues on by some clock hours, a few junctions at a time so no frame feels it.</summary>
     void Flowing(double hours)
@@ -20,7 +20,8 @@ public sealed partial class City
         if (_flowFor != RoadsVersion) { _flowFor = RoadsVersion; _flowNodes = Net.Nodes.Values.Where(n => n.Legs.Length > 0).ToArray(); _flowAt = 0; } int all = _flowNodes.Length; if (all == 0) return;
         _flowOwed += hours / FlowStep * all; int todo = (int)Math.Min(_flowOwed, all * 6.0); _flowOwed -= todo; float h = Hour; for (int k = 0; k < todo; k++) { Pass(_flowNodes[_flowAt], h); if (++_flowAt == all) _flowAt = 0; }
         // In the quiet of the night: remember how badly each road was held up yesterday. Drivers plan around it.
-        int day = Date.Month; if (day != _flowDay && h > 3) { _flowDay = day; foreach (var e in Net.Edges.Values) for (int w = 0; w < 2; w++) { e.Blocked[w] += (e.Held[w] - e.Blocked[w]) * 0.4f; e.Held[w] = 0; } }
+        // A city that was just opened goes on with what its drivers knew when it was saved.
+        int day = Date.Month; if (_flowDay < 0) { _flowDay = day; foreach (var e in Net.Edges.Values) for (int w = 0; w < 2; w++) e.Held[w] = e.Blocked[w]; } if (day != _flowDay && h > 3) { _flowDay = day; foreach (var e in Net.Edges.Values) for (int w = 0; w < 2; w++) { e.Blocked[w] += (e.Held[w] - e.Blocked[w]) * 0.4f; e.Held[w] = 0; } }
     }
 
     /// <summary>Vehicles that fit on a road in one direction, nose to tail, in counted vehicles.</summary>
@@ -43,8 +44,8 @@ public sealed partial class City
         {
             _out[i] = 0; if (!L[i].CanArrive) continue; var e = L[i].E; int w = L[i].Way;
             // A full road ahead lets nobody in: that is how a jam climbs back from junction to junction.
-            float shut = 0; for (int j = 0; j < k; j++) if (_sh[i * k + j] > 0) { var o = L[j].E; int ow = L[j].AtStart ? 0 : 1; shut += _sh[i * k + j] * Mathf.SmoothStep(0.75f, 1f, o.Queue[ow] / Storage(o, ow)); }
-            float cap = _cap[i] * (1 - 0.92f * shut) * GateShare(e), here = e.Queue[w] + _q[i] * dt, go = Math.Min(here, cap * dt); _out[i] = e.Out[w] = go / dt; e.Queue[w] = Math.Min(here - go, Storage(e, w) * 1.02f); e.Held[w] = Math.Max(e.Held[w], shut);
+            float shut = 0, most = 0; int ahead = 0; for (int j = 0; j < k; j++) if (_sh[i * k + j] > 0) { var o = L[j].E; int ow = L[j].AtStart ? 0 : 1; float x = _sh[i * k + j] * Mathf.SmoothStep(0.75f, 1f, o.Queue[ow] / Storage(o, ow)); shut += x; if (x > most) { most = x; ahead = o.Id; } }
+            float cap = _cap[i] * (1 - 0.92f * shut) * GateShare(e), here = e.Queue[w] + _q[i] * dt, go = Math.Min(here, cap * dt); _out[i] = e.Out[w] = go / dt; e.Queue[w] = Math.Min(here - go, Storage(e, w) * 1.02f); e.Shut[w] += (shut - e.Shut[w]) * ShutStep; if (ahead != 0 && (e.Shut[w] > e.Held[w] || e.Ahead[w] == 0 && shut > 0.1f)) e.Ahead[w] = ahead; e.Held[w] = Math.Max(e.Held[w], e.Shut[w]);
             float full = (_q[i] + e.Queue[w] / 0.5f) / Math.Max(30, cap); e.Fill[w] += (Math.Min(full, 2.5f) - e.Fill[w]) * 0.5f; if (_q[i] > 8 || e.Queue[w] > 1) worst = Math.Max(worst, e.Fill[w]);
         }
         n.Factor = worst;

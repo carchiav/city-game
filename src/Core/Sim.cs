@@ -82,7 +82,7 @@ public sealed partial class City
     {
         int b = _beat++; Day = Math.Round((Day + 1.0 / Beats) * Beats) / Beats; bool date = Day == Math.Floor(Day); int d = (int)Day;
         _jobs.Enqueue(() => { if (ServicesDirty) { UpdateServices(); ServicesDirty = false; } }); _jobs.Enqueue(GrowConstruction); _jobs.Enqueue(Census); _jobs.Enqueue(HoodCensus); _jobs.Enqueue(Labour); if (date) _jobs.Enqueue(FriendsDay); if (b % 7 == 5) _jobs.Enqueue(() => { Enroll(); ServicesDirty = true; });
-        _jobs.Enqueue((b % 6) switch { 0 => Utilities, 1 => UpdateAir, 2 => UpdateNoise, 3 => UpdateCrime, 4 => UpdateLand, _ => Aging }); _jobs.Enqueue(ComputeDemand); if (b % 3 == 1) _jobs.Enqueue(HoodNeeds); _jobs.Enqueue(Develop); if (b % 2 == 0) _jobs.Enqueue(Infill); if (b % 5 == 2) _jobs.Enqueue(LevelUp); if (date && d % 7 == 3) _jobs.Enqueue(Incidents);
+        _jobs.Enqueue((b % 6) switch { 0 => Supplies, 1 => UpdateAir, 2 => UpdateNoise, 3 => UpdateCrime, 4 => UpdateLand, _ => Aging }); _jobs.Enqueue(ComputeDemand); if (b % 3 == 1) _jobs.Enqueue(HoodNeeds); _jobs.Enqueue(Develop); if (b % 2 == 0) _jobs.Enqueue(Infill); if (b % 5 == 2) _jobs.Enqueue(LevelUp); if (date && d % 7 == 3) _jobs.Enqueue(Incidents);
         if (b % 6 == 0 || RoadsVersion != _trafficRoads) _jobs.Enqueue(StartTraffic); if (date && Date.Day == 1) _jobs.Enqueue(() => { Month(); MonthPassed?.Invoke(); }); if (date) _jobs.Enqueue(() => DayPassed?.Invoke());
     }
 
@@ -241,12 +241,19 @@ public sealed partial class City
         if (people > 0)
         {
             Education = (float)(edu / people); Health = (float)Math.Clamp(hp / people, 5, 100); AvgAir = (float)(air / people); AvgCrime = (float)(crime / people); AvgCommute = (float)(com / people);
-            float r = 50 + ((float)(happy / people) - 0.60f) * 85 - AvgCrime * 34 - AvgAir * 30 - Math.Max(0, Unemployment - 0.04f) * 130 - GarbageLoad * 18 - (PowerUsed > PowerMade ? 14 : 0) - (WaterUsed > WaterMade ? 10 : 0) - (Tax.Average() - 9) * 4.5f + (Education - 55) * 0.10f - (1 - RoadState) * 22 + (WageAvg - 1) * 25
-                + (SchoolAge[0] > 60 ? (EnrollmentRate(0) - 0.6f) * 14 : 0) + (SchoolAge[1] > 60 ? (EnrollmentRate(1) - 0.5f) * 8 : 0) - Math.Max(0, AvgCommute - 14) * 0.9f;
+            float r = 50 + ((float)(happy / people) - 0.60f) * 85 - AvgCrime * 34 - AvgAir * 30 - Math.Max(0, Unemployment - 0.04f) * 130 - GarbageLoad * 18 - PowerLoss - WaterLoss - (Tax.Average() - 9) * 4.5f + (Education - 55) * 0.10f - (1 - RoadState) * 22 + (WageAvg - 1) * 25
+                + (SchoolAge[0] > 60 ? (EnrollmentRate(0) - 0.6f) * 14 : 0) + (SchoolAge[1] > 60 ? (EnrollmentRate(1) - 0.5f) * 8 : 0) - Math.Max(0, AvgCommute - TripFine) * 0.9f;
             Rating += (Math.Clamp(r, 0, 100) - Rating) * 0.02f;
         }
         AvgLand = blds > 0 ? (float)(land / blds) : 0;
     }
+
+    /// <summary>Share of the power or water the city needs that nobody makes: 0 while there is enough.</summary>
+    public static float Missing(float used, float made) => used <= made ? 0 : Math.Clamp(1 - made / used, 0, 1);
+    /// <summary>Points of contentment a shortage costs. Two percent missing is hardly noticed; with a quarter missing whole blocks are without, and it doesn't get worse than that.</summary>
+    const float Grave = 0.25f; public float PowerLoss => 14 * Math.Min(1, Missing(PowerUsed, PowerMade) / Grave); public float WaterLoss => 10 * Math.Min(1, Missing(WaterUsed, WaterMade) / Grave);
+    /// <summary>Minutes to work that nobody minds. People in a big city expect a longer way than people in a small town: 14 up to 20,000 people, 16 at 50,000, 19 at 180,000, 21 at 440,000.</summary>
+    public float TripFine => 14 + 2.2f * MathF.Log(Math.Max(1, Population / 20000f));
 
     /// <summary>Jobs that residents can reach beyond the map through road connections.</summary>
     /// <summary>Jobs beyond the map that people here would take. More want to leave than a small road carries: what holds them back is the road itself, once it is full.</summary>
@@ -565,6 +572,11 @@ public sealed partial class City
     public bool HasPower(int comp) => _ratio.TryGetValue(comp, out var r) && r.power > 0.4f;
     public bool HasWater(int comp) => _ratio.TryGetValue(comp, out var r) && r.water > 0.4f;
 
+    void Supplies() { Utilities(); Running(ref _powerLow, PowerUsed, PowerMade, "power", "The city needs more power than its plants make. The first homes go dark.", $"Power is nearly used up: {PowerUsed * MW:0.0} of {PowerMade * MW:0.0} megawatts. Build another plant before homes go dark.", 3, 90); if (Population > 300) Running(ref _waterLow, WaterUsed, WaterMade, "water", "The city needs more water than it pumps. The first taps run dry.", $"Water is nearly used up: {Units.Water(WaterUsed, WaterMade)} a day. Add a pump or a tower before taps run dry.", 2, 175); }
+    /// <summary>Warns once when a supply gets close to its limit, while there is still time to build, and again only after there was plenty in between. Past the limit it says so as often as any other trouble.</summary>
+    void Running(ref bool low, float used, float made, string key, string over, string near, int kind, double every) { if (made <= 0) return; if (used > made) Tell(key, over, kind, null, every); else if (used > made * 0.95f && !low) Say(near, 2); if (used > made * 0.95f) low = true; else if (used < made * 0.88f) low = false; }
+    bool _powerLow, _waterLow;
+
     public void Utilities()
     {
         // Pipes and cables run under every road, so whatever the roads join shares one supply.
@@ -618,8 +630,7 @@ public sealed partial class City
         if (_lost > 1 + pop / 60000) { Tell("lost", $"Fires have destroyed {_lost} buildings lately{(_lostFar * 2 > _lost ? ", most of them where no fire station can get to" : "")}. The fire map shows where cover is thin.", 2, null, 120); _lost = _lostFar = 0; }
         if (_noPower > 5 && PowerMade <= 0.1f) Tell("nopower", "Developers are waiting for electricity. Place a power plant beside a connected road.", 2, null, 45);
         _noPower = 0; if (_dear > 40 && Hoods.Sum(h => h.Room[(int)Dev.IM]) > 20) Tell("dear", "Factories want cheaper land than what is zoned for them. Zone industry further from parks, schools and downtown.", 0, null, 300); _dear = 0;
-        if (PowerUsed > PowerMade * 0.98f && PowerMade > 0) Tell("power", "The grid is out of capacity. Homes are going dark.", 3, null, 60);
-        if (pop > 300 && WaterUsed > WaterMade) Tell("water", WaterMade <= 0 ? "Homes need running water before anything bigger will be built." : "Water pressure is low. Add a pump or tower.", 2, null, 90);
+        if (pop > 300 && WaterUsed > WaterMade && WaterMade <= 0) Tell("water", "Homes need running water before anything bigger will be built.", 2, null, 90); // the other shortages: Supplies
         bool dump = Buildings.Values.Any(b => b.Civic?.Garbage > 0 && b.State == BuildState.Active); if (dump && Hauled > 2) Tell("garbage", $"The city throws away more than its landfill can take. A private hauler gets the rest, {Units.Mass(Hauled * Tonnes)} a month, and charges dearly for it.", Hauled > HaulerMax * 0.8f ? 2 : 0, null, 300); else if (dump && GarbageLoad > 0.2f) Tell("garbage", "Garbage is piling up on the curbs. The landfills are full.", 2, null, 120); else if (Hauled > HaulerMax * 0.8f) Tell("garbage", "The private hauler can hardly take any more, and charges dearly for it. The city needs its own landfill.", 2, null, 120); else if (Hauled > 2 && Hauled < 12) Tell("hauler", "We have outgrown free county pickup. A private hauler takes the rest until we build a landfill, and it isn\u2019t cheap.", 0, null, 900); else if (GarbageLoad > 0.2f) Tell("garbage", "Garbage is piling up on the curbs. The city needs more room for it.", 2, null, 120);
         // What one neighborhood is missing shows as an icon over it (Needs.cs), not as a message about the whole city.
         if (pop > 500 && Unemployment > 0.14f) Tell("jobs", $"Unemployment has reached {Unemployment * 100:0}%. Zone more workplaces.", 2, null, 120);

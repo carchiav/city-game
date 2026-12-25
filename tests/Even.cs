@@ -11,14 +11,14 @@ public partial class Even : Node3D
     public override void _Ready() { try { All(); } catch (Exception e) { GD.Print("BAD  stopped: " + e); } GetTree().Quit(); }
     readonly Random _r = new(4);
     /// <summary>Power, water and landfills keep ahead of the city; new ones go near those that stand.</summary>
-    void Supply(City c)
+    internal void Supply(City c)
     {
         int n = 0; bool Add(Look k) { var like = c.Buildings.Values.Where(b => b.Civic?.Look == k).ToList(); if (like.Count == 0) return false; for (int i = 0; i < 500; i++) { var b = like[_r.Next(like.Count)]; float far = 80 + i * 2.5f; var pl = c.PlanCivic(CivicDef.Of(k), b.Center + new Vector2(_r.NextSingle() - 0.5f, _r.NextSingle() - 0.5f) * 2 * far); if (pl.Error != null || pl.Lost > (i < 350 ? 0 : 4) || c.PlaceCivic(pl) == null) continue; n++; c.FinishAll(); return true; } return false; }
         for (float g = c.PowerMade; g < c.PowerUsed * 1.15f + 20; g += 85) if (!Add(Look.GasPlant)) break; for (float g = c.WaterMade; g < c.WaterUsed * 1.15f + 20; g += 60) if (!Add(Look.WaterPump)) break; for (float g = c.GarbageCap; g < c.GarbageMade * 1.1f; g += 90) if (!Add(Look.Incinerator)) break; if (n > 0) { GD.Print($"  {n} more plants and pumps, power {c.PowerUsed:0} of {c.PowerMade:0}"); c.StepDay(); }
     }
     static void Mood(City c) => GD.Print($"  content {c.Rating:0}; crime {c.AvgCrime:0.00}, air {c.AvgAir:0.00}, trip {c.AvgCommute:0.0} min, roads {c.RoadState:0.00}, tax {c.Tax.Average():0.0}, education {c.Education:0}, wages {c.WageAvg:0.00}, school {c.EnrollmentRate(0):0.00} {c.EnrollmentRate(1):0.00}, homes like it {c.Buildings.Values.Where(b => b.IsHome).Sum(b => b.Desirability * b.Count) / Math.Max(1, c.Population):0.00}; needs {string.Join(", ", Enumerable.Range(0, 7).Select(k => $"{(NeedKind)k} {c.Hoods.Where(h => h.Need[k] > 0.22f).Sum(h => h.People) * 100 / Math.Max(1, c.Population):0}%"))}");
     /// <summary>What a good mayor adds as the city grows: a school, a post, a clinic or a park where a neighborhood lacks one.</summary>
-    static int Care(City c)
+    internal static int Care(City c)
     {
         int n = 0; foreach (var h in c.Hoods.ToArray()) for (int k = 0; k < 6; k++)
         {

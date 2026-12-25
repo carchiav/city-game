@@ -78,7 +78,7 @@ public sealed partial class City
     /// <summary>Finds stations and streetcar stops, and strings lines through every connected set of tracks.</summary>
     public void UpdateLines()
     {
-        if (RunsItself(TransitKind.Bus)) PlanBuses(); var key = (RoadsVersion, RailVersion, StationsNow(), LinesVersion, !RunsItself(TransitKind.Bus) ? (int)(Day / 20) : (int)_autoAt); if (key == _stopsFor) return; _stopsFor = key; var old = Stops.ToDictionary(s => s.Id); Stops.Clear(); Lines.Clear();
+        if (RunsItself(TransitKind.Bus)) PlanBuses(); var key = (RoadsVersion, RailVersion, StationsNow(), LinesVersion, !RunsItself(TransitKind.Bus) ? (int)(Day / 20) : (int)_autoAt); if (key == _stopsFor) return; var ran = _stopsFor.Item4 == LinesVersion ? MyLines.Where(m => m.Runs != null).ToList() : null; _stopsFor = key; var old = Stops.ToDictionary(s => s.Id); Stops.Clear(); Lines.Clear();
         foreach (var b in Buildings.Values)
         {
             if (b.Civic?.Stop is not { } kind || b.State != BuildState.Active || !b.Powered || !RunsItself(KindOf(kind))) continue; int side = 0; foreach (var (t, s) in TracksOf(b))
@@ -98,7 +98,7 @@ public sealed partial class City
             if (!seen.Add(s)) continue; var l = new TransitLine { Id = Lines.Count, Kind = s.Kind }; var st = new Stack<Stop>(); st.Push(s); while (st.Count > 0) { var x = st.Pop(); x.Line = l.Id; l.Stops.Add(x); foreach (var (to, _, _) in x.Next) if (seen.Add(to)) st.Push(to); }
             l.Paint = (byte)((l.Stops.Min(x => x.Id) / 4 + (int)l.Kind * 3) % 8); l.Name = l.Kind == TransitKind.Streetcar ? $"Streetcar {l.Id + 1}" : l.Stops[0].Track.Name; Lines.Add(l); Tour(l, s); l.Fold();
         }
-        foreach (var m in MyLines) BuildLine(m); if (RunsItself(TransitKind.Bus)) foreach (var m in _autoBus) BuildLine(m); foreach (var s in Stops) if (old.TryGetValue(s.Id, out var o)) { s.On = o.On; s.Off = o.Off; } RunLines(); MarkTurns(); KerbStops.Clear(); foreach (var (s, way) in StreetStops()) { if (!KerbStops.TryGetValue(s.Track.Id, out var ks)) KerbStops[s.Track.Id] = ks = new(); ks.Add((s, way, s.Kind == TransitKind.Bus ? 8.5f : 16)); } LinesDrawn++;
+        foreach (var m in MyLines) BuildLine(m); if (ran != null) foreach (var g in ran.Where(m => m.Runs == null && m.Trouble != null && m.Stops.Count > 0).GroupBy(m => m.Trouble)) { var m = g.First(); int more = g.Count() - 1; Tell("line" + g.Key, $"{m.Name}{(more == 0 ? "" : $" and {more} more {(more == 1 ? "line" : "lines")}")} no longer {(more == 0 ? "runs" : "run")}. {g.Key}. See the Lines window.", 2, new Godot.Vector3(m.Stops[0].P.X, m.Stops[0].Y, m.Stops[0].P.Y), 1); } if (RunsItself(TransitKind.Bus)) foreach (var m in _autoBus) BuildLine(m); foreach (var s in Stops) if (old.TryGetValue(s.Id, out var o)) { s.On = o.On; s.Off = o.Off; } RunLines(); MarkTurns(); KerbStops.Clear(); foreach (var (s, way) in StreetStops()) { if (!KerbStops.TryGetValue(s.Track.Id, out var ks)) KerbStops[s.Track.Id] = ks = new(); ks.Add((s, way, s.Kind == TransitKind.Bus ? 8.5f : 16)); } LinesDrawn++;
         foreach (var l in Lines.Where(l => l.Kind == TransitKind.Train && l.Mine == null)) l.Outside = ReachesOut(l.Stops[0]); foreach (var s in Stops) if (s.Line >= 0 && s.Line < Lines.Count) Lines[s.Line].Riders += s.On; // as many as before, until the next count
     }
 

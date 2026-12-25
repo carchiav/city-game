@@ -5,11 +5,11 @@ using Godot;
 
 namespace CityGame;
 
-/// <summary>Does congestion build up, and does it cost something? More and more apartments on one street, and a town whose people all leave the map over one road; then the same with a wider one (--part street|out).</summary>
+/// <summary>Does congestion build up, and does it cost something? More and more apartments on one street, and a town whose people all leave the map over one road; then the same with a wider one (--part street|out). And power that runs short, little by little (--part short).</summary>
 public partial class Crush : Node
 {
     static readonly Vector2 P = new(4096, 4096); int _bad; void Check(string n, bool ok, string more = "") { if (!ok) _bad++; GD.Print($"{(ok ? "ok  " : "BAD ")} {n}   {more}"); }
-    public override void _Ready() { try { string part = ShotRig.Arg("part", "all"); if (part == "city") Healthy(); else if (part is "all" or "street") Street(); if (part is "all" or "out") Out(); } catch (Exception e) { _bad++; GD.Print("BAD  stopped: " + e); } GD.Print(_bad == 0 ? "CRUSH GOOD" : $"{_bad} PROBLEMS"); GetTree().Quit(); }
+    public override void _Ready() { try { string part = ShotRig.Arg("part", "all"); if (part == "city") Healthy(); else if (part is "all" or "street") Street(); if (part is "all" or "out") Out(); if (part is "all" or "short") Short(); } catch (Exception e) { _bad++; GD.Print("BAD  stopped: " + e); } GD.Print(_bad == 0 ? "CRUSH GOOD" : $"{_bad} PROBLEMS"); GetTree().Quit(); }
     /// <summary>How many neighborhoods of a saved city show the traffic icon (--part city --city file).</summary>
     void Healthy()
     {
@@ -27,6 +27,13 @@ public partial class Crush : Node
     {
         var homes = c.Buildings.Values.Where(b => b.IsHome && b.State != BuildState.Abandoned && b.Edge != null).ToList(); var h = c.Hoods.OrderByDescending(q => q.People).First(); var s = new Seen(Math.Max(e.Fill[0], e.Fill[1]), Math.Max(e.Blocked[0], e.Blocked[1]), homes.Average(b => b.Edge.CommuteMin), h.Exit, h.Unemployed / Math.Max(1, h.Labour), homes.Average(b => b.Desirability), homes.Average(b => b.Occupancy), c.OutCommuters, e.Cars[0] + e.Cars[1], string.Join(", ", c.NeedsShown(h)) + $" (traffic {h.Need[(int)NeedKind.Traffic]:0.00}, jam {c.FactsOf(h).Jam:0.00}, late {c.FactsOf(h).Late:0.00} at {c.FactsOf(h).WorstJam?.Name}, {c.FactsOf(h).WorstJam?.Fill[0]:0.00})");
         GD.Print($"  {name,-34} {homes.Sum(b => (float)b.Homes),6:0} homes, {c.Population,6:N0} people | road {s.Cars,6:0} cars a day, {s.Full * 100,4:0}% full, blocked {s.Blocked * 100,3:0}% | trip to work {s.Trip,4:0} min, way out {s.Exit,4:0} s | out of work {s.NoWork * 100,3:0}%, {s.Out,5:0} work outside | homes liked {s.Like:0.00}, {s.Filled * 100:0}% lived in, given up {c.Buildings.Values.Count(b => b.State == BuildState.Abandoned)} | {s.Need}"); return s;
+    }
+    /// <summary>One small plant and more and more homes: a warning before it is too late, and a loss that grows with what is missing.</summary>
+    void Short()
+    {
+        GD.Print("More and more homes on one power plant"); var c = Flat(); var news = new List<(string t, float full)>(); c.Newsflash += x => { if (x.Text.Contains("ower")) news.Add((x.Text, c.PowerUsed / c.PowerMade)); }; foreach (float z in new[] { -200f, -100, 0, 100, 200 }) R(c, RoadKind.Road4, -1600, z, 1000, z); foreach (float x in new[] { -1600f, -1000, -400, 200, 1000 }) R(c, RoadKind.Road4, x, -200, x, 200); Works(c); foreach (var b in c.Buildings.Values.Where(b => b.Look == Look.GasPlant).ToList()) c.TearDown(b); /* the trash works makes a little */ Days(c, 3); float before = 0, first = 0, worst = 0;
+        for (int k = 0; k < 60 && worst == 0; k++) { Put(c, Home, -1570 + k % 10 * 250, -200 + k / 10 * 100, -1570 + k % 10 * 250 + 200, -200 + k / 10 * 100, c.PowerUsed > c.PowerMade * 0.8f ? 1 : 3, 4, 4); Days(c, 2); float full = c.PowerUsed / c.PowerMade; if (ShotRig.Arg("trace") == "1") GD.Print($"    {k}: {c.PowerUsed:0.0} of {c.PowerMade:0.0}, {c.Population} people"); if (full < 1) before = c.PowerLoss; else if (first == 0) { first = c.PowerLoss; GD.Print($"  {full * 100:0}% used: contentment loses {first:0.0}"); } else if (full > 1.4f) { worst = c.PowerLoss; GD.Print($"  {full * 100:0}% used: contentment loses {worst:0.0}"); } }
+        foreach (var (t, full) in news) GD.Print($"  at {full * 100:0}%: {t}"); Check("nothing is lost while there is enough", before == 0); Check("the loss begins small and grows", first < 7 && worst > first && worst > 12, $"{first:0.0} to {worst:0.0}"); Check("one warning before the first home goes dark", news.Count(n => n.full < 1) == 1 && news.Any(n => n.full > 1), $"{news.Count} messages");
     }
     static RoadEdge At(City c, float x, float z) => c.Net.Nearest(P + new Vector2(x, z), 20, out _); static void Wider(City c, RoadKind k, Func<RoadEdge, bool> which) { foreach (var e in c.Net.Edges.Values.Where(which).ToList()) if (!c.UpgradeRoad(e, RoadType.Of(k), false, out string why)) GD.Print("  not wider: " + why); c.TrafficDone(); }
 
