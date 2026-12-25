@@ -313,7 +313,7 @@ public sealed partial class City
 
     void Develop()
     {
-        RefreshFree();
+        RefreshFree(); CountUprooted();
         int tries = Math.Min(46, 7 + Population / 400) + Math.Clamp((Population - 20000) / 3500, 0, 110); RefreshVacant(); float Asked(int d) => Demand[d] - Spare[d]; if (Boost && Push > 1) tries = (int)(tries * Push);
         for (int t = 0; t < tries; t++)
         {
@@ -332,6 +332,14 @@ public sealed partial class City
     /// <summary>What a site must offer by itself. Buildings give up below 0.26, so anything started under this would fail and be tried again for ever, however much it is wanted.</summary>
     const float Viable = 0.335f; int _dear; /// <summary>Days before anyone thinks of replacing a building.</summary>
     const float Settled = 55;
+    /// <summary>People who lost their home because something new goes up on their lot, by the building that takes its place, and the day it happened. They count until as many live there again, or for a month: by then they have found something else.</summary>
+    readonly Dictionary<int, (int people, double day)> _uprooted = new(); int _away;
+    /// <summary>The largest part of all people that may be without their home at once because of that. A town that was built in a few weeks is old enough to be replaced all at the same time, and without this it would tear itself down.</summary>
+    public static float UprootMost = 0.05f;
+    /// <summary>Whether a home with this many people has to wait until others that were torn down are lived in again. One at a time always may go, however small the town.</summary>
+    bool Waits(int people) => !Boost && _away > 0 && _away + people > Population * UprootMost;
+    bool _uprootedKnown; /* A saved city does not say who had to go. Something new has about twice the room of what it replaces, so after opening every home that is being built counts for half its size. */
+    void CountUprooted() { if (!_uprootedKnown) { _uprootedKnown = true; foreach (var b in Buildings.Values) if (b.IsHome && b.State == BuildState.Construction) _uprooted[b.Id] = (b.Capacity / 2, Day); } _away = 0; foreach (var (id, q) in _uprooted.ToArray()) { int still = Buildings.TryGetValue(id, out var b) && b.State != BuildState.Abandoned && Day - q.day <= 30 ? q.people - (b.State == BuildState.Active ? b.Count : 0) : 0; if (still <= 0) _uprooted.Remove(id); else _away += still; } }
 
     void TryGrow(Dev dev)
     {
@@ -342,7 +350,7 @@ public sealed partial class City
         {
             bool look = k % 2 == 1 && open > 0; int i = _rng.Next(look ? open : total); ZoneCell c = null; foreach (var z in zs) { var l = look ? _vacant[(int)z] : _free[(int)z]; if (i < l.Count) { c = l[i]; break; } i -= l.Count; }
             if (c == null || c.St.At(c.Col, c.Row) != c || !c.St.E.T.Zonable) continue;
-            if (c.B != null && (c.B.Civic != null || c.B.Fixed || c.B.State == BuildState.Construction || (c.B.State == BuildState.Active && c.B.Age < Settled))) continue;
+            if (c.B != null && (c.B.Civic != null || c.B.Fixed || c.B.State == BuildState.Construction || (c.B.State == BuildState.Active && (c.B.Age < Settled || c.B.IsHome && Waits(c.B.Count))))) continue;
             float raw = Score(dev, c.C, c.St.E); if (raw < Viable) { if (dev is Dev.ID or Dev.IM) _dear++; continue; } float s = raw + (float)_rng.NextDouble() * 0.10f - (c.B != null && c.B.State == BuildState.Active ? 0.10f : 0);
             // Streets fill up from what already stands, so a district closes in before it spreads.
             var hd = c.St.E.Hood; if (c.Zone == Zone.ComHigh && hd != null) { float all = hd.TownHomes + hd.TownJobs; if (all > 60 && (Lots.IsHomeDev(dev) ? hd.TownHomes > all * 0.62f : hd.TownJobs > all * 0.62f)) continue; } if (hd != null && !Boost) { if (hd.Bar[(int)dev] < -0.45f) continue; s += 0.16f * hd.Bar[(int)dev]; } s += Company(c); if (s > bs) { bs = s; best = c; }
@@ -512,7 +520,7 @@ public sealed partial class City
         }
 
         var old = new HashSet<Building>(); foreach (var b in BuildingsIn(Poly.Bounds(quad))) if (Poly.Penetration(b.Ground, quad) > 0.4f) old.Add(b);
-        int had = 0; foreach (var b in old) { if (b.Civic != null || b.Fixed || b.State == BuildState.Construction) return false; if (b.State == BuildState.Active) had += b.Capacity; }
+        int had = 0, live = 0; foreach (var b in old) { if (b.Civic != null || b.Fixed || b.State == BuildState.Construction) return false; if (b.State == BuildState.Active) { had += b.Capacity; if (b.IsHome) live += b.Count; } } if (live > 0 && Waits(live)) return false;
         float area = Poly.Area(quad); int people = Lots.CapacityOf(look, dev, stage, area);
         // Replace what stands here only for something clearly bigger, or for a wealthier crowd.
         bool richer = had > 0 && old.All(b => b.State == BuildState.Abandoned || b.Wealth < Lots.WealthOf(dev)) && people >= had * 0.45f;
@@ -530,7 +538,7 @@ public sealed partial class City
             nb.SetGround(more); area = Poly.Area(more); people = Math.Max(people, Lots.CapacityOf(look, dev, stage, area)); nb.Capacity = people; nb.Homes = Math.Max(nb.Homes, Lots.HomesOf(look, stage, area, nb.Wealth)); nb.EdgeS = e.C.Closest(nb.FrontMid, out _);
         }
         nb.Stage0 = (byte)stage; nb.Name = dev <= Dev.R3 ? null : NameMaker(nb.Spec); if (nb.Name != null) for (int i = 0; i < 6 && SameNameNear(nb); i++) { nb.Spec = nb.Spec with { Seed = (int)(((uint)seed * 7919u + (uint)i * 104729u) % (1 << 20)) + 1 }; nb.Name = NameMaker(nb.Spec); }
-        LevelLot(nb, null); Register(nb); ChargeBuilder(nb);
+        LevelLot(nb, null); Register(nb); ChargeBuilder(nb); if (live > 0) { _uprooted[nb.Id] = (live, Day); _away += live; }
         Demand[(int)dev] -= people; Supply[(int)dev] += people * 0.9f;
         return true;
     }

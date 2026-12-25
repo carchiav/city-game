@@ -19,7 +19,7 @@ public partial class Renew : Node3D
     }
     void All()
     {
-        string file = ShotRig.Arg("city"), name = ShotRig.Arg("name", "Harbor Mesa"); var c = SaveGame.Load(file); c.CivicSize = BuildingFactory.CivicSize; c.NameMaker = Names.Make; float hour = c.Hour; double money = c.Money, ev = c.NextEvent; c.NextEvent = 1e9; int was = c.Population; var said = c.MyLines.ToDictionary(l => l, l => l.Name); Gentle(c); GD.Print($"   merge lanes changed to the rules of today: {c.RuleLanes()}"); for (int i = 0; i < 5; i++) c.TrafficNow();
+        string file = ShotRig.Arg("city"), name = ShotRig.Arg("name", "Harbor Mesa"); var c = SaveGame.Load(file); c.CivicSize = BuildingFactory.CivicSize; c.NameMaker = Names.Make; float hour = c.Hour; double money = c.Money, ev = c.NextEvent; c.NextEvent = 1e9; int was = c.Population; var said = c.MyLines.ToDictionary(l => l, l => l.Name); Gentle(c); Square.Ramps(c); GD.Print($"   merge lanes changed to the rules of today: {c.RuleLanes()}"); for (int i = 0; i < 5; i++) c.TrafficNow();
         string Transit() { var l = c.Lines; return $"{l.Count} lines, {l.Sum(x => x.Vehicles)} vehicles, {l.Sum(x => x.Riders):0} riders, {c.Traffic.BusShare + c.Traffic.RailShare:P1} of trips, fullest {(l.Count > 0 ? l.Max(x => c.CrowdOn(x).full) : 0):P0}, trouble: {string.Join(", ", c.MyLines.Where(x => x.Trouble != null).Select(x => x.Name + " " + x.Trouble))}"; }
         GD.Print($"before: {was:N0} people, {Transit()}");
         // Bus lines that hardly anybody takes only cost money.
