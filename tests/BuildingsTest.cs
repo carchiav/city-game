@@ -217,6 +217,10 @@ public partial class BuildingsTest : Node3D
                 Sheet("t1", -400, Enumerable.Range(0, 5).Select(i => Sp(Look.Triplex, 2, 4, 3, 1 + i % 3, i)).ToArray()); Sheet("f1", -600, Enumerable.Range(0, 5).Select(i => Sp(Look.Fourplex, i == 1 ? 3 : 2, 4, 3, 1 + i % 3, i)).ToArray());
                 Sheet("cc1", -800, Sp(Look.CottageCourt, 4, 4, 3, 1, 0), Sp(Look.CottageCourt, 5, 5, 3, 2, 1), Sp(Look.CottageCourt, 6, 6, 3, 3, 2)); Sheet("ca1", -1000, Sp(Look.CourtyardApartment, 4, 4, 2, 1, 0), Sp(Look.CourtyardApartment, 5, 5, 3, 2, 1), Sp(Look.CourtyardApartment, 6, 5, 5, 3, 2), Sp(Look.CourtyardApartment, 5, 4, 3, 2, 3));
                 break;
+            case "glass": // the modern towers of a main downtown, every outline as offices and as homes
+                { static BuildingSpec G(Look l, int w, int stage, int kind) { for (int s = 0; ; s++) { var q = new BuildingSpec(l, (byte)w, 5, (byte)stage, 2, s, 1, 1); var r = BuildingFactory.Reduce(q); if (r.Core == 1 && r.Seed == kind) return q; } }
+                  for (int r = 0; r < 2; r++) Sheet("glass" + r, -r * 700, Enumerable.Range(r * 4, 4).Select(i => G(i % 3 == 2 ? Look.OfficeTower : Look.OfficeHigh, 5, 5 + i % 3, i)).ToArray()); Sheet("glasshome", -1400, Enumerable.Range(0, 4).Select(i => G(Look.ApartmentTower, 4, 4, i * 2 + 1)).ToArray());
+                  Shot("glass0_foot", new(-60, 3f, 40), new(-20, 14f, -10), 60); break; }
             case "towers":
                 Sheet("at1", 0, Enumerable.Range(0, 3).Select(i => Sp(Look.ApartmentTower, 4 + i % 2, 5, 2 + i, 2, i)).ToArray()); Sheet("at2", -400, Enumerable.Range(3, 3).Select(i => Sp(Look.ApartmentTower, 4 + i % 2, 5, i - 1, 2, i)).ToArray());
                 Shot("at1_foot", new(-44, 3f, 30), new(-10, 9f, -6), 60); Shot("at1_top", new(-40, 95, 60), new(4, 66, -20), 40);

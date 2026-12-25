@@ -20,6 +20,8 @@ enum Fac : byte
     CivicTall, CivicSquare, School, Ward,
     // street fronts
     BrickTall, BrickArch, BrickTriple, LoftGrid, FrenchDoor, PanelShift,
+    // modern towers in a Main downtown
+    GlassDeep, GlassWarm,
     Count
 }
 
@@ -104,6 +106,8 @@ static class FacadeStyles
         Set(Fac.LoftGrid, 0.13f, 0.87f, 0.20f, 0.87f, 0.045f, 4, 3, 0.2f, 0x93A9B4, 0.24f, 0.4f, 0.2f, Room.Curtains, F.DarkFrame | F.Sill);
         Set(Fac.FrenchDoor, 0.29f, 0.71f, 0.05f, 0.80f, 0.07f, 2, 1, 0.18f, 0x9FB3BF, 0.20f, 0.38f, 0.1f, Room.Curtains);
         Set(Fac.PanelShift, 0.25f, 0.75f, 0.10f, 0.88f, 0.05f, 2, 1, 0.16f, 0x9CB4C2, 0.28f, 0.4f, 0.18f, Room.Curtains, F.DarkFrame | F.Shift);
+        Set(Fac.GlassDeep, 0.015f, 0.985f, 0.015f, 0.985f, 0.03f, 2, 1, 0.02f, 0x4F88A8, 0.80f, 0.38f, 0.6f, Room.Blinds, F.Spandrel);
+        Set(Fac.GlassWarm, 0.015f, 0.985f, 0.015f, 0.985f, 0.03f, 2, 1, 0.02f, 0xD2A45A, 0.88f, 0.40f, 0.3f, Room.Blinds, F.Spandrel);
     }
 
     /// <summary>Preferred bay width in metres.</summary>

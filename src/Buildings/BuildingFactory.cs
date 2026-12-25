@@ -163,13 +163,15 @@ public static partial class BuildingFactory
         _ => 6
     };
 
+    /// <summary>Towers that may be modern glass in a Main downtown: about two in three of them, the others stay as they are everywhere.</summary>
+    public static bool Glassy(Look look) => look is Look.OfficeMid or Look.OfficeHigh or Look.OfficeTower or Look.ApartmentTower;
     /// <summary>Which of the variants a seed gives.</summary>
     public static int VariantOf(Look look, int seed) { uint h = (uint)seed * 2654435761u; h ^= h >> 15; return (int)(h % (uint)Variants(look)); }
 
     /// <summary>Round a spec to one that is really built, so equal-looking lots share one model.</summary>
     public static BuildingSpec Reduce(BuildingSpec s)
     {
-        int variant = VariantOf(s.Look, s.Seed);
+        int variant = VariantOf(s.Look, s.Seed), core = 0; if (s.Core == 1 && Glassy(s.Look)) { uint h = (uint)s.Seed * 2246822519u; h ^= h >> 13; h *= 3266489917u; h ^= h >> 16; if (h % 100 < 65) { core = 1; variant = (int)(h / 100 % Lot.GlassKinds); } }
         int stage = Math.Clamp((int)s.Stage, 1, 8), wealth = Math.Clamp((int)s.Wealth, 1, 3);
         switch (s.Look)
         {
@@ -189,7 +191,7 @@ public static partial class BuildingFactory
             case >= Look.Farm: stage = stage < 3 ? 2 : stage < 6 ? 5 : 8; wealth = 2; break;
             case Look.ShopSmall or Look.Diner or Look.StripMall: stage = stage < 5 ? 2 : 6; break;
         }
-        return new BuildingSpec(s.Look, s.WidthCells, s.DepthCells, (byte)stage, (byte)wealth, variant, s.Park);
+        return new BuildingSpec(s.Look, s.WidthCells, s.DepthCells, (byte)stage, (byte)wealth, variant, s.Park, (byte)core);
     }
 
     // ------------------------------------------------------------ sizes

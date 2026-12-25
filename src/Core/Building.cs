@@ -47,9 +47,10 @@ public sealed class Building
     /// <summary>Placed by hand: never replaced. With unlimited money also always full and supplied. Gift: costs the city nothing to run.</summary>
     public bool Fixed, Gift;
     /// <summary>What to draw: the lot together with where its cars are.</summary>
-    public BuildingSpec Shape => Civic != null || Zone is not (Zone.ResMed or Zone.ComMed or Zone.OffMed) && !Garage ? Spec : Spec with { Park = Garage ? (byte)1 : (byte)2 };
+    public BuildingSpec Shape { get { var s = Civic != null || Zone is not (Zone.ResMed or Zone.ComMed or Zone.OffMed) && !Garage ? Spec : Spec with { Park = Garage ? (byte)1 : (byte)2 }; return Core && Civic == null && !Fixed && BuildingFactory.Glassy(Look) ? s with { Core = 1 } : s; } }
     /// <summary>Inside a city center or the ring around it: middle density puts its cars underground there. Set by the city.</summary>
-    public bool Cellar;
+    public bool Cellar; /// <summary>Stands in the circle of a Main downtown. Only the look of towers depends on it.</summary>
+    public bool Core;
     /// <summary>The cars are in a garage under the building, not on the lot.</summary>
     public bool Garage => Civic == null && Lots.DigsDown(Look) && (City.Dense(Zone) || Cellar && Zone is Zone.ResMed or Zone.ComMed or Zone.OffMed);
     /// <summary>1 to 5: how well the building is kept and equipped. Growth runs from -1 to 1 between two levels. Stage0 is the size it was built at.</summary>

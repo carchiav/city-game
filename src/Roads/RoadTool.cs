@@ -134,7 +134,7 @@ public sealed class RoadTool : ITool
             case RoadMode.Grid when _start != null: PlanGrid(); break;
             case RoadMode.Straight or RoadMode.Curve or RoadMode.Free when _start != null:
                 var pcs = Path(); if (pcs == null) break; (_up0, _up1) = Heights(pcs);
-                _plan = Planner.Plan(pcs, T, _up0, _up1, _from, _to); if (_no != null) _plan.Error = _no; if (!_plan.Ok && !_inking && (_no != null || Kind == RoadKind.Ramp && (Crowded(_start.Value, _main0) || Crowded(_hover, _main1))) && Elsewhere() is { } tip) _plan.Error = tip.StartsWith("Traffic") ? tip : _plan.Error + ". " + tip;
+                _plan = Planner.Plan(pcs, T, _up0, _up1, _from, _to); if (_no != null) _plan.Error = _no; else if (!_plan.Ok && T.Merges && Flows && !_inking && Swing() is { } free) _plan = free; if (!_plan.Ok && !_inking && (_no != null || Kind == RoadKind.Ramp && (Crowded(_start.Value, _main0) || Crowded(_hover, _main1))) && Elsewhere() is { } tip) _plan.Error = tip.StartsWith("Traffic") ? tip : _plan.Error + ". " + tip;
                 if (Pair) { _twin = Beside(pcs); if (_twin != null && !_twin.Ok) _plan.Error ??= _twin.Error; }
                 if (_plan.Ok && _c.Purse < _plan.Cost + (_twin?.Cost ?? 0)) _plan.Error = "Not enough money";
                 break;
@@ -396,7 +396,27 @@ public sealed class RoadTool : ITool
             if (sided && !l.E.T.TakesMergeLane) continue; if (leaving) { if (l.CanLeave && runs && n.Edges.Count > 1 && o.Dot(v) > bd && Side(l.E, o)) { bd = o.Dot(v); best = o; } if (l.CanArrive && -o.Dot(v) > bd && Side(l.E, -o)) { bd = -o.Dot(v); best = -o; } }
             else { if (l.CanLeave && o.Dot(v) > bd && Side(l.E, o)) { bd = o.Dot(v); best = o; } if (l.CanArrive && runs && n.Edges.Count > 1 && -o.Dot(v) > bd && Side(l.E, -o)) { bd = -o.Dot(v); best = -o; } }
         }
-        return best is { } b ? b.Normalized() : null;
+        return best is { } b ? _swing.n == n ? b.Normalized().Rotated(_swing.by) : b.Normalized() : null;
+    }
+
+    /// <summary>While other bends are tried: how far a ramp turns aside at the end of a street, instead of running straight on into it.</summary>
+    (RoadNode n, float by) _swing;
+    /// <summary>
+    /// Another gentle bend between the same two ends, for a ramp whose first one is in the way of something. Where a street begins or ends, several ramps may come together there, and each
+    /// can reach it from its own side. The bend nearest to the first one wins. Null when none fits; then everything is as it was before.
+    /// </summary>
+    RoadPlan Swing()
+    {
+        var up = (_up0, _up1); foreach (bool leaving in new[] { false, true })
+        {
+            var a = leaving ? _start.Value : _hover; if (a.Node is not { } n || leaving && a.Dir != null || OnHighway(a) || !n.Legs.Any(l => !l.E.T.Fast)) continue;
+            foreach (float t in new[] { 20f, -20, 40, -40, 60, -60, 80, -80 })
+            {
+                _swing = (n, Mathf.DegToRad(t)); var way = Path(); if (way == null || _no != null) continue; var d = leaving ? -way[0].Dir(0) : way[^1].Dir(way[^1].Length);
+                if (!n.Legs.Any(l => !l.E.T.Fast && (leaving ? l.CanArrive : l.CanLeave) && l.Dir(0).Dot(d) > -0.2f)) continue; /* never back against the street it leads into */ (_up0, _up1) = Heights(way); var plan = Planner.Plan(way, T, _up0, _up1, _from, _to); if (plan.Ok) { _swing = default; return plan; }
+            }
+        }
+        _swing = default; Path(); (_up0, _up1) = up; return null;
     }
 
     /// <summary>The highway a ramp leaves (or joins) at an anchor, seen the way the ramp runs, or null where it only carries on from the end of a road.</summary>

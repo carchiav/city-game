@@ -21,7 +21,7 @@ sealed partial class Lot
             case Look.RowHouse: RowHouse(); break;
             case Look.WalkUp: WalkUp(); break;
             case Look.ApartmentSlab: ApartmentSlab(); break;
-            case Look.ApartmentTower: ApartmentTower(); break;
+            case Look.ApartmentTower: if (S.Core == 1) GlassTower(); else ApartmentTower(); break;
             case Look.Duplex: Duplex(); break;
             case Look.Triplex: Triplex(); break;
             case Look.Fourplex: Fourplex(); break;
@@ -34,8 +34,8 @@ sealed partial class Lot
             case Look.StripMall: StripMall(); break;
             case Look.MixedUse: MixedUse(); break;
             case Look.OfficeLow: OfficeLow(); break;
-            case Look.OfficeMid: OfficeMid(); break;
-            case Look.OfficeTower: OfficeTower(); break;
+            case Look.OfficeMid: if (S.Core == 1) GlassTower(); else OfficeMid(); break;
+            case Look.OfficeTower: if (S.Core == 1) GlassTower(); else OfficeTower(); break;
             case Look.Hotel: Hotel(); break;
             case Look.Workshop: Workshop(); break;
             case Look.Warehouse: Warehouse(); break;
@@ -113,7 +113,7 @@ sealed partial class Lot
             case Look.ApartmentMid: ApartmentMid(); break;
             case Look.MixedTall: MixedTall(); break;
             case Look.OfficeBlock: OfficeBlock(); break;
-            case Look.OfficeHigh: OfficeHigh(); break;
+            case Look.OfficeHigh: if (S.Core == 1) GlassTower(); else OfficeHigh(); break;
             case Look.CitySchool: CitySchool(); break;
             case Look.CityHighSchool: CityHighSchool(); break;
             case Look.CityCollege: CityCollege(); break;

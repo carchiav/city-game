@@ -168,10 +168,12 @@ public sealed partial class City
     /// <summary>Distance from the nearest center in radii of its circle: below 1 inside, up to Ring in the ring around it. Large without centers.</summary>
     public float FromCenter(Vector2 p) { float best = 99; foreach (var (c, r) in Centers) best = Math.Min(best, c.DistanceTo(p) / r); return best; }
     public bool NearCenter(Vector2 p) => FromCenter(p) <= Ring;
+    /// <summary>Whether a spot lies in the circle of a Main downtown. Where circles overlap, the center that rules the height there decides (FloorsAt), so hubs and suburban centers keep their own look.</summary>
+    public bool MainDowntown(Vector2 p) { float best = 99; var kind = CenterKind.Hub; foreach (var c in Centers) { float d = c.P.DistanceTo(p) / c.R; if (d < best) { best = d; kind = c.Kind; } } return best <= 1 && kind == CenterKind.Downtown; }
     /// <summary>Zones for apartments and towers: their cars go into a garage below.</summary>
     public static bool Dense(Zone z) => z == Zone.ResHigh || HighRise(z);
     /// <summary>After a center changed: which buildings now have their cars underground.</summary>
-    void Dig() { foreach (var b in Buildings.Values.ToList()) { bool on = NearCenter(b.Center); if (b.Cellar == on) continue; var was = b.Shape; b.Cellar = on; if (b.Shape == was) continue; b.Cellar = !on; Rebuild(b, b.Spec); } }
+    void Dig() { foreach (var b in Buildings.Values.ToList()) { bool on = NearCenter(b.Center), core = MainDowntown(b.Center), had = b.Cellar, stood = b.Core; if (had == on && stood == core) continue; var was = b.Shape; b.Cellar = on; b.Core = core; if (b.Shape == was) continue; b.Cellar = had; b.Core = stood; Rebuild(b, b.Spec); } }
     /// <summary>The zones that follow the city centers.</summary>
     public static bool HighRise(Zone z) => z is Zone.ComHigh or Zone.ResTower or Zone.ComTower;
     /// <summary>Whether high-rises may be zoned here: anywhere without a center, otherwise only inside a circle.</summary>

@@ -57,7 +57,7 @@ public sealed partial class City
 
     void Register(Building b)
     {
-        b.Cellar = Centers.Count > 0 && NearCenter(b.Center); if (b.Id == 0) b.Id = _nextBuilding++; _nextBuilding = Math.Max(_nextBuilding, b.Id + 1);
+        b.Cellar = Centers.Count > 0 && NearCenter(b.Center); b.Core = MainDowntown(b.Center); if (b.Id == 0) b.Id = _nextBuilding++; _nextBuilding = Math.Max(_nextBuilding, b.Id + 1);
         Buildings[b.Id] = b; Hash(b.Box, i => _bhash[i].Add(b));
         foreach (var c in Zones.CellsIn(b.Box))
             if (Poly.Contains(b.Ground, c.C)) { c.B?.Cells.Remove(c); c.B = b; if (!b.Cells.Contains(c)) b.Cells.Add(c); }

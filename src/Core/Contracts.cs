@@ -104,9 +104,9 @@ public enum Look : byte
 /// The lot covers x in [-WidthCells*4, +WidthCells*4], z in [-DepthCells*4, +DepthCells*4] metres.
 /// The road kerb line/sidewalk edge touches z = +DepthCells*4.
 /// </summary>
-public readonly record struct BuildingSpec(Look Look, byte WidthCells, byte DepthCells, byte Stage, byte Wealth, int Seed, byte Park = 0)
+public readonly record struct BuildingSpec(Look Look, byte WidthCells, byte DepthCells, byte Stage, byte Wealth, int Seed, byte Park = 0, byte Core = 0)
 {
-    // Park: where the cars go. 0 on the lot, 1 in a garage under the building, 2 on the lot but only a few. Set by Building.Shape, never saved.
+    // Park: where the cars go. 0 on the lot, 1 in a garage under the building, 2 on the lot but only a few. Set by Building.Shape, never saved. Core: 1 in the circle of a Main downtown, where some towers are modern glass; only for drawing, set and forgotten the same way.
     // Stage 1..8 (size and height), Wealth 1..3 ($, $$, $$$). Seed picks the variation.
 }
 

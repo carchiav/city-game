@@ -403,9 +403,32 @@ void fragment() {
 		grough = mix(grough, 0.7, max(broken, 0.6 * decay));
 
 		// lights at night: more windows switch on as it gets darker
-		float on = step(rnd2 * 0.97 + 0.01, S3.x * night), lit = mix(on, S3.x * night, blur) * alive * (1.0 - board);
-		vec3 lamp = mix(vec3(1.0, 0.60, 0.28), vec3(0.86, 0.93, 1.0), clamp(S3.w + (rnd - 0.5) * 0.45, 0.0, 1.0));
-		vec3 gemit = lamp * mix(inside, vec3(0.42), 0.35) * lit * (0.3 + 1.5 * rnd * rnd) * 2.6 * (1.0 - frm);
+		vec3 gemit = vec3(0.0);
+		if (night * alive > 0.0) {
+			// Two windows side by side belong to one home, a stretch of a floor to one office: most of their lights go on together and share a colour.
+			bool home = cm == 1, work = cm == 2; float r3 = fract(rnd * 7.3 + rnd2 * 3.1), team = rnd2;
+			if (home || work) team = hash2(vec2(floor((cell.x + floor(5.0 * hash1(cell.y + v_misc.x * 17.0))) / (home ? 2.0 : 5.0)), cell.y) * 1.31 + v_misc.x * 53.0);
+			float kin = hash1(team * 61.0 + 2.0), many = S3.x * night * (work ? 0.74 : 1.0), on = step((rnd < (work ? 0.86 : 0.55) ? team : rnd2) * 0.97 + 0.01, many), lit = mix(on, many, blur) * (1.0 - board);
+			vec3 lamp = mix(vec3(1.0, 0.60, 0.28), vec3(0.86, 0.93, 1.0), clamp(S3.w + (rnd - 0.5) * 0.45, 0.0, 1.0));
+			float power = 0.3 + 1.5 * rnd * rnd, glow = 1.0, fine = 1.0 - smoothstep(0.25, 0.7, px);
+			if (home) { // a lamp somewhere in the room, brighter around it; a few only have a screen on
+				lamp = mix(vec3(1.0, 0.46, 0.16), vec3(1.0, 0.72, 0.42), kin); power = 0.18 + 1.0 * r3 * r3;
+				if (hash1(rnd * 23.0) < 0.07) { lamp = vec3(0.26, 0.42, 1.0); power = 0.30; }
+				vec2 to = (lw - vec2(0.2 + 0.6 * r3, 0.66)) * vec2(1.0, sz.y / sz.x) * vec2(2.6, 2.6 * sz.x / max(sz.y, 0.1)); glow = 0.35 + 1.25 * exp(-dot(to, to));
+			} else if (work) { // rows of lights under the ceiling, the rest of the floor below them dimmer; cleaners and night shifts leave some half dark
+				float tone = hash1(kin * 37.0 + 1.0); lamp = tone < 0.42 ? vec3(1.0, 0.70, 0.40) : (tone < 0.80 ? vec3(1.0, 0.86, 0.66) : vec3(0.74, 0.90, 1.0)); power = (kin < 0.45 ? 0.10 + 0.2 * kin : 0.16 + 0.30 * kin) * (0.8 + 0.4 * r3);
+				glow = 0.35 + 0.75 * lw.y + 2.6 * fine * smoothstep(0.80, 0.84, lw.y) * (1.0 - smoothstep(0.90, 0.94, lw.y)) * smoothstep(0.12, 0.16, abs(fract(lw.x * 2.0) - 0.5) * 2.0 > 0.75 ? 0.0 : 1.0);
+			}
+			else if (cm == 3) { // shops: spots under the ceiling, goods on shelves below
+				lamp = mix(vec3(1.0, 0.74, 0.48), vec3(1.0, 0.92, 0.80), kin); power = 0.26 + 0.34 * rnd;
+				glow = 0.45 + 0.70 * lw.y + 2.0 * fine * smoothstep(0.86, 0.90, lw.y) * (1.0 - smoothstep(0.93, 0.96, lw.y)) * step(0.55, fract(lw.x * 6.0));
+			}
+			if (home || work) { // furniture and people's things stand dark in front of the light; cloth lets a little of it through evenly
+				glow *= mix(1.0, 0.40 + 0.60 * smoothstep(0.0, 0.05, lw.y - 0.10 - 0.22 * hash1(floor(lw.x * 5.0) + rnd * 40.0)), fine * 0.85);
+				glow = mix(mix(glow, 0.55, cur * 0.85), 0.75, blur); lamp = mix(lamp, lamp * vec3(1.0, 0.86, 0.70), cur * 0.6);
+			}
+			gemit = lamp * mix(inside, vec3(0.42), 0.35) * lit * alive * power * glow * 2.6 * (1.0 - frm);
+		}
 
 		vec3 fcol = v_trim.rgb; if ((fl & 16) != 0) fcol = vec3(0.045, 0.047, 0.05);
 		vec3 wcol = mix(galb, fcol, frm);
