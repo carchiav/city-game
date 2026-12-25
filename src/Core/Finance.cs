@@ -141,7 +141,7 @@ public sealed partial class City
     public List<(string text, int mood)> MoneyStory()
     {
         var l = new List<(string, int)>(); if (Free) { l.Add(("Dev mode is on. Nothing costs anything.", 0)); return l; } if (Income.Count + Expense.Count == 0) { l.Add(("The first month's books close on the 1st.", 0)); return l; }
-        double net = Net_, was = LastIncome.Values.Sum() - LastExpense.Values.Sum(), d = net - was; l.Add((net >= 0 ? $"The city kept {Usd(net)} this month." : $"The city spent {Usd(-net)} more than it took in.", net >= 0 ? 1 : -1));
+        double net = Net_, was = LastIncome.Values.Sum() - LastExpense.Values.Sum(), d = net - was; l.Add((net >= 0 ? $"The city kept {Usd(net)} last month." : $"The city spent {Usd(-net)} more than it took in.", net >= 0 ? 1 : -1));
         if (LastIncome.Count > 0 && Math.Abs(d) > 8000)
         {
             var ch = Income.Keys.Union(LastIncome.Keys).Select(k => (k, v: Income.GetValueOrDefault(k) - LastIncome.GetValueOrDefault(k))).Concat(Expense.Keys.Union(LastExpense.Keys).Select(k => (k, v: LastExpense.GetValueOrDefault(k) - Expense.GetValueOrDefault(k)))).OrderByDescending(x => x.v * Math.Sign(d)).First();

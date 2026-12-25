@@ -525,7 +525,7 @@ public sealed class RoadPlanner
     string NewName(RoadType t)
     {
         int i = _nameCounter++; var rng = new Random(NameSeed * 7919 + i * 104729);
-        if (t.Kind is RoadKind.Highway or RoadKind.HighwayWide or RoadKind.HighwayNarrow) return $"Highway {rng.Next(2, 99)}";
+        if (t.Kind is RoadKind.Highway or RoadKind.HighwayWide or RoadKind.HighwayNarrow or RoadKind.Highway1 or RoadKind.Highway2) return $"Highway {rng.Next(2, 99)}";
         if (t.Kind == RoadKind.Ramp) return "Ramp"; if (t.IsRail) return $"{First[rng.Next(First.Length)]} {(t.IsSubway ? "Subway" : "Line")}";
         if (t.IsPath) return $"{First[rng.Next(First.Length)]} {new[] { "Path", "Walk", "Trail", "Passage" }[rng.Next(4)]}";
         string suffix = t.Kind switch

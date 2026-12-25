@@ -63,7 +63,7 @@ public sealed class RoadTool : ITool
         RoadMode.Junction => "Click a junction",
         RoadMode.Curve => _start == null ? "Click where the curve starts" : "Click where it ends.  Tab changes the bend",
         RoadMode.Free => _start == null ? "Click to start, or hold and draw by hand" : _inking ? "Let go to build" : _bend == null && _start.Value.Dir == null ? "Click where it should bend towards" : "Click where it ends.  Right-click to stop",
-        _ => _start == null ? "Click to start" : "Click to build.  Right-click to stop"
+        _ => _start == null ? !T.IsRail && !T.IsPath && _c.Exits == 0 && !Net.Nodes.Values.Any(n => n.Outside) ? "Start at the green line, the edge of your land: that road brings people in" : "Click to start" : "Click to build.  Right-click to stop"
     } + (T.IsSubway ? "     The tunnel runs deep below everything" : Mode is RoadMode.Straight or RoadMode.Curve or RoadMode.Free ? "     PgUp / PgDn  height" + (Merges ? "     [ ]  merge lane" : Pair ? "     [ ]  space between the two" : "") : "") + "     Ctrl+Z  undo";
 
     public void Enter() { Reset(); }
@@ -134,7 +134,7 @@ public sealed class RoadTool : ITool
             case RoadMode.Grid when _start != null: PlanGrid(); break;
             case RoadMode.Straight or RoadMode.Curve or RoadMode.Free when _start != null:
                 var pcs = Path(); if (pcs == null) break; (_up0, _up1) = Heights(pcs);
-                _plan = Planner.Plan(pcs, T, _up0, _up1, _from, _to); if (_no != null) _plan.Error = _no; if (!_plan.Ok && !_inking && (_no != null || Kind == RoadKind.Ramp && (Crowded(_start.Value, _main0) || Crowded(_hover, _main1))) && Elsewhere() is { } tip) _plan.Error += ". " + tip;
+                _plan = Planner.Plan(pcs, T, _up0, _up1, _from, _to); if (_no != null) _plan.Error = _no; if (!_plan.Ok && !_inking && (_no != null || Kind == RoadKind.Ramp && (Crowded(_start.Value, _main0) || Crowded(_hover, _main1))) && Elsewhere() is { } tip) _plan.Error = tip.StartsWith("Traffic") ? tip : _plan.Error + ". " + tip;
                 if (Pair) { _twin = Beside(pcs); if (_twin != null && !_twin.Ok) _plan.Error ??= _twin.Error; }
                 if (_plan.Ok && _c.Purse < _plan.Cost + (_twin?.Cost ?? 0)) _plan.Error = "Not enough money";
                 break;
@@ -427,7 +427,9 @@ public sealed class RoadTool : ITool
     /// <summary>Where along the highway the ramp in hand would fit, in words. Null when it fits nowhere near. It really tries: the next place in either direction where the same ramp can be built.</summary>
     string Elsewhere()
     {
-        var keep = (_start, _hover, _from, _to, _main0, _main1, _no); string say = null; var ends = new List<(bool leave, Vector2 p, Vector2 dir)>(); if (_main1 is { } t) ends.Add((false, _hover.P, t.Dir)); if (_main0 is { } f) ends.Add((true, _start.Value.P, f.Dir));
+        var keep = (_start, _hover, _from, _to, _main0, _main1, _no); string say = null; var ends = new List<(bool leave, Vector2 p, Vector2 dir)>(); if (_main1 is { } t) ends.Add((false, _hover.P, t.Dir)); if (_main0 is { } f) ends.Add((true, _start.Value.P, f.Dir)); var line = _hover.P - _start.Value.P;
+        // Drawn against the traffic: the same ramp from the other end is the one that fits this side of the highway.
+        if (ends.Any(q => q.dir.Dot(line) < 0)) { (_start, _hover) = (_hover, _start.Value); _no = null; if (Path() is { } back && _no == null) { var (u0, u1) = Heights(back); if (Planner.Plan(back, T, u0, u1, _from, _to).Ok) say = "Traffic on this side runs the other way: draw the ramp from its other end"; } (_start, _hover, _from, _to, _main0, _main1, _no) = keep; if (say != null) return say; }
         foreach (var (leave, p, dir) in ends)
         {
             var at = new[] { p, p }; var go = new[] { dir, -dir }; for (int d = 20; d <= 200 && say == null; d += 20) for (int k = 0; k < 2 && say == null; k++)

@@ -123,10 +123,12 @@ public sealed partial class City
 
     // ------------------------------------------------------------ roads
 
+    static string InWay(Building b) { string n = b.Civic.Name; return $"The {char.ToLower(n[0])}{n[1..]} is in the way. Move it or demolish it first"; }
+
     (bool blocked, int lost) TestRoad(RoadPlan p)
     {
         int lost = 0; bool blocked = false;
-        foreach (var b in HitBy(p)) if (b.Civic != null) blocked = true; else { lost++; p.Cost += (float)BuyOut(b); }
+        foreach (var b in HitBy(p)) if (b.Civic != null) { blocked = true; p.Error ??= InWay(b); } else { lost++; p.Cost += (float)BuyOut(b); }
         return (blocked, lost);
     }
 
@@ -230,7 +232,7 @@ public sealed partial class City
         if (t.Half > e.T.Half + 0.1f)
         {
             var plan = new RoadPlan { Type = t, Length = e.Length, Y = e.Y, Bridge = e.Bridge }; plan.Pieces.Add(e.C);
-            if (HitBy(plan).Any(b => b.Civic != null)) { why = "A placed building is in the way"; return false; } if (InTheWay(e, t) is { } other) { why = $"{other.Name ?? "Another road"} is in the way"; return false; }
+            if (HitBy(plan).FirstOrDefault(b => b.Civic != null) is { } stands) { why = InWay(stands); return false; } if (InTheWay(e, t) is { } other) { why = $"{other.Name ?? "Another road"} is in the way"; return false; }
             if (Squeezed(e, t) is { } tight) { why = $"{tight.Name ?? "A road"} is too short for a road this wide: its junctions would lie in each other"; return false; }
         }
         float cost = e.T == t ? 0 : UpgradeCost(e, t); if (t.Half > e.T.Half + 0.1f) { var wide = new RoadPlan { Type = t, Length = e.Length, Y = e.Y, Bridge = e.Bridge }; wide.Pieces.Add(e.C); cost += (float)HitBy(wide).Sum(BuyOut); }
@@ -288,7 +290,7 @@ public sealed partial class City
     /// <summary>Why a roundabout can't go here, or null when it can.</summary>
     public string TestRoundabout(Vector2 p, float r, out int lost)
     {
-        lost = 0; string bad = RingFit(p, r, out _, out _, out _); if (bad != null) return bad; float reach = r + 8; foreach (var b in BuildingsIn(new Rect2(p, Vector2.Zero).Grow(reach))) if (DistOut(b.Ground, p) < reach - 0.4f) { if (b.Civic != null) return "A placed building is in the way"; lost++; }
+        lost = 0; string bad = RingFit(p, r, out _, out _, out _); if (bad != null) return bad; float reach = r + 8; foreach (var b in BuildingsIn(new Rect2(p, Vector2.Zero).Grow(reach))) if (DistOut(b.Ground, p) < reach - 0.4f) { if (b.Civic != null) return InWay(b); lost++; }
         return Purse < RingCost(r) ? "Not enough money" : null;
     }
 
@@ -431,7 +433,7 @@ public sealed partial class City
                 if (Poly.Contains(pl.Quad, e.C.At(s), e.T.Half - 0.6f) && InsideDeep(pl.Quad, e, s)) { pl.Error ??= "A road is in the way"; break; }
             }
         var mine = pl.From?.Civic?.Stop != null ? TrackPoints(pl.From).Select(p => Rail.Nearest(p, 4, out _, x => x.T.Kind == pl.From.Civic.Stop)).ToList() : new(); if (pl.Def.Stop == RoadKind.Subway) { var at = (pl.Quad[0] + pl.Quad[2]) / 2; if (Buildings.Values.Any(b => b != pl.From && b.Civic?.Stop == RoadKind.Subway && b.Center.DistanceTo(at) < 2 * Platform + 12)) pl.Error ??= "Too close to another subway station"; else if (TunnelInTheWay(pl)) pl.Error ??= "Another subway tunnel is in the way"; } foreach (var e in Rail.EdgesIn(box)) if (!mine.Contains(e) && !e.T.IsSubway) for (float s = 0; s <= e.Length; s += 4) if (Poly.Contains(pl.Quad, e.C.At(s), e.T.Half - 1)) { pl.Error ??= "A track is in the way. Place the station first, then join its track"; break; }
-        foreach (var b in BuildingsIn(box)) if (b != pl.From && Poly.Penetration(b.Ground, pl.Quad) > 0.4f) { if (b.Civic != null) pl.Error ??= "Another placed building is in the way"; else { pl.Lost++; pl.Buy += BuyOut(b); } }
+        foreach (var b in BuildingsIn(box)) if (b != pl.From && Poly.Penetration(b.Ground, pl.Quad) > 0.4f) { if (b.Civic != null) pl.Error ??= InWay(b); else { pl.Lost++; pl.Buy += BuyOut(b); } }
     }
     static bool InsideDeep(Vector2[] q, RoadEdge e, float s) =>
         Poly.Contains(q, e.C.Offset(s, e.T.Half - 0.5f), -0.2f) || Poly.Contains(q, e.C.Offset(s, -e.T.Half + 0.5f), -0.2f) || Poly.Contains(q, e.C.At(s), -0.2f);
