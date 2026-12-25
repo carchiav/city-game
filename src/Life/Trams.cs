@@ -15,7 +15,15 @@ public partial class Life
     }
     void Tram(Car v, RoadEdge e, float dt, ref float room, ref float lv)
     {
-        v.Doors = 0; foreach (var stop in v.Line.Stops) { if (CallAt(v, e, stop) is not { } at) continue; float g = at - v.S; if (g < -1.2f || g > 40) continue; if (g + 0.9f < room) { room = Math.Max(0.1f, g + 0.9f); lv = 0; } if (g < 1.3f && v.V < 0.3f) { v.Hold += dt; v.Doors = Math.Clamp(Math.Min(v.Hold, 9 - v.Hold) / 1.8f, 0, 1); if (v.Hold > 9) { v.Hold = 0; v.Call = stop.Id; v.Wait = 0; } } return; }
+        v.Doors = 0; foreach (var stop in v.Line.Stops) { if (CallAt(v, e, stop) is not { } at) continue; float g = at - v.S; if (g < -1.2f || g > 40) continue; if (g + 0.9f < room) { room = Math.Max(0.1f, g + 0.9f); lv = 0; } if (g < 1.3f && v.V < 0.3f) { float stay = 9 + (v.Hold > 6 ? HoldBack(v) : 0); v.Hold += dt; v.Doors = Math.Clamp(Math.Min(v.Hold, stay - v.Hold) / 1.8f, 0, 1); if (v.Hold > stay) { v.Hold = 0; v.Call = stop.Id; v.Wait = 0; } } return; }
+    }
+
+    public static bool EvenOut = true; /// <summary>Metres from the beginning of the round trip to each of its roads.</summary>
+    readonly Dictionary<Trip, float[]> _miles = new(); float MileOf(Car v) { if (!_miles.TryGetValue(v.T, out var m)) { if (_miles.Count > 200) _miles.Clear(); m = new float[v.T.Edges.Length + 1]; for (int i = 0; i < v.T.Edges.Length; i++) m[i + 1] = m[i] + (_c.Net.Edges.GetValueOrDefault(v.T.Edges[i])?.Length ?? 0); _miles[v.T] = m; } return m[Math.Min(v.I, m.Length - 1)] + v.S; }
+    /// <summary>Seconds more at a stop for whoever has caught up with the vehicle in front of them, so that buses of one line don't come in packs.</summary>
+    float HoldBack(Car v)
+    {
+        if (!EvenOut || v.Line.Vehicles < 2 || v.Line.Length < 1) return 0; float me = MileOf(v), all = _miles[v.T][^1], gap = 1e9f; foreach (var o in Cars) if (o != v && o.Line == v.Line && o.T == v.T && !o.Gone) gap = Math.Min(gap, Mathf.PosMod(MileOf(o) - me, Math.Max(1, all))); float want = 0.5f * all / v.Line.Vehicles; return gap >= want ? 0 : Math.Min(14, (want - gap) / 9);
     }
 
     // ------------------------------------------------------------ turning back

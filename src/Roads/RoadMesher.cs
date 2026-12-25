@@ -61,7 +61,7 @@ public static class RoadMesher
 {
     // Surface ids understood by road.gdshaderinc.
     public const float SAsphalt = 0, SPlain = 1, SWalk = 2, SKerb = 3, SGreen = 4, SConcrete = 5, SCross = 7, SPath = 8, SBallast = 9, SRail = 10, STram = 11;
-    public const int FStopA = 1, FStopB = 2, FJunction = 4, FBus = 8, FTram = 16, FNoPark = 32, FTurnA = 64, FTurnB = 128, FNoTruck = 256, FRightA = 512, FRightB = 1024, FGrass = 2048, FPaved = 4096, FOnA = 8192, FOnB = 16384, FBend = 32768, FTurns = 65536; // FTurns and the three bits above it are RoadEdge.Turns
+    public const int FStopA = 1, FStopB = 2, FJunction = 4, FBus = 8, FTram = 16, FNoPark = 32, FTurnA = 64, FTurnB = 128, FNoTruck = 256, FRightA = 512, FRightB = 1024, FGrass = 2048, FPaved = 4096, FOnA = 8192, FOnB = 16384, FBend = 32768, FTurns = 65536, FRailA = 1048576, FRailB = 2097152; // FTurns and the three bits above it are RoadEdge.Turns
     const float KerbH = 0.14f;
 
     readonly record struct Strip(float X0, float H0, float X1, float H1, float Surf, float Sgn = 0);
@@ -287,7 +287,7 @@ public static class RoadMesher
 
     public static int EdgeFlags(RoadEdge e)
     {
-        int f = (e.Has(RoadOpt.BusLane) ? FBus : 0) | (e.Has(RoadOpt.Tram) ? FTram : 0) | (e.Has(RoadOpt.NoParking) ? FNoPark : 0) | (e.Has(RoadOpt.NoTrucks) ? FNoTruck : 0) | (Lanes.Pocket(e, 0) ? FTurnB : 0) | (Lanes.Pocket(e, 1) ? FTurnA : 0); var verge = e.Opt & RoadOpt.Verge; if (verge == RoadOpt.Paved) f |= FPaved; else if (verge != 0) f |= FGrass; if (City.RunsOn(e, true)) f |= FOnA; if (City.RunsOn(e, false)) f |= FOnB; f |= e.Turns * FTurns;
+        int f = (e.Has(RoadOpt.BusLane) ? FBus : 0) | (e.Has(RoadOpt.Tram) ? FTram : 0) | (e.Has(RoadOpt.TramFwd) ? FRailA : 0) | (e.Has(RoadOpt.TramBack) ? FRailB : 0) | (e.Has(RoadOpt.NoParking) ? FNoPark : 0) | (e.Has(RoadOpt.NoTrucks) ? FNoTruck : 0) | (Lanes.Pocket(e, 0) ? FTurnB : 0) | (Lanes.Pocket(e, 1) ? FTurnA : 0); var verge = e.Opt & RoadOpt.Verge; if (verge == RoadOpt.Paved) f |= FPaved; else if (verge != 0) f |= FGrass; if (City.RunsOn(e, true)) f |= FOnA; if (City.RunsOn(e, false)) f |= FOnB; f |= e.Turns * FTurns;
         if (e.T.Fast)
         {
             // On highways these switches have other meanings, because nobody parks, walks or takes a streetcar there: see merge lanes in the shader.

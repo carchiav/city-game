@@ -34,7 +34,7 @@ const int LANES[21] = int[](1, 1, 2, 2, 3, 1, 1, 2, 3, 3, 4, 1, 1, 1, 2, 2, 3, 3
 const int ONEW[21] = int[](0, 0, 1, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0);
 // Flags on a stretch of road
 const int F_STOP_A = 1, F_STOP_B = 2, F_JUNCTION = 4, F_BUS = 8, F_TRAM = 16, F_NOPARK = 32, F_TURN_A = 64, F_TURN_B = 128, F_NOTRUCK = 256, F_RIGHT_A = 512, F_RIGHT_B = 1024, F_GRASS = 2048, F_PAVED = 4096, F_ON_A = 8192, F_ON_B = 16384, F_BEND = 32768; // ON: the same street goes on at this end
-const int F_LOOP_A = 65536, F_LOOP_B = 131072, F_SWAP_A = 262144, F_SWAP_B = 524288; // streetcars turn back at this end: around a loop, or over to the other track. The numbers are those of TramTurns.cs
+const int F_LOOP_A = 65536, F_LOOP_B = 131072, F_SWAP_A = 262144, F_SWAP_B = 524288, F_RAIL_A = 1048576, F_RAIL_B = 2097152; // streetcars turn back at this end: around a loop, or over to the other track. The numbers are those of TramTurns.cs
 const float LOOPR[21] = float[](0.0, 0.0, 0.0, 9.4, 0.0, 0.0, 0.0, 0.0, 0.0, 12.4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 9.4, 0.0, 12.4, 0.0, 0.0);
 const float LOOP_SET = 4.0, LOOP_EASE = 12.0, OPEN_FROM = 1.8, OPEN_TO = 7.6;
 const float POCKET = 40.0, TAPER = 12.0; // length of a turn pocket and of the bit where it opens; the same numbers steer the cars (Lanes.cs)
@@ -231,9 +231,9 @@ void fragment() {
 			}
 			if ((fl & F_TRAM) != 0) {
 				// Two grooved rails set in concrete, in the inner lane of each direction.
-				float c = ONEW[type] == 1 ? (0.5 - 0.5 * float(LANES[type])) * lw : MEDH[type] + 0.5 * lw, at = ONEW[type] == 1 ? x : abs(x), fx = fwidth(x), q = abs(at - c);
+				float c = ONEW[type] == 1 ? (0.5 - 0.5 * float(LANES[type])) * lw : MEDH[type] + 0.5 * lw, at = ONEW[type] == 1 || (fl & F_RAIL_A) != 0 ? x : (fl & F_RAIL_B) != 0 ? -x : abs(x), fx = fwidth(x), q = abs(at - c);
 				float slab = span(q, -2.0, 1.15, fx), groove = stripe(q, 0.655, 0.035, fx), rail = stripe(q, 0.7175, 0.035, fx);
-				if (fl >= F_LOOP_A) {
+				if ((fl & (F_LOOP_A | F_LOOP_B | F_SWAP_A | F_SWAP_B)) != 0) {
 					// The rails that lead around, or over to the other track.
 					float d0 = v_c.y, d1 = v_c.z, run = d0 + d1, m = 1000.0; bool both = (fl & F_SWAP_A) != 0 && (fl & F_SWAP_B) != 0;
 					if ((fl & F_LOOP_A) != 0) m = min(m, loop_track(LOOPR[type], c, x, d0)); if ((fl & F_LOOP_B) != 0) m = min(m, loop_track(LOOPR[type], c, x, d1));

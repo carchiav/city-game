@@ -10,7 +10,7 @@ namespace CityGame;
 /// <summary>A piece of city to put down again elsewhere: roads with their heights and ramps, zones, and what was placed by hand. Everything is measured from its middle, and heights from the lie of the land there.</summary>
 public sealed class Layout
 {
-    public sealed class Road { public RoadKind Kind; public byte Opt; public Curve2 C; /// <summary>The junctions at both ends. A ramp's curve begins beside them, not on them.</summary>
+    public sealed class Road { public RoadKind Kind; public ushort Opt; public Curve2 C; /// <summary>The junctions at both ends. A ramp's curve begins beside them, not on them.</summary>
         public Vector2 A, B; public float[] H; public float MergeA, MergeB; }
     public sealed class Lot { public Look Look; public byte Stage, Wealth, W, D; public int Seed; public Vector2 P, Front; public bool Service; }
     public string Name = "Layout"; public Vector2 Half; public bool Ready;
@@ -50,7 +50,7 @@ public sealed class Layout
                 switch (w[0])
                 {
                     case "layout": at = new Layout { Half = new(P(w[1]), P(w[2])), Name = string.Join(" ", w.Skip(3)) }; all.Add(at); break;
-                    case "r": { var r = new Road { Kind = (RoadKind)int.Parse(w[1]), Opt = byte.Parse(w[2]), A = new(P(w[3]), P(w[4])), B = new(P(w[5]), P(w[6])), MergeA = P(w[7]), MergeB = P(w[8]) }; if (r.Kind >= RoadKind.Count) throw new FormatException(); r.C = w[9] == "a" ? Curve2.Arc(new(P(w[10]), P(w[11])), P(w[12]), P(w[13]), P(w[14])) : Curve2.Line(new(P(w[10]), P(w[11])), new(P(w[12]), P(w[13]))); r.H = w.Skip(15).Select(P).ToArray(); if (r.H.Length < 2) throw new FormatException(); at?.Roads.Add(r); break; }
+                    case "r": { var r = new Road { Kind = (RoadKind)int.Parse(w[1]), Opt = ushort.Parse(w[2]), A = new(P(w[3]), P(w[4])), B = new(P(w[5]), P(w[6])), MergeA = P(w[7]), MergeB = P(w[8]) }; if (r.Kind >= RoadKind.Count) throw new FormatException(); r.C = w[9] == "a" ? Curve2.Arc(new(P(w[10]), P(w[11])), P(w[12]), P(w[13]), P(w[14])) : Curve2.Line(new(P(w[10]), P(w[11])), new(P(w[12]), P(w[13]))); r.H = w.Skip(15).Select(P).ToArray(); if (r.H.Length < 2) throw new FormatException(); at?.Roads.Add(r); break; }
                     case "z": at?.Zones.Add((new(P(w[2]), P(w[3])), (Zone)int.Parse(w[1]))); break;
                     case "b": at?.Lots.Add(new Lot { Look = (Look)int.Parse(w[1]), Stage = byte.Parse(w[2]), Wealth = byte.Parse(w[3]), W = byte.Parse(w[4]), D = byte.Parse(w[5]), Seed = int.Parse(w[6]), P = new(P(w[7]), P(w[8])), Front = new(P(w[9]), P(w[10])), Service = w[11] == "1" }); break;
                     case "c": at?.Signs.Add((new(P(w[2]), P(w[3])), byte.Parse(w[1]))); break;
@@ -111,7 +111,7 @@ public sealed partial class City
             int n = Math.Max(2, (int)(e.Length / 2)); float b0 = 0, b1 = -1, a0 = -1; for (int i = 0; i <= n; i++) { float t = e.Length * i / n; bool on = Inside(e.C.At(t)); if (on && a0 < 0) a0 = t; if (a0 >= 0 && (!on || i == n)) { float to = on ? t : e.Length * (i - 1) / n; if (to - a0 > b1 - b0) (b0, b1) = (a0, to); a0 = -1; } }
             bool all = b1 - b0 > e.Length - 0.5f && Inside(e.A.P) && Inside(e.B.P); if (!all && (e.T.Kind == RoadKind.Ramp || b1 - b0 < 16)) continue; if (all) { b0 = 0; b1 = e.Length; whole.Add(e.Id); }
             if (!all) { if (b0 < 16) b0 = b0 < 2 ? 0 : b0; if (b1 > e.Length - 2) b1 = e.Length; } var c = b0 == 0 && b1 == e.Length ? e.C : e.C.Sub(b0, b1); int cnt = RoadNetwork.ProfileCount(c.Length); var h = new float[cnt]; for (int i = 0; i < cnt; i++) { float t = Mathf.Lerp(b0, b1, i / (float)(cnt - 1)); h[i] = e.HeightAt(t) - s.Height(s.In(e.C.At(t))); }
-            var opt = e.T.TakesMergeLane ? e.Opt & ~(RoadOpt.TurnA | RoadOpt.TurnB) : e.Opt; var r = new Layout.Road { Kind = e.T.Kind, Opt = (byte)opt, C = s.InC(c), H = h, A = s.In(b0 == 0 ? e.A.P : c.A), B = s.In(b1 == e.Length ? e.B.P : c.B) };
+            var opt = e.T.TakesMergeLane ? e.Opt & ~(RoadOpt.TurnA | RoadOpt.TurnB) : e.Opt; var r = new Layout.Road { Kind = e.T.Kind, Opt = (ushort)opt, C = s.InC(c), H = h, A = s.In(b0 == 0 ? e.A.P : c.A), B = s.In(b1 == e.Length ? e.B.P : c.B) };
             if (e.T.Kind == RoadKind.Ramp) { r.MergeA = MergeLane.Length(e.A, e); r.MergeB = MergeLane.Length(e.B, e); } l.Roads.Add(r);
         }
         if (l.Flows) { var f = new Spot(Hf, at, turn, half, true); foreach (var r in l.Roads) for (int i = 0; i < r.H.Length; i++) { var q = r.C.At(r.C.Length * i / (r.H.Length - 1)); r.H[i] += s.Height(q) - f.Height(q); } }
@@ -150,7 +150,7 @@ public sealed partial class City
             var ramps = new List<Layout.Road>(); foreach (var (r, _) in s.Plans)
             {
                 var p = PlanRoad(r, at); var made = p.Ok ? BuildRoad(p) : null; if (made == null || made.Count == 0) { no++; continue; } built++; if (r.MergeA + r.MergeB > 0) ramps.Add(r);
-                var opt = (RoadOpt)r.Opt; if (opt != 0 && Net.Nearest(at.Out(r.C.At(r.C.Length / 2)), 1.5f, out _) is { } e && e.T.Kind == r.Kind) Net.SetOpt(e, e.Opt | opt);
+                var opt = (RoadOpt)r.Opt; if (opt != 0 && Net.Nearest(at.Out(r.C.At(r.C.Length / 2)), 1.5f, out _) is { } e && e.T.Kind == r.Kind) { float m = r.C.Length / 2; var go = at.Out(r.C.At(m + 0.5f)) - at.Out(r.C.At(m - 0.5f)); Net.Nearest(at.Out(r.C.At(m)), 1.5f, out float es); Net.SetOpt(e, e.Opt | (go.Dot(e.C.Dir(es)) < 0 ? RoadNetwork.Turned(opt) : opt)); }
             }
             foreach (var r in ramps) foreach (var (p, len) in new[] { (r.A, r.MergeA), (r.B, r.MergeB) }) if (len > 1 && Net.NearestNode(at.Out(p), 2, x => x.Legs.Length > 2) is { } n) foreach (var e in RampsAt(n).ToArray()) if (Net.Edges.ContainsKey(e.Id) && MergeLane.Length(n, e) < 1) SetMergeLane(n, e, len);
             foreach (var (p, set) in l.Signs) if (Net.NearestNode(at.Out(p), 2, x => x.Legs.Length > 2) is { } n && !n.Legs.Any(q => q.E.T.Merges) && n.Set != set) Net.SetControl(n, set); Net.Commit();

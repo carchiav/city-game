@@ -67,8 +67,20 @@ public partial class Life
 
     // ------------------------------------------------------------ streetcars near the camera
 
-    /// <summary>Lines changed: whoever drives an old one turns off at the next chance nobody is looking.</summary>
-    void DropOldLines() { foreach (var v in Cars) if (v.Line != null && !_c.Lines.Contains(v.Line)) { var now = _c.Lines.FirstOrDefault(l => l.Kind == v.Line.Kind && l.Mine != null && l.Mine == v.Line.Mine && l.Road.SequenceEqual(v.Line.Road)); if (now != null) v.Line = now; else { Quit(v); v.Gone = true; } } foreach (var l in _tour.Keys.Where(l => !_c.Lines.Contains(l)).ToList()) _tour.Remove(l); }
+    /// <summary>Lines changed: whoever is on a street the line still uses goes on from there. Whoever is on another one drives on the old way until the two meet.</summary>
+    void DropOldLines()
+    {
+        foreach (var v in Cars) if (v.Line != null)
+        {
+            var now = _c.Lines.Contains(v.Line) ? v.Line : _c.Lines.FirstOrDefault(l => l.Kind == v.Line.Kind && l.Mine != null && l.Mine == v.Line.Mine); int n = now?.Road.Count ?? 0, m = v.T.Edges.Length, at = -1; if (n == 0 || v.I >= m) { Quit(v); v.Gone = true; continue; }
+            var tour = TourOf(now); v.Line = now; if (v.T == tour) continue; int next = (v.I + 1) % m; bool busy = v.Crossing || v.Loop != null, meet = false; int from = Math.Min(v.I, n - 1);
+            for (int k = 0; k < n && at < 0; k++) { int i = (from + k) % n; if (tour.Edges[i] == v.T.Edges[v.I] && tour.Dirs[i] == v.T.Dirs[v.I] && (!busy || tour.Edges[(i + 1) % n] == v.T.Edges[next] && tour.Dirs[(i + 1) % n] == v.T.Dirs[next])) at = i; }
+            if (at >= 0) { v.T = tour; v.I = at; if (!busy) v.Turn = TurnAhead(v); continue; }
+            for (int k = 1; k <= m && !meet; k++) { int i = (v.I + k) % m; if (!_c.Net.Edges.ContainsKey(v.T.Edges[i])) break; for (int q = 0; q < n && !meet; q++) meet = tour.Edges[q] == v.T.Edges[i] && tour.Dirs[q] == v.T.Dirs[i]; } if (!meet) { Quit(v); v.Gone = true; }
+        }
+        foreach (var l in _tour.Keys.Where(l => !_c.Lines.Contains(l)).ToList()) _tour.Remove(l);
+    }
+    Trip TourOf(TransitLine l) { if (!_tour.TryGetValue(l, out var t)) _tour[l] = t = new Trip { Mode = Mode.Bus, Purpose = Purpose.Work, Edges = l.Road.Select(w => w.e.Id).ToArray(), Dirs = l.Road.Select(w => w.d).ToArray(), Weight = 1 }; return t; }
     void SpawnTrams(Vector2 at, float reach)
     {
         foreach (var l in _c.Lines)
@@ -76,7 +88,7 @@ public partial class Life
             if (l.Kind is not (TransitKind.Streetcar or TransitKind.Bus) || l.Vehicles == 0 || l.Way.Count == 0 || l.Road.Count == 0) continue; bool bus = l.Kind == TransitKind.Bus; for (int u = 0; u < l.Vehicles; u++)
             {
                 if (Cars.Any(v => v.Line == l && v.Unit == u)) continue; float where = l.Place((float)((_rails + u * (double)l.Headway) % l.Trip)).at; if (!City.Along(l, where, out var e, out byte d, out float s) || !_c.Net.Edges.ContainsKey(e.Id)) continue; if (e.C.At(s).DistanceTo(at) > reach) continue;
-                if (!_tour.TryGetValue(l, out var t)) _tour[l] = t = new Trip { Mode = Mode.Bus, Purpose = Purpose.Work, Edges = l.Road.Select(w => w.e.Id).ToArray(), Dirs = l.Road.Select(w => w.d).ToArray(), Weight = 1 }; int i = l.At.FindLastIndex(a => a <= Mathf.PosMod(where, l.Length)); if (i < 0) continue; i = l.RoadOf[i]; var driver = Anyone(l.Id * 31 + u); if (driver == null) return;
+                var t = TourOf(l); int i = l.At.FindLastIndex(a => a <= Mathf.PosMod(where, l.Length)); if (i < 0) continue; i = l.RoadOf[i]; var driver = Anyone(l.Id * 31 + u); if (driver == null) return;
                 float ts = d == 0 ? s : e.Length - s; var v = new Car { P = driver, T = t, Kind = VehicleKind.Bus, Len = bus ? VehicleRenderer.Info(VehicleKind.Bus).Length : 30, Paint = l.Paint, Line = l, Unit = u, I = i, Odo = 100 }; ts = Math.Clamp(ts, CutIn(e, d) + 2, Math.Max(CutIn(e, d) + 2, e.Length - CutOut(e, d) - 16)); if (Turning(v, e, 1) is { } to) ts = Math.Min(ts, to.S0 - 0.5f); if (Turning(v, e, -1) is { } back) ts = Math.Max(ts, back.S1); v.Turn = TurnAhead(v); int ln = bus ? Math.Max(0, PickLane(v, e)) : 0; v.Want = ln; if (!Join(v, e, d, ln, ts)) continue; v.Lat = Side(e, d, ln, ts); v.Pos = Place(e, d, ts, v.Lat, out v.Dir); Cars.Add(v);
             }
         }

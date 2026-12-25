@@ -473,7 +473,8 @@ public sealed partial class City
     {
         public string What; public Rect2 Area; public double Cost, Paid; public RoadNetwork.Snapshot Roads, Tracks; public readonly HeightPatch Heights = new();
         public readonly List<Building> Removed = new(), Added = new(); public readonly List<TreeInst> Trees = new(); public readonly List<(Vector2 c, Zone z)> Zoned = new();
-        public (Vector2 p, float r)? Island; public List<(Vector2 P, float R)> Centers;
+        public (Vector2 p, float r)? Island; public List<(Vector2 P, float R)> Centers; /// <summary>Something was done in it, even if it was free, like turning a one-way road around.</summary>
+        public bool Any;
     }
     readonly List<UndoStep> _undo = new();
     public bool CanUndo => _undo.Count > 0;
@@ -481,7 +482,7 @@ public sealed partial class City
     UndoStep _group;
     /// <summary>Everything done until EndGroup is undone in one go.</summary>
     public void BeginGroup(string what = "roads") { EndGroup(); _group = new UndoStep { What = what, Roads = Net.Take(), Tracks = Rail.Take() }; }
-    public void EndGroup() { if (_group != null && _group.Cost > 0) Keep(_group); _group = null; }
+    public void EndGroup() { if (_group != null && (_group.Cost > 0 || _group.Any)) Keep(_group); _group = null; }
     void Keep(UndoStep u) { _undo.Add(u); if (_undo.Count > UndoDepth) _undo.RemoveAt(0); }
     const int UndoDepth = 60; public UndoStep LastStep => _undo.Count > 0 ? _undo[^1] : null;
 
@@ -489,7 +490,7 @@ public sealed partial class City
     {
         if (_group != null)
         {
-            _group.Area = _group.Cost > 0 ? _group.Area.Merge(area) : area;
+            _group.Area = _group.Cost > 0 || _group.Any ? _group.Area.Merge(area) : area; _group.Any = true;
             foreach (var c in Zones.CellsIn(area.Grow(60))) if (c.Zone != Zone.None) _group.Zoned.Add((c.C, c.Zone));
             return _group;
         }

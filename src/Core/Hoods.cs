@@ -60,12 +60,6 @@ public sealed partial class City
         // Zoned plots still free, by what could be built on them.
         RefreshFree(); for (int z = 1; z < (int)Zone.Count; z++) foreach (var c in _free[z]) { var h = c.St.E.Hood; if (h == null || c.B != null && c.B.State != BuildState.Abandoned) continue; foreach (var d in Lots.ByZone[z]) h.Room[(int)d]++; }
     }
-    string NameHood(Hood h)
-    {
-        string st = h.Edges.Where(e => !e.T.IsPath).GroupBy(e => e.Name).OrderByDescending(g => g.Sum(e => e.Length)).Select(g => g.Key.Split(' ')[0]).FirstOrDefault(n => Hoods.All(o => o.Name == null || !o.Name.StartsWith(n))) ?? h.Edges[0].Name.Split(' ')[0]; string s = st + (h.Jobs > h.People * 1.5f ? h.Supply[(int)Dev.ID] + h.Supply[(int)Dev.IM] > h.Jobs * 0.4f ? " Works" : (h.Id % 3) switch { 0 => " Center", 1 => " Square", _ => " Exchange" } : (h.Id % 7) switch { 0 => " Park", 1 => " Heights", 2 => " Quarter", 3 => " Hill", 4 => " Grove", 5 => " Village", _ => " Side" });
-        if (Hoods.All(o => o.Name != s)) return s; foreach (string pre in new[] { "New ", "Upper ", "Lower ", "East ", "West ", "North ", "South ", "Old ", "Little ", "Greater " }) if (Hoods.All(o => o.Name != pre + s)) return pre + s; return $"{s} {h.Id}";
-    }
-
     // ------------------------------------------------------------ the labour market between neighborhoods
 
     /// <summary>

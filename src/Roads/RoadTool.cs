@@ -31,7 +31,7 @@ public sealed class RoadTool : ITool
     public const byte ByHand = 11; bool Joining => Mode == RoadMode.Junction && Control == ByHand;
     /// <summary>The lane in hand while joining lanes: its junction, the road it arrives on and its number. Leaving is the lane under the pointer that leads away.</summary>
     (int node, int edge, int lane)? _lane; (int edge, int lane, bool leaving)? _spot;
-    bool Has(RoadEdge e) => Widen ? e.T.IsWide || e.T.Kind == RoadKind.OneWay3 : City.HasExtra(e, Extra);
+    bool OneRail => !Widen && (Extra & RoadOpt.OneRail) != 0; bool Has(RoadEdge e) => OneRail ? false : Widen ? e.T.IsWide || e.T.Kind == RoadKind.OneWay3 : City.HasExtra(e, Extra);
     /// <summary>Height of the surface under the pointer. Set by the game before each Hover.</summary>
     public float? Aim;
     public event Action Changed;
@@ -52,7 +52,9 @@ public sealed class RoadTool : ITool
     {
         RoadMode.Grid => _start == null ? "Click a corner of the new grid, or the bend of an old one" : "Click the opposite corner.  [ ] change block size",
         RoadMode.Roundabout => "Click a junction, a road or open ground.  [ ] change size",
-        RoadMode.Upgrade => "Click or drag over roads to change them.  Click a one-way road again to flip it",
+        RoadMode.Upgrade when Directed => "Hold and drag along roads the way the cars should go, then let go"
+        , RoadMode.Upgrade => "Click or drag over roads to change them",
+        RoadMode.Extras when OneRail => "Hold and drag along roads the way the streetcars should go, then let go",
         RoadMode.Extras => "Click or drag along roads to add it.  Click a road that has it to take it away",
         RoadMode.Junction when Control == ByHand => _lane == null ? "Click the dot of a lane that arrives" : "Click the dots where these cars may go, again to part them.  Right-click when done.  Backspace  back to automatic",
         RoadMode.Junction when Control == Merging => "Click where a ramp meets a highway.  [ ]  length.  Click again to take the lane away",
@@ -64,10 +66,10 @@ public sealed class RoadTool : ITool
 
     public void Enter() { Reset(); }
     public void Exit() { Reset(); }
-    void Reset() { EndDrag(); _chain.Clear(); _start = null; _bend = null; _inking = false; _ink.Clear(); _plan = null; _many.Clear(); _up = null; _node = null; _lane = null; _spot = null; ClearGhosts(); _guides.Clear(); _pull = ""; _key = ""; Changed?.Invoke(); }
+    void Reset() { EndStroke(); EndDrag(); _chain.Clear(); _start = null; _bend = null; _inking = false; _ink.Clear(); _plan = null; _many.Clear(); _up = null; _node = null; _lane = null; _spot = null; ClearGhosts(); _guides.Clear(); _pull = ""; _key = ""; Changed?.Invoke(); }
     public bool Cancel()
     {
-        if (_lane != null) { _lane = null; Changed?.Invoke(); return true; } if (_bend != null) { _bend = null; _key = ""; Changed?.Invoke(); return true; } if (_start != null) { Reset(); return true; } if (Elevation != 0) { Elevation = 0; Changed?.Invoke(); return true; } return false;
+        if (_stroking) { EndStroke(); ClearGhosts(); _key = ""; return true; } if (_lane != null) { _lane = null; Changed?.Invoke(); return true; } if (_bend != null) { _bend = null; _key = ""; Changed?.Invoke(); return true; } if (_start != null) { Reset(); return true; } if (Elevation != 0) { Elevation = 0; Changed?.Invoke(); return true; } return false;
     }
 
     /// <summary>One change dragged over several roads is one step for undo.</summary>
@@ -75,7 +77,7 @@ public sealed class RoadTool : ITool
 
     public bool TakeBack()
     {
-        EndDrag(); _plan = null; _up = null; _node = null; _many.Clear(); ClearGhosts(); _key = ""; if (_bend != null) { _bend = null; Changed?.Invoke(); return true; } if (_start == null) return false;
+        if (_stroking) { EndStroke(); ClearGhosts(); _key = ""; return true; } EndDrag(); _plan = null; _up = null; _node = null; _many.Clear(); ClearGhosts(); _key = ""; if (_bend != null) { _bend = null; Changed?.Invoke(); return true; } if (_start == null) return false;
         if (_chain.Count == 0) { Reset(); _toast("Start point removed", 0); return true; }
         var (step, from) = _chain[^1]; if (step != _c.LastStep) { Reset(); return false; }
         // Back to where that piece began. Undo made its junction and road anew, so look them up again.
@@ -113,7 +115,7 @@ public sealed class RoadTool : ITool
         string key = $"{_hover.P.X:0.00},{_hover.P.Y:0.00},{Kind},{Mode},{Elevation},{Variant},{Gap},{BlockCols},{RingRadius},{_start?.P},{_bend},{_ink.Count},{Net.Version},{(int)(_c.Money / 100)}"; bool over = Mode is RoadMode.Upgrade or RoadMode.Extras or RoadMode.Junction;
         if (key == _key && !over) return; _key = key;
         Replan();
-        if (_dragging) { if (Mode == RoadMode.Upgrade) ApplyUpgrade(false); else if (Mode == RoadMode.Extras) ApplyExtra(false); }
+        if (_stroking) { Stroke(); return; } if (_dragging) { if (Mode == RoadMode.Upgrade) ApplyUpgrade(false); else if (Mode == RoadMode.Extras) ApplyExtra(false); }
     }
 
     void Replan()
@@ -139,8 +141,8 @@ public sealed class RoadTool : ITool
 
     public void Click(Vector2 p, bool pressed)
     {
-        if (!pressed) { EndDrag(); if (_inking) { _inking = false; if (_ink.Count > 6 && _plan != null) { Build(); _start = null; _chain.Clear(); } _ink.Clear(); _key = ""; Changed?.Invoke(); } return; }
-        if (Mode is RoadMode.Upgrade or RoadMode.Extras) { EndDrag(); _c.BeginGroup("upgrade"); _dragging = true; _touched.Clear(); if (Mode == RoadMode.Upgrade) ApplyUpgrade(true); else ApplyExtra(true); return; }
+        if (!pressed && _stroking) { Finish(); return; } if (!pressed) { EndDrag(); if (_inking) { _inking = false; if (_ink.Count > 6 && _plan != null) { Build(); _start = null; _chain.Clear(); } _ink.Clear(); _key = ""; Changed?.Invoke(); } return; }
+        if (Directed) { EndDrag(); EndStroke(); _stroking = true; Stroke(); return; } if (Mode is RoadMode.Upgrade or RoadMode.Extras) { EndDrag(); _c.BeginGroup("upgrade"); _dragging = true; _touched.Clear(); if (Mode == RoadMode.Upgrade) ApplyUpgrade(true); else ApplyExtra(true); return; }
         if (Joining) { Join(); return; } if (Mode == RoadMode.Junction) { ApplyControl(); return; }
         if (Mode == RoadMode.Roundabout)
         {
@@ -194,15 +196,74 @@ public sealed class RoadTool : ITool
     void ApplyUpgrade(bool first)
     {
         var e = _up; if (e == null || _touched.Contains(e.Id)) return;
-        bool flip = first && e.T.Kind == Kind && e.T.OneWay; if (e.T.Kind == Kind && !flip) return;
+        if (e.T.Kind == Kind) return;
         var mid = e.C.At(e.Length / 2);
-        if (!_c.UpgradeRoad(e, T, flip, out var why)) { if (first) { _toast(why, 2); Sfx.Play("deny"); } return; }
+        if (!_c.UpgradeRoad(e, T, false, out var why)) { if (first) { _toast(why, 2); Sfx.Play("deny"); } return; }
         Touched(mid);
     }
     void ApplyExtra(bool first)
     {
         var e = _up; if (e == null || _touched.Contains(e.Id)) return; if (first) _adding = !Has(e); if (Has(e) == _adding) return; var mid = e.C.At(e.Length / 2);
         if (!(Widen ? _c.SetLanes(e, _adding, out var why) : _c.SetExtra(e, Extra, _adding, out why))) { if (first) { _toast(why, 2); Sfx.Play("deny"); } return; } Touched(mid);
+    }
+    // ------------------------------------------------------------ one-way strokes
+    // Hold the button, drag the way it should run, let go: until then nothing changes, and arrows show what will happen.
+
+    /// <summary>Whether what is being laid runs one way, so that the drag says which.</summary>
+    bool Directed => Mode == RoadMode.Upgrade ? T.OneWay && !T.IsRail : Mode == RoadMode.Extras && OneRail;
+    sealed class Stretch { public RoadEdge E; public float In, At, Deep; public int Way; public bool Moved; }
+    readonly List<Stretch> _legs = new(); bool _stroking;
+    static float Enough(RoadEdge e) => Math.Min(16, e.Length * 0.35f);
+    void EndStroke() { _stroking = false; _legs.Clear(); }
+
+    /// <summary>The cursor has moved: which roads the stroke covers now, and which way it goes along each.</summary>
+    void Stroke()
+    {
+        var e = _up; if (e == null || e.T.IsPath || e.T.IsRail) return; float s = e.C.Closest(_raw, out _); if (_legs.Count == 0) { _legs.Add(new Stretch { E = e, In = s, At = s, Way = RestWay(e) }); DrawGhosts(); return; }
+        void Follow(Stretch l) { l.At = s; float far = s - l.In; l.Deep = Math.Max(l.Deep, MathF.Abs(far)); if (MathF.Abs(far) < Math.Min(5, l.E.Length * 0.2f)) return; l.Way = far > 0 ? 0 : 1; l.Moved = true; }
+        if (_legs[^1].E == e) { Follow(_legs[^1]); return; }
+        if (_legs.Count > 1 && _legs[^2].E == e) { _legs.RemoveAt(_legs.Count - 1); Follow(_legs[^1]); DrawGhosts(); return; } // back the way it came
+        // A side street that was only brushed at a junction does not count.
+        while (_legs.Count > 1 && _legs[^1].Deep < Enough(_legs[^1].E) && Between(_legs[^2], e, _legs) is { Count: > 0 } way && way.Count < 3) _legs.RemoveAt(_legs.Count - 1);
+        if (_legs.Any(l => l.E == e) || Between(_legs[^1], e, _legs) is not { } path) return; var last = _legs[^1]; var n = path[0].from;
+        // The first road goes towards where the drag left it. Pressed right at the junction, it was not meant at all.
+        last.Way = last.E.B == n && (last.E.A != n || last.Way == 0) ? 0 : 1; last.Moved = true; last.At = last.Way == 0 ? last.E.Length : 0; if (_legs.Count == 1 && MathF.Abs(last.At - last.In) < Enough(last.E) && path.Count == 1) _legs.Clear();
+        foreach (var (x, from) in path) { int w = x.A == from ? 0 : 1; _legs.Add(new Stretch { E = x, In = w == 0 ? 0 : x.Length, At = w == 0 ? x.Length : 0, Deep = x.Length, Way = w, Moved = true }); } var end = _legs[^1]; end.At = s; end.Deep = MathF.Abs(s - end.In); DrawGhosts();
+    }
+    /// <summary>The roads from the end of one leg up to and including another road, the shortest way: a quick hand skips a few.</summary>
+    List<(RoadEdge e, RoadNode from)> Between(Stretch a, RoadEdge to, List<Stretch> used)
+    {
+        var dist = new Dictionary<RoadNode, float>(); var by = new Dictionary<RoadNode, RoadEdge>(); var q = new PriorityQueue<RoadNode, float>(); void Put(RoadNode n, float d, RoadEdge e) { if (dist.TryGetValue(n, out float o) && o <= d) return; dist[n] = d; by[n] = e; q.Enqueue(n, d); }
+        bool first = used.Count > 0 && used[0] == a; if (first || a.Way == 0) Put(a.E.B, first ? a.E.Length - a.At : 0, null); if (first || a.Way == 1) Put(a.E.A, first ? a.At : 0, null); RoadNode hit = null;
+        while (q.TryDequeue(out var n, out float d)) { if (d > dist[n]) continue; if (n == to.A || n == to.B) { hit = n; break; } if (d > 900) break; foreach (var x in n.Edges) if (x != a.E && !x.T.IsPath && x != to && !used.Any(l => l.E == x)) Put(x.Other(n), d + x.Length, x); }
+        if (hit == null) return null; var l0 = new List<(RoadEdge, RoadNode)> { (to, hit) }; for (var n = hit; by[n] is { } x; ) { n = x.Other(n); l0.Insert(0, (x, n)); } return l0;
+    }
+    /// <summary>The stroke as it counts: without a road at its end that was hardly touched.</summary>
+    List<Stretch> Kept() => _legs.Count > 1 && _legs[^1].Deep < Enough(_legs[^1].E) ? _legs.GetRange(0, _legs.Count - 1) : _legs;
+    /// <summary>Which way a road would run after a click without a drag: what runs one way already turns around, anything else follows what it joins.</summary>
+    int RestWay(RoadEdge e) => Mode == RoadMode.Upgrade ? e.T == T ? 1 : 0 : e.Has(RoadOpt.OneRail) ? e.Rails(0) ? 1 : 0 : City.FlowOf(e);
+    double StrokeCost(Stretch l) => Mode == RoadMode.Upgrade ? City.UpgradeCost(l.E, T) : _c.ExtraCost(l.E, RailFor(l.E, l.Way)); static RoadOpt RailFor(RoadEdge e, int way) => RoadOpt.Tram | (e.T.OneWay ? 0 : way == 0 ? RoadOpt.TramFwd : RoadOpt.TramBack);
+    /// <summary>The button is let go: now it happens, as one step for undo.</summary>
+    void Finish()
+    {
+        var todo = Kept().Select(l => (l.E.Id, mid: l.E.C.At(l.E.Length / 2), dir: l.E.C.Dir(l.E.Length / 2) * (l.Way == 0 ? 1 : -1))).ToList(); EndStroke(); if (todo.Count == 0) return; int done = 0; string bad = null; _c.BeginGroup("upgrade");
+        foreach (var (id, mid, dir) in todo)
+        {
+            if (!_c.Net.Edges.TryGetValue(id, out var e)) e = _c.Net.Nearest(mid, 2, out _); if (e == null) continue; e.C.Closest(mid, out _); int way = e.C.Dir(e.C.Closest(mid, out _)).Dot(dir) >= 0 ? 0 : 1; string why;
+            if (Mode == RoadMode.Upgrade) { if (e.T == T && way == 0) continue; if (_c.UpgradeRoad(e, T, way == 1, out why)) done++; else bad = why; }
+            else { var o = RailFor(e, way); if ((e.Opt & (RoadOpt.Tram | RoadOpt.OneRail)) == o) { if (e.T.OneWay && todo.Count == 1) bad = "On a one-way street the track already runs one way"; continue; } if (_c.SetExtra(e, o, true, out why)) done++; else bad = why; }
+        }
+        _c.EndGroup(); if (bad != null) { _toast(bad, 2); if (done == 0) Sfx.Play("deny"); } if (done > 0) Sfx.Play("road"); _key = ""; ClearGhosts(); Changed?.Invoke();
+    }
+    static void Arrows(Overlay o, RoadEdge e, int way, float side, Color col, float size, float apart)
+    {
+        int n = Math.Max(1, (int)(e.Length / apart)); for (int i = 0; i < n; i++) { float s = e.Length * (i + 0.5f) / n; var d = way == 0 ? e.C.Dir(s) : -e.C.Dir(s); var r = new Vector2(-d.Y, d.X); var p = e.C.Offset(s, side); float y = e.HeightAt(s) + 0.7f; Vector3 V(Vector2 q) => new(q.X, y, q.Y); o.Poly3(new List<Vector3> { V(p - d * size + r * size), V(p + d * size), V(p - d * size - r * size) }, col, 3.4f); }
+    }
+    void DrawStroke(Overlay o)
+    {
+        var legs = _stroking ? Kept() : _up is { } u && !u.T.IsPath ? new List<Stretch> { new() { E = u, Way = RestWay(u) } } : new List<Stretch>(); if (legs.Count == 0) return; float k = Math.Clamp(Overlay.MetresPerPixel * 11, 2.6f, 14);
+        foreach (var l in legs) Arrows(o, l.E, l.Way, 0, _stroking ? White : new Color(White, 0.55f), k, Math.Max(24, k * 6)); var at = legs[^1].E; var mid = at.C.At(at.Length / 2); double cost = legs.Sum(StrokeCost); string bad = Mode == RoadMode.Extras ? _c.WhyNoExtra(at, RailFor(at, legs[^1].Way)) : null;
+        string txt = bad ?? (_stroking ? $"{(legs.Count == 1 ? at.Name : $"{legs.Count} roads")}: let go to {(cost > 0 ? "build" : "turn it this way")}" : $"{at.Name}: hold and drag the way it should run") + (cost > 0 ? $"    {City.Usd(cost)}" : ""); o.Label(new Vector3(mid.X, at.HeightAt(at.Length / 2) + 2, mid.Y), txt, bad == null ? White : Red, new Vector2(18, -30));
     }
     void Touched(Vector2 mid) { var now = _c.Net.Nearest(mid, 2, out _); if (now != null) _touched.Add(now.Id); Sfx.Play("road"); _key = ""; }
     void ApplyControl()
@@ -247,6 +308,11 @@ public sealed class RoadTool : ITool
     }
     static readonly Color[] LaneColors = { new(1f, 0.55f, 0.35f), new(0.40f, 0.85f, 1f), new(1f, 0.87f, 0.35f), new(0.60f, 0.95f, 0.50f), new(0.88f, 0.62f, 1f), new(1f, 0.62f, 0.78f) };
     /// <summary>Every lane and where it leads: thin where the road works by itself, bold where it was set by hand.</summary>
+    /// <summary>Arrows on every streetcar track that runs one way only.</summary>
+    public static void Flow(Overlay o, City c)
+    {
+        foreach (var e in c.Net.Edges.Values) if (e.Has(RoadOpt.Tram) && (e.Has(RoadOpt.OneRail) || e.T.OneWay)) { int w = e.Rails(0) ? 0 : 1, n = Math.Max(1, (int)(e.Length / 60)); for (int i = 0; i < n; i++) { float s = e.Length * (i + 0.5f) / n, x = (w == 0 ? 1 : -1) * e.T.LaneOffset(0); var d = w == 0 ? e.C.Dir(s) : -e.C.Dir(s); var r = new Vector2(-d.Y, d.X); var p = e.C.Offset(s, x); float y = e.HeightAt(s) + 0.6f; Vector3 V(Vector2 q) => new(q.X, y, q.Y); o.Poly3(new List<Vector3> { V(p - d * 3 + r * 3), V(p + d * 3), V(p - d * 3 - r * 3) }, new Color(1, 0.85f, 0.35f, 0.95f), 3f); } }
+    }
     void DrawLanes(Overlay o)
     {
         if (_node is not { } n) return; bool any = n.Exits.Length > 0;
@@ -524,7 +590,8 @@ public sealed class RoadTool : ITool
             var pl = new RoadPlan { Type = RoadType.Of(RoadKind.OneWay) }; var c = _hover.P; for (int i = 0; i < 4; i++) pl.Pieces.Add(Curve2.Arc(c, _ring, -i * MathF.PI / 2, -MathF.PI / 2));
             pl.Length = pl.Pieces.Sum(x => x.Length); float y = Math.Max(_c.Hf.Sample(c.X, c.Y), 0) + (_hover.Node != null ? _hover.Node.Y - _c.Hf.Sample(c.X, c.Y) : _hover.Edge != null ? _hover.Edge.HeightAt(_hover.S) - _c.Hf.Sample(c.X, c.Y) : 0.3f); pl.Y = new[] { y, y }; pl.Bridge = new bool[2]; Ghost(pl, _ringError == null ? ok : bad);
         }
-        if (Mode is RoadMode.Upgrade or RoadMode.Extras && _up != null)
+        if (_stroking) { foreach (var l in Kept()) { var pl = new RoadPlan { Type = Mode == RoadMode.Upgrade ? T : l.E.T, Length = l.E.Length, Y = l.E.Y, Bridge = l.E.Bridge }; pl.Pieces.Add(l.E.C); Ghost(pl, ok); } }
+        else if (Mode is RoadMode.Upgrade or RoadMode.Extras && _up != null)
         {
             var t = Mode == RoadMode.Upgrade ? T : _up.T; var pl = new RoadPlan { Type = t, Length = _up.Length, Y = _up.Y, Bridge = _up.Bridge }; pl.Pieces.Add(_up.C); Ghost(pl, Mode == RoadMode.Extras ? Has(_up) ? new Color(1f, 0.6f, 0.3f, 0.5f) : ok : _up.T.Kind == Kind && !T.OneWay ? new Color(0.7f, 0.7f, 0.7f, 0.5f) : ok);
         }
@@ -578,8 +645,8 @@ public sealed class RoadTool : ITool
         if (_inking && _ink.Count > 2) o.Poly3(_ink.Select(V).ToList(), new Color(1, 1, 1, 0.35f), 1.5f);
         if (_many.Count > 0) { double cost = _many.Where(m => m.Ok).Sum(m => m.Cost); foreach (var m in _many) DrawPlan(o, m, m.Ok ? Blue : Red, false); o.Label(V(_hover.P), $"{_many.Count} roads    {City.Usd(cost)}    blocks {Units.Len(BlockCols * 8)}", White, new Vector2(18, -30)); }
         if (Mode == RoadMode.Roundabout) o.Label(V(_hover.P), _ringError ?? $"{Units.Len(_ring * 2)} across{(_ring != RingRadius ? ", to fit" : "")}    {City.Usd(City.RingCost(_ring))}", _ringError == null ? White : Red, new Vector2(18, -30));
-        if (_up == null) return; var mid = _up.C.At(_up.Length / 2); var spot = new Vector3(mid.X, _up.HeightAt(_up.Length / 2) + 2, mid.Y);
-        if (Mode == RoadMode.Upgrade) o.Label(spot, _up.T.Kind == Kind ? T.OneWay ? $"{_up.Name}: click to flip direction" : $"{_up.Name} is already a {T.Name.ToLower()}" : $"{_up.Name}: {_up.T.Name} to {T.Name.ToLower()}    {City.Usd(City.UpgradeCost(_up, T))}", White, new Vector2(18, -30));
+        if (Mode == RoadMode.Extras && !Widen && (Extra & RoadOpt.Tram) != 0) Flow(o, _c); if (Directed) { DrawStroke(o); return; } if (_up == null) return; var mid = _up.C.At(_up.Length / 2); var spot = new Vector3(mid.X, _up.HeightAt(_up.Length / 2) + 2, mid.Y);
+        if (Mode == RoadMode.Upgrade) o.Label(spot, _up.T.Kind == Kind ? $"{_up.Name} is already a {T.Name.ToLower()}" : $"{_up.Name}: {_up.T.Name} to {T.Name.ToLower()}    {City.Usd(City.UpgradeCost(_up, T))}", White, new Vector2(18, -30));
         else if (Mode == RoadMode.Extras) o.Label(spot, Has(_up) ? $"{_up.Name}: click to {(Widen ? "bring the parking back" : "remove")}" : Widen ? _up.T.Wider is { } wk ? $"{_up.Name}: {RoadType.Of(wk).Fwd} lanes each way, no parking    {City.Usd(City.UpgradeCost(_up, RoadType.Of(wk)))}" : "No room for more lanes here" : _c.WhyNoExtra(_up, Extra) ?? $"{_up.Name}    {City.Usd(_c.ExtraCost(_up, Extra))}", White, new Vector2(18, -30));
     }
 

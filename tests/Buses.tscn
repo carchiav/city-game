@@ -1,0 +1,10 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://tests/Buses.cs" id="1"]
+
+[node name="Buses" type="Node3D"]
+script = ExtResource("1")
+
+
+
+

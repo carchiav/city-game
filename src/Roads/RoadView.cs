@@ -173,7 +173,7 @@ public partial class RoadView : Node3D
         {
             // Poles and overhead wires, one span at a time.
             float s0 = e.CutA, s1 = len - e.CutB; int n = Math.Max(1, (int)MathF.Round((s1 - s0) / (e.C.IsArc ? 11f : 30f))); float wide = t.Asphalt + 0.9f;
-            for (int i = 0; i < n; i++) { var a = e.Pos(Mathf.Lerp(s0, s1, i / (float)n)); var b = e.Pos(Mathf.Lerp(s0, s1, (i + 1) / (float)n)); var f = (b - a).Normalized(); var r = f.Cross(Vector3.Up).Normalized(); float rail = t.LaneOffset(0); if (t.OneWay) Wire(props, a + r * rail, b + r * rail); else props[(int)Prop.TramSpan].Add(new Transform3D(new Basis(r * (rail / 2.4f), Vector3.Up, -f * a.DistanceTo(b)), a)); props[(int)Prop.TramPole].Add(new Transform3D(new Basis(r * (wide / 8f), Vector3.Up, -f), a)); }
+            for (int i = 0; i < n; i++) { var a = e.Pos(Mathf.Lerp(s0, s1, i / (float)n)); var b = e.Pos(Mathf.Lerp(s0, s1, (i + 1) / (float)n)); var f = (b - a).Normalized(); var r = f.Cross(Vector3.Up).Normalized(); float rail = t.LaneOffset(0); if (e.Has(RoadOpt.TramBack)) rail = -rail; if (t.OneWay || e.Has(RoadOpt.OneRail)) Wire(props, a + r * rail, b + r * rail); else props[(int)Prop.TramSpan].Add(new Transform3D(new Basis(r * (rail / 2.4f), Vector3.Up, -f * a.DistanceTo(b)), a)); props[(int)Prop.TramPole].Add(new Transform3D(new Basis(r * (wide / 8f), Vector3.Up, -f), a)); }
             // Where streetcars turn back, one more wire follows the rails around.
             for (byte way = 0; way < 2; way++)
             {
