@@ -179,7 +179,7 @@ public sealed partial class City
             {
                 h.Want[d] *= tax * (d > (int)Dev.R3 ? 0.45f + 0.55f * h.Staffed[d] : 1); want += h.Want[d]; float gap = h.Want[d] - h.Supply[d]; h.Bar[d] += (Math.Clamp(gap / (h.Want[d] * 0.14f + 14), -1, 1) - h.Bar[d]) * 0.2f;
             }
-            if (Boost) want += 6000; Demand[d] = want - Supply[d]; DemandBar[d] += (Math.Clamp(Demand[d] / (want * 0.10f + 60), -1, 1) - DemandBar[d]) * 0.25f;
+            if (Boost) want += 6000 * Push; Demand[d] = want - Supply[d]; DemandBar[d] += (Math.Clamp(Demand[d] / (want * 0.10f + 60), -1, 1) - DemandBar[d]) * 0.25f;
         }
 
         float Buys(Hood h, int c) { float p1 = h.Pop[1] * h.Spending(1), p2 = h.Pop[2] * h.Spending(2), p3 = h.Pop[3] * h.Spending(3); return c == 0 ? p1 * .095f + p2 * .045f : c == 1 ? p1 * .035f + p2 * .115f + p3 * .06f : p2 * .018f + p3 * .19f; }

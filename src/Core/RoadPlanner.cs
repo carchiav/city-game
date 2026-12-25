@@ -493,7 +493,9 @@ public sealed class RoadPlanner
             string name = $"{First[rng.Next(First.Length)]} {suffix}";
             if (!_net.Edges.Values.Any(e => e.Name == name)) return name;
         }
-        return $"{rng.Next(1, 120)}th {suffix}";
+        // A big city runs out of plain names: then come the ones with a direction, and numbers last.
+        for (int tries = 0; tries < 60; tries++) { string name = $"{new[] { "North", "South", "East", "West", "Old", "Upper", "Lower" }[rng.Next(7)]} {First[rng.Next(First.Length)]} {suffix}"; if (!_net.Edges.Values.Any(e => e.Name == name)) return name; }
+        int no = rng.Next(1, 120); return $"{no}{(no % 100 is >= 11 and <= 13 ? "th" : (no % 10) switch { 1 => "st", 2 => "nd", 3 => "rd", _ => "th" })} {suffix}";
     }
 
     /// <summary>Builds the plan into the network. The caller handles money, undo, terrain and buildings.</summary>

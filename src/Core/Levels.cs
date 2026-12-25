@@ -110,12 +110,42 @@ public sealed partial class City
     /// several share the height. At the edge of the circle mixed use is no taller than Apartments and towers are the smallest there are; beyond it there are none.
     /// </summary>
     public readonly List<(Vector2 P, float R)> Centers = new(); public const float CenterMin = 150, CenterMax = 1600;
-    /// <summary>What Apartments grow to on ordinary land.</summary>
-    const float EdgeStage = 4;
-    /// <summary>The size high-rises should have at a spot, up to 8, or null while no center is set. At the edge and beyond it is the size Apartments would have there.</summary>
-    public float? SkylineAt(Vector2 p, float edge = EdgeStage)
+    /// <summary>
+    /// Floors a tall building should have at a spot: a straight line from the peak in the middle of a center down to the apartments that stand around the edge of its circle (Rim).
+    /// Every block and every lot goes a little over or under that line, so the skyline is ragged and never a cone, but nothing is lower than those apartments. Null outside the circles.
+    /// </summary>
+    public float? FloorsAt(Vector2 p, float peak = 60, bool rough = true)
     {
-        if (Centers.Count == 0) return null; float top = Centers.Count switch { 1 => 8, 2 => 7, 3 => 6.4f, _ => 6 }, best = edge; foreach (var (c, r) in Centers) { float x = c.DistanceTo(p) / r; if (x < 1) best = Math.Max(best, edge + Math.Max(0, top - edge) * MathF.Pow(1 - x, 1.25f)); } return best;
+        if (Centers.Count == 0) return null; float away = 99; int near = 0; for (int i = 0; i < Centers.Count; i++) { float d = Centers[i].P.DistanceTo(p) / Centers[i].R; if (d < away) { away = d; near = i; } } if (away > 1) return null; float edge = Rim(near), x = 1 - away, top = Math.Min(Centers.Count switch { 1 => 48, 2 => 41, 3 => 36, _ => 32 }, peak); top = Math.Max(top, edge);
+        float line = edge + (top - edge) * x; if (!rough) return line;
+        float block = Math.Clamp(EnvNoise.Fbm(p.X / 95, p.Y / 95, 41, 2) * 1.7f, -1, 1), lot = Hash(MathF.Floor(p.X / 30), MathF.Floor(p.Y / 30)) * 2 - 1, wild = 0.5f + 0.5f * Math.Clamp(x * 2.5f, 0, 1); float f = line * MathF.Exp(wild * (0.24f * block + 0.27f * lot)); if (x > 0.12f && Hash(MathF.Floor(p.Y / 30) + 311, MathF.Floor(p.X / 30)) < 0.09f) f *= 1.28f; return Math.Clamp(f, edge, Math.Max(peak, edge));
+        static float Hash(float a, float b) { uint h = (uint)(int)a * 374761393u + (uint)(int)b * 668265263u; h = (h ^ (h >> 13)) * 1274126177u; return ((h ^ (h >> 16)) & 0xffff) / 65535f; }
+    }
+    /// <summary>The smallest building the Apartments zone makes, in floors.</summary>
+    public static int LeastFlats => BuildingFactory.Floors(Look.WalkUp, Lots.Stages(Zone.ResHigh).min);
+    float[] _rim = Array.Empty<float>(); int _rimAge;
+    /// <summary>Floors of the apartments standing around the edge of a center's circle, on average; the smallest there are when there are none. No tower zone builds lower.</summary>
+    public float Rim(int center) { if (_rim.Length != Centers.Count) Rims(); return _rim[center]; }
+    void Rims()
+    {
+        var sum = new (float f, int n)[Centers.Count]; foreach (var b in Buildings.Values) if (b.Zone == Zone.ResHigh && b.State != BuildState.Abandoned && b.Look is Look.WalkUp or Look.ApartmentSlab or Look.ApartmentMid) for (int i = 0; i < sum.Length; i++) { float d = Centers[i].P.DistanceTo(b.Center), r = Centers[i].R; if (d > r * 0.88f && d < r + Math.Max(120, r * 0.3f)) sum[i] = (sum[i].f + BuildingFactory.Floors(b.Look, b.Spec.Stage), sum[i].n + 1); }
+        _rim = sum.Select(s => s.n == 0 ? LeastFlats : s.f / s.n).ToArray();
+    }
+    /// <summary>The tallest anybody builds for a size limit of 1 to 8.</summary>
+    static float PeakOf(int stage) => stage switch { <= 3 => 8, 4 => 11, 5 => 17, 6 => 27, 7 => 40, _ => 60 };
+    /// <summary>What can be built as a tall building in a zone: each type with the sizes that fill it well.</summary>
+    static (Look look, int s0, int s1)[] TallKinds(Zone z, Dev d) => z == Zone.ResHigh ? new[] { (Look.WalkUp, 3, 5), (Look.ApartmentSlab, 1, 5), (Look.ApartmentMid, 4, 8) } : d <= Dev.R3 ? new[] { (Look.WalkUp, 3, 5), (Look.ApartmentSlab, 1, 5), (Look.ApartmentMid, 4, 8), (Look.ApartmentTower, 5, 8) }
+        : d >= Dev.CO2 ? new[] { (Look.OfficeLow, 3, 8), (Look.OfficeBlock, 4, 7), (Look.OfficeMid, 5, 8), (Look.OfficeHigh, 5, 8), (Look.OfficeTower, 4, 8) } : z == Zone.ComTower ? new[] { (Look.Hotel, 1, 8), (Look.OfficeMid, 5, 8), (Look.OfficeHigh, 5, 8) } : new[] { (Look.MixedUse, 3, 8), (Look.MixedTall, 4, 8), (Look.MixedTall, 4, 8), (Look.Hotel, 3, 8) };
+    /// <summary>Builds what comes closest to a number of floors, or somewhat less when the demand does not carry it yet.</summary>
+    bool GrowTall(ZoneCell at, Dev dev, Zone zone, float floors, float least, float score)
+    {
+
+        if (_rng.Next(6) > 0) least = Math.Max(least, floors * 0.6f); var tried = new HashSet<(Look, int)>();
+        for (float f = floors; ; f = Math.Max(f * 0.84f, least))
+        {
+            (Look look, int stage) best = default; float off = 99; foreach (var (l, a, b) in TallKinds(zone, dev)) for (int s = a; s <= b; s++) { float o = MathF.Abs(MathF.Log(BuildingFactory.Floors(l, s) / f)) + (BuildingFactory.Floors(l, s) < least - 0.6f ? 5 : 0) + 0.13f * _rng.NextSingle(); if (o < off && !tried.Contains((l, s))) { off = o; best = (l, s); } }
+            if (off < 99 && tried.Add(best) && GrowAt(at, dev, zone, best.stage, score, best.look)) return true; if (f <= least + 0.01f) return false;
+        }
     }
     /// <summary>How far the ring around a center reaches, in radii. No high-rises there, but Apartments build taller towards the circle and middle density parks underground.</summary>
     public const float Ring = 1.6f;

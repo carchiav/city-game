@@ -248,7 +248,7 @@ sealed partial class Lot
             case Extra.Bays:
                 {
                     int count = Math.Max(1, (int)MathF.Round(n / 3f)); float bw = Math.Clamp(b * 1.15f, 2.4f, 3.6f); int up = floors - (floors > 2 ? 1 : 0); if (up < 1) break;
-                    for (int i = 0; i < count; i++) { int at = Math.Min(n - 1, (int)((i + 0.5f) * n / count)); if (Slot(at)) continue; float cx = Math.Clamp((at + 0.5f) * b, bw / 2 + 0.05f, w - bw / 2 - 0.05f); BayStack(cx, bw, 0.85f, y0 + 0.12f, fh, up, f.Id == Idiom.Tenement && odd == 0 ? f.Metal : f.Wall, Fac.HouseTall, f.Frame, f.Trim, Roofing); }
+                    for (int i = 0; i < count; i++) { int at = Math.Min(n - 1, (int)((i + 0.5f) * n / count)); if (Slot(at)) continue; float cx = Math.Clamp((at + 0.5f) * b, Math.Min(bw / 2 + 0.05f, w / 2), Math.Max(w - bw / 2 - 0.05f, w / 2)); BayStack(cx, bw, 0.85f, y0 + 0.12f, fh, up, f.Id == Idiom.Tenement && odd == 0 ? f.Metal : f.Wall, Fac.HouseTall, f.Frame, f.Trim, Roofing); }
                     break;
                 }
             case Extra.Rails:
@@ -259,7 +259,7 @@ sealed partial class Lot
                 break;
             case Extra.Boxes:
                 {
-                    int count = Math.Max(1, n / 3); for (int i = 0; i < count; i++) { int at = Math.Min(n - 1, (int)((i + 0.5f) * n / count)); if (Slot(at)) continue; int from = (i + odd) % 2 == 0 && floors > 2 ? 1 : 0; float bw = MathF.Min(b * 1.0f, 4f); BoxBay(Math.Clamp((at + 0.5f) * b, bw / 2 + 0.1f, w - bw / 2 - 0.1f), bw, 1.0f, y0 + from * fh, fh, floors - from - (from == 0 && floors > 2 ? 1 : 0), f.Crown, Fac.TowerFull, f.Frame, f.Trim); }
+                    int count = Math.Max(1, n / 3); for (int i = 0; i < count; i++) { int at = Math.Min(n - 1, (int)((i + 0.5f) * n / count)); if (Slot(at)) continue; int from = (i + odd) % 2 == 0 && floors > 2 ? 1 : 0; float bw = MathF.Min(b * 1.0f, 4f); BoxBay(Math.Clamp((at + 0.5f) * b, Math.Min(bw / 2 + 0.1f, w / 2), Math.Max(w - bw / 2 - 0.1f, w / 2)), bw, 1.0f, y0 + from * fh, fh, floors - from - (from == 0 && floors > 2 ? 1 : 0), f.Crown, Fac.TowerFull, f.Frame, f.Trim); }
                     break;
                 }
         }
