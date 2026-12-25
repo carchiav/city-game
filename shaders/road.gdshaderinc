@@ -36,6 +36,8 @@ const int ONEW[22] = int[](0, 0, 1, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0,
 const int F_STOP_A = 1, F_STOP_B = 2, F_JUNCTION = 4, F_BUS = 8, F_TRAM = 16, F_NOPARK = 32, F_TURN_A = 64, F_TURN_B = 128, F_NOTRUCK = 256, F_RIGHT_A = 512, F_RIGHT_B = 1024, F_GRASS = 2048, F_PAVED = 4096, F_ON_A = 8192, F_ON_B = 16384, F_BEND = 32768; // ON: the same street goes on at this end
 const int F_LOOP_A = 65536, F_LOOP_B = 131072, F_SWAP_A = 262144, F_SWAP_B = 524288, F_RAIL_A = 1048576, F_RAIL_B = 2097152; // streetcars turn back at this end: around a loop, or over to the other track. The numbers are those of TramTurns.cs
 const float LOOPR[22] = float[](0.0, 0.0, 0.0, 9.4, 0.0, 0.0, 0.0, 0.0, 0.0, 12.4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 9.4, 0.0, 12.4, 0.0, 0.0, 0.0);
+// How wide the grass beside the kerb is.
+const float VERGE[22] = float[](1.15, 0.0, 0.0, 1.6, 0.0, 0.0, 0.0, 1.0, 0.0, 2.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.6, 1.0, 2.0, 0.0, 0.0, 0.0);
 const float LOOP_SET = 4.0, LOOP_EASE = 12.0, OPEN_FROM = 1.8, OPEN_TO = 7.6;
 const float POCKET = 40.0, TAPER = 12.0; // length of a turn pocket and of the bit where it opens; the same numbers steer the cars (Lanes.cs)
 void vertex() {
@@ -192,6 +194,20 @@ vec3 heat(float v) {
 	return v < 0.6 ? mix(a, b, v / 0.6) : v < 1.0 ? mix(b, c, (v - 0.6) / 0.4) : mix(c, d, clamp(v - 1.0, 0.0, 1.0));
 }
 
+// How a street ages. All of these return what the colour is multiplied with; p in metres on the map, x and s across and along the road, px metres in one pixel.
+// Cracks sealed with tar: thin black lines that wander, and now and then one straight across.
+float tar_lines(vec2 p, float x, float s, float old, float px) {
+	float n = gc_noise(p * 0.21 + 0.12 * gc_noise(p * 0.9)), g = max(length(vec2(dFdx(n), dFdy(n))) / px, 0.02), id = floor(s / 9.0 + 0.5); ivec2 at = ivec2(int(id) + int(old * 900.0), 7); float h = gc_cell(at);
+	float d = abs(n - 0.5) / g + 0.06 * smoothstep(0.62, 0.42, gc_noise(p * 0.047 + 7.0) * 0.8 + old * 0.35), across = abs(s - (id + (h - 0.5) * 0.6) * 9.0 - (gc_noise(vec2(x * 0.7, id * 5.0)) - 0.5) * 0.8) + step(old * 0.75, gc_cell(at + 31)) * 9.0;
+	return 1.0 - 0.45 * smoothstep(0.045 + px * 0.5, 0.018, min(d, across));
+}
+// Squares cut open for pipes and closed again, darker or paler than the road around them, with a seam of tar.
+float repairs(float x, float s, float old, float seed, float px) {
+	vec2 cell = vec2(3.6, 11.0), q = vec2(x + 40.0, s + seed * 50.0) / cell, id = floor(q); ivec2 at = ivec2(id) + ivec2(int(seed * 4000.0), 0); float h = gc_cell(at); if (h > 0.05 + 0.16 * old) return 1.0;
+	float k = gc_cell(at + ivec2(0, 71)), j = gc_cell(at + ivec2(0, 173)); vec2 half_ = vec2(mix(0.45, 1.5, k), mix(0.5, 4.2, j * j)), mid = vec2(0.5) * cell + (vec2(j, k) - 0.5) * (cell - 2.0 * half_), e = abs((q - id) * cell - mid) - half_; float d = max(e.x, e.y), soft = px * 0.7 + 0.004;
+	return mix(1.0, gc_cell(at + ivec2(0, 311)) < 0.7 ? mix(0.70, 0.84, k) : 1.16, smoothstep(soft, -soft, d)) * (1.0 - 0.35 * smoothstep(0.035 + soft, 0.012, abs(d)));
+}
+
 void fragment() {
 	int surf = int(v_surf.x + 0.5);
 	int type = clamp(int(v_c.x + 0.5), 0, 21);
@@ -202,18 +218,21 @@ void fragment() {
 	float x = UV.x, s = UV.y;
 	vec2 w = v_w.xz;
 	vec3 alb; float rough = 0.85, spec = 0.4; vec3 nrm = vec3(0.5, 0.5, 1.0); float nd = 0.0;
-	float macro = gc_noise(w * 0.05) * 0.6 + gc_noise(w * 0.31) * 0.4;
+	float macro = gc_noise(w * 0.05) * 0.6 + gc_noise(w * 0.31) * 0.4, px = max(max(length(dFdx(w)), length(dFdy(w))), 0.0005);
+	int row = v_surf.y >= 0.0 ? int(v_surf.y + 0.5) : -1; vec4 rd = row >= 0 ? texelFetch(road_data, ivec2(row % 128, row / 128), 0) : vec4(0.0);
 
 	if (surf == 0 || surf == 1 || surf == 7 || surf == 11) {
-		vec3 tex = texture(asphalt_col, w * 0.21).rgb;
-		float g = dot(tex, vec3(0.333));
+		// The green of the texture leaves out its red specks. The same stones again, turned and six times as large, so that nothing repeats.
+		vec3 tex = texture(asphalt_col, w * 0.21).rgb; float broad = texture(asphalt_col, vec2(w.x * 0.8 + w.y * 0.6, w.y * 0.8 - w.x * 0.6) * 0.036).g;
+		float g = tex.g * 0.8 + tex.b * 0.2;
 		float age = type == 0 ? 1.18 : (type == 4 || type == 5 || type == 10 || type >= 19 ? 0.86 : 1.0);
-		alb = mix(vec3(g), tex, 0.4) * vec3(0.98, 0.97, 0.96) * age * mix(0.82, 1.12, macro);
+		// Every stretch has its own age: fresh and dark, or bleached and cracked. What the city lets go to ruin (alpha of road_data, 1 = as new) counts on top.
+		float own = row >= 0 ? gc_cell(ivec2(row, 5)) : 0.5, ruin = rd.a > 0.0 ? 1.0 - rd.a : 0.0, old = clamp(own * 0.8 + ruin, 0.0, 1.0), ends = surf == 0 ? smoothstep(0.0, 14.0, min(v_c.y, v_c.z)) : 0.0;
+		alb = vec3(g) * vec3(1.0, 0.985, 0.962) * age * mix(0.78, 1.14, macro) * clamp(0.62 + broad * 6.2, 0.75, 1.35) * mix(1.0, mix(0.84, 1.17, old), ends);
 		nrm = texture(asphalt_nrm, w * 0.21).rgb; nd = 0.7;
 		rough = 0.88;
 		// Tar seams and patches.
-		float seam = smoothstep(0.035, 0.0, abs(gc_noise(w * 0.17) - 0.5) * 0.35) * step(0.62, gc_noise(w * 0.031 + 7.0));
-		alb *= 1.0 - seam * 0.35;
+		if (px < 0.10) alb *= mix(tar_lines(w, x, surf == 0 ? s : 1000.0, max(old, 0.35), px), 1.0, smoothstep(0.04, 0.10, px));
 		if (surf == 0) {
 			// Darker, smoother wheel tracks and an oil line in each lane.
 			float lw = LANEW[type]; float inner = MEDH[type]; bool odd = ONEW[type] == 1 && LANES[type] % 2 == 1;
@@ -221,7 +240,15 @@ void fragment() {
 			float lanes = abs(x) < ASPH[type] - PARK[type] ? 1.0 : 0.0;
 			float track = exp(-pow((abs(lx) - 0.78) / 0.28, 2.0)) * lanes;
 			float oil = exp(-pow(lx / 0.3, 2.0)) * lanes;
-			alb *= 1.0 - track * 0.13 - oil * 0.10 * (0.5 + 0.5 * macro);
+			// More where many drive, and most where they brake and wait for a light.
+			float d = ONEW[type] == 1 || x > 0.0 ? ((fl & F_STOP_B) != 0 ? v_c.z : 99.0) : (fl & F_STOP_A) != 0 ? v_c.y : 99.0, wait = smoothstep(38.0, 4.0, d), streak = 0.55 + 0.9 * gc_noise(vec2(floor(abs(x) / lw) * 9.0 + own * 40.0, s * 0.045));
+			alb *= 1.0 - (track * (0.17 + 0.12 * rd.g + 0.08 * wait) + oil * (0.09 + 0.14 * wait) * (0.4 + 1.2 * gc_noise(w * 0.8))) * streak;
+			if (px < 0.5) alb *= mix(repairs(x, s, old, own, px), 1.0, smoothstep(0.2, 0.5, px));
+			// Dust and grit where no wheel sweeps: along the kerb, and between parked cars.
+			float side = ASPH[type] - abs(x), grit = gc_noise(vec2(x * 1.3, s * 0.35) + own * 17.0) * 0.6 + gc_noise(w * 2.1) * 0.4; if (type != 5) alb = mix(alb, alb * mix(vec3(0.70, 0.69, 0.68), vec3(1.10, 1.02, 0.86), dry_land * 0.6), smoothstep(0.95, 0.05, side + grit * 0.7) * 0.8);
+			if (PARK[type] > 0.0 && side < PARK[type]) alb *= 1.0 - 0.28 * smoothstep(0.58, 0.80, gc_noise(vec2(x * 1.1, s * 0.62) + own * 9.0));
+			// Lids over the sewers.
+			if (px < 0.06 && !(PARK[type] > 0.0 && side < PARK[type])) { ivec2 id = ivec2(int(floor(s / 41.0)), row); float off = length(vec2(lx - lw * 0.10, s - (float(id.x) + 0.3 + 0.4 * gc_cell(id)) * 41.0)); if (gc_cell(id + ivec2(int(floor(x / lw)) * 97, 13)) < 0.28) { float lid = smoothstep(0.33 + px, 0.33 - px, off), rim = smoothstep(0.05 + px, 0.03, abs(off - 0.35)); alb = mix(alb * (1.0 - 0.45 * rim), vec3(0.105, 0.100, 0.095) * (0.75 + 0.5 * step(0.5, fract(off * 11.0))), lid); rough = mix(rough, 0.55, lid); } }
 			rough -= track * 0.12;
 			float white, yellow; paint(type, x, s, v_c.y, v_c.z, fl, v_surf.y < 0.0 ? -1 : int(v_surf.y + 0.5), white, yellow);
 			float wear = mix(0.72, 1.0, smoothstep(0.25, 0.6, gc_noise(w * 2.3) + 0.25 - track * 0.2));
@@ -265,8 +292,9 @@ void fragment() {
 			float fw = fwidth(junction ? x + s : s);
 			float joint = smoothstep(0.025 + fw, 0.0, a) * clamp(0.05 / fw, 0.0, 1.0);
 			alb *= 1.0 - joint * 0.45;
-			float slab = junction ? gc_hash(floor(vec2(x, s) / 1.6 + 0.5)) : gc_hash(vec2(floor(s / 1.6 + 0.5), sign(x)));
-			alb *= mix(0.93, 1.05, slab);
+			// Slabs from different years, some of them replaced, and what people and trees leave on them.
+			float slab = gc_cell(junction ? ivec2(floor(vec2(x, s) / 1.6 + 0.5)) : ivec2(int(floor(s / 1.6 + 0.5)), row * 2 + int(x > 0.0)));
+			alb *= mix(0.89, 1.05, slab) * (slab > 0.93 ? vec3(1.08, 1.07, 1.05) : vec3(1.0)) * mix(vec3(0.86, 0.845, 0.82), vec3(1.03), gc_noise(w * 0.19 + 9.0) * 0.6 + gc_noise(w * 0.83) * 0.4);
 			alb *= 1.0 - 0.25 * smoothstep(0.62, 0.8, gc_noise(w * 1.7)) * smoothstep(0.5, 0.7, gc_noise(w * 0.4));
 		} else if (surf == 5) {
 			alb *= mix(0.72, 1.0, smoothstep(0.25, 0.7, gc_noise(vec2(s * 0.8 + x, v_w.y * 0.5))));
@@ -288,7 +316,19 @@ void fragment() {
 		alb = (vec3(0.30, 0.262, 0.205) + (g - 0.12) * 0.9) * mix(0.84, 1.10, macro) * mix(0.90, 1.05, tread);
 		nrm = texture(asphalt_nrm, w * 0.33).rgb; nd = 0.5; rough = 0.95; spec = 0.2;
 	} else {
-		alb = texture(grass_col, w * 0.35).rgb * grass_macro_tint(w) * 0.95 * mix(vec3(1.0), vec3(1.26, 0.90, 0.84), dry_land); rough = 0.95; spec = 0.15;
+		// Grass strips and medians: thirsty turf that thins out to bare soil along its edges and where feet cross it.
+		float off = abs(x), from = ASPH[type] + 0.2, wide = max(VERGE[type], (fl & F_GRASS) != 0 ? 1.25 : 0.0), edge = junction || type == 6 ? 9.0 : off < MEDH[type] ? MEDH[type] - 0.2 - off : min(off - from, from + wide - off);
+		float rag = px < 0.5 ? mix(gc_noise(w * 2.7) * 0.6 + gc_noise(w * 8.3) * 0.4, 0.5, smoothstep(0.1, 0.5, px)) : 0.5, blade = texture(grass_col, w * 0.35).g;
+		alb = turf(texture(grass_col, vec2(w.x * 0.8 + w.y * 0.6, w.y * 0.8 - w.x * 0.6) * 0.62).rgb * mix(vec3(1.0), vec3(1.20, 0.90, 0.88), dry_land) * (0.55 + 3.6 * blade), w, 0.45, dry_land, px);
+		float bare = max(smoothstep(0.34, 0.06, edge + (rag - 0.5) * 0.55), 0.8 * smoothstep(0.66, 0.80, gc_noise(vec2(w.x * 0.6 - w.y * 0.8, w.x * 0.8 + w.y * 0.6) * 0.41 + 31.0) * 0.70 + rag * 0.30));
+		alb = mix(alb, mix(vec3(0.120, 0.086, 0.054), vec3(0.200, 0.146, 0.092), dry_land * 0.7 + 0.3 * macro) * (0.55 + 0.9 * rag), bare * 0.88);
+		rough = 0.95; spec = 0.15;
+	}
+
+	// Leaves that fell on the strip and into the gutter.
+	if (px < 0.05 && (surf == 4 || surf == 0 && !junction && VERGE[type] > 0.0 && abs(x) > ASPH[type] - 0.5)) {
+		vec2 q = vec2(w.x * 0.788 + w.y * 0.616, w.y * 0.788 - w.x * 0.616) * 5.5; ivec2 id = ivec2(floor(q)); float h = gc_cell(id), turn = h * 380.0; vec2 d = q - vec2(id) - 0.5 - (vec2(gc_cell(id + 1011), gc_cell(id + 2023)) - 0.5) * 0.6; d = vec2(d.x * cos(turn) + d.y * sin(turn), d.y * cos(turn) - d.x * sin(turn));
+		float leaf = step(h, 0.10 * smoothstep(0.35, 0.7, gc_noise(w * 0.33 + 71.0)) + 0.012) * smoothstep(1.0, 0.8, length(d / vec2(0.26, 0.14))) * smoothstep(0.05, 0.02, px); alb = mix(alb, mix(vec3(0.20, 0.105, 0.040), vec3(0.34, 0.235, 0.075), gc_cell(id + 3005)), leaf * 0.9);
 	}
 
 	vec3 emit = vec3(0.0);
@@ -307,8 +347,6 @@ void fragment() {
 	}
 
 	if (v_surf.y >= 0.0) {
-		int slot = int(v_surf.y + 0.5);
-		vec4 rd = texelFetch(road_data, ivec2(slot % 128, slot / 128), 0);
 		if (traffic_view > 0.0 && surf == 0) { vec3 c = heat(rd.r * 1.5); alb = mix(alb, c, 0.85 * traffic_view); emit = mix(emit, c * 0.35, traffic_view); }
 		float hi = rd.b;
 		alb = mix(alb, vec3(0.35, 0.75, 1.0), hi * 0.45); emit += vec3(0.08, 0.22, 0.35) * hi;

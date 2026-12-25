@@ -77,11 +77,23 @@ sealed partial class Lot
     /// <summary>Dark louvred floors around a shaft; they break up very tall fronts.</summary>
     void Belt(Vector2[] p, float y, float h) => Band(p, y, y + h, 0.05f, M(Tex.Siding, 0x4A5053));
 
+    /// <summary>A tree that stands in paving, with an iron grate over its roots.</summary>
+    void PavedTree(float x, float z, float hMin, float hMax)
+    {
+        Tree(x, z, hMin, hMax); if (MathF.Abs(x + _shift) > _lotW / 2 - 0.7f || MathF.Abs(z) > hd - 0.7f) return;
+        Prop(x, z, 0, () =>
+        {
+            void Flat(float x0, float z0, float x1, float z1, float y, Mat m) => Quad(new(x0, y, z1), new(x1, y, z1), new(x1, y, z0), new(x0, y, z0), m); var iron = M(Tex.Plain, 0x3E3B38); const float r = 0.6f, y = 0.05f;
+            Flat(-r, -r, r, r, 0.042f, M(Tex.Soil, 0x2C2219)); for (int s = -1; s <= 1; s += 2) { Flat(-r, s * 0.57f - 0.03f, r, s * 0.57f + 0.03f, y, iron); Flat(s * 0.57f - 0.03f, -0.54f, s * 0.57f + 0.03f, 0.54f, y, iron); }
+            for (int i = -4; i <= 4; i++) { float q = i * 0.12f; if (Math.Abs(i) > 2) Flat(q - 0.037f, -0.54f, q + 0.037f, 0.54f, y, iron); else for (int s = -1; s <= 1; s += 2) Flat(q - 0.037f, MathF.Min(s * 0.27f, s * 0.54f), q + 0.037f, MathF.Max(s * 0.27f, s * 0.54f), y, iron); }
+        });
+    }
+
     /// <summary>Pavement, planters and trees in front of an office or hotel.</summary>
     void Plaza(float zF, float ex, uint stone)
     {
         Quad(new(-hw, 0.078f, hd), new(hw, 0.078f, hd), new(hw, 0.078f, zF), new(-hw, 0.078f, zF), M(Tex.Ashlar, stone)); Glow(0.2f, 0.7f); float d = hd - zF; if (d < 1.6f) return;
-        for (int k = -1; k <= 1; k += 2) { Planter(Math.Clamp(ex + k * 5.4f, -hw + 2, hw - 2), hd - d * 0.42f, 3f, 0.9f); if (d > 2.2f) Tree(Math.Clamp(ex + k * 9.5f, -hw + 1.2f, hw - 1.2f), hd - d * 0.5f, 5, 8); } if (d > 2.2f) Bench(Math.Clamp(ex + 8f, -hw + 1.5f, hw - 1.5f), hd - 0.9f, 180);
+        for (int k = -1; k <= 1; k += 2) { Planter(Math.Clamp(ex + k * 5.4f, -hw + 2, hw - 2), hd - d * 0.42f, 3f, 0.9f); if (d > 2.2f) PavedTree(Math.Clamp(ex + k * 9.5f, -hw + 1.2f, hw - 1.2f), hd - d * 0.5f, 5, 8); } if (d > 2.2f) Bench(Math.Clamp(ex + 8f, -hw + 1.5f, hw - 1.5f), hd - 0.9f, 180);
     }
 
     // ------------------------------------------------------------ low offices
@@ -155,7 +167,7 @@ sealed partial class Lot
         float bs = MathF.Min(fl * fh * 0.5f, 13f); Push(OnWall(new(a, 0, v % 2 == 1 && w > 20 ? z1 + 1.1f : z1), new(b, 0, v % 2 == 1 && w > 20 ? z1 + 1.1f : z1))); float bxs = b - a - 0.4f; BrandTall(0, bxs, py + (fl - 1) * fh - bs, bs, MathF.Min(bs / 4, 2.2f)); Pop();
         Push(0, 0, zF); float cw = MathF.Min(W * 0.4f, 9.5f); Box(-cw / 2, 4.1f, 0, cw / 2, 4.6f, 4.6f, f.Metal, Side.All & ~Side.Back, Roofing); Push(0, 0, 4.6f); BrandSign(0, 0, 5.2f, 4.6f, 1.15f, 0.05f); Pop(); To = lod & Lod.Near; Box(-cw / 2 - 0.05f, 4.2f, 0, cw / 2 + 0.05f, 4.32f, 4.66f, LampGlow, Side.Front | Side.Left | Side.Right);
         for (int k = -1; k <= 1; k += 2) { BoxC(k * (cw / 2 - 0.4f), 0, 4.1f, 0.6f, 4.1f, 0.6f, stone, Side.Ring); Prop(k * (cw / 2 + 1f), 0.8f, 0, () => { Cyl(0, 0, 0, 0.6f, 0.4f, 0.5f, 8, Black); Dome(0, 0.6f, 0, 0.55f, 1.6f, 7, 3, Hedging); }); } for (int i = 0; i < 6; i++) BoxC(-cw * 0.35f + i % 3 * cw * 0.35f, 4.05f, 1.3f + i / 3 * 1.8f, 0.35f, 0.05f, 0.35f, LampGlow, Side.All); To = lod; Pop();
-        Quad(new(-hw, 0.08f, hd - 0.6f), new(hw, 0.08f, hd - 0.6f), new(hw, 0.08f, zF + 1.4f), new(-hw, 0.08f, zF + 1.4f), Setts); Glow(0.4f, 0.7f); for (int k = -1; k <= 1; k += 2) { Planter(k * hw * 0.62f, zF + 0.8f, 4f, 0.9f); Tree(k * hw * 0.86f, hd - 1.2f, 5, 8); }
+        Quad(new(-hw, 0.08f, hd - 0.6f), new(hw, 0.08f, hd - 0.6f), new(hw, 0.08f, zF + 1.4f), new(-hw, 0.08f, zF + 1.4f), Setts); Glow(0.4f, 0.7f); for (int k = -1; k <= 1; k += 2) { Planter(k * hw * 0.62f, zF + 0.8f, 4f, 0.9f); PavedTree(k * hw * 0.86f, hd - 1.2f, 5, 8); }
         if (S.Wealth == 3 && z0 > zB + 5) { Rigid(hw * 0.5f, zB + 3f, Fit.RigidTop); Flat(hw * 0.5f - 4, zB + 1.2f, hw * 0.5f + 4, zB + 4.6f, py + 0.25f, PoolWater); Band(Rect(hw * 0.5f - 4, zB + 1.2f, hw * 0.5f + 4, zB + 4.6f), py, py + 0.3f, 0.5f, stone); Warped(); } RearCourt(zB, 1);
     }
 
@@ -255,7 +267,7 @@ sealed partial class Lot
         }
         // pavement, trees, what is behind
         float ze = plaza ? v == 2 ? z1 - 2.5f : z1 : zF; if (plaza) { Push(0, 0, ze); To &= Lod.Near; Box(-5f, 4.2f, 0, 5f, 4.55f, 2.6f, DarkSteel, Side.All); BoxC(0, 4.14f, 1.4f, 7.5f, 0.06f, 0.5f, LampCold, Side.All); Box(-3.4f, 0, 0, 3.4f, 4.2f, 0.12f, DarkSteel, Side.Front); Push(0, 0, 0.12f); for (int k = -1; k <= 1; k++) Door(k * 2.1f, 0.08f, 1.7f, 2.8f, 0, Steel, false, true); Pop(); To = lod; Pop(); }
-        Quad(new(-hw, 0.078f, hd), new(hw, 0.078f, hd), new(hw, 0.078f, ze), new(-hw, 0.078f, ze), M(Tex.Ashlar, 0x9C978C)); Glow(0.25f, 0.8f); float sx = (hw + x1) / 2; for (int k = -1; k <= 1; k += 2) { if (plaza && hw - x1 > 1.8f) for (float z = -hd + 4; z < hd - 2; z += 7) { Tree(k * sx, z, 6, 10); if (z + 5 < hd) Planter(k * sx, z + 3.4f, 1.2f, 2.6f); } Planter(k * hw * 0.62f, hd - 0.9f, 5f, 1.0f); Tree(k * hw * 0.62f, hd - 1f, 5, 7); Bench(k * hw * 0.3f, hd - 0.8f, 180); } Bollards(-hw + 1.5f, hw - 1.5f, hd - 0.25f, 2.6f);
+        Quad(new(-hw, 0.078f, hd), new(hw, 0.078f, hd), new(hw, 0.078f, ze), new(-hw, 0.078f, ze), M(Tex.Ashlar, 0x9C978C)); Glow(0.25f, 0.8f); float sx = (hw + x1) / 2; for (int k = -1; k <= 1; k += 2) { if (plaza && hw - x1 > 1.8f) for (float z = -hd + 4; z < hd - 2; z += 7) { PavedTree(k * sx, z, 6, 10); if (z + 5 < hd) Planter(k * sx, z + 3.4f, 1.2f, 2.6f); } Planter(k * hw * 0.62f, hd - 0.9f, 5f, 1.0f); PavedTree(k * hw * 0.62f, hd - 1f, 5, 7); Bench(k * hw * 0.3f, hd - 0.8f, 180); } Bollards(-hw + 1.5f, hw - 1.5f, hd - 0.25f, 2.6f);
         if (plaza) Pave(-hw, -hd, hw, MathF.Max(z0, -hd + 3.4f), Slabs, 0.077f); else RearCourt(zB, 1);
     }
 }

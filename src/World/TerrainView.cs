@@ -109,7 +109,7 @@ public partial class TerrainView : Node3D
     }
 
     /// <summary>For something that lies flat on the ground: from now on it knows how the ground is drawn (shaders/env_heights).</summary>
-    public void Carry(ShaderMaterial m) { _lies.Add(m); m.SetShaderParameter("height_tex", _heightTex); m.SetShaderParameter("lod_range", _range); }
+    public void Carry(ShaderMaterial m) { _lies.Add(m); m.SetShaderParameter("height_tex", _heightTex); m.SetShaderParameter("lod_range", _range); m.SetShaderParameter("shape_tex", _shapeTex); foreach (string of in new[] { "ground_albedo", "meadow_tex", "ground_normal" }) m.SetShaderParameter(of, _mat.GetShaderParameter(of)); /* and what it is made of */ }
     readonly List<ShaderMaterial> _lies = new();
 
     void ApplyPreset()
@@ -263,7 +263,7 @@ public partial class TerrainView : Node3D
     {
         if (_hf == null) return;
         EnvShared.Tick(this, delta);
-        if (_anyDirty) UploadDirty();
+        if (_anyDirty && !Opening.On) UploadDirty();
         var cam = GetViewport().GetCamera3D(); if (cam == null) return;
         var p = cam.GlobalPosition;
         if (!_reselect && p.DistanceSquaredTo(_lastCam) < 1) return;

@@ -322,7 +322,12 @@ public sealed partial class City
     /// <summary>Does that for all ramps that meet a highway here.</summary>
     public void RefitAt(RoadNode n, List<RoadEdge> made) { foreach (var e in n.Edges.ToArray()) if (e.T.IsRamp && Net.Edges.ContainsKey(e.Id)) Refit(n, e, made); }
     /// <summary>Ramps in cities from before 3.4 set out from the middle of the highway, and came out of it at an angle.</summary>
-    internal int RefitAll() { int k = 0; var made = new List<RoadEdge>(); foreach (var n in Net.Nodes.Values.ToArray()) { if (!Net.Nodes.ContainsKey(n.Id) || !n.Edges.Any(e => e.T.IsRamp) || !n.Edges.Any(e => e.T.TakesMergeLane)) continue; int was = made.Count; RefitAt(n, made); if (made.Count > was) k++; } LevelRamps(made); MergeLane.Tidy(Net); foreach (var n in Net.Nodes.Values.ToArray()) if (n.Edges.Count == 2 && !n.Outside && n.Edges.All(e => e.T.TakesMergeLane) && n.Edges.Min(e => e.Length) < 60) Net.TryMerge(n); made.AddRange(_eased); _eased.Clear(); Net.Commit(); if (made.Count > 0) AfterRoads(made, null); return k; }
+    internal int RefitAll() { int k = 0; var made = new List<RoadEdge>(); foreach (var n in Net.Nodes.Values.ToArray()) { if (!Net.Nodes.ContainsKey(n.Id) || !n.Edges.Any(e => e.T.IsRamp) || !n.Edges.Any(e => e.T.TakesMergeLane)) continue; int was = made.Count; RefitAt(n, made); if (made.Count > was) k++; } LevelRamps(made); MergeLane.Tidy(Net); foreach (var n in Net.Nodes.Values.ToArray()) if (n.Edges.Count == 2 && !n.Outside && n.Edges.All(e => e.T.TakesMergeLane) && n.Edges.Min(e => e.Length) < 60) Net.TryMerge(n); made.AddRange(_eased); _eased.Clear(); Net.Commit(); foreach (var part in Apart(made)) AfterRoads(part, null); return k; }
+    /// <summary>Roads that lie far apart, each group by itself: the ground is shaped anew around them, and not in the whole city between them.</summary>
+    static List<List<RoadEdge>> Apart(List<RoadEdge> all)
+    {
+        var l = new List<(Rect2 box, List<RoadEdge> e)>(); foreach (var e in all) { var box = e.C.Bounds(220); var one = new List<RoadEdge> { e }; for (int i = l.Count - 1; i >= 0; i--) if (l[i].box.Intersects(box)) { box = box.Merge(l[i].box); one.InsertRange(0, l[i].e); l.RemoveAt(i); i = l.Count; } l.Add((box, one)); } return l.ConvertAll(x => x.e);
+    }
     readonly List<RoadEdge> _eased = new();
     /// <summary>For cities from before junctions looked after their slopes: roads that go up a wall beside a junction climb evenly instead, and what stands level with them comes along. Runs before the buildings are put in place.</summary>
     internal void EaseOld(List<Building> blds)

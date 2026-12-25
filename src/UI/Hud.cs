@@ -109,10 +109,14 @@ public partial class Hud : Control
         var b = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(330, 0), MouseFilter = MouseFilterEnum.Stop }; b.SetMeta("t", t); var m = new MarginContainer { MouseFilter = MouseFilterEnum.Ignore }; foreach (string k in new[] { "margin_left", "margin_right" }) m.AddThemeConstantOverride(k, 12); foreach (string k in new[] { "margin_top", "margin_bottom" }) m.AddThemeConstantOverride(k, 8); var l = L(t, 14, kind == 3 ? Theme_.Bad : kind == 2 ? Theme_.Warn : kind == 1 ? Theme_.Good : Theme_.Text, false, true); l.CustomMinimumSize = new Vector2(306, 0); m.AddChild(l); b.AddChild(m); m.Resized += () => b.CustomMinimumSize = new Vector2(330, m.Size.Y);
         b.Pressed += () => { if (at is { } p) { _g.Rig.Follow = null; _g.Life.Following = false; _g.Rig.GoTo(p, Math.Min(_g.Rig.Dist, 320)); } b.QueueFree(); }; _news.AddChild(b); var tw = b.CreateTween(); tw.TweenInterval(secs); tw.TweenProperty(b, "modulate:a", 0f, 0.6f); tw.TweenCallback(Callable.From(b.QueueFree));
     }
-    public void Loading(string t)
+    /// <summary>The screen while a city opens or is saved. Done, from 0 to 1, moves the bar; without it there is none.</summary>
+    public void Loading(string t, float done = -1)
     {
-        _loading?.QueueFree(); _loading = null; if (t == null) return; var r = new ColorRect { Color = new Color(0.055f, 0.075f, 0.1f, 1) }; AddChild(r); r.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect); var l = L(t, 20, Theme_.Dim); r.AddChild(l); l.SetAnchorsAndOffsetsPreset(LayoutPreset.Center); l.GrowHorizontal = GrowDirection.Both; _loading = r;
+        if (t != null && _loading != null && done >= 0 && _loadBar != null) { _loadText.Text = t; _loadBar.Value = done * 100; return; }
+        _loading?.QueueFree(); _loading = null; _loadBar = null; if (t == null) return; var r = new ColorRect { Color = new Color(0.055f, 0.075f, 0.1f, 1) }; AddChild(r); r.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect); var l = _loadText = L(t, 20, Theme_.Dim); r.AddChild(l); l.SetAnchorsAndOffsetsPreset(LayoutPreset.Center); l.GrowHorizontal = GrowDirection.Both; _loading = r;
+        if (done >= 0) { var b = _loadBar = new ProgressBar { ShowPercentage = false, Step = 0.1, Value = done * 100, CustomMinimumSize = new Vector2(320, 6) }; r.AddChild(b); b.SetAnchorsAndOffsetsPreset(LayoutPreset.Center, LayoutPresetMode.Minsize); b.OffsetTop += 34; b.OffsetBottom += 34; }
     }
+    Label _loadText; ProgressBar _loadBar;
 
     // ------------------------------------------------------------ tools
 

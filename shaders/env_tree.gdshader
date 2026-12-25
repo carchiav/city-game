@@ -35,7 +35,7 @@ void vertex() {
 	v_fade = shadow ? vec2(1.0, 0.0) : f;
 	v_shade = COLOR.r;
 	v_layer = floor(COLOR.a * 16.0 + 0.5);
-	v_tint = is_bark(v_layer) ? vec3(1.0) : tree_tint(INSTANCE_CUSTOM.x, kind) * (0.90 + 0.20 * COLOR.b);
+	v_tint = is_bark(v_layer) ? vec3(1.0) : tree_tint(INSTANCE_CUSTOM.x, kind) * grove_tint(base.xz) * (0.90 + 0.20 * COLOR.b);
 }
 
 void fragment() {

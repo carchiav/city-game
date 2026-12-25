@@ -19,7 +19,8 @@ public sealed partial class MapLabels : Control
     {
         public What What; public string Text; public int Key, Rank, Pic; public Vector3 P; public float High, Min, Max, Size; public Color Ink; public Chain Way; public float S; public bool Rails;
         // what is on screen
-        public bool On, Was, Flip; public ulong Since; public float A; public sbyte Side;
+        public bool On, Was, Flip; public ulong Since; public float A; public sbyte Side; /* 3: only the symbol, there was no room for the name */ /// <summary>Lines that call at this stop besides the first, and whether they are streetcars.</summary>
+        public List<Color> More; public bool Tram;
         // finished text, made the first time it is needed
         public TextLine One, Two; public float Wide, Tall, Up, Pace;
     }
@@ -53,14 +54,15 @@ public sealed partial class MapLabels : Control
     public override void _Process(double delta)
     {
         if (_of != null || !Visible || _g.City == null || _g.Busy) return; float dt = Math.Min((float)delta, 0.05f); var cam = _g.Rig.Cam;
-        if ((_again -= delta) <= 0) { _again = 1.5; var c = _g.City; var now = (c.RoadsVersion, c.Buildings.Count, c.Hoods.Count(h => h.Name != null), c.Stops.Count + c.RailVersion * 1000); if (now != _made) { _made = now; Gather(); _asked = true; } }
+        if ((_again -= delta) <= 0) { _again = 1.5; var c = _g.City; var now = Now(c); if (now != _made) { _made = now; Gather(); _asked = true; } }
         if (cam.GlobalTransform != _cam || Size != _size) { _cam = cam.GlobalTransform; _size = Size; _moved = _asked = true; }
         if ((_wait -= dt) <= 0 && _asked) { _wait = 0.11f; _asked = false; Choose(Eye.From(cam, Size)); float far = _g.Rig.Shown; if (far > _far * 1.35f || far < _far * 0.6f) foreach (var t in _shown) if (!t.On) t.A = 0; /* a fast zoom would pile old names on new ones */ _far = far; }
         for (int i = _shown.Count - 1; i >= 0; i--) { var t = _shown[i]; float to = t.On ? 1 : 0; if (t.A == to) { if (!t.On) { _shown.RemoveAt(i); _asked = true; } continue; } t.A = Mathf.MoveToward(t.A, to, dt * (t.On ? 6 : 11)); _moved = true; }
         if (_moved) { _moved = false; QueueRedraw(); }
     }
+    static (int, int, int, int) Now(City c) { int l = HashCode.Combine(c.Stops.Count, c.RailVersion, c.LinesDrawn); foreach (var x in c.Lines) l = l * 9 + x.Paint; return (c.RoadsVersion, c.Buildings.Count, c.Hoods.Count(h => h.Name != null), l); }
     /// <summary>Everything in its final place at once, for pictures and right after the map opens.</summary>
-    public void Settle() { if (_g.City == null) return; if (_made.Item1 < 0) { var c = _g.City; _made = (c.RoadsVersion, c.Buildings.Count, c.Hoods.Count(h => h.Name != null), c.Stops.Count + c.RailVersion * 1000); Gather(); } foreach (var t in _tags) { t.On = false; t.A = 0; t.Since = 0; } _shown.Clear(); Choose(Eye.From(_g.Rig.Cam, Size)); foreach (var t in _shown) t.A = 1; QueueRedraw(); }
+    public void Settle() { if (_g.City == null) return; if (_made.Item1 < 0) { var c = _g.City; _made = Now(c); Gather(); } foreach (var t in _tags) { t.On = false; t.A = 0; t.Since = 0; } _shown.Clear(); Choose(Eye.From(_g.Rig.Cam, Size)); foreach (var t in _shown) t.A = 1; QueueRedraw(); }
 
     // ------------------------------------------------------------ choosing
 
@@ -78,7 +80,7 @@ public sealed partial class MapLabels : Control
             if (t.What == What.Stop && !Stops && mpu > 0.35f) { t.On = false; continue; }
             // Near the middle of the view goes first among equals.
             // A name that has just come stays for a while, and one that has just gone does not come straight back.
-            ulong age = _now - t.Since; if (!t.On && age < 1050 && t.Since > 0) continue; bool young = t.On && age < 1200; float off = new Vector2((s.X - e.W / 2) / e.W, (s.Y - e.H / 2) / e.H).LengthSquared(); _ask.Add((young ? t.Rank * 0.1f - 50 : t.Rank * 10 + off * 4 - (t.On ? 16 : 0), t));
+            ulong age = _now - t.Since; if (!t.On && age < 1050 && t.Since > 0) continue; bool young = t.On && age < 1200; float off = new Vector2((s.X - e.W / 2) / e.W, (s.Y - e.H / 2) / e.H).LengthSquared(); int rank = t.What == What.Stop && Stops ? 0 : t.Rank; /* who looks at the lines wants the stops first */ _ask.Add((young ? rank * 0.1f - 50 : rank * 10 + off * 4 - (t.On ? 16 : 0), t));
         }
         _ask.Sort((a, b) => a.score.CompareTo(b.score)); int small = 0; foreach (var (_, t) in _ask)
         {
@@ -100,12 +102,13 @@ public sealed partial class MapLabels : Control
             case What.Hood: Box(new Rect2(s - new Vector2(t.Wide / 2, t.Tall / 2), new Vector2(t.Wide, t.Tall)).GrowIndividual(12 - ease, 8 - ease, 12 - ease, 8 - ease)); ok = Free(from); break;
             case What.Shield: Box(new Rect2(s - new Vector2(t.Wide / 2 + 10, 14), new Vector2(t.Wide + 20, 28)).Grow(-ease)); ok = Free(from); break;
             default:
-                if (!e.See(Top(t), out s, out _) || !young && Covered(e.O, Top(t) + Vector3.Up * (was ? 12 : 2), 14)) return false; ok = false; float pad = (t.Rank >= 8 ? 9 : 5) - ease * 1.2f, ic = Disc(t) + 1;
+                if (!e.See(Top(t), out s, out float near) || !young && !(t.What == What.Stop && Stops) && Covered(e.O, Top(t) + Vector3.Up * (was ? 12 : 2), 14)) return false; ok = false; float pad = (t.Rank >= 8 ? 9 : 5) - ease * 1.2f, ic = Out(t, Disc(t, near)) + 1; bool named = was && t.Side < 3;
                 for (int k = 0; k < 3 && !ok; k++)
                 {
-                    int side = was ? t.Side : k; if (k > 0) { if (was) break; _boxes.RemoveRange(from, _boxes.Count - from); }
+                    int side = named ? t.Side : k; if (k > 0) { if (named) break; _boxes.RemoveRange(from, _boxes.Count - from); }
                     Box(new Rect2(s - new Vector2(ic, ic), new Vector2(2 * ic, 2 * ic)).Grow(3 - ease)); var b = side == 2 ? new Rect2(s.X - t.Wide / 2, s.Y + ic, t.Wide, t.Tall) : new Rect2(side == 0 ? s.X + ic + 1 : s.X - ic - 1 - t.Wide, s.Y - t.Tall / 2, t.Wide, t.Tall); Box(b.Grow(pad)); ok = Free(from); if (ok) t.Side = (sbyte)side;
                 }
+                if (!ok && t.What == What.Stop && Stops) { _boxes.RemoveRange(from, _boxes.Count - from); Box(new Rect2(s - new Vector2(ic, ic), new Vector2(2 * ic, 2 * ic)).Grow(1 - ease)); if (ok = Free(from)) t.Side = 3; }
                 break;
         }
         if (!ok) { _boxes.RemoveRange(from, _boxes.Count - from); return false; }
@@ -134,7 +137,8 @@ public sealed partial class MapLabels : Control
         return true;
     }
     Vector3 Top(Tag t) => t.P + Vector3.Up * (t.High * _rise);
-    static float Disc(Tag t) => t.What == What.Stop ? 6 : t.Rank < 5 ? 12.5f : 10.5f;
+    /// <summary>Half the size of a symbol. A stop is a small ring from far away, and its symbol gets larger the closer one comes: mpu is metres per interface unit.</summary>
+    float Disc(Tag t, float mpu) => t.What != What.Stop ? t.Rank < 5 ? 12.5f : 10.5f : Math.Min(Stops ? 17 : 11, Mathf.Lerp(6, 17, Math.Clamp(MathF.Log2(1.3f / mpu) / 2.5f, 0, 1))); const float Ring = 8.5f; /* the dots of further lines stick out */ static float Out(Tag t, float r) => t.More != null && r >= Ring ? r * 1.38f : r;
 
     /// <summary>Finds the piece of the street that is as long on screen as the name, with the point it belongs to in the middle. Leaves it in _path, in reading direction.</summary>
     bool Lay(Tag t, in Eye e, bool strict, float tight = 0.88f)
@@ -159,16 +163,21 @@ public sealed partial class MapLabels : Control
         // Pictures, then all halos, then all letters: names never overlap, and the graphics chip gets three batches in place of hundreds.
         for (int pass = 0; pass < 3; pass++) foreach (var t in src._shown)
         {
-            if (t.A <= 0.01f || !e.See(t.What is What.Place or What.Stop ? Top(t) : t.P, out var s, out _)) continue; Color ink = (t.What == What.Stop ? Grey : t.Ink) with { A = t.A }, halo = Halo with { A = Halo.A * t.A * t.A };
+            if (t.A <= 0.01f || !e.See(t.What is What.Place or What.Stop ? Top(t) : t.P, out var s, out float mpu)) continue; Color ink = (t.What == What.Stop ? Grey : t.Ink) with { A = t.A }, halo = Halo with { A = Halo.A * t.A * t.A };
             if (t.What == What.Street) { if (pass > 0) Along(t, e, rid, pass == 1, ink, halo); continue; } DrawSetTransform(Vector2.Zero);
             if (t.What == What.Hood) { Line(rid, t.One, s - new Vector2(t.Wide / 2, t.Tall / 2), pass, ink with { A = t.A * 0.9f }, halo, 6); continue; }
             if (t.What == What.Shield) { if (pass == 0) DrawTextureRectRegion(MapIcons.Sheet, new Rect2(s - new Vector2(t.Wide / 2 + 7, 9), new Vector2(t.Wide + 14, 18)), MapIcons.Plate, new Color(1, 1, 1, t.A)); else if (pass == 2) t.One.Draw(rid, s - new Vector2(t.Wide / 2, t.Tall / 2 + 0.5f), ink); continue; }
-            float r = Disc(t); if (pass == 0)
+            float r = src.Disc(t, mpu); if (pass == 0)
             {
-                if (t.What == What.Stop) { DrawCircle(s, r, new Color(1, 1, 1, t.A), true, -1, true); DrawArc(s, r - 1, 0, MathF.Tau, 20, t.Ink with { A = t.A }, 2.6f, true); }
+                if (t.What == What.Stop && r < Ring) { DrawCircle(s, r, new Color(1, 1, 1, t.A), true, -1, true); DrawArc(s, r - 1, 0, MathF.Tau, 20, t.Ink with { A = t.A }, 2.6f, true); }
+                else if (t.What == What.Stop)
+                {
+                    var box = new Rect2(s - new Vector2(r, r) * 1.14f, new Vector2(r, r) * 2.28f); for (int i = 0; i < 3; i++) DrawTextureRectRegion(MapIcons.Sheet, box, MapIcons.StopCell(t.Tram, i), (i == 0 ? Colors.White : i == 1 ? t.Ink : t.Ink.Luminance > 0.55f ? new Color(0.13f, 0.14f, 0.16f) : Colors.White) with { A = t.A });
+                    if (t.More != null) for (int i = 0; i < Math.Min(4, t.More.Count); i++) { var q = s + new Vector2(r * 0.98f, r * (0.86f - i * 0.72f)); DrawCircle(q, r * 0.42f, new Color(1, 1, 1, t.A), true, -1, true); DrawCircle(q, r * 0.29f, t.More[i] with { A = t.A }, true, -1, true); } // the other lines that stop here
+                }
                 else DrawTextureRectRegion(MapIcons.Sheet, new Rect2(s - new Vector2(r, r) * 1.14f, new Vector2(r, r) * 2.28f), MapIcons.Cell(t.Pic), new Color(1, 1, 1, t.A)); continue;
             }
-            var at = t.Side == 2 ? new Vector2(s.X - t.Wide / 2, s.Y + r + 1) : new Vector2(t.Side == 0 ? s.X + r + 3 : s.X - r - 3 - t.Wide, s.Y - t.Tall / 2);
+            if (t.Side == 3) continue; r = Out(t, r); var at = t.Side == 2 ? new Vector2(s.X - t.Wide / 2, s.Y + r + 1) : new Vector2(t.Side == 0 ? s.X + r + 3 : s.X - r - 3 - t.Wide, s.Y - t.Tall / 2);
             for (int i = 0; i < 2; i++) { var l = i == 0 ? t.One : t.Two; if (l == null) continue; float w = l.GetSize().X; Line(rid, l, at + new Vector2(t.Side == 0 ? 0 : t.Side == 1 ? t.Wide - w : (t.Wide - w) / 2, i * t.Pace), pass, ink, halo, src.Stops ? 9 : 5); }
         }
         DrawSetTransform(Vector2.Zero);
@@ -199,9 +208,21 @@ public sealed partial class MapLabels : Control
 
     void Gather()
     {
-        var c = _g.City; var old = new Dictionary<int, Tag>(); foreach (var t in _tags) old.TryAdd(t.Key, t); _tags = new(); Heights(c); Streets(c); Neighborhoods(c); Places(c); foreach (var s in c.Stops) if (s.B == null) _tags.Add(new Tag { What = What.Stop, Text = s.Name, P = new Vector3(s.P.X, s.Track.HeightAt(s.S) + 0.5f, s.P.Y), Key = HashCode.Combine(5, s.Id), Rank = 4, Max = 1.6f, Size = 12, Ink = s.Line >= 0 && s.Line < c.Lines.Count ? RailRenderer.LineColor(c.Lines[s.Line].Paint) : Grey });
+        var c = _g.City; var old = new Dictionary<int, Tag>(); foreach (var t in _tags) old.TryAdd(t.Key, t); _tags = new(); Heights(c); Streets(c); Neighborhoods(c); Places(c); Halts(c);
         // Whatever was on screen stays on screen.
         _shown.Clear(); foreach (var t in _tags) if (old.TryGetValue(t.Key, out var o) && o.A > 0) { t.On = o.On; t.A = o.A; t.Side = o.Side; t.Flip = o.Flip; if (o.Text == t.Text) (t.One, t.Two, t.Wide, t.Tall, t.Up, t.Pace) = (o.One, o.Two, o.Wide, o.Tall, o.Up, o.Pace); else Shape(t); _shown.Add(t); }
+    }
+
+    /// <summary>Stops in the street. Where several lines stop at the same place they share one symbol.</summary>
+    void Halts(City c)
+    {
+        var all = new List<Tag>(); foreach (var s in c.Stops)
+        {
+            if (s.B != null) continue; bool tram = s.Kind == TransitKind.Streetcar; var ink = s.Line >= 0 && s.Line < c.Lines.Count ? RailRenderer.LineColor(c.Lines[s.Line].Paint) : Grey; var p = new Vector3(s.P.X, s.Track.HeightAt(s.S) + 0.5f, s.P.Y);
+            if (all.Find(t => t.Tram == tram && t.P.DistanceSquaredTo(p) < 30 * 30) is { } same) { if (ink != same.Ink && same.More?.Contains(ink) != true) (same.More ??= new()).Add(ink); continue; }
+            all.Add(new Tag { What = What.Stop, Text = s.Name, P = p, Key = HashCode.Combine(5, s.Id), Rank = 4, Max = 1.6f, Size = 12, Ink = ink, Tram = tram });
+        }
+        _tags.AddRange(all);
     }
 
     void Neighborhoods(City c)
@@ -286,26 +307,39 @@ public static class MapIcons
     public static Rect2 Cell(int i) => new(i % Cols * Cell_, i / Cols * Cell_, Cell_, Cell_);
     /// <summary>The plate behind a highway number.</summary>
     public static Rect2 Plate => new((int)MapPic.Count % Cols * Cell_, (int)MapPic.Count / Cols * Cell_ + 14, Cell_, 36);
+    /// <summary>The symbol of a stop in three layers: white plate, a shape that takes the color of the line, and the drawing. Buses have a square one, streetcars a round one.</summary>
+    public static Rect2 StopCell(bool tram, int layer) => Cell((int)MapPic.Count + 1 + (tram ? 3 : 0) + layer);
+    static Color Halt(bool tram, int layer, List<(char kind, Vector2[] p, float r)> draw, float u, float v)
+    {
+        var q = new Vector2(u, v); float X = MathF.Abs(u) - 17, Y = MathF.Abs(v) - 17, d = tram ? q.Length() - 28 : new Vector2(Math.Max(X, 0), Math.Max(Y, 0)).Length() + Math.Min(Math.Max(X, Y), 0) - 9; if (layer > 0) return new Color(1, 1, 1, Soft(layer == 1 ? d + 3 : Away(draw, tram ? q * 0.86f : q)));
+        float on = Soft(d), shade = 0.25f * Math.Clamp(1 - d / 3.6f, 0, 1), all = on + shade * (1 - on); return all <= 0 ? new Color(1, 1, 1, 0) : new Color(on / all, on / all, on / all, all);
+    }
     static Color Of(uint c) => new((c >> 16 & 255) / 255f, (c >> 8 & 255) / 255f, (c & 255) / 255f);
     /// <summary>The colour of the text beside an icon: the same, a shade deeper.</summary>
     public static Color Ink(MapPic p) => Of(All[(int)p].col).Darkened(0.22f);
 
     static ImageTexture Paint()
     {
-        int rows = (All.Length + Cols) / Cols, w = Cols * Cell_, h = rows * Cell_; var px = new byte[w * h * 4]; var icons = All.Select(a => Read(a.draw)).ToArray();
-        System.Threading.Tasks.Parallel.For(0, h, y => { for (int x = 0; x < w; x++) { int i = y / Cell_ * Cols + x / Cell_; float u = x % Cell_ + 0.5f - 32, v = y % Cell_ + 0.5f - 32; if (i > All.Length) continue; Color c = i < All.Length ? Round(icons[i], All[i].col, u, v) : Board(u, v); int k = (y * w + x) * 4; px[k] = (byte)(c.R * 255); px[k + 1] = (byte)(c.G * 255); px[k + 2] = (byte)(c.B * 255); px[k + 3] = (byte)(c.A * 255); } });
+        int rows = (All.Length + 6 + Cols) / Cols, w = Cols * Cell_, h = rows * Cell_; var px = new byte[w * h * 4]; var icons = All.Select(a => Read(a.draw)).ToArray(); var bus = Read("F6.4,2.6 17.6,2.6 19,4.2 19,7 5,7 5,4.2|F5,6 7,6 7,14 5,14|F17,6 19,6 19,14 17,14|F5,12.6 19,12.6 19,14.4 5,14.4|F5,13 7,13 7,19 5,19|F10,13 14,13 14,19 10,19|F17,13 19,13 19,19 17,19|F5,16.8 19,16.8 19,19 5,19|F6,18 9,18 9,21.6 6,21.6|F15,18 18,18 18,21.6 15,21.6");
+        System.Threading.Tasks.Parallel.For(0, h, y => { for (int x = 0; x < w; x++) { int i = y / Cell_ * Cols + x / Cell_; float u = x % Cell_ + 0.5f - 32, v = y % Cell_ + 0.5f - 32; int halt = i - All.Length - 1; if (halt > 5) continue; Color c = halt >= 0 ? Halt(halt > 2, halt % 3, halt > 2 ? icons[(int)MapPic.Tram] : bus, u, v) : i < All.Length ? Round(icons[i], All[i].col, u, v) : Board(u, v); int k = (y * w + x) * 4; px[k] = (byte)(c.R * 255); px[k + 1] = (byte)(c.G * 255); px[k + 2] = (byte)(c.B * 255); px[k + 3] = (byte)(c.A * 255); } });
         using var img = Image.CreateFromData(w, h, false, Image.Format.Rgba8, px); img.GenerateMipmaps(); return ImageTexture.CreateFromImage(img);
     }
     static float Soft(float d) => Math.Clamp(0.5f - d, 0, 1);
     /// <summary>White ring, coloured disc, white drawing, and a breath of shadow around it all.</summary>
     static Color Round(List<(char kind, Vector2[] p, float r)> draw, uint col, float u, float v)
     {
-        var q = new Vector2(u, v); float r = q.Length(), d = 1e9f; foreach (var (kind, p, rad) in draw)
+        var q = new Vector2(u, v); float r = q.Length(), d = Away(draw, q);
+        var c = Colors.White.Lerp(Of(col), Soft(r - 25.5f)).Lerp(Colors.White, Soft(d)); float on = Soft(r - 28), shade = 0.22f * Math.Clamp(1 - (r - 28) / 3.6f, 0, 1); float all = on + shade * (1 - on); return all <= 0 ? new Color(1, 1, 1, 0) : new Color(c.R * on / all, c.G * on / all, c.B * on / all, all);
+    }
+    /// <summary>How far a point lies from the lines of a drawing; less than nothing on them.</summary>
+    static float Away(List<(char kind, Vector2[] p, float r)> draw, Vector2 q)
+    {
+        float u = q.X, v = q.Y, d = 1e9f; foreach (var (kind, p, rad) in draw)
         {
             if (kind == 'D') d = Math.Min(d, q.DistanceTo(p[0]) - rad); else if (kind == 'C') d = Math.Min(d, MathF.Abs(q.DistanceTo(p[0]) - rad) - 2.1f);
             else { float e = 1e9f; bool inside = false; int n = p.Length; for (int i = 0, j = n - 1; i < n; j = i++) { if (kind == 'L' && i == 0) continue; var a = p[j]; var b = p[i]; var ab = b - a; e = Math.Min(e, (q - a - ab * Math.Clamp((q - a).Dot(ab) / Math.Max(ab.LengthSquared(), 1e-4f), 0, 1)).Length()); if (a.Y > v != b.Y > v && u < (b.X - a.X) * (v - a.Y) / (b.Y - a.Y) + a.X) inside = !inside; } d = Math.Min(d, kind == 'F' ? (inside ? -e : e) : e - 2.1f); }
         }
-        var c = Colors.White.Lerp(Of(col), Soft(r - 25.5f)).Lerp(Colors.White, Soft(d)); float on = Soft(r - 28), shade = 0.22f * Math.Clamp(1 - (r - 28) / 3.6f, 0, 1); float all = on + shade * (1 - on); return all <= 0 ? new Color(1, 1, 1, 0) : new Color(c.R * on / all, c.G * on / all, c.B * on / all, all);
+        return d;
     }
     static Color Board(float u, float v) { float X = MathF.Abs(u) - 22, Y = MathF.Abs(v) - 8, d = new Vector2(Math.Max(X, 0), Math.Max(Y, 0)).Length() + Math.Min(Math.Max(X, Y), 0) - 8; var c = Of(0xC98F35).Lerp(new Color(1, 0.98f, 0.92f), Soft(d + 3)); return new Color(c.R, c.G, c.B, Soft(d)); }
     static List<(char, Vector2[], float)> Read(string s)

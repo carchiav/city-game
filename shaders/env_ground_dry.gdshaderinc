@@ -90,7 +90,7 @@ void ground_dry(vec3 wp, inout vec3 n, float cavity, float cover, out vec3 albed
 		float cut = 1.0 - scrub;
 		float big = max(texture(meadow_tex, vec2(p.x * 0.6 - p.y * 0.8, p.x * 0.8 + p.y * 0.6) * 0.0033).b, a.b * 0.94);
 		float m = mix(big, tuft * 0.55 + big * 0.22 + blade * 0.26, close_up);
-		float soft = mix(mix(0.06, 0.20, close_up), 0.5, smoothstep(250.0, 1100.0, dist));
+		float soft = mix(mix(0.15, 0.22, close_up), 0.5, smoothstep(250.0, 1100.0, dist));
 		float s = mix(smoothstep(cut - soft, cut + soft, m), scrub, smoothstep(500.0, 1500.0, dist));
 		vec3 leaf = mix(vec3(0.112, 0.113, 0.071), vec3(0.052, 0.061, 0.029), smoothstep(0.35, 0.65, b.r * 0.5 + a.r * 0.3 + north * 0.25));
 		leaf *= (0.60 + 0.70 * smoothstep(cut - 0.05, 1.0, m)) * (0.50 + 1.0 * blade);

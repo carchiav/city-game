@@ -132,12 +132,15 @@ public partial class SkyRig : Node3D
         return new Vector3(MathF.Cos(e) * MathF.Sin(azimuth), MathF.Sin(e), MathF.Cos(e) * MathF.Cos(azimuth));
     }
 
+    float _high; float Vivid => Mathf.Lerp(1.08f + 0.16f * _high, 0.82f, Gfx.Night);
     public override void _Process(double delta)
     {
         EnvShared.Tick(this, delta);
         _sinceRefresh += (float)delta;
         // seen from high up there is less thick air in between
         if (GetViewport().GetCamera3D() is { } cam) Env.FogDensity = Mathf.Lerp(Dry ? 0.00007f : 0.00005f, 0.000020f, EnvNoise.Smooth(150, 2400, cam.GlobalPosition.Y));
+        // From high up a whole block is a few pixels, and their colours mix to gray: bring them out again.
+        float high = GetViewport().GetCamera3D() is { } eye ? MathF.Round(EnvNoise.Smooth(350, 2600, eye.GlobalPosition.Y) * (1 - _dataView) * 50) / 50 : 0; if (high != _high) { _high = high; Env.AdjustmentSaturation = Vivid; Env.AdjustmentContrast = 1.04f + 0.08f * high; }
         if (MathF.Abs(_time - _shownTime) > (Hold ? 0.004f : 0.0002f) || Clouds != _shownCover || EnvShared.Climate != _shownClimate) Apply();
         if (_refreshPending && (_quick || _sinceRefresh > 0.6f))
         {
@@ -175,12 +178,13 @@ public partial class SkyRig : Node3D
         Sun.LightEnergy = max; Sun.Visible = power > 0.01f;
         Sun.Basis = Hold ? Basis.LookingAt(-dir, MathF.Abs(dir.Y) > 0.99f ? Vector3.Right : Vector3.Up) : Aim(dir);
         Env.TonemapExposure = exposure * ExposureScale * Mathf.Lerp(1, 0.42f, _dataView);
-        Env.AmbientLightEnergy = ambient; Env.AmbientLightSkyContribution = 1;
+        // By day most of the light in the shade is what sunny ground and walls throw back, not the blue of the sky alone.
+        var shade = horizon.Lerp(zenith, 0.5f); float soft = shade.R * 0.2126f + shade.G * 0.7152f + shade.B * 0.0722f; Env.AmbientLightColor = new Color(soft * 1.05f, soft, soft * 0.93f).LinearToSrgb();
+        Env.AmbientLightEnergy = ambient; Env.AmbientLightSkyContribution = Mathf.Lerp(1, 0.25f, EnvNoise.Smooth(-3, 14, elev));
         Env.FogLightColor = horizon.Lerp(zenith, 0.38f).LinearToSrgb(); Env.FogLightEnergy = 0.9f; Env.FogSunScatter = moon ? 0.02f : 0.12f;
 
         float night = EnvNoise.Smooth(4.5f, -5f, elev);
-        Env.AdjustmentSaturation = Mathf.Lerp(1.08f, 0.82f, night);
-        Gfx.Night = night;
+        Gfx.Night = night; Env.AdjustmentSaturation = Vivid;
         RenderingServer.GlobalShaderParameterSet("night", night);
         RenderingServer.GlobalShaderParameterSet("env_sun_dir", dir);
         RenderingServer.GlobalShaderParameterSet("env_sun_col", new Vector3(sun.R, sun.G, sun.B));

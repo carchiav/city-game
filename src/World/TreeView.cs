@@ -17,7 +17,7 @@ public partial class TreeView : Node3D
     HeightField _hf; TreeField _trees; Rid _scenario;
     readonly ArrayMesh[,] _mesh = new ArrayMesh[2, TreeField.Species];
     readonly ShaderMaterial[,] _mat = new ShaderMaterial[2, TreeField.Species];
-    ShaderMaterial _farMat; ArrayMesh _quad;
+    ShaderMaterial _farMat, _grateMat; ArrayMesh _quad, _grate;
 
     struct Batch { public Rid Multi, Inst; }
     sealed class Lod { public readonly List<Batch> Batches = new(); }
@@ -51,7 +51,7 @@ public partial class TreeView : Node3D
         _farMat.SetShaderParameter("far_tex", GD.Load<Texture2DArray>("res://assets/env/tree_far.res"));
         _farMat.SetShaderParameter("far_normal", GD.Load<Texture2DArray>("res://assets/env/tree_far_normal.res"));
         _farMat.SetShaderParameter("half_size", TreeMeshes.ImpostorHalf);
-        _quad = Quad(_farMat);
+        _quad = Quad(_farMat); _grateMat = EnvShared.Material("env_grate"); _grate = Plate(_grateMat, 0.55f);
 
         Beyond(); if (EnvShared.Cover?.Length != W.HN * W.HN) EnvShared.Cover = new byte[W.HN * W.HN];
         Array.Clear(EnvShared.Cover);
@@ -88,7 +88,7 @@ public partial class TreeView : Node3D
             _mat[0, k].SetShaderParameter("fade_out", _nearEnd);
             _mat[1, k].SetShaderParameter("fade_in", _nearEnd); _mat[1, k].SetShaderParameter("fade_out", _midEnd);
         }
-        _farMat.SetShaderParameter("fade_in", _midEnd);
+        _farMat.SetShaderParameter("fade_in", _midEnd); _grateMat.SetShaderParameter("fade_out", MathF.Min(_nearEnd, 110));
         foreach (var m in _mat) m.SetShaderParameter("mesh_shadow", MeshShadow ? 1f : 0f);
         _farMat.SetShaderParameter("mesh_shadow", MeshShadow ? 1f : 0f);
         for (int l = 0; l < 2; l++) for (int c = 0; c < CN * CN; c++) Drop(l, c); // shadow flags may have changed
@@ -241,6 +241,9 @@ public partial class TreeView : Node3D
             foreach (var t in list) if (t.Kind == k) Write(_buf, n++, t, true);
             if (n > 0) e.Batches.Add(Make(_mesh[lod, k], _buf, n, box, lod == 1 && MeshShadow));
         }
+        if (lod > 0) return; int g = 0; // trees in the pavement have an iron grate
+        foreach (var t in list) if (City.Grate(_trees, t, out var at)) { int k = g++ * Stride; for (int r = 0; r < 3; r++) { for (int q = 0; q < 3; q++) _buf[k + r * 4 + q] = at.Basis[q][r]; _buf[k + r * 4 + 3] = at.Origin[r]; } _buf[k + 12] = Rnd(t, 5); _buf[k + 13] = _buf[k + 14] = _buf[k + 15] = 0; }
+        if (g > 0) e.Batches.Add(Make(_grate, _buf, g, box, false));
     }
 
     void Drop(int lod, int c)
@@ -277,6 +280,13 @@ public partial class TreeView : Node3D
         bool lean = d > (_lean[b] ? _bushEnd * 0.95f : _bushEnd); if (lean == _lean[b]) return; _lean[b] = lean; RenderingServer.MultimeshSetVisibleInstances(_far[b].Multi, lean ? _tall[b] : -1);
     }
 
+    /// <summary>A flat square that looks up, with metres from its middle as UV.</summary>
+    static ArrayMesh Plate(Material mat, float r)
+    {
+        var a = new Godot.Collections.Array(); a.Resize((int)Mesh.ArrayType.Max); a[(int)Mesh.ArrayType.Vertex] = new Vector3[] { new(-r, 0, r), new(r, 0, r), new(-r, 0, -r), new(r, 0, -r) }; a[(int)Mesh.ArrayType.Normal] = new[] { Vector3.Up, Vector3.Up, Vector3.Up, Vector3.Up };
+        a[(int)Mesh.ArrayType.TexUV] = new Vector2[] { new(-r, r), new(r, r), new(-r, -r), new(r, -r) }; a[(int)Mesh.ArrayType.Index] = new[] { 0, 2, 1, 1, 2, 3 }; var m = new ArrayMesh(); m.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, a); m.SurfaceSetMaterial(0, mat); return m;
+    }
+
     static ArrayMesh Quad(Material mat)
     {
         var a = new Godot.Collections.Array(); a.Resize((int)Mesh.ArrayType.Max);
@@ -294,7 +304,7 @@ public partial class TreeView : Node3D
     {
         if (_hf == null) return;
         EnvShared.Tick(this, delta);
-        if (_dirty.Count > 0) Refresh();
+        if (_dirty.Count > 0 && !Opening.On) Refresh();
         var cam = GetViewport().GetCamera3D(); if (cam == null) return;
         var p = cam.GlobalPosition;
         if (!_reselect && p.DistanceSquaredTo(_lastCam) < 4) return;

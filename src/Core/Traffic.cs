@@ -89,7 +89,7 @@ public sealed partial class City
     /// <summary>For tests and loading: run one assignment to completion.</summary>
     public void TrafficNow() { while (_arriving.Count > 0) PumpTraffic(); StartTraffic(); _traffic?.Wait(); do PumpTraffic(); while (_arriving.Count > 0); }
 
-    void PumpTraffic()
+    internal void PumpTraffic()
     {
         if (_arriving.Count > 0) { _arriving.Dequeue()(); return; }
         if (_traffic == null || !_traffic.IsCompleted) return;

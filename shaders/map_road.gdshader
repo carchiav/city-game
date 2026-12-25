@@ -32,6 +32,7 @@ void vertex() {
 	VERTEX = w - MODEL_MATRIX[3].xyz; NORMAL = vec3(0.0, 1.0, 0.0);
 	// a little nearer to the camera than it is, so the ground never cuts through a ribbon wider than its road
 	v = VIEW_MATRIX * vec4(w, 1.0); float d = length(v.xyz); v.xyz *= 1.0 - min(0.5 / d + 0.0022, 0.3); v_far = d; POSITION = PROJECTION_MATRIX * v;
+	if (cls == LAST || cls == 6) POSITION.z = mix(POSITION.w, POSITION.z, 0.02); // tunnels and transit lines lie on top of everything: they run under the tallest buildings, and nobody can follow a line that breaks off behind each of them
 }
 
 vec3 jam(float v) {

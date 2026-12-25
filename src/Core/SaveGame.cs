@@ -114,6 +114,8 @@ public static class SaveGame
         for (int n = r.ReadInt32(); n > 0; n--) { int id = r.ReadInt32(), a = r.ReadInt32(), b = r.ReadInt32(); byte kind = r.ReadByte(); Curve2 cv; if (r.ReadBoolean()) { var o = V(r); cv = Curve2.Arc(o, r.ReadSingle(), r.ReadSingle(), r.ReadSingle()); } else { var p = V(r); cv = Curve2.Line(p, V(r)); } int k = r.ReadInt32(); var y = new float[k]; var br = new bool[k]; for (int i = 0; i < k; i++) { y[i] = r.ReadSingle(); br[i] = r.ReadBoolean(); } s.Edges.Add((id, a, b, kind, cv, y, br, r.ReadString(), ver >= 7 ? r.ReadUInt16() : ver >= 5 ? r.ReadByte() : (ushort)0, ver >= 9 ? Marks(r) : Array.Empty<float>())); }
         return s;
     }
+    /// <summary>Called on the reading thread as soon as the buildings of a city are known, long before the city is ready.</summary>
+    public static Action<City, List<Building>> Met;
     static void ReadRest(City c, BinaryReader r, int ver, List<Building> blds)
     {
         for (int n = r.ReadInt32(); n > 0; n--)
@@ -121,7 +123,7 @@ public static class SaveGame
             var b = new Building { Id = r.ReadInt32(), Spec = new BuildingSpec((Look)r.ReadByte(), r.ReadByte(), r.ReadByte(), r.ReadByte(), r.ReadByte(), r.ReadInt32()), Zone = (Zone)r.ReadByte(), Dev = (Dev)r.ReadByte(), State = (BuildState)r.ReadByte() }; if (r.ReadBoolean()) b.Civic = CivicDef.Of(b.Spec.Look); var q = new Vector2[4]; for (int i = 0; i < 4; i++) q[i] = V(r); b.SetGround(q);
             b.Y = r.ReadSingle(); b.Capacity = r.ReadInt32(); b.Homes = r.ReadInt32(); b.Occupancy = r.ReadSingle(); b.Progress = r.ReadSingle(); b.Desirability = r.ReadSingle(); b.Commute = r.ReadSingle(); b.Education = r.ReadSingle(); b.Unhappy = r.ReadSingle(); b.Age = r.ReadSingle(); b.Name = r.ReadString() is { Length: > 0 } nm ? nm : null; b.Planted = r.ReadBoolean(); b.Powered = r.ReadBoolean(); b.Watered = r.ReadBoolean(); blds.Add(b);
         }
-        var zones = new List<(Vector2, Zone)>(); for (int n = r.ReadInt32(); n > 0; n--) zones.Add((V(r), (Zone)r.ReadByte())); c.ReadExtra(r, blds, ver); for (int n = r.ReadInt32(); n > 0; n--) c.History.Add((r.ReadDouble(), r.ReadInt32(), r.ReadInt32(), r.ReadDouble())); if (ver >= 5) { c.ReadNew(r, blds, ver); c.Rail.Restore(ReadNet(r, ver)); c.IntoTunnels(blds); } else c.ReadOld(blds); c.FitGround(); c.Resume(blds, zones); if (ver < 7) { c.TakeOverAutomatic(); c.RenameHoods(); }
+        Met?.Invoke(c, blds); var zones = new List<(Vector2, Zone)>(); for (int n = r.ReadInt32(); n > 0; n--) zones.Add((V(r), (Zone)r.ReadByte())); c.ReadExtra(r, blds, ver); for (int n = r.ReadInt32(); n > 0; n--) c.History.Add((r.ReadDouble(), r.ReadInt32(), r.ReadInt32(), r.ReadDouble())); if (ver >= 5) { c.ReadNew(r, blds, ver); c.Rail.Restore(ReadNet(r, ver)); c.IntoTunnels(blds); } else c.ReadOld(blds); c.FitGround(); c.Resume(blds, zones); if (ver < 7) { c.TakeOverAutomatic(); c.RenameHoods(); }
     }
     static void V(BinaryWriter w, Vector2 v) { w.Write(v.X); w.Write(v.Y); } static Vector2 V(BinaryReader r) => new(r.ReadSingle() + Move.X, r.ReadSingle() + Move.Y);
 }

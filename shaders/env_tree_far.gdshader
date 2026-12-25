@@ -41,7 +41,7 @@ void vertex() {
 	}
 	v_height = h;
 	v_fade = shadow ? vec2(1.0, 0.0) : f;
-	v_tint = tree_tint(INSTANCE_CUSTOM.x, kind);
+	v_tint = tree_tint(INSTANCE_CUSTOM.x, kind) * grove_tint(base.xz);
 	UV = vec2(UV.x * 0.5 + 0.5, 0.5 - UV.y * 0.5);
 }
 

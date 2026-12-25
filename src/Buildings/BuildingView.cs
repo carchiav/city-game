@@ -55,14 +55,14 @@ public partial class BuildingView : Node3D
     void Again() => _again = true;
     void Add(Building b) { if (_todo.Add(b)) _line.Enqueue(b); }
     /// <summary>Buildings that are not on screen yet: their models are still being made.</summary>
-    public int Waiting => _todo.Count + _unseen;
+    public int Waiting => _todo.Count + _unseen + (Opening.On ? _ask.Count + _fitting : 0);
 
     // ------------------------------------------------------------ every frame
 
     public override void _Process(double delta)
     {
         if (_c == null || _muted || GetViewport().GetCamera3D() is not { } cam) return; var sw = Stopwatch.StartNew(); bool filling = _todo.Count > 300; var p = cam.GlobalPosition; bool jump = p.DistanceSquaredTo(_at) > 250 * 250;
-        for (int n = _line.Count; n > 0 && sw.Elapsed.TotalMilliseconds < (filling ? 22 : 1); n--)
+        for (int n = _line.Count; n > 0 && sw.Elapsed.TotalMilliseconds < (Opening.On ? Opening.Room : filling ? 22 : 1); n--)
         {
             var b = _line.Dequeue(); if (!_todo.Contains(b)) continue; if (!_c.Buildings.ContainsKey(b.Id)) { _todo.Remove(b); continue; }
             var s = BuildingFactory.Shape(b.Shape); if (s == null) { _line.Enqueue(b); continue; } _todo.Remove(b); Make(b, s);
@@ -70,9 +70,9 @@ public partial class BuildingView : Node3D
         while (_baked.TryDequeue(out var k)) Swap(k);
         while (_fitted.TryDequeue(out var n)) { _fitting--; if (n.View.Asked && !n.View.Near.IsValid) Detail(n.View, n.Mesh, true); else n.Mesh.Dispose(); n.View.Asked = false; }
         if (_rising.Count > 0 && !_c.Paused) foreach (var b in _rising.ToArray()) Refresh(b);
-        if (_again || p.DistanceSquaredTo(_at) > 9) { _at = p; _again = false; Choose(p, filling || jump ? 14 : 1.5); }
-        if (_stale.Count > 0) Bake(filling || _unseen > 300 ? Crew.Hands * 2 : 2);
-        Send(filling || jump ? 1000 : 16); if ((_trim += delta) > 0.1) { _trim = 0; BuildingFactory.Trim(); }
+        if (_again || p.DistanceSquaredTo(_at) > 9) { _at = p; _again = false; Choose(p, Opening.On ? Opening.Room : filling || jump ? 14 : 1.5); }
+        if (_stale.Count > 0 && !(Opening.On && filling)) /* a block is merged once, when all of it stands */ Bake(Opening.On ? 200 : filling || _unseen > 300 ? Crew.Hands * 2 : 2);
+        Send(filling || jump || Opening.On ? 1000 : 16); if ((_trim += delta) > 0.1) { _trim = 0; BuildingFactory.Trim(); }
         double ms = sw.Elapsed.TotalMilliseconds; Spent += ms; Worst = Math.Max(Worst, ms);
     }
     /// <summary>Milliseconds spent here on the main thread, in all and in the slowest frame. For tests, which set them back to 0.</summary>
@@ -184,7 +184,7 @@ public partial class BuildingView : Node3D
         }
         // Order the missing models a few at a time, nearest first, so a fast flight never waits for places it has left. Each one
         // that is finished also costs this thread a moment to hand it to the graphics card.
-        if (_ask.Count == 0) return; _again = true; int free = Math.Min(Crew.Hands * 3 - Crew.Waiting, room > 2 ? 99 : Gfx.Preset >= GfxPreset.High ? 16 : 5); if (free <= 0) return; if (_ask.Count > free) _ask.Sort((a, b) => a.d.CompareTo(b.d));
+        if (_ask.Count == 0) return; _again = true; int free = Opening.On ? 400 - Crew.Waiting : Math.Min(Crew.Hands * 3 - Crew.Waiting, room > 2 ? 99 : Gfx.Preset >= GfxPreset.High ? 16 : 5); if (free <= 0) return; if (_ask.Count > free) _ask.Sort((a, b) => a.d.CompareTo(b.d));
         for (int i = 0; i < Math.Min(free, _ask.Count); i++)
         {
             var v = _ask[i].v; if (!v.Alone) { BuildingFactory.Order(v.B.Shape); continue; }

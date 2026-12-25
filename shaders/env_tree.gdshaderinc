@@ -18,6 +18,12 @@ vec3 tree_tint(float r, float kind) {
 	return kind > 2.5 && kind < 3.5 ? mix(vec3(1.0), t, 0.55) : t;
 }
 
+// Streets of one part of town were planted together: deep green here, olive or fresh there.
+vec3 grove_tint(vec2 xz) {
+	vec2 p = xz * 0.0021, i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f); vec4 h = fract(sin(vec4(dot(i, vec2(12.9898, 78.233)), dot(i + vec2(1.0, 0.0), vec2(12.9898, 78.233)), dot(i + vec2(0.0, 1.0), vec2(12.9898, 78.233)), dot(i + vec2(1.0), vec2(12.9898, 78.233)))) * 4375.85);
+	float a = mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y); return mix(vec3(0.80, 0.93, 0.92), vec3(1.20, 1.07, 0.86), smoothstep(0.2, 0.8, a));
+}
+
 // x: 0..1 share of pixels still to fill while appearing, y: 0..1 share already gone. Below zero = drop the tree.
 vec2 lod_fade(float d) {
 	float i = clamp((d - fade_in * 0.86) / max(fade_in * 0.14, 0.01), 0.0, 1.0);

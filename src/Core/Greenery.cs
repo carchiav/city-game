@@ -12,6 +12,17 @@ public sealed partial class City
     readonly Dictionary<int, List<Vector2>> _lined = new();
     public static bool IsStreetTree(in TreeInst t) => t.Rot < -10;
 
+    // Streets without a strip of grass have their trees in the pavement: a turn below -35, and an iron grate over the roots.
+    const float Hole = 0.75f; static readonly System.Runtime.CompilerServices.ConditionalWeakTable<TreeField, City> _plantedBy = new(); public static bool InPavement(in TreeInst t) => t.Rot < -35;
+    static bool HasStrip(RoadEdge e) => e.T.Shape is RoadKind.Street or RoadKind.Avenue or RoadKind.Road4 or RoadKind.Angled or RoadKind.AngledOneWay or RoadKind.Boulevard;
+    /// <summary>Where the grate of a tree in the pavement lies: level across, and as steep along the street as the street is.</summary>
+    public static bool Grate(TreeField f, in TreeInst t, out Transform3D at)
+    {
+        at = default; if (!InPavement(t) || !_plantedBy.TryGetValue(f, out var c)) return false; var q = new Vector2(t.X, t.Z); var e = c.Net.Nearest(q, 16, out float s, x => { x.C.Closest(q, out float d); return x.T.HasWalk && MathF.Abs(d - x.T.Asphalt - Hole) < 0.2f; }); if (e == null) return false;
+        float s0 = Math.Max(s - 0.6f, 0), s1 = Math.Min(s + 0.6f, e.Length); Vector2 a = e.C.At(s0), b = e.C.At(s1); var along = new Vector3(b.X - a.X, e.HeightAt(s1) - e.HeightAt(s0), b.Y - a.Y).Normalized(); var across = Vector3.Up.Cross(along).Normalized();
+        at = new Transform3D(new Basis(across, along.Cross(across), along), new Vector3(t.X, e.HeightAt(s) + 0.152f, t.Z)); return true;
+    }
+
     static float Hash01(float a, float b, int salt) { unchecked { uint h = (uint)(int)(a * 16) * 2654435761u ^ (uint)(int)(b * 16) * 2246822519u ^ (uint)salt * 3266489917u; h ^= h >> 15; h *= 2246822519u; h ^= h >> 13; h *= 3266489917u; h ^= h >> 16; return (h & 0xffffff) / 16777216f; } }
 
     /// <summary>What a garden tree is here. In dry country oaks and maples give way to palms, live oaks and eucalyptus.</summary>
@@ -80,12 +91,13 @@ public sealed partial class City
         }
         // One kind of tree per street, the way cities plant them.
         byte kind = dry ? (look % 10) switch { < 4 => (byte)5, < 7 => (byte)1, < 9 => (byte)7, _ => (byte)6 } : (byte)(look % 3); float tall = kind switch { 5 => 13, 6 => 12, 7 => 7, 2 => 8, _ => 7.5f };
-        void Put(Vector2 q, float h, byte k)
+        bool strip = HasStrip(e); if (!strip) _plantedBy.AddOrUpdate(Trees, this);
+        void Put(Vector2 q, float h, byte k, bool paved = false)
         {
             h *= 0.85f + 0.3f * Hash01(q.X, q.Y, 3); float y = e.HeightAt(e.C.Closest(q, out _)), room = k == 5 ? 2.2f : 3; if (Math.Min(Net.DeckOver(q, y, room, e), Rail.DeckOver(q, y, room)) < y + h + 2.5f) return; // no tree grows up through a raised road
-            l.Add(new TreeInst { X = q.X, Z = q.Y, Kind = k, Height = h, Rot = -20 - 6.28f * Hash01(q.X, q.Y, 4) });
+            l.Add(new TreeInst { X = q.X, Z = q.Y, Kind = k, Height = h, Rot = (paved ? -40 : -20) - 6.28f * Hash01(q.X, q.Y, 4) });
         }
         // Halfway between the lamps, clear of the corners.
-        for (int k = 0; 18f + 18f * k < e.Length - e.CutB - 7; k++) { float s = 18f + 18f * k; if (s < e.CutA + 7 || e.BridgeAt(s)) continue; foreach (int side in new[] { -1, 1 }) if (!InMouth(e, s, side)) Put(e.C.At(s) + e.C.Right(s) * side * (e.T.Asphalt + (e.T.Divided ? 0.9f : 0.55f)), tall, kind); if (e.T.MedianHalf > 1 && !TramTurn.Open(e, s, 1.5f)) Put(e.C.At(s), dry ? 15 : 7, dry ? (byte)5 : (byte)1); } return l;
+        for (int k = 0; 18f + 18f * k < e.Length - e.CutB - 7; k++) { float s = 18f + 18f * k; if (s < e.CutA + 7 || e.BridgeAt(s)) continue; foreach (int side in new[] { -1, 1 }) if (!InMouth(e, s, side)) Put(e.C.At(s) + e.C.Right(s) * side * (e.T.Asphalt + (e.T.Divided ? 0.9f : strip ? 0.55f : Hole)), tall, kind, !strip); if (e.T.MedianHalf > 1 && !TramTurn.Open(e, s, 1.5f)) Put(e.C.At(s), dry ? 15 : 7, dry ? (byte)5 : (byte)1); } return l;
     }
 }

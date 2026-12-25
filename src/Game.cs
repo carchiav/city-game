@@ -45,16 +45,16 @@ public partial class Game : Node3D
         GetTree().Quit();
     }
     /// <summary>Opens a saved city instead of the one that is played.</summary>
-    public void OpenFile(string file) { Func<City> make; try { make = SaveGame.Ready(file); } catch (Exception e) { GD.PushWarning(e.Message); Hud.Toast("That city could not be opened", 3); return; } Change(make); }
+    public void OpenFile(string file) { Func<City> make; try { make = SaveGame.Ready(file); } catch (Exception e) { GD.PushWarning(e.Message); Hud.Toast("That city could not be opened", 3); return; } Change(make, say: "Opening your city"); }
     /// <summary>Another city instead of the one that is played. What was built since the last save is stored first, like on quitting; a city that is over keeps the autosave from before.</summary>
-    public async void Change(Func<City> make, Action then = null)
+    public async void Change(Func<City> make, Action then = null, string say = "Shaping the land")
     {
         if (Busy || _leaving) return; if (Playing && City is { Over: false } && TestCity == null)
         {
             _leaving = true; Hud.Loading("Saving"); string why = await Store(City, City.Name + SaveGame.Auto); _leaving = false; Hud.Loading(null);
-            if (why != null) { Hud.Ask("Your city could not be saved", why + ". If you go on now, everything since the last save is lost.", ("Try again", () => Change(make, then), "save"), ("Go on without saving", () => Open(make, true, then: then), "close")); return; }
+            if (why != null) { Hud.Ask("Your city could not be saved", why + ". If you go on now, everything since the last save is lost.", ("Try again", () => Change(make, then, say), "save"), ("Go on without saving", () => Open(make, true, say, then), "close")); return; }
         }
-        Open(make, true, then: then);
+        Open(make, true, say, then);
     }
     /// <summary>Writes a city down. Gives back null when that worked, and else why not, in words for the player.</summary>
     static async Task<string> Store(City c, string name)
@@ -79,21 +79,21 @@ public partial class Game : Node3D
     public void Grow(List<(int x, int z)> tiles, Action then = null, Action failed = null)
     {
         var make = SaveGame.Grow(City, tiles); var o = W.Origin; var (focus, dist, yaw, pitch, speed, paused) = (Rig.Focus, Rig.Dist, Rig.Yaw, Rig.Pitch, City.Speed, City.Paused); bool dev = City.Boost;
-        Open(make, true, "Shaping the new land", () => { var by = o - W.Origin; Rig.Focus = focus + new Vector3(by.X, 0, by.Y); Rig.Dist = dist; Rig.Yaw = yaw; Rig.Pitch = pitch; Rig.Jump(); City.Speed = speed; City.Paused = paused; City.Boost = dev; SetTool(LandT); then?.Invoke(); }, failed);
+        Open(make, true, "Shaping the new land", () => { City.Speed = speed; City.Paused = paused; City.Boost = dev; SetTool(LandT); then?.Invoke(); }, failed, () => { var by = o - W.Origin; Rig.Focus = focus + new Vector3(by.X, 0, by.Y); Rig.Dist = dist; Rig.Yaw = yaw; Rig.Pitch = pitch; Rig.Jump(); });
     }
 
-    /// <summary>Makes or loads a city on another thread, then builds everything that shows it.</summary>
-    public async void Open(Func<City> make, bool play, string say = "Shaping the land", Action then = null, Action failed = null)
+    /// <summary>Makes or loads a city on another thread, then builds everything that shows it. Look puts the camera where it belongs before the buildings around it are made, then comes when the city is on screen.</summary>
+    public async void Open(Func<City> make, bool play, string say = "Shaping the land", Action then = null, Action failed = null, Action look = null)
     {
         if (Busy) return; Busy = true; Hud.Loading(say); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); City c; var size = W.Now; if (_world != null) _world.ProcessMode = ProcessModeEnum.Disabled; /* the size of the map changes under what is still there */ Map.Close();
-        try { c = await Task.Run(make); } catch (Exception e) { GD.PushError(e.ToString()); if (_world != null) _world.ProcessMode = ProcessModeEnum.Inherit; failed?.Invoke(); Busy = false; Hud.Loading(null); Hud.Toast("That city could not be opened", 3); return; }
+        try { c = await Read(make, say); } catch (Exception e) { Opening.Now = Opening.Step.No; GD.PushError(e.ToString()); if (_world != null) _world.ProcessMode = ProcessModeEnum.Inherit; failed?.Invoke(); Busy = false; Hud.Loading(null); Hud.Toast("That city could not be opened", 3); return; }
         SetTool(null); Select(null, null); Map.Close(); /* MAP */ if (City != null) { var next = W.Now; W.Set(size.tiles, size.tx, size.tz, size.own); /* it goes the way it came, at its own size */ Life?.Select(null); _world.Free(); _world = null; W.Set(next.tiles, next.tx, next.tz, next.own); } // gone at once: the new sea looks for the ground in the scene and must not find the old one
         City = c; if (_dataPx?.Length != W.SimN * W.SimN * 4) { _dataPx = new byte[W.SimN * W.SimN * 4]; _mapV = new float[W.SimN * W.SimN]; _mapW = new float[W.SimN * W.SimN]; _dataTex = null; } BuildingFactory.Style = c.Here.Climate; EnvShared.SetRegion((MapKind)c.MapKindId); RenderingServer.GlobalShaderParameterSet("dry_land", (float)c.Here.Climate); c.Here.Apply(); c.CivicSize = BuildingFactory.CivicSize; c.NameMaker = Names.Make; foreach (var b in c.Buildings.Values) if (b.Civic == null && Brands.Has(b.Look) && b.Look != Look.ApartmentTower) b.Name = Names.Make(b.Spec); /* older cities learn the names on their signs */ if (c.Population == 0) c.Prepare();
         _world = new Node3D { Name = "World" }; AddChild(_world); _terrain = new TerrainView(); _world.AddChild(_terrain); _terrain.Init(c.Hf, c.Land ??= c.MakeLand()); var water = new WaterView(); _world.AddChild(water); water.Init(c.Hf); var trees = new TreeView(); _world.AddChild(trees); trees.Init(c.Hf, c.Trees);
         Roads = new RoadView(); _world.AddChild(Roads); Roads.Init(c.Net, c.Hf); c.SignalsRetimed += Roads.Refresh; Tracks = new RoadView(); _world.AddChild(Tracks); Tracks.Init(c.Rail, c.Hf); Zones = new ZoneView(); _world.AddChild(Zones); Zones.Init(c.Zones, c.Hf); Blds = new BuildingView(); _world.AddChild(Blds); Blds.Init(c); Yards = new YardView(); _world.AddChild(Yards); Yards.Init(c); var pr = new PedRenderer(); _world.AddChild(pr); var vr = new VehicleRenderer(); _world.AddChild(vr); Life = new Life(); _world.AddChild(Life); Far = new FarCars(); _world.AddChild(Far); Far.Init(c); Birds = new Birds(); _world.AddChild(Birds); var rr = new RailRenderer(); _world.AddChild(rr); Life.Init(c, pr, vr, rr); Birds.Init(c, Life); Life.LightChanged = Roads.Blink; Roads.LightNow = (id, s) => Life.ButtonAt(id, s); Life.Yards = Yards; Tunnels = new TunnelView(); _world.AddChild(Tunnels); Tunnels.Init(c, Life); Fires = new FireView(); _world.AddChild(Fires); Fires.Init(c); StreetStops = new StopRenderer(); _world.AddChild(StreetStops); StreetStops.AddToGroup(MapMode.HideGroup); _stopsFor = -1;
         RoadT = new RoadTool(c, Roads, _world, Hud.Toast); ZoneT = new ZoneTool(c, Zones, Hud.Toast) { Yaw = () => Rig.Yaw }; CivicT = new CivicTool(c, Blds, Hud.Toast); DozeT = new BulldozeTool(c, Blds, Roads, Hud.Toast); AssetT = new AssetTool(c, Blds) { Say = Hud.Toast }; LayoutT = new LayoutTool(c, Roads, _world, Hud.Toast) { Yaw = () => Rig.Yaw }; LayoutT.Changed += Hud.RefreshTool; CenterT = new CenterTool(c, Hud.Toast); MoveT = new MoveTool(c, Blds, Hud.Toast); LineT = new LineTool(c, Hud.Toast); LandT = new LandTool(c, Hud.Toast); RoadT.Changed += Hud.RefreshTool;
         c.Newsflash += Hud.News; c.DeskChanged += Hud.ShowDesk; c.GameOver += Hud.ShowDesk; bool warm = false; c.TrafficUpdated += () => { _push = 0; if (!warm) { warm = true; c.WarmUp(); } }; Life.SelectionChanged += () => { if (Life.Who != null) { DropHood(); SelB = null; SelE = null; SelT = null; Blds.Highlight(null); } SelectionChanged?.Invoke(); }; c.BuildingRemoved += b => { if (SelB == b) Select(null, null); };
-        Rig.Hf = c.Hf; Rig.Follow = null; Rig.Focus = Centre(c); Rig.Dist = play ? 750 : 1500; Rig.Pitch = play ? 0.75f : 0.35f; Rig.Jump(); SetView(DataView.None); Playing = play; c.Paused = !play; _autosave = 0; Busy = false; Hud.Loading(null); Hud.ShowTitle(!play); CityChanged?.Invoke(); if (play && c.ChapterDay == 0 && c.ChapterNo == 0 && c.Desk.Count == 0) c.OpenBooks(); if (play) Hud.ShowDesk(); if (c.Net.Edges.Count > 0) c.StartTraffic();
+        Rig.Hf = c.Hf; Rig.Follow = null; Rig.Focus = Centre(c); Rig.Dist = play ? 750 : 1500; Rig.Pitch = play ? 0.75f : 0.35f; Rig.Jump(); look?.Invoke(); SetView(DataView.None); c.Paused = true; if (c.Net.Edges.Count > 0) c.StartTraffic(); if (play) await Settle(); Opening.Now = Opening.Step.No; Playing = play; c.Paused = !play; _autosave = 0; Busy = false; Hud.Loading(null); Hud.ShowTitle(!play); CityChanged?.Invoke(); if (play && c.ChapterDay == 0 && c.ChapterNo == 0 && c.Desk.Count == 0) c.OpenBooks(); if (play) Hud.ShowDesk();
         Ov.Cam = Rig.Cam; then?.Invoke();
     }
 

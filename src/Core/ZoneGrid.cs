@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Godot;
 
 namespace CityGame;
@@ -100,6 +101,8 @@ public sealed class ZoneCell
     public Zone Zone; public Building B;
     /// <summary>1 when the cell kept its full shape.</summary>
     public float Fullness;
+    /// <summary>How far its corners lie from its middle at most.</summary>
+    public float Far; public static float FarOf(Vector2[] p, Vector2 c) { float d = 0; foreach (var q in p) d = Math.Max(d, q.DistanceSquaredTo(c)); return MathF.Sqrt(d); }
 }
 
 /// <summary>The zonable band along one side of a road edge.</summary>
@@ -162,9 +165,11 @@ public sealed class ZoneGrid
     /// </summary>
     public void Zoned(List<(Vector2 c, Zone z)> saved)
     {
-        var left = new List<(Vector2 c, Zone z)>(); var got = new HashSet<ZoneCell>(); foreach (var (p, z) in saved) if (CellAt(p) is { } cell && got.Add(cell)) cell.Zone = z; else left.Add((p, z));
+        var left = new List<(Vector2 c, Zone z)>(); var got = new HashSet<ZoneCell>(); var at = new ZoneCell[saved.Count]; Each(at.Length, i => at[i] = CellAt(saved[i].c)); for (int i = 0; i < at.Length; i++) if (at[i] is { } cell && got.Add(cell)) cell.Zone = saved[i].z; else left.Add(saved[i]);
         foreach (var (p, z) in left) { ZoneCell best = null; float most = 6; foreach (var c in CellsIn(new Rect2(p, Vector2.Zero).Grow(6))) if (c.Zone == Zone.None && c.B == null && c.C.DistanceTo(p) is var d && d < most) (best, most) = (c, d); if (best != null) best.Zone = z; }
     }
+    /// <summary>The same work for each number, on all cores when there is a lot of it: a whole city that is being opened.</summary>
+    static void Each(int n, Action<int> f) { if (n > 1500) Parallel.For(0, n, f); else for (int i = 0; i < n; i++) f(i); }
     /// <summary>Rebuilds the plots around an edit, keeping zones and buildings where they were.</summary>
     public void Rebuild(HashSet<int> removedEdges, Rect2 rect)
     {
@@ -181,22 +186,18 @@ public sealed class ZoneGrid
         foreach (var e in edges) Drop(e.Id);
 
         var cand = new List<ZoneCell>();
-        foreach (var e in edges.OrderBy(e => e.Id))
-        {
-            if (!e.T.Zonable) continue;
-            var pair = new Strip[2];
-            for (int k = 0; k < 2; k++) { pair[k] = MakeStrip(e, k == 0 ? 1 : -1); foreach (var c in pair[k].Cells) if (c != null) cand.Add(c); }
-            Strips[e.Id] = pair;
-        }
+        var zoned = edges.Where(e => e.T.Zonable).OrderBy(e => e.Id).ToArray(); var pairs = new Strip[zoned.Length][]; Each(zoned.Length, i => pairs[i] = new[] { MakeStrip(zoned[i], 1), MakeStrip(zoned[i], -1) });
+        for (int i = 0; i < pairs.Length; i++) { foreach (var st in pairs[i]) foreach (var c in st.Cells) if (c != null) cand.Add(c); Strips[zoned[i].Id] = pairs[i]; }
         cand.Sort((a, b) => a.Row != b.Row ? a.Row.CompareTo(b.Row) : a.St.E.Id != b.St.E.Id ? a.St.E.Id.CompareTo(b.St.E.Id) : a.Col.CompareTo(b.Col));
         var blds = BuildingsIn(area.Grow(60)).ToList();
 
         // Only the buildings around each plot, so a road across a big city takes no longer per plot than one in a village.
         const float G = 32; var around = new Dictionary<(int, int), List<int>>(); for (int i = 0; i < blds.Count; i++) { var r = blds[i].Box; for (int x = (int)MathF.Floor(r.Position.X / G); x <= (int)MathF.Floor(r.End.X / G); x++) for (int y = (int)MathF.Floor(r.Position.Y / G); y <= (int)MathF.Floor(r.End.Y / G); y++) { if (!around.TryGetValue((x, y), out var l)) around[(x, y)] = l = new(); l.Add(i); } }
-        var pick = new List<int>(); var mine = new List<Building>();
-        foreach (var c in cand)
+        // First what each plot loses to buildings and roads, which has nothing to do with the other plots. Then, one after the other, what they leave each other.
+        var own = new Building[cand.Count]; var fits = new bool[cand.Count]; var parts = new bool[cand.Count]; Each(cand.Count, Alone);
+        void Alone(int at)
         {
-            float full = c.Area; bool ok = true; var pb = Poly.Bounds(c.P); pick.Clear(); mine.Clear();
+            var c = cand[at]; float full = c.Area; bool ok = true; var pb = Poly.Bounds(c.P); var pick = new List<int>(); var mine = new List<Building>();
             for (int x = (int)MathF.Floor(pb.Position.X / G); x <= (int)MathF.Floor(pb.End.X / G); x++) for (int y = (int)MathF.Floor(pb.Position.Y / G); y <= (int)MathF.Floor(pb.End.Y / G); y++) if (around.TryGetValue((x, y), out var l)) foreach (int i in l) if (!pick.Contains(i)) pick.Add(i);
             pick.Sort(); foreach (int i in pick) mine.Add(blds[i]);
             Building owner = null;
@@ -212,11 +213,19 @@ public sealed class ZoneGrid
                     if (!b.Box.Intersects(Poly.Bounds(c.P)) || Poly.Penetration(c.P, b.Ground) < 0.25f) continue;
                     c.P = Poly.Subtract(c.P, b.Ground); if (!Good(c, full)) { ok = false; break; }
                 }
-                if (ok) ok = ClipRoads(c, full);
+                if (ok) ok = ClipRoads(c, full, out parts[at]);
+            }
+            own[at] = owner; fits[at] = ok;
+        }
+        var near = new List<ZoneCell>(); for (int at = 0; at < cand.Count; at++)
+        {
+            var c = cand[at]; float full = c.Area; bool ok = fits[at]; var owner = own[at]; var mid = c.C; float far = ok ? ZoneCell.FarOf(c.P, mid) : 0; if (parts[at]) _parted.Add((c.St, c.Col));
+            if (owner == null)
+            {
                 if (ok)
                 {
-                    var near = new List<ZoneCell>();
-                    Range(Poly.Bounds(c.P, 14), i => { foreach (var o in _hash[i]) if (o.St != c.St) near.Add(o); });
+                    near.Clear();
+                    Range(Poly.Bounds(c.P, 14), i => { foreach (var o in _hash[i]) if (o.St != c.St && o.C.DistanceSquaredTo(mid) < (far + o.Far) * (far + o.Far)) near.Add(o); });
                     foreach (var o in near)
                     {
                         if (o.B != null || Poly.Penetration(c.P, o.P) < 0.25f) continue;
@@ -226,9 +235,9 @@ public sealed class ZoneGrid
                 if (ok) ok = GoodGround(c);
             }
             // Under a building two streets must not both claim the same ground: it would come free twice when the building goes.
-            else Range(pb.Grow(14), i => { if (ok) foreach (var o in _hash[i]) if (o.St != c.St && Poly.Penetration(c.P, o.P) > 1.5f) { ok = false; break; } });
+            else Range(Poly.Bounds(c.P, 14), i => { if (ok) foreach (var o in _hash[i]) if (o.St != c.St && o.C.DistanceSquaredTo(mid) < (far + o.Far) * (far + o.Far) && Poly.Penetration(c.P, o.P) > 1.5f) { ok = false; break; } });
             if (!ok) { c.St.Cells[c.Col * Strip.Rows + c.Row] = null; continue; }
-            c.Area = Poly.Area(c.P); c.C = Poly.Centroid(c.P); c.Fullness = Math.Clamp(c.Area / full, 0, 1);
+            c.Area = Poly.Area(c.P); c.C = Poly.Centroid(c.P); c.Fullness = Math.Clamp(c.Area / full, 0, 1); c.Far = ZoneCell.FarOf(c.P, c.C);
             c.B = owner; if (owner != null) { owner.Cells.Add(c); c.Zone = owner.Zone == Zone.Civic ? Zone.None : owner.Zone; }
             Add(c);
         }
@@ -284,9 +293,9 @@ public sealed class ZoneGrid
         return true;
     }
 
-    bool ClipRoads(ZoneCell c, float full)
+    bool ClipRoads(ZoneCell c, float full, out bool parts)
     {
-        var box = Poly.Bounds(c.P, 1); foreach (var e in Rail == null || Rail.Edges.Count == 0 ? _net.EdgesIn(box) : _net.EdgesIn(box).Concat(Rail.EdgesIn(box)))
+        parts = false; var box = Poly.Bounds(c.P, 1); foreach (var e in Rail == null || Rail.Edges.Count == 0 ? _net.EdgesIn(box) : _net.EdgesIn(box).Concat(Rail.EdgesIn(box)))
         {
             if (e == c.St.E || e.T.IsSubway) continue;
             float s = e.C.Closest(c.C, out float d);
@@ -297,7 +306,7 @@ public sealed class ZoneGrid
             bool hit = false;
             foreach (var p in c.P) { e.C.Closest(p, out float dp); if (dp < lim - 0.15f) { hit = true; break; } }
             if (!hit && d >= lim - 0.15f) continue;
-            if (d < 0.5f) return false; _parted.Add((c.St, c.Col));
+            if (d < 0.5f) return false; parts = true;
             c.P = Poly.Clip(c.P, on + n * lim, n);
             if (!Good(c, full)) return false;
             // A plot on the inside of a bend is trimmed once more at every corner that still sticks out into the road.

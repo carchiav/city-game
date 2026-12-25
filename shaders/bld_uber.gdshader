@@ -189,6 +189,36 @@ float pulse(float x, float w, float a, float b) {
 // 1 where |d| < half, softened over a pixel
 float line(float d, float half_w, float px) { return clamp((half_w - abs(d)) / px + 0.5, 0.0, 1.0) * min(1.0, 2.0 * half_w / px); }
 
+// Flat roofs and paved yards are large and lie open to the sky: what rain, dust, tires and repairs leave on them. p on the map, q along the walls of the lot, own a random number per building, px metres in one pixel.
+vec3 roof_wear(vec3 alb, vec2 p, vec2 q, float own, float px) {
+	float a = gc_noise(p * 0.083 + own * 50.0), b = px < 1.5 ? mix(gc_noise(vec2(p.x * 0.6 - p.y * 0.8, p.x * 0.8 + p.y * 0.6) * 0.37), 0.5, smoothstep(0.5, 1.5, px)) : 0.5, n = a * 0.62 + b * 0.38;
+	// Some are painted white, most have gone gray or dusty, a few are tar. Whole parts of town were roofed in the same years.
+	float kin = fract(own * 7.0 + 0.3) * 0.6 + gc_noise(p * 0.0023 + 11.0) * 0.8 - 0.2;
+	alb *= kin < 0.30 ? vec3(0.47, 0.46, 0.46) : kin < 0.50 ? vec3(0.80, 0.73, 0.64) : kin < 0.74 ? vec3(0.69, 0.69, 0.70) : vec3(0.98, 0.97, 0.95);
+	alb *= mix(vec3(0.74, 0.72, 0.69), vec3(1.10), smoothstep(0.22, 0.74, n));
+	// where water stands it leaves a dark floor and a rim of dirt
+	float pond = n + 0.10 * b, floor_ = smoothstep(0.60, 0.66, pond); alb *= mix(vec3(1.0), vec3(0.83, 0.82, 0.80), floor_ * 0.8) * (1.0 - 0.20 * smoothstep(0.045, 0.0, abs(pond - 0.615)));
+	if (px < 0.35) {
+		// sheets glued side by side, and a patch here and there
+		float w = max(px, 0.02), seam = smoothstep(0.03 + w, 0.0, abs(fract(q.x / 2.9) * 2.9 - 1.45)), fade = 1.0 - smoothstep(0.12, 0.35, px); alb *= 1.0 - 0.22 * seam * fade * min(1.0, 0.06 / w);
+		vec2 c = q / vec2(5.8, 7.3); ivec2 id = ivec2(floor(c)); float h = gc_cell(id + int(own * 999.0)); vec2 e = abs(fract(c) - vec2(0.35 + 0.3 * h * 5.0, 0.5)) * vec2(5.8, 7.3) - vec2(0.7 + 3.0 * h, 1.2); if (h < 0.16) alb *= mix(1.0, h < 0.08 ? 0.76 : 1.14, smoothstep(w, -w, max(e.x, e.y)) * fade);
+	}
+	return alb;
+}
+vec3 yard_wear(vec3 alb, vec2 p, vec2 q, float own, float px, bool slabs) {
+	float a = gc_noise(p * 0.061 + 3.0), b = px < 1.5 ? mix(gc_noise(vec2(p.x * 0.6 - p.y * 0.8, p.x * 0.8 + p.y * 0.6) * 0.29 + 9.0), 0.5, smoothstep(0.5, 1.5, px)) : 0.5, n = a * 0.6 + b * 0.4;
+	alb *= mix(vec3(0.60, 0.585, 0.565), vec3(0.96, 0.94, 0.905), smoothstep(0.20, 0.74, n));
+	if (px < 0.4) {
+		float fade = 1.0 - smoothstep(0.12, 0.4, px), w = max(px, 0.015);
+		// the ways trucks take over the yard, one track for each side
+		float t = gc_noise(p * 0.043 + own * 30.0), d = abs(t - 0.5) / max(length(vec2(dFdx(t), dFdy(t))) / px, 0.006); alb *= 1.0 - 0.26 * fade * smoothstep(0.34, 0.10, abs(abs(d) - 0.95)) * smoothstep(0.30, 0.60, b);
+		// oil and rust
+		alb *= mix(vec3(1.0), vec3(0.66, 0.62, 0.58), fade * smoothstep(0.70, 0.84, gc_noise(p * 0.83 + 21.0) * 0.75 + b * 0.25));
+		if (slabs) { vec2 c = q / 4.4, e = (0.5 - abs(fract(c) - 0.5)) * 4.4; alb *= (0.95 + 0.09 * gc_cell(ivec2(floor(c)) + int(own * 777.0))) * (1.0 - 0.32 * fade * smoothstep(0.022 + w, 0.0, min(e.x, e.y)) * min(1.0, 0.05 / w)); }
+	}
+	return alb;
+}
+
 void fragment() {
 	// unpack what the corners carried
 	vec3 wn = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
@@ -246,6 +276,16 @@ void fragment() {
 	// soft large-scale variation so walls and paving are not one flat tone
 	float mac = gc_noise(vec2(uv.x * 0.31 + v_misc.x * 40.0, uv.y * 0.13));
 	alb *= 0.93 + 0.14 * mac;
+
+	int lay = int(layer + 0.5); // numbers of Tex in BuildingLayers.cs: 0 plain, 3 concrete, 11 asphalt, 13 gravel, 27 roofing
+	if (kind <= K_PARKING && kind != K_FACADE && kind != K_LAWN && wn.y > 0.96) {
+		float px = max(length(dFdx(v_pos.xy)), length(dFdy(v_pos.xy)));
+		if (y > 2.4 && (lay == 27 || lay == 3 || lay == 13)) alb = roof_wear(alb, v_pos.xy, v_uv.xy, v_misc.x, px);
+		else if (y < 0.3 && (lay == 3 || lay == 11)) alb = yard_wear(alb, v_pos.xy, v_uv.xy, v_misc.x, px, lay == 3);
+	}
+
+	else if (kind == K_SURFACE && lay >= 6 && lay <= 9 && wn.y > 0.3 && y > 2.0) // pitched roofs: every street a little different, and some parts of town brighter than others
+		alb *= mix(vec3(0.72, 0.76, 0.82), vec3(1.12, 1.03, 0.94), smoothstep(0.25, 0.75, gc_noise(v_pos.xy * 0.0024 + 5.0))) * (0.86 + 0.26 * fract(v_misc.x * 9.0));
 
 	bool building = construct < 0.999 && kind != K_LAWN && kind != K_PARKING && y > 0.14;
 	float clad = v_misc.y * smoothstep(0.55, 0.98, construct) * 1.04;
@@ -388,7 +428,10 @@ void fragment() {
 			alb = mix(alb, wall, rail); metal *= 1.0 - rail; rough = mix(rough, 0.7, rail); emit *= 1.0 - rail; ao *= mix(0.55, 1.0, rail);
 		}
 	} else if (kind == K_LAWN) {
-		alb *= grass_macro_tint(v_pos.xy) * mix(vec3(1.0), vec3(1.26, 0.90, 0.84), dry_land);
+		// No two gardens alike: one is watered and mown in stripes, the next one has gone thin and yellow.
+		float own = fract(v_misc.x * 5.0 + 0.13), care = fract(v_misc.x * 17.0 + 0.41), px = max(length(dFdx(v_pos.xy)), length(dFdy(v_pos.xy)));
+		alb = turf(alb * mix(vec3(1.22, 0.97, 0.86), vec3(1.06, 0.90, 0.84), own) * mix(vec3(1.0), vec3(1.18, 0.92, 0.88), dry_land), v_pos.xy, 0.15 + 0.85 * care, dry_land, px);
+		if (care > 0.45) alb *= 1.0 + 0.09 * (step(0.5, fract((own > 0.5 ? v_uv.x : v_uv.y) / 2.2)) - 0.5) * (1.0 - smoothstep(0.2, 0.8, px));
 		float dry = clamp(decay * 1.3 - 0.3 * gc_noise(v_pos.xy * 0.7), 0.0, 1.0);
 		vec3 dead = mix(vec3(0.20, 0.155, 0.075), vec3(0.11, 0.10, 0.045), gc_noise(v_pos.xy * 0.45)) * (0.4 + 1.2 * ca.g);
 		alb = mix(alb, dead, dry);

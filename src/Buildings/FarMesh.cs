@@ -219,6 +219,11 @@ static class Crew
         try { while (BlockingCollection<Action>.TakeFromAny(jobs, out var job) >= 0) try { job(); } catch (Exception e) { GD.PushError(e.ToString()); } }
         catch (ArgumentException) { } // both lists were closed
     }
+    /// <summary>More hands while a city opens behind the loading screen. They go when it is up.</summary>
+    public static void Help()
+    {
+        if (_jobs is not { } jobs) return; for (int i = Hands; i < Math.Min(System.Environment.ProcessorCount - 3, 14); i++) new Thread(() => { try { while (Opening.On) if (BlockingCollection<Action>.TryTakeFromAny(jobs, out var job, 50) >= 0) try { job(); } catch (Exception e) { GD.PushError(e.ToString()); } } catch (ArgumentException) { } }) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "helper" + i }.Start();
+    }
     public static void Do(Action job, bool soon = false) { var j = _jobs[soon ? 0 : 1]; if (!j.IsAddingCompleted) j.Add(job); }
     public static void Stop() { if (_jobs == null) return; foreach (var j in _jobs) { j.CompleteAdding(); while (j.TryTake(out _)) { } } }
 }
