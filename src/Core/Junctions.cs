@@ -74,6 +74,21 @@ public static class Junctions
             }
             cap[i] = Math.Max(30, cap[i] * shut);
         }
+        if (k > 2 && n.Control != NodeControl.Signals) TakeTurns(n, q, cap);
+    }
+
+    /// <summary>Where only ramps run into one road and fewer lanes go on than arrive, they take turns: together they get no more through than that road takes. A ramp with little traffic leaves its share to the others.</summary>
+    static void TakeTurns(RoadNode n, float[] q, float[] cap)
+    {
+        var L = n.Legs; int k = L.Length, to = -1, ramps = 0, lanes = 0; if (k > 16) return; for (int i = 0; i < k; i++) { if (L[i].CanLeave) { if (to >= 0 || L[i].CanArrive) return; to = i; } else if (!L[i].E.T.IsRamp) return; else { ramps++; lanes += Math.Max(1, L[i].E.CarLanes(L[i].Way)); } }
+        if (to < 0 || ramps < 2) return; int on = Math.Max(1, L[to].E.CarLanes(1 - L[to].Way)); if (on >= lanes) return;
+        Span<float> want = stackalloc float[k]; for (int i = 0; i < k; i++) want[i] = Math.Min(q[i], cap[i]);
+        for (int i = 0; i < k; i++)
+        {
+            if (i == to) continue; float room = Sat * 0.95f * on; int left = ramps; uint done = 0; bool more = true;
+            while (more) { more = false; for (int j = 0; j < k; j++) if (j != i && j != to && (done >> j & 1) == 0 && want[j] < room / left) { room -= want[j]; left--; done |= 1u << j; more = true; } }
+            cap[i] = Math.Min(cap[i], room / left);
+        }
     }
 
     /// <summary>Whether two ways through a junction meet: they end in the same arm, or one crosses the other.</summary>

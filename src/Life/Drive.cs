@@ -7,7 +7,7 @@ namespace CityGame;
 
 public sealed class Car : Actor
 {
-    public VehicleKind Kind; public byte Paint; public int I, Lane, Want; public float Room, RoomV; public int For; public float S, V, Lat, Slide, Push, Odo, Steer, Len, Wait, Hold, End = -1; public bool Crossing, Stopped, Urgent; public CarLights Lights; public float Turn; public City.Blaze Fire; /// <summary>Waiting in the middle of a junction for a gap to turn left, and how far in.</summary>
+    public VehicleKind Kind; public byte Paint; public int I, Lane, Want; public float Room, RoomV; public int For; public float S, V, Lat, Slide, Push, Odo, Steer, Len, Wait, Hold, End = -1; public bool Crossing, Stopped, Urgent, /* roads changed while it was inside a junction: ask again whether its way is still allowed */ Recheck; public CarLights Lights; public float Turn; public City.Blaze Fire; /// <summary>Waiting in the middle of a junction for a gap to turn left, and how far in.</summary>
     public bool Creep; public float HoldU; /// <summary>Still between two lanes, so it stands in the way of both.</summary>
     public bool Between; /// <summary>On a lot or its driveway, not on the road.</summary>
     public bool Off; internal Life.LotTrack Track;
@@ -577,7 +577,7 @@ public partial class Life
     /// <summary>Out of the junction and into line. Waits at the edge of it as long as there is no space.</summary>
     bool Leave(Car v, RoadEdge f, int w2, int next)
     {
-        float s = CutIn(f, w2) + 0.02f; var l = On(f.Id).At(w2, v.NextLane); if (l.Count > 0 && l[0].Tail < s + v.Len * 0.5f + 0.6f) return false; l.Insert(0, v); On(f.Id).Count++; v.Crossing = false; v.I = next; v.S = s; v.Lane = v.NextLane; { var r = Place(f, w2, s, 0, out var go); v.Lat = v.L < 0.7f ? Side(f, w2, v.Lane, s) : (v.D - r).Dot(new Vector3(-go.Z, 0, go.X)); } v.Lost = 0; v.Want = PickLane(v, f); v.Moved = _tick; return true;
+        float s = CutIn(f, w2) + 0.02f; var l = On(f.Id).At(w2, v.NextLane); if (l.Count > 0 && l[0].Tail < s + v.Len * 0.5f + 0.6f) return false; l.Insert(0, v); On(f.Id).Count++; v.Crossing = false; v.I = next; v.S = s; v.Lane = v.NextLane; { var r = Place(f, w2, s, 0, out var go); v.Lat = v.L < 0.7f ? Side(f, w2, v.Lane, s) : (v.D - r).Dot(new Vector3(-go.Z, 0, go.X)); } v.Lost = 0; v.Want = PickLane(v, f); v.Moved = _tick; if (v.Recheck) v.Recheck = !NewWay(v); return true;
     }
 
     void StepCrossing(Car v, float dt)

@@ -422,7 +422,7 @@ public partial class Life : Node3D
 
     Car MakeCar(Person p, Trip t, VehicleKind kind)
     {
-        foreach (int id in t.Edges) if (!_c.Net.Edges.ContainsKey(id)) return null; var v = new Car { P = p, T = t, Kind = kind, Paint = p.Paint, Len = VehicleRenderer.Info(kind).Length, Odo = p.Seed % 50 };
+        foreach (int id in t.Edges) if (!_c.Net.Edges.ContainsKey(id)) return null; if (!Allowed(t, 0)) return null; /* planned before a road changed: the next count of the routes knows better */ var v = new Car { P = p, T = t, Kind = kind, Paint = p.Paint, Len = VehicleRenderer.Info(kind).Length, Odo = p.Seed % 50 };
         var last = _c.Net.Edges[t.Edges[^1]]; if (_c.Buildings.TryGetValue(t.To, out var b) && b.Edge == last) { v.End = t.Dirs[^1] == 0 ? b.EdgeS : last.Length - b.EdgeS; v.End = Math.Clamp(v.End, Math.Min(CutIn(last, t.Dirs[^1]) + 6, last.Length - 1), last.Length - 1); /* a very short last street has no room behind its junction */ } return v;
     }
 
@@ -437,9 +437,27 @@ public partial class Life : Node3D
             u.I = i; byte way = t.Dirs[i]; s = Math.Clamp(s - have * 13, CutIn(e, way) + u.Len * 0.5f + 1, Math.Max(CutIn(e, way) + u.Len * 0.5f + 1, e.Length - CutOut(e, way) - u.Len * 0.5f - 1)); if (e.C.At(way == 0 ? s : e.Length - s).DistanceTo(at) > reach) continue; u.Urgent = true; u.Fire = f; u.End = Math.Max(4, u.End - have * 13); u.Want = PickLane(u, e); if (!Join(u, e, way, Math.Max(0, u.Want), s)) continue; u.Lat = Side(e, way, u.Lane, s); u.Pos = Place(e, way, s, u.Lat, out u.Dir); Cars.Add(u);
         }
     }
+    /// <summary>Whether the junctions on this way, from this leg on, let it through as they are now.</summary>
+    public bool Allowed(Trip t, int from)
+    {
+        for (int i = from; i + 1 < t.Edges.Length; i++)
+        {
+            if (!_c.Net.Edges.TryGetValue(t.Edges[i], out var e) || !_c.Net.Edges.TryGetValue(t.Edges[i + 1], out var f)) return false; var n = t.Dirs[i] == 0 ? e.B : e.A; if (n.Legs.Length < 2 && e != f) return false;
+            int a = LegOf(n, e, t.Dirs[i] == 1), b = LegOf(n, f, t.Dirs[i + 1] == 0); if (a < 0 || b < 0 || (a == b ? float.IsInfinity(City.TurnBack(n, a, t.Mode == Mode.Truck)) : !n.May(a, b))) return false;
+        }
+        return true;
+    }
+    /// <summary>Finds another way for a car whose own is not allowed any more. False while it is inside a junction or parking: then it is asked again once it is back on a road.</summary>
+    bool NewWay(Car v)
+    {
+        if (v.Crossing || v.Parking != 0) return false; if (!_c.Net.Edges.TryGetValue(v.Edge, out var on) || Allowed(v.T, v.I)) return true; if (_c.Onward(on, (byte)v.Way, v.Way == 0 ? v.S : on.Length - v.S, v.T) is not { } t || !Allowed(t, 0)) return true;
+        v.T = t; v.I = 0; v.Turn = TurnAhead(v); v.Want = PickLane(v, on); v.End = -1; v.Ask = 0; if (_c.Buildings.TryGetValue(t.To, out var b) && b.Edge != null && b.Edge.Id == t.Edges[^1]) v.End = Math.Clamp(t.Dirs[^1] == 0 ? b.EdgeS : b.Edge.Length - b.EdgeS, 7, b.Edge.Length - 1); return true;
+    }
     /// <summary>After roads changed: everyone who can still get there takes another way, the rest are gone with their road.</summary>
     void DropLost()
     {
+        // A median, a new sign or joined lanes: the road is still there, but the way over the next junctions may not be allowed any more.
+        foreach (var v in Cars) if (v.Line == null && v.Fire == null && !v.Gone) v.Recheck = !NewWay(v);
         bool Bad(Trip t) { foreach (int id in t.Edges) if (!_c.Net.Edges.ContainsKey(id)) return true; return false; }
         for (int i = Walkers.Count - 1; i >= 0; i--) if (Bad(Walkers[i].T)) { var w = Walkers[i]; Walkers.RemoveAt(i); if (w == Selected) Reroute(w); }
         foreach (var v in _manoeuvre) if (!_c.Net.Edges.ContainsKey(v.Edge)) GiveBay(v); _manoeuvre.RemoveAll(v => !_c.Net.Edges.ContainsKey(v.Edge));
