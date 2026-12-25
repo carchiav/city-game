@@ -25,7 +25,8 @@ public sealed class RoadPlan
     public readonly List<(float s, float y, RoadEdge other, float os)> Level = new();
     /// <summary>The middle of the highway a ramp leaves or joins. The ramp itself begins beside it, on the outer lane.</summary>
     public Vector2? From, To;
-    public bool Ok => Error == null;
+    public bool Ok => Error == null; /// <summary>Comes with its own heights, from a layout.</summary>
+    public bool Exact;
     /// <summary>The two straight stretches that replace a rounded corner.</summary>
     public static RoadPlan Legs(RoadEdge e, Vector2 tip) { float h = e.HeightAt(e.Length / 2); var l = new RoadPlan { Type = e.T, Length = e.A.P.DistanceTo(tip) + e.B.P.DistanceTo(tip), Y = new[] { h, h }, Bridge = new bool[2] }; l.Pieces.Add(Curve2.Line(e.A.P, tip)); l.Pieces.Add(Curve2.Line(tip, e.B.P)); return l; }
 
@@ -82,7 +83,7 @@ public sealed class RoadPlanner
     public HashSet<RoadEdge> Ignore; bool Counts(RoadEdge e) => Ignore == null || !Ignore.Contains(e);
     public RoadPlan Plan(List<Curve2> pieces, RoadType type, float elevStart, float elevEnd, Vector2? from = null, Vector2? to = null, float[] exact = null)
     {
-        var plan = new RoadPlan { Type = type, From = from, To = to, Pieces = new List<Curve2>(pieces) };
+        var plan = new RoadPlan { Type = type, From = from, To = to, Pieces = new List<Curve2>(pieces), Exact = exact != null };
         plan.Pieces.RemoveAll(p => p.Length < 0.05f);
         if (plan.Pieces.Count == 0) { plan.Error = "Too short"; return plan; }
         if (type.IsSubway) elevStart = elevEnd = 0; else if (RoundCorners && elevStart < 1) { Round(plan, true); Round(plan, false); }
@@ -96,8 +97,14 @@ public sealed class RoadPlanner
         }
         float[] ground; if (exact != null) ExactProfile(plan, exact, out ground); else if (type.IsSubway) TunnelProfile(plan, out ground); else RawProfile(plan, elevStart, elevEnd, out ground);
         FindCrossings(plan); if (Other != null) MeetOther(plan); if (type.IsRail) Switches(plan);
-        if (exact != null) FitExact(plan, ground); else FitProfile(plan, ground);
-        CheckOverlap(plan);
+        if (exact != null) FitExact(plan, ground);
+        else
+        {
+            // Junctions are level all across. Where the way up between two of them gets too steep for that, half as much has to do.
+            var raw = (float[])plan.Y.Clone(); _level = 1; FitProfile(plan, ground); if (plan.Error == null && Steepest(plan) > type.MaxGrade * 1.03f) { plan.Y = raw; plan.Earth = 0; _level = 0.5f; FitProfile(plan, ground); }
+            if (!type.IsSubway) foreach (var c in plan.Cross) if (c.Over && MathF.Abs(plan.HeightAt(c.S) - c.E.HeightAt(c.ES)) < ClearHeight - 0.3f) plan.Error ??= $"Too little room between this and {c.E.Name ?? "the other road"}. Begin the climb further away";
+        }
+        if (OnTop(plan)) plan.Error = "There is a road here already"; CheckOverlap(plan);
         var (blocked, lost) = BuildingTest(plan);
         plan.Demolished = lost;
         if (blocked) plan.Error ??= "A placed building is in the way";
@@ -114,6 +121,9 @@ public sealed class RoadPlanner
         if (plan.MaxGrade > Math.Max(type.MaxGrade * 1.03f, exact != null ? Steep : 0)) plan.Error ??= "Too steep";
         return plan;
     }
+
+    static float Steepest(RoadPlan plan) { float ds = plan.Length / (plan.Y.Length - 1), most = 0; for (int i = 1; i < plan.Y.Length; i++) most = Math.Max(most, MathF.Abs(plan.Y[i] - plan.Y[i - 1]) / ds); return most; }
+    float _level = 1;
 
     /// <summary>Replaces a sharp corner with an existing dead end by a proper arc.</summary>
     void Round(RoadPlan plan, bool atStart)
@@ -294,7 +304,9 @@ public sealed class RoadPlanner
         if (fix.Count > 0)
         {
             // One smooth line through every road it meets, instead of a bump at each of them.
-            var pin = new Dictionary<int, float>(); foreach (var c in plan.Cross) if (!c.Over) pin[Math.Clamp((int)MathF.Round(c.S / ds), 0, n - 1)] = c.Node?.Y ?? c.E.HeightAt(c.ES); foreach (var l in plan.Level) pin.TryAdd(Math.Clamp((int)MathF.Round(l.s / ds), 0, n - 1), l.y); if (beside && plan.Type.Kind == RoadKind.Ramp) Beside(plan, pin, ds, n);
+            var pin = new Dictionary<int, float>(); foreach (var c in plan.Cross) if (!c.Over) pin[Math.Clamp((int)MathF.Round(c.S / ds), 0, n - 1)] = c.Node?.Y ?? c.E.HeightAt(c.ES); foreach (var l in plan.Level) pin.TryAdd(Math.Clamp((int)MathF.Round(l.s / ds), 0, n - 1), l.y);
+            if (!plan.Type.IsPath && !plan.Type.Fast && !plan.Type.IsRail && !plan.Type.IsSubway) foreach (var c in plan.Cross) if (!c.Over && TakenBy(plan, c) is > 0 and var wide) for (int i = 0; i < n; i++) if (MathF.Abs(i * ds - c.S) <= (wide + 1.5f) * _level) pin.TryAdd(i, c.Node?.Y ?? c.E.HeightAt(c.ES));
+            if (beside && plan.Type.Kind == RoadKind.Ramp) Beside(plan, pin, ds, n);
             y = plan.Y = Grade(y, pin, ds, plan.Type); foreach (var (i, h) in pin) { y[i] = h; isFixed[i] = true; }
             for (int i = 0; i < n; i++) if (!isFixed[i]) y[i] = plan.Type.IsSubway ? Math.Min(y[i], _ub[i]) : Math.Max(y[i], _lb[i]);
         }
@@ -342,7 +354,7 @@ public sealed class RoadPlanner
     void FindCrossings(RoadPlan plan)
     {
         var found = new List<RoadPlan.Crossing>(); var hits = new List<(float sa, float sb)>();
-        float s0 = 0;
+        float s0 = 0; bool wide = !plan.Exact && !plan.Type.IsPath && !plan.Type.Fast && !plan.Type.IsRail && !plan.Type.IsSubway;
         for (int k = 0; k < plan.Pieces.Count; k++)
         {
             var c = plan.Pieces[k];
@@ -392,6 +404,12 @@ public sealed class RoadPlanner
             {
                 if (f.ES < 2f) f.Node = f.E.A; else if (f.ES > f.E.Length - 2f) f.Node = f.E.B;
                 else if (Math.Min(f.ES, f.E.Length - f.ES) < (plan.Type.IsPath || f.E.T.IsPath ? 3f : 7f)) { if (!plan.Trims.Any(t => t.e == f.E)) plan.Error ??= "Too close to another junction"; }
+                else if (wide && !f.E.T.Fast && !f.E.T.IsPath && !plan.Trims.Any(t => t.e == f.E))
+                {
+                    // The wider the roads, the further their junctions reach. Where two would lie in each other no car could stand between them.
+                    plan.At(f.S, out var d); float mine = RoadNetwork.Takes(f.E.T, plan.Type, d.Dot(f.E.C.Dir(f.ES))) + RoadNetwork.Apart, a = RoadNetwork.Takes(f.E.A, f.E), b = RoadNetwork.Takes(f.E.B, f.E);
+                    if (a > 0 && f.ES < a + mine || b > 0 && f.E.Length - f.ES < b + mine) plan.Error ??= "Too close to another junction";
+                }
                 found[i] = f;
             }
         }
@@ -403,8 +421,22 @@ public sealed class RoadPlanner
             if (dup >= 0) { if (plan.Cross[dup].Node == null && f.Node != null) plan.Cross[dup] = f; continue; }
             plan.Cross.Add(f);
         }
-        float prev = -100;
-        foreach (var c in plan.Cross.Where(c => !c.Over)) { if (c.S - prev < (plan.Type.IsPath || (c.E?.T.IsPath ?? c.Node.Legs.Length == 0) ? 4f : 10f)) plan.Error ??= "Junctions are too close together"; prev = c.S; }
+        float prev = -100, took = 0;
+        foreach (var c in plan.Cross.Where(c => !c.Over)) { float takes = wide ? TakenBy(plan, c) : 0; if (c.S - prev < (plan.Type.IsPath || (c.E?.T.IsPath ?? c.Node.Legs.Length == 0) ? 4f : takes > 0 && took > 0 ? Math.Max(10, took + takes + RoadNetwork.Apart) : 10f)) plan.Error ??= "Junctions are too close together"; prev = c.S; took = takes; }
+        // Streets that part at a very narrow angle lie in each other for a long way, with the sidewalk and the trees of one across the lanes of the other. The same limit as for roads that cross.
+        if (wide) foreach (var c in plan.Cross)
+        {
+            bool start = c.S < 1; if (c.Over || !start && c.S < plan.Length - 1) continue; plan.At(c.S, out var d); if (!start) d = -d; RoadEdge sharp = null;
+            if (c.Node != null) { foreach (var e in c.Node.Edges) if (!e.T.Fast && !e.T.IsPath && !plan.Trims.Any(t => t.e == e) && d.Dot(e.A == c.Node ? e.C.Dir(0) : -e.C.Dir(e.Length)) > 0.92f) sharp = e; }
+            else if (!c.E.T.Fast && !c.E.T.IsPath && !plan.Trims.Any(t => t.e == c.E) && !plan.Square.Any(q => q.e == c.E) && MathF.Abs(d.Dot(c.E.C.Dir(c.ES))) > 0.92f) sharp = c.E;
+            if (sharp != null) plan.Error ??= $"Meets {sharp.Name ?? "another road"} at too sharp an angle";
+        }
+    }
+    /// <summary>Metres of the planned road that the junction here takes, 0 where it only carries on another road, or where a highway is involved: those come together at narrow angles and have rules of their own.</summary>
+    static float TakenBy(RoadPlan plan, in RoadPlan.Crossing c)
+    {
+        plan.At(c.S, out var d); if (c.Node == null) return c.E.T.IsPath || c.E.T.Fast ? 0 : RoadNetwork.Takes(plan.Type, c.E.T, d.Dot(c.E.C.Dir(c.ES)));
+        float most = 0; foreach (var e in c.Node.Edges) { if (e.T.Fast) return 0; if (e.T.IsPath) continue; float cos = d.Dot(e.A == c.Node ? e.C.Dir(0) : e.C.Dir(e.Length)); if (MathF.Abs(cos) < 0.94f) most = Math.Max(most, RoadNetwork.Takes(plan.Type, e.T, cos)); } return most;
     }
 
     /// <summary>Tracks may only join along each other, or cross.</summary>
@@ -444,6 +476,18 @@ public sealed class RoadPlanner
             var p = plan.At(s, out _); float y = plan.HeightAt(s); if (plan.Level.Any(l => MathF.Abs(l.s - s) < 32)) continue;
             foreach (var e in Other.EdgesIn(new Rect2(p - Vector2.One * 24, Vector2.One * 48))) { if (e.T.IsSubway) continue; float es = e.C.Closest(p, out float d); if (d < plan.Type.Half + e.T.Half - 0.6f && MathF.Abs(e.HeightAt(es) - y) < ClearHeight) { plan.Error ??= rail ? "Runs along a road" : "Runs along the tracks"; return; } }
         }
+    }
+
+    /// <summary>Whether a new piece lies along roads that are there already, all of it. CheckOverlap lets roads run close together near a junction they share, and a short piece is near one everywhere.</summary>
+    bool OnTop(RoadPlan plan)
+    {
+        for (int i = 0; i < 5; i++)
+        {
+            float s = plan.Length * (0.1f + 0.2f * i); var p = plan.At(s, out var d); float y = plan.HeightAt(s); bool on = false;
+            foreach (var e in _net.EdgesIn(new Rect2(p - Vector2.One * 2, Vector2.One * 4))) { if (!Meets(e.T, plan.Type) || !Counts(e)) continue; float es = e.C.Closest(p, out float dist); if (dist < 1.2f && es > 0.1f && es < e.Length - 0.1f && !Trimmed(plan, e, es) && MathF.Abs(d.Dot(e.C.Dir(es))) > 0.96f && MathF.Abs(e.HeightAt(es) - y) < ClearHeight - 0.4f) { on = true; break; } }
+            if (!on) return false;
+        }
+        return true;
     }
 
     void CheckOverlap(RoadPlan plan)

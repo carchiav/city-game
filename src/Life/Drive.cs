@@ -63,7 +63,7 @@ public partial class Life
     {
         if (v.Crossing && v.Node != null) { if (_inside.TryGetValue(v.Node.Id, out var x)) x.Remove(v); return; } if (!_on.TryGetValue(v.Edge, out var r)) return; if (r.Lane[v.Way * 8 + v.Lane + 1] is { } l && l.Remove(v)) { r.Count--; return; } foreach (var q in r.Lane) if (q != null && q.Remove(v)) { r.Count--; return; }
     }
-    void Recount() { _on.Clear(); _inside.Clear(); foreach (var v in Cars) { if (v.Gone || v.Off || v.Loop != null || v.Parking == 2 && v.Hold == 1 /* already out of the lane, nearly parked */ || !_c.Net.Edges.TryGetValue(v.Edge, out var e)) continue; if (v.Crossing) { if (!_inside.TryGetValue(v.Node.Id, out var l)) _inside[v.Node.Id] = l = new(); l.Add(v); } else Join(v, e, v.Way, v.Lane, v.S, true); } }
+    void Recount() { _on.Clear(); _inside.Clear(); foreach (var v in Cars) { if (v.Gone || v.Off || v.Loop != null || v.Parking == 2 && v.Hold == 1 /* already out of the lane, nearly parked */ || !_c.Net.Edges.TryGetValue(v.Edge, out var e)) continue; if (v.Crossing) { if (v.From < 0 || v.To < 0) continue; if (!_inside.TryGetValue(v.Node.Id, out var l)) _inside[v.Node.Id] = l = new(); l.Add(v); } else Join(v, e, v.Way, v.Lane, v.S, true); } }
 
     // ------------------------------------------------------------ geometry
 
@@ -142,7 +142,7 @@ public partial class Life
             else if (v.End > 0) { if (v.Want != v.Lane && Arrives(v, e))
                 {
                     // The outer lane is taken beside or just ahead of us: drop in behind them, instead of standing next to each other, both waiting to turn in.
-                    if (v.V > 2.5f && v.End - v.S > 9) Shift(v, e, v.Want); if (v.Want != v.Lane && v.End - v.S < 60) foreach (var c in Queue(e.Id, v.Way, v.Lane + Math.Sign(v.Want - v.Lane))) if (c.Tail - v.Nose is > -0.5f and < 30) { float to = c.Tail - v.Nose; beside = Math.Min(beside, Math.Max(0, to - 0.6f) + 0.7f); Take(Math.Max(0.1f, to - Gap + 0.6f), c.V); break; }
+                    if (v.V > 2.5f && v.End - v.S > 9) Shift(v, e, v.Want); if (v.Want != v.Lane && v.End - v.S < 60) foreach (var c in Queue(e.Id, v.Way, v.Lane + Math.Sign(v.Want - v.Lane))) if (c.Tail - v.Nose is > -0.5f and < 30) { float to = c.Tail - v.Nose; if (v.V < 3) beside = Math.Min(beside, Math.Max(0, to - 0.6f) + 0.7f); /* they are in the lane beside ours: a reason to brake, not to stop dead */ Take(Math.Max(0.1f, to - Gap + 0.6f), c.V); break; }
                 } if (v.Spot == null && v.End - v.Nose < 80) { var trip = v.T; FindBay(v, e); if (v.T != trip) return; } float g = v.End - v.S; if (g < brake + 10) { Take(Math.Max(g, 0) + 0.9f, 0); if (g < 14) v.Lights |= CarLights.Right; } if (g < 1.6f && v.V < 2.5f) { PullIn(v, e, dt); return; } }
             else
             {
@@ -160,7 +160,7 @@ public partial class Life
         {
             var n = v.Way == 0 ? e.B : e.A;
             why = 5; // Just gone in, but still in front of us.
-            if (lead == null && _inside.TryGetValue(n.Id, out var mid) && mid.Count > 0) { int me = LegOf(n, e, v.Way == 1); foreach (var o in mid) if (o.From == me && o.Lane == v.Lane) { float g = line + o.U - o.Len * 0.5f - v.Nose; if (g < 25) { Take(g - Gap + 0.6f, o.V); beside = Math.Min(beside, g); } } }
+            if (lead == null && _inside.TryGetValue(n.Id, out var mid) && mid.Count > 0) { int me = LegOf(n, e, v.Way == 1); foreach (var o in mid) if (o.From == me && o.Lane == v.Lane) { float g = line + o.U - o.Len * 0.5f - v.Nose; if (g < 25 + v.V * v.V / 6) { Take(g - Gap + 0.6f, o.V); beside = Math.Min(beside, g); } } }
             // And whoever has already left it on the road we are taking: follow them out, nose to tail, instead of waiting at the line until they are gone.
             if (lead == null && line - v.Nose < brake + 16 && _c.Net.Edges.GetValueOrDefault(v.T.Edges[v.I + 1 < v.T.Edges.Length ? v.I + 1 : 0]) is { } fw)
             {
@@ -171,7 +171,7 @@ public partial class Life
             if (d < brake + 16)
             {
                 float t = MathF.Abs(v.Turn); if (t > 0.45f) { float vt = TurnSpeed(Math.Max(5, CutOut(e, v.Way) * 1.3f) / t, n.Control == NodeControl.None && n.Legs.Any(x => Junctions.Ring(x.E))); v0 = Math.Min(v0, MathF.Sqrt(vt * vt + 4.4f * Math.Max(0, d))); if (d < 32) v.Lights |= v.Turn > 0 ? CarLights.Right : CarLights.Left; }
-                if (lead == null || lead.Tail > line - 1) { if (!MayGo(v, e, n, d, dt)) { halt = true; v.Why = _why; why = 7; Take(Math.Max(d + 1.0f, 0.15f), 0); if (d < 2.5f && v.V < 0.3f && GiveUp(v, e, n, dt)) return; } } else halt = true; // only the first in line decides
+                if (lead == null || lead.Tail > line - 1) { if (!MayGo(v, e, n, d, dt) && !(_why == 2 && v.V > 3 && d < v.V * v.V / 12) /* the road behind filled up when it was too late to stop: goes in and closes up */) { halt = true; v.Why = _why; why = 7; Take(Math.Max(d + 1.0f, 0.15f), 0); if (d < 2.5f && v.V < 0.3f && GiveUp(v, e, n, dt)) return; } } else halt = true; // only the first in line decides
             }
             else if (v.Want != v.Lane && (v.P.Seed + _tick) % 7 == 0) Shift(v, e, v.Want);
             if (!halt && v.S >= line - 0.05f) { float past = v.S - line; if (Enter(v, e, n)) { /* what it rolled past the line counts on the other side, or it would hop back */ if (v.Gone) return; if (!v.Crossing) v.S += Math.Clamp(past, 0, 1); else { v.U = Math.Clamp(past, 0, Math.Min(1, v.L * 0.5f)); if (v.L > 3) StepCrossing(v, dt); } return; } halt = true; }
@@ -180,9 +180,9 @@ public partial class Life
         float a = Pedal(v, v0, 1.6f + v.V * (v.Line != null ? 1.05f : 0.78f + 0.6f * v.Habit(2)), room + 0.6f, lv, e.T.Fast, dt); if (v.Line != null) a = Math.Min(a, 1.1f);
         // Whoever stands takes a moment to notice that it goes on, some longer than others.
         else if (v.V > 0.5f || a <= 0) v.Wake = 0; else if (v.V < 0.05f && !v.Urgent && (v.Wake += dt) < 0.2f + 0.9f * v.Habit(4)) a = 0;
-        if (a < -0.7f || v.V < 0.2f) v.Lights |= CarLights.Brake; v.V = Math.Max(0, v.V + a * dt); float ds = v.V * dt;
-        // Whatever the formula says, the bumper in front and the stop line are where it ends.
-        float max = 1e9f; if (lead != null) max = Math.Min(max, lead.Tail - v.Nose - 1f); max = Math.Min(max, beside - 0.7f); if (halt) max = Math.Min(max, line - v.S + (v.V > 0.6f && v.Line == null ? 0.5f : -0.06f)); /* the light or somebody in the way came at the last moment: rolls a hand over the line, rather than stopping dead */ if (last && v.End > 0) max = Math.Min(max, v.End - v.S + 0.2f); if (ds > max) { ds = Math.Max(0, max); v.V = Math.Min(v.V, ds / Math.Max(dt, 1e-3f)); } if (!last && v.Line is { Kind: TransitKind.Streetcar }) ds = Math.Min(ds, Math.Max(0, line - v.S + 0.01f)); /* a streetcar never waits past the line: its sections would leave the rails */ v.S += ds; v.Odo += ds;
+        if (a < -0.7f || v.V < 0.2f) v.Lights |= CarLights.Brake; float had = v.V; v.V = Math.Max(0, v.V + a * dt); float ds = v.V * dt;
+        // Whatever the formula says, the bumper in front and the stop line are where it ends. When they come up all of a sudden the car still has to slow down as cars do, and eats a little into the gap.
+        float max = 1e9f; if (lead != null) max = Math.Min(max, lead.Tail - v.Nose - 1f); max = Math.Min(max, beside - 0.7f); if (halt) max = Math.Min(max, line - v.S + (v.V > 0.6f && v.Line == null ? 0.5f : -0.06f)); /* the light or somebody in the way came at the last moment: rolls a hand over the line, rather than stopping dead */ if (last && v.End > 0) max = Math.Min(max, v.End - v.S + 0.2f); if (ds > max) { ds = Math.Clamp(Math.Max(0, had - Hardest * dt) * dt, Math.Max(0, max), Math.Max(0, max + (v.Line is { Kind: TransitKind.Streetcar } ? 0 : 0.8f))); v.V = Math.Min(v.V, ds / Math.Max(dt, 1e-3f)); } if (!last && v.Line is { Kind: TransitKind.Streetcar }) ds = Math.Min(ds, Math.Max(0, line - v.S + 0.01f)); /* a streetcar never waits past the line: its sections would leave the rails */ v.S += ds; v.Odo += ds;
         if (ds < 0.01f) v.Wait += dt; else if (v.V > 2) v.Wait = v.Stuck = 0;
         // Nothing should ever hold a car in the middle of a free road. If something does after all, it doesn't stay there.
         if (v.Wait > 120 && ds < 0.001f && !halt && v.Line == null && v.Fire == null && (lead == null || lead.Tail - v.Nose > 9) && !_gates.Any(x => x.Road == e && x.Gate > 0.05f)) { Calm(v); Vanish(v); return; }
@@ -201,13 +201,15 @@ public partial class Life
     /// </summary>
     /// <summary>Nobody keeps exactly to the middle of a lane: a hand or two to either side, slowly, less where the lane is narrow.</summary>
     static float Drift(Car v, RoadEdge e) => Math.Min(0.04f + 0.17f * v.Habit(5), Math.Max(0, (e.T.LaneW - VehicleRenderer.Info(v.Kind).Width) * 0.5f - 0.2f)) * (0.65f * MathF.Sin(v.Odo * 0.041f + v.P.Seed % 71) + 0.35f * MathF.Sin(v.Odo * 0.017f + v.P.Seed % 37));
+    /// <summary>As hard as tires can brake, m/s2.</summary>
+    const float Hardest = 8.5f;
     static float Pedal(Car v, float v0, float want, float room, float lv, bool fast, float dt)
     {
         float up = v.Line != null ? 2.4f : 1.9f + v.Habit(1); float x = v.V / Math.Max(0.5f, v0), free = Math.Max(up * (1 - x * x * x * x), fast ? -2f : -4f), a = free; if (room < 1e8f)
         {
-            float gap = Math.Max(want + v.V * (v.V - lv) / 4.9f, 1.6f), close = Math.Max(room, 0.3f), need = v.V > lv ? (v.V * v.V - lv * lv) / (2 * Math.Max(room - 1.2f, 0.3f)) : 0; float q = gap / close; a = Math.Max(free - up * q * q, Math.Min(free, -(need * (1.2f + 0.3f * v.Habit(3)) + 1.1f)));
+            float gap = Math.Max(want + v.V * (v.V - lv) / 4.9f, 1.6f), close = Math.Max(room, 0.3f), need = v.V > lv ? (v.V * v.V - lv * lv) / (2 * Math.Max(room - 1.2f, 0.3f)) : 0; float q = gap / close; a = Math.Max(free - up * q * q, Math.Min(free, -(need * (1.05f + 0.1f * v.Habit(3)) + 0.4f)));
         }
-        a = Math.Clamp(a, -8, up); if (a < v.Push && a > -4.5f) a = Math.Max(a, v.Push - 9 * dt); else if (a > v.Push) a = Math.Min(a, Math.Max(v.Push, -2) + 7 * dt); if (v.V < 1.5f && a > 0) a = Math.Max(a, 0.8f); v.Push = a; return a;
+        a = Math.Clamp(a, -8, up); if (a < v.Push) a = Math.Max(a, v.Push - (a > -4.5f ? 9 : 28) * dt); /* a foot goes down fast in an emergency, but never from one picture to the next */ else if (a > v.Push) a = Math.Min(a, Math.Max(v.Push, -2) + 7 * dt); if (v.V < 1.5f && a > 0) a = Math.Max(a, 0.8f); v.Push = a; return a;
     }
     /// <summary>Sideways into the middle of its lane: it starts to slide gently and stops gently, like a hand on the wheel and not like a tram on a switch.</summary>
     static void Glide(Car v, float lat, float ds, float dt)
@@ -278,7 +280,9 @@ public partial class Life
     int PickLane(Car v, RoadEdge e)
     {
         int n = e.T.Lanes(v.Way), open = e.CarLanes(v.Way); v.Turn = TurnAhead(v); if (v.Line is { Kind: TransitKind.Streetcar }) return 0; if (LanesOn(v) is var mine && mine != ~0u) return Best(v, e, mine); if (e.T.TakesMergeLane && MathF.Abs(v.Turn) < 0.6f && HighwayLane(v, e) is >= 0 and var hw) return hw; if (v.Line != null && MathF.Abs(v.Turn) < 0.6f) return n - 1; /* buses keep to the kerb */ if (v.Turn < -0.6f && Lanes.Pocket(e, v.Way)) return -1; if (n <= 1) return 0; bool bus = v.Kind == VehicleKind.Bus || v.Urgent; if (bus && open < n) return n - 1;
-        if (v.Turn > 0.6f) return n - 1; if (v.Turn < -0.6f) return 0; if (Arrives(v, e)) return open - 1; if (Junctions.Ring(e)) return v.I + 2 < v.T.Edges.Length && _c.Net.Edges.TryGetValue(v.T.Edges[v.I + 1], out var f) && Junctions.Ring(f) ? 0 : n - 1;
+        if (v.Turn > 0.6f) return n - 1; if (v.Turn < -0.6f) return 0; if (Arrives(v, e)) return open - 1;
+        if (!e.T.Fast && v.I + 1 < v.T.Edges.Length && _c.Net.Edges.TryGetValue(v.T.Edges[v.I + 1], out var on) && on.T.Kind == RoadKind.Ramp && (v.Way == 0 ? e.B : e.A) is { Legs.Length: > 2 } at) return RampRight(at, on, e) ? open - 1 : 0; // on to a ramp from the lane beside it
+ if (Junctions.Ring(e)) return v.I + 2 < v.T.Edges.Length && _c.Net.Edges.TryGetValue(v.T.Edges[v.I + 1], out var f) && Junctions.Ring(f) ? 0 : n - 1;
         if (v.Kind == VehicleKind.SemiTruck) return open - 1; int best = v.P.Seed % open, load = 99; for (int i = 0; i < open; i++) { int c = Queue(e.Id, v.Way, i).Count * 2 + (i == best ? 0 : 1); if (c < load) { load = c; best = i; } } return best;
     }
     /// <summary>The lanes that lead where this car goes next, where the player joined them by hand: bit 0 is the turn lane, bit 1 the innermost. All bits where nobody did, or nobody asks.</summary>
@@ -330,8 +334,12 @@ public partial class Life
             // From a ramp into the merge lane, or the lane beside it; never straight across to the far side of the highway. Along the highway everybody stays where they are.
             if (on.T.Kind == RoadKind.Ramp) return !OnRight(v.Way == 0 ? on.B : on.A, on) ? 0 : f.Merge(way) ? n : n - 1; if (v.Lane >= n && f.Merge(way) && on.Merge(v.Way)) return n; if (on.T.TakesMergeLane && MathF.Abs(v.Turn) < 0.6f) return Math.Clamp(v.Lane, 0, n - 1);
         }
-        if (v.Line is { Kind: TransitKind.Streetcar } || n <= 1) return 0; if (_c.Net.ByHand && Joined(f, way, v, v.Lane, open) is >= 0 and var to) return to; if (v.Turn > 0.6f || f.Id == v.Edge) return open - 1; if (v.Turn < -0.6f) return 0; return Math.Clamp(v.Lane, 0, open - 1);
+        if (v.Line is { Kind: TransitKind.Streetcar } || n <= 1) return 0; if (_c.Net.ByHand && Joined(f, way, v, v.Lane, open) is >= 0 and var to) return to; if (v.Turn > 0.6f || f.Id == v.Edge) return open - 1; if (v.Turn < -0.6f) return 0;
+        // Off a ramp that flows into a street: into the lane it lies beside, never across all of them to the median.
+        if (!f.T.Fast && _c.Net.Edges.GetValueOrDefault(v.Edge) is { } off && off.T.Kind == RoadKind.Ramp && (v.Way == 0 ? off.B : off.A) is { Legs.Length: > 2 } at) return RampRight(at, off, f) ? open - 1 : 0; return Math.Clamp(v.Lane, 0, open - 1);
     }
+    /// <summary>On which side of a street a ramp lies that parts from it or joins it at a narrow angle. Beside a two-way street that is always the right.</summary>
+    static bool RampRight(RoadNode n, RoadEdge ramp, RoadEdge street) { if (!street.T.OneWay) return true; float s = Math.Min(30, ramp.Length * 0.5f); return street.C.Lateral(ramp.C.At(ramp.B == n ? ramp.Length - s : s), out _) > 0; }
 
     /// <summary>The lane that the player joined this one to, on the road ahead. With several to choose from the one with room; -1 when there is none, or nothing was set.</summary>
     int Joined(RoadEdge f, int way, Car v, int lane, int open)
@@ -347,7 +355,7 @@ public partial class Life
         {
             if (leg.E == e || !_on.TryGetValue(leg.E.Id, out var r)) continue; int into = leg.E.A == n ? 0 : 1; for (int w = 0; w < 2; w++) for (int ln = -1; ln <= 6; ln++)
             {
-                if (r.Lane[w * 8 + ln + 1] is not { Count: > 0 } q || leg.E == f && w == w2 && ln == lane) continue; var o = w == into ? q[0] : q[^1]; if (o == v || o.Len < 9 || LookAcross < 2 && o.Line is not { Kind: TransitKind.Streetcar } || o.V > 2.5f || (w == into ? o.Tail > CutIn(leg.E, w) - 1 : o.Nose < leg.E.Length - CutOut(leg.E, w) + 1.5f)) continue;
+                if (r.Lane[w * 8 + ln + 1] is not { Count: > 0 } q || leg.E == f && w == w2 && ln == lane) continue; var o = w == into ? q[0] : q[^1]; if (o == v || (o.Len < 9 || LookAcross < 2 && o.Line is not { Kind: TransitKind.Streetcar }) && !Tiny(leg.E, o.Len) || o.V > 2.5f || (w == into ? o.Tail > CutIn(leg.E, w) - 1 : o.Nose < leg.E.Length - CutOut(leg.E, w) + 1.5f)) continue;
                 if (!drawn) { drawn = true; WayOver(v, e, f, w2, lane, out var a, out _, out var b, out var c, out var d, out _); for (int i = 0; i < 15; i++) way[i] = Bez(a, b, c, d, i / 14f); }
                 float near = (VehicleRenderer.Info(v.Kind).Width + 2.4f) * 0.5f + 0.3f; bool Hit(Vector2 p, Vector2 dir, float half, Span<Vector3> l) { foreach (var x in l) { var g = Flat(x) - p; float t = Math.Clamp(g.Dot(dir), -half, half); if ((g - dir * t).LengthSquared() < near * near) return true; } return false; }
                 if (o.Line is { Kind: TransitKind.Streetcar }) { Sections(o); foreach (var (p, dir) in _parts) if (Hit(Flat(p), Flat(dir).Normalized(), o.Len / 6, way)) return o; } else if (Hit(Flat(o.Pos), Flat(o.Dir).Normalized(), o.Len * 0.5f, way)) return o;
@@ -370,12 +378,12 @@ public partial class Life
         if (n.Shape is JunctionShape.Through or JunctionShape.Bend or JunctionShape.Taper) return RoomIn(f, w2, LaneInto(f, w2, v), n, v) > v.Len * 0.5f + 0.5f && EmptyIn(f, w2, LaneInto(f, w2, v)) > v.Len * 0.5f + 0.5f - Math.Max(0, line - 1);
         bool ring = Junctions.Ring(e), toRing = Junctions.Ring(f); int lane = LaneInto(f, w2, v); float room = RoomIn(f, w2, lane, n, v);
         // Never enter without room to leave. A roundabout keeps one more car's length free, so it can always turn.
-        float need = v.Len + Gap + (toRing && !ring && Slow(f, w2) ? v.Len + 5 : 0.4f); if (!toRing && v.Line is { Kind: TransitKind.Streetcar }) need = Math.Min(need, f.Length - CutOut(f, w2) - CutIn(f, w2) - 0.05f); /* a streetcar longer than the block: an empty one has to do, or it would wait for ever */ if (room < need || room <= 0) { if (ring && !toRing && v.Wait > 14) RoundAgain(v, n); return false; }
+        float need = v.Len + Gap + (toRing && !ring && Slow(f, w2) ? v.Len + 5 : 0.4f); if (!toRing && v.Line is { Kind: TransitKind.Streetcar }) need = Math.Min(need, f.Length - CutOut(f, w2) - CutIn(f, w2) - 0.05f); /* a streetcar longer than the block: an empty one has to do, or it would wait for ever */ else if (!toRing && !ring && Tiny(f, need)) { if (!Beyond(v, f, w2, next)) return false; need = Math.Min(need, f.Length - f.CutA - f.CutB - 0.05f); } if (room < need || room <= 0) { if (ring && !toRing && v.Wait > 14) RoundAgain(v, n); return false; }
         _why = 4; if (v.Urgent) return !InNode(n.Id).Any(o => o.From != leg && Conflict(v, e, n, f, w2, lane, o)); _why = 3;
         bool signals = n.Control == NodeControl.Signals, left = v.Turn < -0.6f, onRed = false, arrow = false; bool coarse = _on.TryGetValue(e.Id, out var here) && here.Coarse;
         if (signals)
         {
-            int st = SignalPhase.State(n, leg), ar = left ? SignalPhase.Arrow(n, leg) : 2; bool late = line > v.V * v.V / 7f; arrow = ar == 0 || ar == 1 && !late; bool go = arrow || st == 0 || st == 1 && !late || line <= -0.5f;
+            int st = SignalPhase.State(n, leg), ar = left ? SignalPhase.Arrow(n, leg) : 2; bool late = line > v.V * v.V / 6f; arrow = ar == 0 || ar == 1 && !late; bool go = arrow || st == 0 || st == 1 && !late || line <= -0.5f;
             if (!go)
             {
                 // Right on red: a full stop first, then whenever nothing is coming.
@@ -388,6 +396,19 @@ public partial class Life
         if (coarse) { foreach (var o in InNode(n.Id)) if ((o.From != leg || hand && o.Lane != v.Lane && Conflict(v, e, n, f, w2, lane, o)) && !(o.From != leg && o.To != outLeg && (MathF.Abs(v.Turn) < 0.6f && MathF.Abs(o.Turn) < 0.6f && n.Legs[leg].Dir(0).Dot(n.Legs[o.From].Dir(0)) < -0.6f || v.Turn > 0.6f && o.Turn > 0.6f))) return false; return true; } // from far away it is enough that nobody drives through anybody
         foreach (var o in InNode(n.Id)) if ((o.From != leg || o.Lane != v.Lane && (hand || v.Lane != v.Want || o.Lane != o.Want) /* somebody beside us turns from the wrong lane */) && Conflict(v, e, n, f, w2, lane, o)) { v.By = o; return false; } if (left && InNode(n.Id).Any(o => o.From == leg && o.Creep)) return false;
         _why = 5; bool gives = signals ? left && !arrow || onRed : n.Control == NodeControl.RightOnly ? leg != n.MainA && leg != n.MainB : n.Control == NodeControl.Stop ? n.Legs[leg].Stop : n.Control == NodeControl.None && Junctions.Yields(n, leg); if (n.Control == NodeControl.Stop && !gives && v.Turn < -0.6f) gives = true; if (!gives || v.Wait > 22 && !onRed) return true; if (!Clear(n, leg, signals, onRed, 0.85f + 0.4f * v.Habit(6), v)) { if (!signals || !left || onRed || v.Line != null || line > 1.2f || v.Len > 9) return false; v.Creep = true; } return true;
+    }
+
+    /// <summary>Two junctions so close that a vehicle does not fit between them.</summary>
+    static bool Tiny(RoadEdge f, float need) => f.Length - f.CutA - f.CutB < need;
+    /// <summary>
+    /// A piece too short to stand on belongs to the junction: whoever goes in goes through both. So there has to be room behind the second one, and its light has to let us through.
+    /// Who has waited long goes as soon as the piece itself is empty: the lights of the two may never be green together.
+    /// </summary>
+    bool Beyond(Car v, RoadEdge f, int w2, int next)
+    {
+        if (v.Wait > 25 || v.Urgent || next + 1 >= v.T.Edges.Length || !_c.Net.Edges.TryGetValue(v.T.Edges[next + 1], out var g) || g == f) return true;
+        var m = w2 == 0 ? f.B : f.A; int leg = LegOf(m, f, w2 == 1), w3 = v.T.Dirs[next + 1]; if (leg >= 0 && m.Control == NodeControl.Signals && SignalPhase.State(m, leg) != 0 && SignalPhase.Arrow(m, leg) != 0) return false;
+        float need = Math.Min(v.Len + Gap + 0.4f, g.Length - g.CutA - g.CutB - 0.05f); for (int ln = 0; ln < g.CarLanes(w3); ln++) if (RoomIn(g, w3, ln, m, v) is > 0 and var room && room >= need) return true; return false;
     }
 
     /// <summary>
@@ -506,13 +527,13 @@ public partial class Life
         }
         // People on the crosswalk ahead come first.
         if (_onCross.Count > 0 && v.To >= 0 && v.To < v.Node.Legs.Length && Walked(v.Node, v.To, -Side(f, w2, v.NextLane, CutIn(f, w2)), v, out float beyond)) { var x = v.Node.Legs[v.To]; float at = v.L - (x.Cut - x.CrossS) + beyond - 2.0f - v.Len * 0.5f - v.U; if (at > (v.V < 0.8f ? -2.1f : -0.8f)) { /* whoever stands in the middle and has not reached their line yet looks again */ people = Math.Max(0.05f, at) + 0.7f; if (v.V < 1.5f) gap = Math.Min(gap, people); /* anyone faster brakes hard for them, but never from full speed to nothing */ if (v.V < 0.3f) ForPeople += dt; } } if (v.Line is { Kind: TransitKind.Streetcar }) v0 = Math.Min(v0, 6);
-        var ls = Queue(f.Id, w2, v.NextLane); if (ls.Count > 0) { float g1 = v.L - v.U + ls[0].Tail - CutIn(f, w2) - v.Len * 0.5f; if (g1 < gap) { gap = g1; lv = ls[0].V; } }
+        float wall = v.Creep ? gap : 1e9f; /* what really stands in front, not beside */ var ls = Queue(f.Id, w2, v.NextLane); if (ls.Count > 0) { float g1 = v.L - v.U + ls[0].Tail - CutIn(f, w2) - v.Len * 0.5f; wall = Math.Min(wall, g1); if (g1 < gap) { gap = g1; lv = ls[0].V; } }
         for (int o = -1; o <= 1; o += 2) { int ln = v.NextLane + o; if (ln < -1 || ln > 6) continue; var q0 = Queue(f.Id, w2, ln); if (q0.Count == 0 || !q0[0].Between || MathF.Abs(q0[0].Lat - Side(f, w2, v.NextLane, q0[0].S)) > 2.2f) continue; float g1 = v.L - v.U + q0[0].Tail - CutIn(f, w2) - v.Len * 0.5f; if (g1 < gap) { gap = Math.Max(0.05f, g1); lv = q0[0].V; } }
         // Behind anyone who leaves by the same lane and is nearer to it, wherever they came from.
-        foreach (var o in InNode(v.Node.Id)) if (o != v && o.To == v.To && o.NextLane == v.NextLane && (o.L - o.U < v.L - v.U || o.L - o.U == v.L - v.U && o.P.Seed < v.P.Seed)) { float g = v.L - v.U - (o.L - o.U) - (o.Len + v.Len) * 0.5f; if (g < gap) { gap = g; lv = o.V; } }
+        foreach (var o in InNode(v.Node.Id)) if (o != v && o.To == v.To && o.NextLane == v.NextLane && (o.L - o.U < v.L - v.U || o.L - o.U == v.L - v.U && o.P.Seed < v.P.Seed)) { float g = v.L - v.U - (o.L - o.U) - (o.Len + v.Len) * 0.5f; if (o.From == v.From && o.Lane == v.Lane) wall = Math.Min(wall, g); if (g < gap) { gap = g; lv = o.V; } }
         // Behind whoever came in from the same road just before, for as long as they stand in our way.
         foreach (var o in InNode(v.Node.Id)) if (o != v && o.From == v.From && o.U > v.U && !(o.To == v.To && o.NextLane == v.NextLane) && o.Pos.DistanceSquaredTo(v.Pos) < 400) { float near = (VehicleRenderer.Info(o.Kind).Width + VehicleRenderer.Info(v.Kind).Width) * 0.5f + 0.35f, back = o.Len * 0.5f - 0.8f; near *= near; var tail = o.Pos - o.Dir * back; for (int i = 1; i <= 8; i++) { float u = v.U + v.Len * 0.5f + i * 1.3f; if (u > v.L) break; var p = Bez(v.A, v.B, v.C, v.D, u / v.L); if (p.DistanceSquaredTo(tail) > near && p.DistanceSquaredTo(o.Pos) > near) continue; float g = i * 1.3f - 0.9f; if (g < gap) { gap = Math.Max(0.05f, g); lv = o.V; } break; } }
-        float a = Pedal(v, v0, 1.4f + v.V, gap < 60 || f.T.Fast && gap < 160 ? gap : 1e9f, lv, f.T.Fast, dt); if (people < gap) a = Math.Min(a, Pedal(v, v0, 1.4f + v.V, people, 0, false, dt)); (v.For, v.Room, v.RoomV) = (people < gap ? 3 : 0, Math.Min(gap, people), lv); v.V = Math.Max(0, v.V + a * dt); float ds = Math.Min(v.V * dt, Math.Max(0, gap - 0.7f)); if (ds < v.V * dt) v.V = ds / Math.Max(dt, 1e-3f); v.U += ds; v.Odo += ds; if (MathF.Abs(v.Turn) > 0.45f) v.Lights |= v.Turn > 0 ? CarLights.Right : CarLights.Left; if (ds < 0.005f) v.Lights |= CarLights.Brake;
+        float a = Pedal(v, v0, 1.4f + v.V, gap < 60 || f.T.Fast && gap < 160 ? gap : 1e9f, lv, f.T.Fast, dt); if (people < gap) a = Math.Min(a, Pedal(v, v0, 1.4f + v.V, people, 0, false, dt)); (v.For, v.Room, v.RoomV) = (people < gap ? 3 : 0, Math.Min(gap, people), lv); float had = v.V; v.V = Math.Max(0, v.V + a * dt); float ds = Math.Min(v.V * dt, Math.Max(0, gap - 0.7f)); /* somebody beside us goes first: slow down for them as cars do, and only stop dead for what is right in front */ if (v.Line is not { Kind: TransitKind.Streetcar }) ds = Math.Max(ds, Math.Min(Math.Min(v.V, Math.Max(0, had - Hardest * dt)) * dt, Math.Max(0, wall - 0.2f))); if (ds < v.V * dt) v.V = ds / Math.Max(dt, 1e-3f); v.U += ds; v.Odo += ds; if (MathF.Abs(v.Turn) > 0.45f) v.Lights |= v.Turn > 0 ? CarLights.Right : CarLights.Left; if (ds < 0.005f) v.Lights |= CarLights.Brake;
         // Whoever can't get out of the middle blocks everybody: first another way out, then out of the picture.
         if (ds >= 0.005f) { if (v.V > 1) v.Stuck = 0; } else if (v.Line == null && v.Fire == null) { v.Stuck += dt; if (v.Stuck > (v.Creep ? SignalPhase.State(v.Node, v.From) != 0 ? 8 : 45 : 20) && (_tick + v.P.Seed) % 9 == 0) { if (v.Gave < 3 && Swerve(v)) { v.Gave++; Calm(v); return; } if (v.Stuck > 50) { Calm(v); Vanish(v); return; } } }
         if (v.U >= v.L) { float past = Math.Min(v.U - v.L, 0.6f); v.U = v.L; if (Leave(v, f, w2, next)) { v.S += past; v.Pos = Place(f, w2, v.S, v.Lat, out v.Dir); return; } v.V = 0; } float t = v.U / v.L; var pd = v.Dir; v.Pos = Bez(v.A, v.B, v.C, v.D, t); var q = Bez(v.A, v.B, v.C, v.D, Math.Min(1, t + 0.04f)) - Bez(v.A, v.B, v.C, v.D, Math.Max(0, t - 0.04f)); if (q.LengthSquared() > 1e-6f) v.Dir = q.Normalized(); if (v.Turn > 0.6f && v.U < v.Len * 0.6f && v.Line is not { Kind: TransitKind.Streetcar } /* rails go where they go */ && _c.Net.Edges.TryGetValue(v.Edge, out var off)) OffMedian(v, off, Math.Min(1, 2 - v.U / (v.Len * 0.3f))); /* a right turn swings the tail to the left */ SteerFrom(v, pd, ds, dt);

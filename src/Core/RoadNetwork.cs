@@ -160,7 +160,8 @@ public enum JunctionShape : byte { DeadEnd, Through, Bend, Taper, Junction, Merg
 /// <summary>One road leaving a node, looking outwards from the node.</summary>
 public struct Leg
 {
-    public RoadEdge E; public bool AtStart; public float Angle, Cut;
+    public RoadEdge E; public bool AtStart; public float Angle, Cut; /// <summary>The cut this junction would like. Cut is smaller where the next junction is too close for both.</summary>
+    public float Want;
     /// <summary>Corner to the right of this leg (between it and the next leg): turning angle in radians and kerb fillet radius.</summary>
     public float Gap, Radius;
     public Vector2 Fillet; public float FilletSi, FilletSj; public bool HasFillet;
@@ -482,24 +483,24 @@ public sealed class RoadNetwork
         if (_dirtyE.Count == 0 && _dirtyN.Count == 0 && _removed.Count == 0) return;
         Version++;
         var nodes = new HashSet<RoadNode>(_dirtyN);
-        foreach (var n in nodes) if (_reshaped.Contains(n)) FlattenAt(n); _reshaped.Clear();
+        var level = new HashSet<RoadEdge>(); foreach (var n in nodes) if (_reshaped.Contains(n) && FlattenAt(n)) level.UnionWith(n.Edges); foreach (var e in level) Ease(e); _reshaped.Clear();
         foreach (var n in nodes) Layout(n);
         var edges = new HashSet<RoadEdge>(_dirtyE);
         foreach (var n in nodes) foreach (var e in n.Edges) edges.Add(e);
-        foreach (var e in edges) FixCuts(e); foreach (var e in edges) e.Tapers = MergeLane.Tapers(e); foreach (var n in nodes.Concat(edges.SelectMany(e => new[] { e.A, e.B })).Distinct()) if (n.Links.Length > 0 || n.Exits.Length > 0) LaneRules.Settle(n); ByHand = Nodes.Values.Any(n => n.Exits.Length > 0);
+        foreach (var e in edges) { var (a, b) = (e.CutA, e.CutB); FixCuts(e); /* the far end may have got more or less room: it is drawn anew as well */ if (MathF.Abs(e.CutA - a) > 0.01f) nodes.Add(e.A); if (MathF.Abs(e.CutB - b) > 0.01f) nodes.Add(e.B); } foreach (var e in edges) e.Tapers = MergeLane.Tapers(e); foreach (var n in nodes.Concat(edges.SelectMany(e => new[] { e.A, e.B })).Distinct()) if (n.Links.Length > 0 || n.Exits.Length > 0) LaneRules.Settle(n); ByHand = Nodes.Values.Any(n => n.Exits.Length > 0);
         var rect = _dirtyRect ?? new Rect2(); var removed = new HashSet<int>(_removed);
         _dirtyE.Clear(); _dirtyN.Clear(); _removed.Clear(); _dirtyRect = null;
         Changed?.Invoke(edges, nodes, removed, rect);
     }
 
     static HashSet<(int, int, int)> Meets(RoadNode n) { var l = new HashSet<(int, int, int)>(); foreach (var e in n.Edges) { var d = e.A == n ? e.C.Dir(0) : -e.C.Dir(e.Length); l.Add(((int)MathF.Round(Mathf.RadToDeg(MathF.Atan2(d.Y, d.X)) / 2 + 180) % 180, (int)(e.T.Half * 10), (int)MathF.Round(n.Y * 50))); } return l; }
-    /// <summary>Keeps the road level through a junction so its surface is flat.</summary>
-    void FlattenAt(RoadNode n)
+    /// <summary>Keeps the road level through a junction so its surface is flat. False when nothing had to change.</summary>
+    static bool FlattenAt(RoadNode n)
     {
-        if (n.Edges.Count == 0) return;
+        if (n.Edges.Count == 0) return false;
         // Once is enough. A road that was only cut in two somewhere else, joined up again or painted differently still comes in as it did, and levelling
         // it once more would press it down a little each time, below the ground that was shaped to it. The same when one of the roads is gone.
-        var now = Meets(n); bool same = n.Flat != null && now.IsSubsetOf(n.Flat); n.Flat = now; if (same) return;
+        var now = Meets(n); bool same = n.Flat != null && now.IsSubsetOf(n.Flat); n.Flat = now; if (same) return false;
         int roads = n.Edges.Count(e => !e.T.IsPath);
         float wide = n.Edges.Max(e => e.T.Half) + 5f;
         // Where a ramp slips off a highway or on to it both simply follow the slope: a level spot there would be a bump, and each would have its own.
@@ -517,25 +518,52 @@ public sealed class RoadNetwork
                 if (k > 0) e.Y[i] = Mathf.Lerp(e.Y[i], n.Y, k);
             }
         }
+        return true;
+    }
+    /// <summary>
+    /// Levelling a junction leaves the height it takes away to the few metres behind it, and those get as steep as a wall. This spreads it along the road, no further than it
+    /// has to: both ends stay where they are, what is gentle enough already is left alone. False when the road was fine.
+    /// </summary>
+    public static bool Ease(RoadEdge e)
+    {
+        if (e.T.IsPath || e.T.IsRail || e.T.IsSubway || e.T.Fast) return false; var y = e.Y; int n = y.Length; float ds = e.Length / (n - 1), g = e.T.MaxGrade * 1.1f, most = 0; for (int i = 1; i < n; i++) most = Math.Max(most, MathF.Abs(y[i] - y[i - 1]) / ds); if (most < e.T.MaxGrade * 1.3f) return false;
+        float Flat(RoadNode q) => q.Edges.Count(x => !x.T.IsPath) > 2 ? Math.Min(q.Edges.Max(x => x.T.Half) + 2, e.Length * 0.35f) : 0; float ra = Flat(e.A), rb = Flat(e.B), ya = y[0], yb = y[n - 1]; /* between two junctions of very different height the level part gives way first */ float need = MathF.Abs(yb - ya) / g; if (ra + rb > 0 && e.Length - ra - rb < need) { float k = Math.Clamp((e.Length - need) / (ra + rb), 0.35f, 1); ra *= k; rb *= k; } g = Math.Max(g, MathF.Abs(yb - ya) / Math.Max(1, e.Length - ra - rb) * 1.03f); if (g > most * 0.95f) return false;
+        var o = new float[n]; for (int i = 0; i < n; i++) { float a = Math.Max(0, i * ds - ra) * g, b = Math.Max(0, e.Length - i * ds - rb) * g; o[i] = Math.Clamp(y[i], Math.Max(ya - a, yb - b), Math.Min(ya + a, yb + b)); }
+        var up = (float[])o.Clone(); var down = (float[])o.Clone(); float lim = g * ds; for (int i = 1; i < n; i++) { up[i] = Math.Max(up[i], up[i - 1] - lim); down[i] = Math.Min(down[i], down[i - 1] + lim); } for (int i = n - 2; i >= 0; i--) { up[i] = Math.Max(up[i], up[i + 1] - lim); down[i] = Math.Min(down[i], down[i + 1] + lim); }
+        for (int i = 0; i < n; i++) o[i] = (up[i] + down[i]) * 0.5f; for (int pass = 0; pass < 3; pass++) for (int i = 1; i < n - 1; i++) if (i * ds > ra && e.Length - i * ds > rb) o[i] = o[i] * 0.5f + (o[i - 1] + o[i + 1]) * 0.25f; o[0] = ya; o[n - 1] = yb; Array.Copy(o, y, n); return true;
+    }
+
+    /// <summary>Eases every road that was left with a wall beside a junction, for cities from before that was looked after. fits: whether the road is still fine that way; if not it stays as it was.</summary>
+    public List<RoadEdge> EaseAll(Func<RoadEdge, float[], bool> fits)
+    {
+        var l = new List<RoadEdge>(); foreach (var e in Edges.Values.ToArray()) { var was = (float[])e.Y.Clone(); if (!Ease(e)) continue; if (fits(e, was)) { Touch(e); l.Add(e); } else e.Y = was; } return l;
     }
 
     static void FixCuts(RoadEdge e)
     {
         var la = e.T.IsPath ? e.A.PathLegs : e.A.Legs; var lb = e.T.IsPath ? e.B.PathLegs : e.B.Legs;
-        foreach (var l in la) if (l.E == e && l.AtStart) e.CutA = l.Cut;
-        foreach (var l in lb) if (l.E == e && !l.AtStart) e.CutB = l.Cut;
-        float sum = e.CutA + e.CutB, max = e.Length - 0.6f;
-        if (sum > max)
-        {
-            float k = Math.Max(0, max) / sum; e.CutA *= k; e.CutB *= k;
-            for (int i = 0; i < la.Length; i++) if (la[i].E == e && la[i].AtStart) la[i].Cut = e.CutA;
-            for (int i = 0; i < lb.Length; i++) if (lb[i].E == e && !lb[i].AtStart) lb[i].Cut = e.CutB;
-        }
+        // Always from what both ends would like, never from what is left of an earlier squeeze: else the result would depend on the order of the steps, and undo or opening a city would change it.
+        foreach (var l in la) if (l.E == e && l.AtStart) e.CutA = l.Want;
+        foreach (var l in lb) if (l.E == e && !l.AtStart) e.CutB = l.Want;
+        float sum = e.CutA + e.CutB, max = e.Length - 0.6f; if (sum > max) { float k = Math.Max(0, max) / sum; e.CutA *= k; e.CutB *= k; }
+        for (int i = 0; i < la.Length; i++) if (la[i].E == e && la[i].AtStart) la[i].Cut = e.CutA;
+        for (int i = 0; i < lb.Length; i++) if (lb[i].E == e && !lb[i].AtStart) lb[i].Cut = e.CutB;
     }
+
+    /// <summary>Metres a junction takes from a road, from its middle: as far as the kerbs of the road that crosses it reach. cos: how slanted they cross, 0 at a right angle.</summary>
+    public static float Takes(RoadType along, RoadType across, float cos)
+    {
+        float r = along.Fast || across.Fast ? 5 : Math.Max(along.WalkW, across.WalkW) + 1.5f; cos = Math.Min(MathF.Abs(cos), 0.85f); return (across.Asphalt + r + (along.Asphalt + r) * cos) / MathF.Sqrt(1 - cos * cos);
+    }
+    /// <summary>Metres a junction takes from this road of it, or 0 where the road just runs on or ends.</summary>
+    public static float Takes(RoadNode n, RoadEdge e) { if (n.Legs.Length > 2) foreach (var l in n.Legs) if (l.E == e && l.AtStart == (e.A == n)) return l.Want; return 0; }
+    /// <summary>Road that has to be left between two junctions, or they would lie in each other.</summary>
+    public const float Apart = 1.5f;
 
     // ------------------------------------------------------------ junction layout
 
-    public static void Layout(RoadNode n)
+    public static void Layout(RoadNode n) { Arrange(n); for (int i = 0; i < n.Legs.Length; i++) n.Legs[i].Want = n.Legs[i].Cut; for (int i = 0; i < n.PathLegs.Length; i++) n.PathLegs[i].Want = n.PathLegs[i].Cut; }
+    static void Arrange(RoadNode n)
     {
         var legs = new List<Leg>(); var paths = new List<Leg>();
         foreach (var e in n.Edges)
@@ -625,7 +653,8 @@ public sealed class RoadNetwork
             if (same)
             {
                 n.Shape = JunctionShape.Bend;
-                float cut = Math.Min(L[0].E.T.Half * 2.2f + 6f, Math.Min(L[0].E.Length, L[1].E.Length) * 0.45f);
+                float apart = Math.Max(0.35f, MathF.PI - bend); /* a hairpin: the bend has to reach as far as the two arms lie in each other */
+                float cut = Math.Min(Math.Max(L[0].E.T.Half * 2.2f + 6f, apart < 1.2f ? L[0].E.T.Half / MathF.Tan(apart / 2) + 1 : 0), Math.Min(L[0].E.Length, L[1].E.Length) * 0.45f);
                 L[0].Cut = L[1].Cut = cut;
                 SetWalkCorners(n, L); return;
             }

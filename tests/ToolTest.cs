@@ -58,7 +58,7 @@ public partial class ToolTest : Node3D
     void UndoCheck()
     {
         void Try(string what, Action a) { string before = Mark(); a(); string mid = Mark(); _c.Undo(); string after = Mark(); GD.Print($"undo {what}: {(before == after ? "OK" : "DIFFERS")}{(before == mid ? " (nothing happened!)" : "")}{(before == after ? "" : $"\n   {before}\n   {after}")}"); }
-        Try("road across town", () => Go(RoadKind.Road, RoadMode.Straight, P(-60, 200), P(-60, -300)));
+        Try("road across town", () => Go(RoadKind.Road, RoadMode.Straight, P(-40, 200), P(-40, -300)));
         Try("roundabout", () => { _t.RingRadius = 24; Go(RoadKind.Road, RoadMode.Roundabout, P(0, 0)); });
         Try("grid", () => Go(RoadKind.Street, RoadMode.Grid, P(-600, 300), P(-376, 524)));
         Try("bulldoze", () => _c.Bulldoze(_c.Net.Nearest(P(0, 100), 5, out _)));

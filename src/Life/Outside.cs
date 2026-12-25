@@ -90,8 +90,10 @@ public partial class Life
     /// <summary>People keep to the right of the path, so those who meet walk past each other.</summary>
     static void Follow(Idler p, float dt)
     {
-        var at = p.Way.On(p.S, out var d); d *= p.Go; float want = p.Side * p.Go; p.Lat = dt > 9 ? want : Mathf.MoveToward(p.Lat, want, dt * Math.Max(0.02f, p.V) * 0.5f); var r = new Vector3(-d.Z, 0, d.X) * p.Go; p.Pos = at + r * p.Lat; if (p.V < 0.1f && dt < 9) return; p.Dir = dt > 9 ? d : p.Dir.Slerp(d, Math.Min(1, dt * 4)); p.Dir = p.Dir.LengthSquared() < 0.01f ? d : p.Dir.Normalized();
+        var at = p.Way.On(p.S, out var d); d *= p.Go; float want = p.Side * p.Go; p.Lat = dt > 9 ? want : Mathf.MoveToward(p.Lat, want, dt * Math.Max(0.02f, p.V) * 0.5f); var r = new Vector3(-d.Z, 0, d.X) * p.Go; p.Pos = at + r * p.Lat; if (p.V < 0.1f && dt < 9) return; p.Dir = dt > 9 || p.Dir.LengthSquared() < 0.01f ? d : Toward(p.Dir, d, Math.Min(1, dt * 4));
     }
+    /// <summary>Turns on the spot from one level direction to another. By the angle, because Slerp throws when both are the same, and that is what they are along a straight path.</summary>
+    static Vector3 Toward(Vector3 from, Vector3 to, float t) { if (to.LengthSquared() < 0.01f) return from; float a = Mathf.LerpAngle(MathF.Atan2(from.X, from.Z), MathF.Atan2(to.X, to.Z), t); return new(MathF.Sin(a), 0, MathF.Cos(a)); }
 
     int DrawOutside(int n)
     {

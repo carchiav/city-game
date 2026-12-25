@@ -196,5 +196,19 @@ public sealed partial class City
     /// <summary>Does that for all ramps that meet a highway here.</summary>
     public void RefitAt(RoadNode n, List<RoadEdge> made) { foreach (var e in n.Edges.ToArray()) if (e.T.Kind == RoadKind.Ramp && Net.Edges.ContainsKey(e.Id)) Refit(n, e, made); }
     /// <summary>Ramps in cities from before 3.4 set out from the middle of the highway, and came out of it at an angle.</summary>
-    internal int RefitAll() { int k = 0; var made = new List<RoadEdge>(); foreach (var n in Net.Nodes.Values.ToArray()) { if (!Net.Nodes.ContainsKey(n.Id) || !n.Edges.Any(e => e.T.Kind == RoadKind.Ramp) || !n.Edges.Any(e => e.T.TakesMergeLane)) continue; int was = made.Count; RefitAt(n, made); if (made.Count > was) k++; } LevelRamps(made); MergeLane.Tidy(Net); foreach (var n in Net.Nodes.Values.ToArray()) if (n.Edges.Count == 2 && !n.Outside && n.Edges.All(e => e.T.TakesMergeLane) && n.Edges.Min(e => e.Length) < 60) Net.TryMerge(n); Net.Commit(); if (made.Count > 0) AfterRoads(made, null); return k; }
+    internal int RefitAll() { int k = 0; var made = new List<RoadEdge>(); foreach (var n in Net.Nodes.Values.ToArray()) { if (!Net.Nodes.ContainsKey(n.Id) || !n.Edges.Any(e => e.T.Kind == RoadKind.Ramp) || !n.Edges.Any(e => e.T.TakesMergeLane)) continue; int was = made.Count; RefitAt(n, made); if (made.Count > was) k++; } LevelRamps(made); MergeLane.Tidy(Net); foreach (var n in Net.Nodes.Values.ToArray()) if (n.Edges.Count == 2 && !n.Outside && n.Edges.All(e => e.T.TakesMergeLane) && n.Edges.Min(e => e.Length) < 60) Net.TryMerge(n); made.AddRange(_eased); _eased.Clear(); Net.Commit(); if (made.Count > 0) AfterRoads(made, null); return k; }
+    readonly List<RoadEdge> _eased = new();
+    /// <summary>For cities from before junctions looked after their slopes: roads that go up a wall beside a junction climb evenly instead, and what stands level with them comes along. Runs before the buildings are put in place.</summary>
+    internal void EaseOld(List<Building> blds)
+    {
+        var was = new Dictionary<RoadEdge, float[]>(); _eased.AddRange(Net.EaseAll((e, y) => { if (!StillClears(e, y)) return false; was[e] = y; return true; })); if (was.Count == 0) return;
+        foreach (var b in blds) { if (b.Edge == null || !was.TryGetValue(b.Edge, out var y)) continue; float f = b.EdgeS / b.Edge.Length * (y.Length - 1); int i = Math.Clamp((int)f, 0, y.Length - 2); float old = Mathf.Lerp(y[i], y[i + 1], f - i), now = b.Edge.HeightAt(b.EdgeS); if (MathF.Abs(b.Y - now) > MathF.Abs(b.Y - old) + 0.2f) b.Y += now - old; }
+    }
+    /// <summary>Whether a road whose heights changed still has the room it had over or under every road it crosses. Roads with tracks across them stay as they are: rails don't give way.</summary>
+    bool StillClears(RoadEdge e, float[] was)
+    {
+        var box = e.C.Bounds(2); var hits = new List<(float sa, float sb)>(); foreach (var r in Rail.EdgesIn(box)) { if (r.T.IsSubway) continue; hits.Clear(); Curve2.Intersect(e.C, r.C, hits); if (hits.Count > 0) return false; }
+        foreach (var x in Net.EdgesIn(box)) { if (x == e || x.A == e.A || x.A == e.B || x.B == e.A || x.B == e.B) continue; hits.Clear(); Curve2.Intersect(e.C, x.C, hits); foreach (var (sa, sb) in hits) { float f = sa / e.Length * (was.Length - 1); int i = Math.Clamp((int)f, 0, was.Length - 2); float old = Mathf.Lerp(was[i], was[i + 1], f - i), y = x.HeightAt(sb), before = MathF.Abs(old - y), now = MathF.Abs(e.HeightAt(sa) - y); if (now < before - 0.05f && now < RoadPlanner.ClearHeight) return false; } }
+        return true;
+    }
 }

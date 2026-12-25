@@ -25,27 +25,43 @@ public static class SaveGame
     /// <summary>How far everything moves while a city is read into a larger square.</summary>
     internal static Vector2 Move;
 
-    /// <summary>Takes a copy at once and writes it on another thread.</summary>
+    public const string Auto = " (autosave)"; static Task _last = Task.CompletedTask;
+    static string PathOf(string name) => Path.Combine(Dir, Safe(name) + ".city");
+    public static bool Same(string a, string b) => string.Equals(Safe(a), Safe(b), StringComparison.OrdinalIgnoreCase);
+    /// <summary>Whether a saved city goes by this name already.</summary>
+    public static bool Taken(string name) => File.Exists(PathOf(name)) || File.Exists(PathOf(name + Auto));
+    /// <summary>The name itself, or with a number behind it when a saved city has it already.</summary>
+    public static string NewName(string name) { if (!Taken(name)) return name; for (int i = 2; ; i++) if (!Taken($"{name} {i}")) return $"{name} {i}"; }
+    /// <summary>Opens a city to play on. It goes by the name of its file, so saving it never lands on another one.</summary>
+    public static City Open(string file) => Ready(file)();
+    /// <summary>The same in two steps: the file is read at once, so it may be written over before the city is made from it.</summary>
+    public static Func<City> Ready(string file) { var ms = new MemoryStream(File.ReadAllBytes(file)); return () => { ms.Position = 0; return Named(Load(ms), file); }; }
+    static City Named(City c, string file) { string n = Path.GetFileNameWithoutExtension(file); if (n.EndsWith(Auto)) n = n[..^Auto.Length]; if (n.Trim().Length > 0 && !Same(n, c.Name)) c.Name = n; return c; }
+
+    /// <summary>Takes a copy at once and writes it on another thread, after whatever is still being written.</summary>
     public static Task Save(City c, string name)
     {
-        Directory.CreateDirectory(Dir); var ms = Pack(c); var info = (c.Name, c.Population, c.Money, c.Date.ToString("MMM d, yyyy")); string path = Path.Combine(Dir, Safe(name) + ".city");
-        return Task.Run(() =>
+        Directory.CreateDirectory(Dir); var ms = Pack(c); var info = (c.Name, c.Population, c.Money, c.Date.ToString("MMM d, yyyy")); string path = PathOf(name); var before = _last;
+        return _last = Task.Run(async () =>
         {
+            try { await before; } catch (Exception) { /* told to whoever asked for that one */ }
             // Written next to the old file first, so a crash never costs the last good save.
-            string tmp = path + ".new"; using (var f = File.Create(tmp)) { using (var h = new BinaryWriter(f, System.Text.Encoding.UTF8, true)) { h.Write("CITY"); h.Write(Version); h.Write(info.Name); h.Write(info.Population); h.Write(info.Money); h.Write(info.Item4); } using var z = new BrotliStream(f, CompressionLevel.Fastest); ms.Position = 0; ms.CopyTo(z); } File.Move(tmp, path, true);
+            string tmp = path + ".new"; try { using (var f = File.Create(tmp)) { using (var h = new BinaryWriter(f, System.Text.Encoding.UTF8, true)) { h.Write("CITY"); h.Write(Version); h.Write(info.Name); h.Write(info.Population); h.Write(info.Money); h.Write(info.Item4); } using var z = new BrotliStream(f, CompressionLevel.Fastest); ms.Position = 0; ms.CopyTo(z); } File.Move(tmp, path, true); }
+            catch (Exception) { try { File.Delete(tmp); } catch (Exception) { } throw; }
         });
     }
 
     public static List<Info> List()
     {
         var l = new List<Info>(); if (!Directory.Exists(Dir)) return l;
-        foreach (string f in Directory.GetFiles(Dir, "*.city")) try { using var r = new BinaryReader(File.OpenRead(f)); if (r.ReadString() != "CITY" || r.ReadInt32() is < Oldest or > Version) continue; l.Add(new Info(f, r.ReadString(), r.ReadInt32(), r.ReadDouble(), r.ReadString(), File.GetLastWriteTime(f))); } catch (IOException) { }
+        foreach (string f in Directory.GetFiles(Dir, "*.city")) try { using var r = new BinaryReader(File.OpenRead(f)); if (r.ReadString() != "CITY" || r.ReadInt32() is < Oldest or > Version) continue; l.Add(new Info(f, r.ReadString(), r.ReadInt32(), r.ReadDouble(), r.ReadString(), File.GetLastWriteTime(f))); } catch (Exception) { /* broken, or somebody else holds it: not on the list, and no reason to lose the others */ }
         return l.OrderByDescending(x => x.When).ToList();
     }
 
-    public static City Load(string file)
+    public static City Load(string file) { using var f = File.OpenRead(file); return Load(f); }
+    static City Load(Stream f)
     {
-        int v; using var f = File.OpenRead(file); using (var h = new BinaryReader(f, System.Text.Encoding.UTF8, true)) { if (h.ReadString() != "CITY" || (v = h.ReadInt32()) is < Oldest or > Version) throw new InvalidDataException("Not a city file"); h.ReadString(); h.ReadInt32(); h.ReadDouble(); h.ReadString(); }
+        int v; using (var h = new BinaryReader(f, System.Text.Encoding.UTF8, true)) { if (h.ReadString() != "CITY" || (v = h.ReadInt32()) is < Oldest or > Version) throw new InvalidDataException("Not a city file"); h.ReadString(); h.ReadInt32(); h.ReadDouble(); h.ReadString(); }
         using var z = new BrotliStream(f, CompressionMode.Decompress); using var r = new BinaryReader(new BufferedStream(z, 1 << 16)); return Read(r, v);
     }
 
@@ -213,7 +229,7 @@ public sealed partial class City
     /// <summary>Puts loaded buildings and zones back and gets the simulation going again.</summary>
     internal void Resume(List<Building> blds, List<(Vector2 c, Zone z)> zones)
     {
-        foreach (var b in blds) { Attach(b); OffTheBend(b); if (b.Civic == null && !b.Fixed && (Pierces(b) || RoadThrough(b.Ground, b.Y, true))) { Evicted++; continue; } /* grew through a road or across a ramp before the game knew better */ bool planted = b.Planted; Register(b); b.Planted = planted; } foreach (var (p, z) in zones) if (Zones.CellAt(p) is { } cell) cell.Zone = z; Zones.Touch(new Rect2(0, 0, W.Size, W.Size)); RefitAll(); ForgetTraffic(); if (_was != null) Traffic = _was; _was = null; GarbageLoad = _wasGarbage; var bars = Hoods.ToDictionary(h => h, h => (float[])h.Bar.Clone()); UpdateHoods(); Prepare(); Utilities(); for (int i = 0; i < 16; i++) { UpdateLand(); UpdateCrime(); } while (_mile < Milestones.Length && Population >= Milestones[_mile]) _mile++;
+        foreach (var b in blds) Attach(b); EaseOld(blds); foreach (var b in blds) { Attach(b); OffTheBend(b); if (b.Civic == null && !b.Fixed && (Pierces(b) || RoadThrough(b.Ground, b.Y, true))) { Evicted++; continue; } /* grew through a road or across a ramp before the game knew better */ bool planted = b.Planted; Register(b); b.Planted = planted; } foreach (var (p, z) in zones) if (Zones.CellAt(p) is { } cell) cell.Zone = z; Zones.Touch(new Rect2(0, 0, W.Size, W.Size)); RefitAll(); ForgetTraffic(); if (_was != null) Traffic = _was; _was = null; GarbageLoad = _wasGarbage; var bars = Hoods.ToDictionary(h => h, h => (float[])h.Bar.Clone()); UpdateHoods(); Prepare(); Utilities(); for (int i = 0; i < 16; i++) { UpdateLand(); UpdateCrime(); } while (_mile < Milestones.Length && Population >= Milestones[_mile]) _mile++;
         Here.Apply(); Census(); HoodCensus(); Labour(); Enroll(); ComputeDemand(); foreach (var (h, b) in bars) b.CopyTo(h.Bar, 0); _wasBar.CopyTo(DemandBar, 0); GarbageLoad = _wasGarbage; foreach (string id in _open) Send(id); _open.Clear(); ClearUndo(); ServicesDirty = true;
     }
 }

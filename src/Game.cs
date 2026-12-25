@@ -34,7 +34,35 @@ public partial class Game : Node3D
     }
     public override void _ExitTree() { if (Hud == null) return; Gfx.Changed -= Regrade; BuildingFactory.Shutdown(); }
     public override void _Notification(int what) { if (what == NotificationWMCloseRequest) Quit(); }
-    public async void Quit() { if (Playing && City != null && TestCity == null) { Hud.Loading("Saving"); await SaveGame.Save(City, City.Name + " (autosave)"); } GetTree().Quit(); }
+    bool _leaving, _failed;
+    public async void Quit()
+    {
+        if (_leaving) return; if (Playing && City != null && TestCity == null && !(_failed && Hud.WindowOpen)) // closing the window while the question below is open means yes
+        {
+            _leaving = true; Hud.Loading("Saving"); string why = await Store(City, City.Name + SaveGame.Auto); _leaving = false; _failed = why != null;
+            if (why != null) { Hud.Loading(null); Hud.Ask("Your city could not be saved", why + ". If you quit now, everything since the last save is lost.", ("Try again", Quit, "save"), ("Quit without saving", () => GetTree().Quit(), "close")); return; }
+        }
+        GetTree().Quit();
+    }
+    /// <summary>Opens a saved city instead of the one that is played.</summary>
+    public void OpenFile(string file) { Func<City> make; try { make = SaveGame.Ready(file); } catch (Exception e) { GD.PushWarning(e.Message); Hud.Toast("That city could not be opened", 3); return; } Change(make); }
+    /// <summary>Another city instead of the one that is played. What was built since the last save is stored first, like on quitting; a city that is over keeps the autosave from before.</summary>
+    public async void Change(Func<City> make, Action then = null)
+    {
+        if (Busy || _leaving) return; if (Playing && City is { Over: false } && TestCity == null)
+        {
+            _leaving = true; Hud.Loading("Saving"); string why = await Store(City, City.Name + SaveGame.Auto); _leaving = false; Hud.Loading(null);
+            if (why != null) { Hud.Ask("Your city could not be saved", why + ". If you go on now, everything since the last save is lost.", ("Try again", () => Change(make, then), "save"), ("Go on without saving", () => Open(make, true, then: then), "close")); return; }
+        }
+        Open(make, true, then: then);
+    }
+    /// <summary>Writes a city down. Gives back null when that worked, and else why not, in words for the player.</summary>
+    static async Task<string> Store(City c, string name)
+    {
+        try { await SaveGame.Save(c, name); return null; }
+        catch (Exception e) { GD.PushWarning($"Saving {name} failed: {e.Message}"); return (e.HResult & 0xffff) is 0x70 or 0x27 ? "The disk is full" : "The file could not be written. Another program may be using it, or the folder is protected"; }
+    }
+    async void Autosave() { string why = await Store(City, City.Name + SaveGame.Auto); if (IsInstanceValid(this) && IsInsideTree()) Hud.Toast(why == null ? "Autosaved" : $"Not autosaved. {why}", why == null ? 0 : 3); }
 
     void Scale() { var w = GetWindow(); w.ContentScaleFactor = Math.Clamp(MathF.Round(w.Size.Y / 1080f * 8) / 8f, 0.85f, 2.5f) * Settings.UiScale; }
     public void Rescale() => Scale();
@@ -97,7 +125,7 @@ public partial class Game : Node3D
         PointAtGround(); bool ui = OverUi; if (Tool != null) { Tool.Process(dt); if (_hasHover) Tool.Hover(_hover, ui); } Life.Under = Tunnels.Visible = Below; bool grid = Tool is RoadTool or CivicTool && !ui && _hasHover; _terrain.SetGrid(grid ? 0.6f : 0, _hover, 160);
         Life.Step(dt, Rig.ShownFocus, Rig.Cam.GlobalPosition, Map.On && Life.Who == null ? 1e5f : Rig.Shown, Gfx.Night); Far.Step(dt, Life.Moved, new Vector2(Rig.ShownFocus.X, Rig.ShownFocus.Z), Life.Real, Map.On); Birds.Step(dt, Life.Moved, Rig.ShownFocus, Rig.Shown, Hour, Map.On || View != DataView.None); // MAP: nobody to draw, nobody new to send out
         if ((_push -= delta) <= 0) { _push = 2; PushRoads(); } if (View != DataView.None && (_dataT -= delta) <= 0) { _dataT = 1.2; PaintData(); } HoodFrame(delta); if (_stopsFor != City.LinesDrawn) { _stopsFor = City.LinesDrawn; ShowStops(); }
-        if (Playing && TestCity == null && AutosaveMinutes > 0 && (_autosave += delta) > AutosaveMinutes * 60) { _autosave = 0; _ = SaveGame.Save(City, City.Name + " (autosave)"); Hud.Toast("Autosaved", 0); }
+        if (Playing && TestCity == null && AutosaveMinutes > 0 && (_autosave += delta) > AutosaveMinutes * 60) { _autosave = 0; Autosave(); }
     }
 
     /// <summary>Bus and streetcar stops on the pavement, in the color of their line.</summary>
@@ -235,7 +263,12 @@ public partial class Game : Node3D
         Hud.RefreshTool(); SelectionChanged?.Invoke();
     }
     public void ToggleFollow() { if (Life.Who == null) return; Life.Following = !Life.Following; if (Life.Following) { Rig.Dist = Math.Min(Rig.Dist, 26); Rig.Pitch = Math.Min(Rig.Pitch, 0.42f); Rig.Follow = Life.WhereNow; } else Rig.Follow = null; Hud.RefreshTool(); }
-    public async void SaveNow(string name) { City.Name = name; await SaveGame.Save(City, name); Hud.Toast("Saved", 1); Hud.RefreshSaves(); }
+    public async void SaveNow(string name, bool sure = false)
+    {
+        // A city keeps its own file. Under any other name that is taken it would wipe out another city.
+        if (!sure && !SaveGame.Same(name, City.Name) && SaveGame.Taken(name)) { Hud.Ask($"There is already a city called {name}", "Saving under this name replaces it, and it can't be brought back.", ("Replace it", () => SaveNow(name, true), "save"), ("Choose another name", Hud.SaveAs, "close")); return; }
+        var c = City; string was = c.Name, why; c.Name = name; why = await Store(c, name); if (why != null) c.Name = was; if (!IsInstanceValid(this) || !IsInsideTree()) return; Hud.Toast(why == null ? "Saved" : $"Not saved. {why}", why == null ? 1 : 3); Hud.RefreshSaves();
+    }
     void Shot() { string d = ProjectSettings.GlobalizePath("user://screenshots"); System.IO.Directory.CreateDirectory(d); GetViewport().GetTexture().GetImage().SavePng(System.IO.Path.Combine(d, $"{City.Name} {DateTime.Now:yyyy-MM-dd HHmmss}.png")); Hud.Toast("Picture saved", 0); }
 
     // ------------------------------------------------------------ lines and labels in the scene

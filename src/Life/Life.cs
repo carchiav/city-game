@@ -443,6 +443,12 @@ public partial class Life : Node3D
             if (t != null) { v.T = t; v.I = 0; v.Crossing = false; v.S = way == 0 ? s : on.Length - s; v.Lane = Math.Clamp(v.Lane, 0, on.T.Lanes(way) - 1); v.Want = PickLane(v, on); v.End = -1; GiveBay(v); v.Ask = 0; if (_c.Buildings.TryGetValue(t.To, out var b) && b.Edge != null && b.Edge.Id == t.Edges[^1]) v.End = Math.Clamp(t.Dirs[^1] == 0 ? b.EdgeS : b.Edge.Length - b.EdgeS, 7, b.Edge.Length - 1); continue; }
             GiveBay(v); v.Gone = true; _manoeuvre.Remove(v); Cars.RemoveAt(i); if (v == Selected) Reroute(v);
         }
+        // Whoever is inside a junction knows its arms by number, and those have just been counted anew. Whose arm is gone fades out where they are.
+        foreach (var v in Cars) if (v.Crossing && !v.Gone)
+        {
+            int next = v.I + 1 < v.T.Edges.Length ? v.I + 1 : 0, w2 = v.T.Dirs[next]; v.From = v.To = -1; if (_c.Net.Nodes.TryGetValue(v.Node.Id, out var n) && _c.Net.Edges.TryGetValue(v.Edge, out var e) && _c.Net.Edges.TryGetValue(v.T.Edges[next], out var f)) { v.Node = n; v.From = LegOf(n, e, v.Way == 1); v.To = LegOf(n, f, w2 == 0); v.NextLane = Math.Min(v.NextLane, f.T.Lanes(w2) - (f.Merge(w2) ? 0 : 1)); }
+            if (v.From < 0 || v.To < 0) Vanish(v);
+        }
         foreach (var w in Walkers) if (w.Stage == 0 && !w.Deep && MakeWalker(w.P, w.T) is { } fresh) { w.Pts = fresh.Pts; w.Cum = fresh.Cum; w.Cross = fresh.Cross; w.House = fresh.House; w.Side = fresh.Side; w.Seg = 0; w.S = Math.Min(w.S, w.Total); }
     }
 

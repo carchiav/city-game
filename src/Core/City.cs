@@ -205,6 +205,7 @@ public sealed partial class City
         {
             var plan = new RoadPlan { Type = t, Length = e.Length, Y = e.Y, Bridge = e.Bridge }; plan.Pieces.Add(e.C);
             if (HitBy(plan).Any(b => b.Civic != null)) { why = "A placed building is in the way"; return false; } if (InTheWay(e, t) is { } other) { why = $"{other.Name ?? "Another road"} is in the way"; return false; }
+            if (Squeezed(e, t) is { } tight) { why = $"{tight.Name ?? "A road"} is too short for a road this wide: its junctions would lie in each other"; return false; }
         }
         float cost = e.T == t ? 0 : UpgradeCost(e, t); if (t.Half > e.T.Half + 0.1f) { var wide = new RoadPlan { Type = t, Length = e.Length, Y = e.Y, Bridge = e.Bridge }; wide.Pieces.Add(e.C); cost += (float)HitBy(wide).Sum(BuyOut); }
         if (Purse < cost) { why = "Not enough money"; return false; }
@@ -215,6 +216,16 @@ public sealed partial class City
         var now = Net.Nearest(c.At(c.Length / 2), 1.5f, out _); if (now == null) return true; var made = new List<RoadEdge> { now };
         // The outer lane lies elsewhere now, and the ramps that meet it come along.
         if (t.TakesMergeLane) foreach (var n in new[] { now.A, now.B }) if (Net.Nodes.ContainsKey(n.Id)) RefitAt(n, made); AfterRoads(made, u); return true;
+    }
+    /// <summary>A side road that a wider road here would leave without any room between its two junctions. Those that have none already don't count: it can't get worse.</summary>
+    static RoadEdge Squeezed(RoadEdge e, RoadType t)
+    {
+        if (e.T.Fast || t.Fast || e.T.IsRail || t.IsRail) return null; foreach (var n in new[] { e.A, e.B }) foreach (var x in n.Edges)
+        {
+            if (x == e || x.T.Fast || x.T.IsPath || x.T.IsRail) continue; var far = x.A == n ? x.B : x.A; float there = RoadNetwork.Takes(far, x); if (there <= 0 || far == n) continue; float cos = (e.A == n ? e.C.Dir(0) : e.C.Dir(e.Length)).Dot(x.A == n ? x.C.Dir(0) : x.C.Dir(x.Length)); if (MathF.Abs(cos) > 0.94f) continue;
+            if (RoadNetwork.Takes(n, x) + there + RoadNetwork.Apart <= x.Length && RoadNetwork.Takes(x.T, t, cos) + there + RoadNetwork.Apart > x.Length) return x;
+        }
+        return null;
     }
     public static float UpgradeCost(RoadEdge e, RoadType t) => e.T == t ? 0 : e.T.Shape == t.Shape || e.T.Wider == t.Kind || t.Wider == e.T.Kind ? 260 * e.Length * RoadType.Of(RoadKind.Road).CostPerM / 7200 : /* only paint and signs */ Math.Max(0.35f * t.CostPerM, t.CostPerM - e.T.CostPerM * 0.6f) * e.Length;
 
