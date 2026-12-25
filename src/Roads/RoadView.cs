@@ -233,7 +233,7 @@ public partial class RoadView : Node3D
     }
 
     /// <summary>What a lamp needs to know, small enough for its four numbers: where in the round we are, how long it is, its green (negative for the side road), and both arrows.</summary>
-    static Color Timing(RoadNode n, int leg) => new(n.Offset, n.Cycle, SignalPhase.GreenOf(n, 0) * (SignalPhase.Group(n, leg) == 0 ? 1 : -1), n.Left0 * 32 + n.Left1);
+    static Color Timing(RoadNode n, int leg) => SignalPhase.Lamp(n, leg);
     readonly List<(int node, int leg)> _lampOf = new(); readonly Dictionary<int, List<(MultiMesh m, int at, int leg)>> _lamps = new();
     void NodeProps(RoadNode n, List<Transform3D>[] props, List<Color> signalData)
     {

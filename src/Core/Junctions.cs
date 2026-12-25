@@ -44,7 +44,12 @@ public static class Junctions
             {
                 case NodeControl.Signals:
                 {
-                    int grp = SignalPhase.Group(n, i); float arrow = Sat * Math.Max(0, (grp == 0 ? left0 : left1) - 1.5f) / cycle, sneak = 2 * 3600 / cycle * 0.42f; /* two always slip through on yellow */ float g = ((grp == 0 ? green : 1 - green) * greens + 2) / cycle, gaps = Math.Clamp(1 - 0.85f * opp / (Sat * g * Math.Max(1, lanes)), 0.12f, 1);
+                    int grp = SignalPhase.Group(n, i); float first = grp == 0 ? left0 : left1; if (first >= 9 && SignalPhase.Splits(n, grp))
+                    {
+                        // Directions that take turns: nobody comes the other way, so whoever turns left goes with the rest.
+                        float own = Sat * ((SignalPhase.First(n, i) ? first - SignalPhase.Yellow - SignalPhase.Red : (grp == 0 ? green : 1 - green) * greens) + 2) / cycle; cap[i] = hand ? own * LaneRules.Usable(n, i, 1) : pocket ? Math.Min(own * lanes / Math.Max(0.05f, 1 - left), own / Math.Max(0.02f, left)) : own * lanes; break;
+                    }
+                    float arrow = Sat * Math.Max(0, (grp == 0 ? left0 : left1) - 1.5f) / cycle, sneak = 2 * 3600 / cycle * 0.42f; /* two always slip through on yellow */ float g = ((grp == 0 ? green : 1 - green) * greens + 2) / cycle, gaps = Math.Clamp(1 - 0.85f * opp / (Sat * g * Math.Max(1, lanes)), 0.12f, 1);
                     if (hand) { cap[i] = Sat * g * LaneRules.Usable(n, i, Math.Min(1, gaps + (sneak + arrow) / Math.Max(1, Sat * g))); break; }
                     // Turning left means waiting for a gap. Without a lane of its own, everyone behind waits as well.
                     if (pocket) { float through = Sat * g * lanes / Math.Max(0.05f, 1 - left), turn = (Sat * g * gaps + sneak + arrow) / Math.Max(0.02f, left); cap[i] = Math.Min(through, turn); }

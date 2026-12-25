@@ -11,6 +11,8 @@ namespace CityGame;
 /// group of cars let go at one finds the next ones green. The same few numbers drive the lamps (road_props.gdshader), the cars
 /// (Life) and the equations (Junctions).
 /// One round: arrow and green for the main road, yellow, all red, then the same for the other road.
+/// Where a road has three or four lanes each way, its two directions go one after the other instead (split phasing): whoever has green has all of it, left, straight on
+/// and right. Then Left0 (or Left1) is not an arrow but the whole turn of the first direction with its yellow and red, and the green after it belongs to the other one.
 /// </summary>
 public static class SignalPhase
 {
@@ -21,6 +23,30 @@ public static class SignalPhase
     public static float Greens(RoadNode n) => n.Cycle - n.Left0 - n.Left1 - 2 * (Yellow + Red);
     public static float GreenOf(RoadNode n, int group) => Greens(n) * (group == 0 ? n.Green : 1 - n.Green);
     static float Start(RoadNode n, int group) => group == 0 ? n.Left0 : n.Left0 + GreenOf(n, 0) + Yellow + Red + n.Left1;
+    static float LeftOf(RoadNode n, int group) => group == 0 ? n.Left0 : n.Left1;
+    /// <summary>Of two arms that face each other, the one that goes first where they take turns.</summary>
+    public static bool First(RoadNode n, int leg) { int main = 0; for (int i = 1; i < n.Legs.Length; i++) if (n.Legs[i].E.T.Rank > n.Legs[main].E.T.Rank) main = i; float a = n.Legs[leg].Angle - n.Legs[main].Angle, c = MathF.Cos(a); return MathF.Abs(c) > 0.7f ? c > 0 : MathF.Sin(a) > 0; }
+    /// <summary>Whether the two directions of this road should take turns here: three lanes or more each way, somebody coming from both sides, and the player didn't ask for the other way.</summary>
+    public static bool Splits(RoadNode n, int group)
+    {
+        if (!ReferenceEquals(n.SplitLegs, n.Legs) || n.SplitSet != n.Set)
+        {
+            byte bits = 0; if (n.Set != RoadNetwork.SharedLights) for (int g = 0; g < 2; g++) { bool wide = false, a = false, b = false; for (int i = 0; i < n.Legs.Length; i++) { if (Group(n, i) != g) continue; var l = n.Legs[i]; wide |= !l.E.T.OneWay && !l.E.T.Fast && l.E.T.Fwd >= 3; if (l.CanArrive) if (First(n, i)) a = true; else b = true; } if (wide && a && b) bits |= (byte)(1 << g); }
+            n.SplitBits = bits; n.SplitSet = n.Set; n.SplitLegs = n.Legs;
+        }
+        return (n.SplitBits >> group & 1) != 0;
+    }
+    /// <summary>The same for the round that runs now: one from before the lights changed still has its arrows.</summary>
+    public static bool Split(RoadNode n, int group) => Splits(n, group) && LeftOf(n, group) >= 9;
+    /// <summary>When the green of this arm begins in the round, and how long it is.</summary>
+    static (float at, float len) Turn(RoadNode n, int leg) { int g = Group(n, leg); float s = Start(n, g); return Split(n, g) && First(n, leg) ? (s - LeftOf(n, g), LeftOf(n, g) - Yellow - Red) : (s, GreenOf(n, g)); }
+    /// <summary>Seconds of green for one arm, and how long nobody comes along its road from either side.</summary>
+    public static float GreenFor(RoadNode n, int leg) => Turn(n, leg).len;
+    public static float Quiet(RoadNode n, int leg) { int g = Group(n, leg); return n.Cycle - GreenOf(n, g) - (Split(n, g) ? LeftOf(n, g) : 0); }
+    /// <summary>Whether both directions of this road stand, so that people can cross it.</summary>
+    public static bool Stands(RoadNode n, int leg) { int g = Group(n, leg); float t = At(n) - Start(n, g) + LeftOf(n, g); return t < 0 || t >= LeftOf(n, g) + GreenOf(n, g) + Yellow; }
+    /// <summary>What a lamp needs to know, small enough for its four numbers: how far we are past the start of its own green, how long the round is, how long its green, and the seconds of arrow before that (-1: the arrow is lit along with the green, where directions take turns).</summary>
+    public static Color Lamp(RoadNode n, int leg) { int g = Group(n, leg); var (at, len) = Turn(n, leg); return new(Mathf.PosMod(n.Offset - at, n.Cycle), n.Cycle, len, Split(n, g) ? -1 : LeftOf(n, g)); }
 
     public static int Group(RoadNode n, int leg)
     {
@@ -30,22 +56,44 @@ public static class SignalPhase
     }
     static float At(RoadNode n) => Mathf.PosMod(Time + n.Offset, n.Cycle);
     /// <summary>What traffic going straight on or right sees: 0 green, 1 yellow, 2 red.</summary>
-    public static int State(RoadNode n, int leg) { int g = Group(n, leg); float t = At(n) - Start(n, g), len = GreenOf(n, g); return t < 0 ? 2 : t < len ? 0 : t < len + Yellow ? 1 : 2; }
+    public static int State(RoadNode n, int leg) { var (at, len) = Turn(n, leg); float t = At(n) - at; return t < 0 ? 2 : t < len ? 0 : t < len + Yellow ? 1 : 2; }
     /// <summary>Whether cars turning left have the junction to themselves now: 0 arrow, 1 the arrow is about to go, 2 none.</summary>
-    public static int Arrow(RoadNode n, int leg) { int g = Group(n, leg); float len = g == 0 ? n.Left0 : n.Left1; if (len <= 0) return 2; float t = At(n) - Start(n, g) + len; return t < 0 || t >= len ? 2 : t < len - ArrowEnd ? 0 : 1; }
-    /// <summary>Seconds until this arm next gets a green or an arrow.</summary>
+    public static int Arrow(RoadNode n, int leg) { int g = Group(n, leg); if (Split(n, g)) return State(n, leg); float len = g == 0 ? n.Left0 : n.Left1; if (len <= 0) return 2; float t = At(n) - Start(n, g) + len; return t < 0 || t >= len ? 2 : t < len - ArrowEnd ? 0 : 1; }
+    /// <summary>Seconds until this road next gets a green or an arrow, from whichever side.</summary>
     public static float UntilGreen(RoadNode n, int leg) { int g = Group(n, leg); float s = Start(n, g) - (g == 0 ? n.Left0 : n.Left1); return Mathf.PosMod(s - At(n), n.Cycle); }
 
     /// <summary>The best round for this much traffic (vehicles an hour in town scale, arriving at each arm).</summary>
-    public static (float cycle, float green, float left0, float left1) Plan(RoadNode n, float[] q)
+    /// <param name="round">The round to keep to at least, for lights that run in step.</param>
+    public static (float cycle, float green, float left0, float left1) Plan(RoadNode n, float[] q, float round = 0)
     {
-        float y0 = 0.02f, y1 = 0.02f, a0 = 0, a1 = 0; int k = Math.Min(16, n.Legs.Length); for (int i = 0; i < k; i++)
+        if (Splits(n, 0) || Splits(n, 1)) return Turns(n, q, round); float y0 = 0.02f, y1 = 0.02f, a0 = 0, a1 = 0; int k = Math.Min(16, n.Legs.Length); for (int i = 0; i < k; i++)
         {
             var l = n.Legs[i]; if (!l.CanArrive) continue; int g = Group(n, i); float left = Junctions.LeftShare(n, i, out float opp, q), lanes = Math.Max(1, l.E.CarLanes(l.Way)), turn = q[i] * left * Junctions.Real, against = opp * Junctions.Real; int olanes = 1; for (int j = 0; j < k; j++) if (j != i && n.Legs[j].CanArrive && Group(n, j) == g) olanes = Math.Max(olanes, n.Legs[j].E.CarLanes(n.Legs[j].Way));
             // The usual rule: an arrow once enough cars turn left against enough cars coming the other way.
-            float need = turn > 70 && turn * against / olanes > 42000 ? Math.Clamp(turn / 3600 * 60 * 2.1f + 3, 6, 15) : 0; float y = q[i] / (Junctions.Sat * Lanes.AtLine(l.E, l.Way)); if (g == 0) { y0 = Math.Max(y0, y); a0 = Math.Max(a0, need); } else { y1 = Math.Max(y1, y); a1 = Math.Max(a1, need); }
+            float need = Arrows(turn, against, olanes); float y = q[i] / (Junctions.Sat * Lanes.AtLine(l.E, l.Way)); if (g == 0) { y0 = Math.Max(y0, y); a0 = Math.Max(a0, need); } else { y1 = Math.Max(y1, y); a1 = Math.Max(a1, need); }
         }
         float lost = 2 * (Yellow + Red) + a0 + a1, sum = Math.Min(0.88f, y0 + y1), cycle = Math.Clamp((1.4f * lost + 5) / (1 - sum), 34, 100); cycle = MathF.Round(Math.Max(cycle, lost + 16) / 2) * 2; float want = y0 + y1 < 0.10f ? 0.5f : Math.Clamp(y0 / (y0 + y1), 0.22f, 0.78f); float green = cycle - lost, low = 6 / green; return (cycle, Math.Clamp(want, low, 1 - low), MathF.Round(a0), MathF.Round(a1));
+    }
+    /// <summary>An arrow once enough cars turn left against enough cars coming the other way, and how long it lasts.</summary>
+    static float Arrows(float turn, float against, int olanes) => turn > 70 && turn * against / olanes > 42000 ? Math.Clamp(turn / 3600 * 60 * 2.1f + 3, 6, 15) : 0;
+    /// <summary>The round where one road or both let their two directions go one after the other: each gets green for what comes from its side.</summary>
+    static (float cycle, float green, float left0, float left1) Turns(RoadNode n, float[] q, float round)
+    {
+        Span<float> y = stackalloc float[] { 0.02f, 0.02f, 0.02f, 0.02f }; Span<float> a = stackalloc float[] { 0, 0 }; Span<bool> split = stackalloc bool[] { Splits(n, 0), Splits(n, 1) }; int k = Math.Min(16, n.Legs.Length);
+        for (int i = 0; i < k; i++)
+        {
+            var l = n.Legs[i]; if (!l.CanArrive) continue; int g = Group(n, i), at = g * 2 + (split[g] && !First(n, i) ? 1 : 0); y[at] = Math.Max(y[at], q[i] / (Junctions.Sat * Lanes.AtLine(l.E, l.Way))); if (split[g]) continue;
+            float left = Junctions.LeftShare(n, i, out float opp, q); int olanes = 1; for (int j = 0; j < k; j++) if (j != i && n.Legs[j].CanArrive && Group(n, j) == g) olanes = Math.Max(olanes, n.Legs[j].E.CarLanes(n.Legs[j].Way)); a[g] = Math.Max(a[g], Arrows(q[i] * left * Junctions.Real, opp * Junctions.Real, olanes));
+        }
+        float sum = 0, lost = 2 * (Yellow + Red), min = 0; Span<float> low = stackalloc float[4]; for (int g = 0; g < 2; g++)
+        {
+            // While one road has green, people walk across the other one: it lasts at least as long as they need.
+            float walk = 0; for (int i = 0; i < k; i++) if (Group(n, i) != g) walk = Math.Max(walk, n.Legs[i].E.T.Asphalt * 2 / Life.Brisk - 5); low[g * 2] = split[g] ? Math.Max(7, (walk - Yellow - Red) / 2) : Math.Max(7, Math.Min(walk, 22)); low[g * 2 + 1] = split[g] ? low[g * 2] : 0;
+            a[g] = MathF.Round(a[g]); lost += split[g] ? Yellow + Red : a[g]; min += low[g * 2] + low[g * 2 + 1]; sum += y[g * 2] + (split[g] ? y[g * 2 + 1] : 0);
+        }
+        float cycle = Math.Clamp((1.4f * lost + 5) / (1 - Math.Min(0.88f, sum)), 40, 120); cycle = Math.Max(MathF.Round(Math.Max(cycle, lost + min + 4) / 2) * 2, round); float free = cycle - lost - min; Span<float> len = stackalloc float[4]; for (int i = 0; i < 4; i++) if (i % 2 == 0 || split[i / 2]) len[i] = low[i] + free * y[i] / sum;
+        // The part of a split road that goes first is kept where an arrow would be, together with its yellow and red.
+        float g0 = split[0] ? len[1] : len[0], g1 = split[1] ? len[3] : len[2]; return (cycle, g0 / (g0 + g1), split[0] ? len[0] + Yellow + Red : a[0], split[1] ? len[2] + Yellow + Red : a[1]);
     }
 }
 
@@ -71,7 +119,7 @@ public sealed partial class City
         var late = new List<RoadNode>(); float h = Hour; var plan = new Dictionary<RoadNode, (float cycle, float green, float left0, float left1)>();
         foreach (var n in Net.Nodes.Values)
         {
-            if (n.Control != NodeControl.Signals || n.Legs.Length > 16) continue; for (int i = 0; i < n.Legs.Length; i++) { var l = n.Legs[i]; _sq[i] = !l.CanArrive ? 0 : Math.Max(Junctions.Flow(l.E, l.Way, h + 0.3f), l.E.Inflow[l.Way]) + l.E.Queue[l.Way] * 2; } plan[n] = SignalPhase.Plan(n, _sq);
+            if (n.Control != NodeControl.Signals || n.Legs.Length > 16) continue; Coming(n); plan[n] = SignalPhase.Plan(n, _sq);
         }
         // Along every main road: one common round, each junction starting as much later as the drive from the one before takes, in the direction that carries more.
         var done = new HashSet<RoadNode>(); foreach (var first in plan.Keys.OrderByDescending(n => n.Legs.Max(l => l.E.TotalCars)))
@@ -85,9 +133,10 @@ public sealed partial class City
                     int next = -1; float best = 0.85f; for (int i = 0; i < n.Legs.Length; i++) { float d = n.Legs[i].Dir(0).Dot(dir); if (d > best) { best = d; next = i; } } if (next < 0) break; var l = n.Legs[next]; var o = l.E.Other(n); at += way * l.E.Length / (l.E.T.SpeedKmh / 3.6f * 0.82f); flow += (l.AtStart ? 1 : -1) * way * (Junctions.Flow(l.E, 0, h) - Junctions.Flow(l.E, 1, h)); dir = l.AtStart ? l.E.C.Dir(l.E.Length) : -l.E.C.Dir(0); n = o; if (!plan.ContainsKey(n)) { if (n.Legs.Length < 2 || MathF.Abs(at) > 90) break; continue; } if (!done.Add(n)) break; if (way > 0) chain.AddLast((n, at)); else chain.AddFirst((n, at));
                 }
             }
-            float round = chain.Max(c => plan[c.n].cycle), sign = flow >= 0 ? -1 : 1; foreach (var (n, at) in chain) { var q = plan[n]; Apply(n, chain.Count > 1 ? round : q.cycle, q.green, q.left0, q.left1, chain.Count > 1 ? Mathf.PosMod(sign * at + first.Id * 7.31f, round) : n.Id * 7.31f % q.cycle); }
+            float round = chain.Max(c => plan[c.n].cycle), sign = flow >= 0 ? -1 : 1; foreach (var (n, at) in chain) { var q = plan[n]; if (round > q.cycle && (SignalPhase.Splits(n, 0) || SignalPhase.Splits(n, 1))) { Coming(n); q = SignalPhase.Plan(n, _sq, round); } Apply(n, chain.Count > 1 ? round : q.cycle, q.green, q.left0, q.left1, chain.Count > 1 ? Mathf.PosMod(sign * at + first.Id * 7.31f, round) : n.Id * 7.31f % q.cycle); }
         }
         if (late.Count > 0) SignalsRetimed?.Invoke(late); Warrants();
+        void Coming(RoadNode n) { for (int i = 0; i < n.Legs.Length; i++) { var l = n.Legs[i]; _sq[i] = !l.CanArrive ? 0 : Math.Max(Junctions.Flow(l.E, l.Way, h + 0.3f), l.E.Inflow[l.Way]) + l.E.Queue[l.Way] * 2; } }
         void Apply(RoadNode n, float cycle, float green, float l0, float l1, float offset)
         {
             float off = MathF.Abs(Mathf.PosMod(n.Offset - offset + cycle / 2, cycle) - cycle / 2); if (MathF.Abs(n.Cycle - cycle) < 5 && MathF.Abs(n.Green - green) < 0.06f && MathF.Abs(n.Left0 - l0) < 3 && MathF.Abs(n.Left1 - l1) < 3 && off < 4 && n.GreenWant != 0) return;

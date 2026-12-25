@@ -145,7 +145,8 @@ public sealed class RoadNode
     public HashSet<int> Known;
     public bool Linked(int leg) => Exits.Length > 0 && leg >= 0 && leg < Exits.Length && Exits[leg] != 0;
     /// <summary>Seconds in a full round of the lights, seconds of left arrow before each of the two greens, and when the round starts.</summary>
-    public float Cycle = 40, Left0, Left1, Offset;
+    public float Cycle = 40, Left0, Left1, Offset; /// <summary>Which of the two roads lets its directions go one after the other, remembered for these arms (SignalPhase.Splits).</summary>
+    internal byte SplitBits, SplitSet; internal Leg[] SplitLegs;
     /// <summary>Share of the green time that goes to the main road. Follows the traffic.</summary>
     public float Green = 0.5f, GreenWant = 0.5f; /// <summary>How long the signs here have been overwhelmed.</summary>
     /// <summary>How full the junction gets in the day that drivers plan by; Factor is this very moment.</summary>
@@ -475,7 +476,7 @@ public sealed class RoadNetwork
     public void SetCross(RoadEdge e, float[] at) { e.Cross = at; Touch(e); }
     public void SetOpt(RoadEdge e, RoadOpt o) { e.Opt = Allowed(e.T, o); Touch(e); }
     /// <summary>Lights the city put up by itself, because the signs there could no longer cope.</summary>
-    public const byte AutoLights = 10;
+    public const byte AutoLights = 10, SharedLights = 14 /* lights where opposite directions of a wide road have green together */;
     public void SetControl(RoadNode n, byte set) { n.Set = set; _dirtyN.Add(n); foreach (var e in n.Edges) Touch(e); }
 
     /// <summary>
@@ -714,7 +715,7 @@ public sealed class RoadNetwork
             bool ring = false; for (int i = 0; i < k; i++) for (int j = i + 1; j < k; j++) ring |= L[i].E.T.OneWay && L[j].E.T.OneWay && L[i].E.C.IsArc && L[j].E.C.IsArc && L[i].E.C.C.DistanceTo(L[j].E.C.C) < 0.6f;
             // A street across a freeway on the level: nobody could tell who goes first, so there are signals.
             bool level = L.Any(l => l.E.T.Merges && l.E.T.TakesMergeLane) && L.Any(l => !l.E.T.Fast && !l.E.T.IsPath); if (level) n.Control = n.Set is > 0 and <= 1 + (int)NodeControl.AllStop ? (NodeControl)(n.Set - 1) : NodeControl.Signals;
-            else if (!L.Any(l => l.E.T.Merges) && !ring) n.Control = n.Set == AutoLights ? NodeControl.Signals : n.Set is > 0 and <= 1 + (int)NodeControl.AllStop ? (NodeControl)(n.Set - 1) : big > 0 && !(L.Any(l => l.E.T.Kind == RoadKind.Highway1) && big <= 2) || med >= 3 ? NodeControl.Signals : NodeControl.Stop;
+            else if (!L.Any(l => l.E.T.Merges) && !ring) n.Control = n.Set is AutoLights or SharedLights ? NodeControl.Signals : n.Set is > 0 and <= 1 + (int)NodeControl.AllStop ? (NodeControl)(n.Set - 1) : big > 0 && !(L.Any(l => l.E.T.Kind == RoadKind.Highway1) && big <= 2) || med >= 3 ? NodeControl.Signals : NodeControl.Stop;
         }
         SetCrossings(n, L);
     }

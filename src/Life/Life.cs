@@ -158,7 +158,7 @@ public partial class Life : Node3D
     }
     float _fits = 1e9f;
     /// <summary>Seconds a car waits for the light at the end of its road on average, when there is no jam.</summary>
-    static float AtLight(RoadNode n, RoadEdge e, int w) { if (n.Legs.Length < 3) return 0; if (n.Control != NodeControl.Signals) return 3; int leg = LegOf(n, e, w == 1); if (leg < 0) return 0; float red = n.Cycle - SignalPhase.GreenOf(n, SignalPhase.Group(n, leg)); return red * red / (2 * n.Cycle) + 3; }
+    static float AtLight(RoadNode n, RoadEdge e, int w) { if (n.Legs.Length < 3) return 0; if (n.Control != NodeControl.Signals) return 3; int leg = LegOf(n, e, w == 1); if (leg < 0) return 0; float red = n.Cycle - SignalPhase.GreenFor(n, leg); return red * red / (2 * n.Cycle) + 3; }
 
     void Spawn(Vector2 at, int maxCars, int maxPeds, Vector3 cam)
     {
@@ -376,7 +376,7 @@ public partial class Life : Node3D
     static bool CrossAt(Walker w, out (int seg, int node, int leg) x) { foreach (var c in w.Cross) if (w.Seg >= c.seg && w.Seg < c.seg + 3) { x = c; return w.S > w.Cum[c.seg] + 0.3f; } x = default; return false; }
 
     /// <summary>How fast people cross at lights, in metres a second.</summary>
-    const float Brisk = 1.75f;
+    internal const float Brisk = 1.75f;
     void StepWalker(Walker w, float dt)
     {
         if (w.Stage == 1) { StepWaiting(w, dt); return; } if (w.Stage == 2 && w.S < w.Cum[1] && !_calling.ContainsKey((w.House.Id, w.Side))) { w.Stage = 1; return; } /* the train is gone */ float want = w.Pace * (w.Stage == 2 ? 1.25f : 1); foreach (var c in w.Cross) { float d = w.Cum[c.seg] - w.S; if (d < -0.2f || d > 1.0f) continue; if (!MayWalk(c.node, c.leg, w.Wait > 9)) { want = 0; w.Wait += dt; } break; }
@@ -397,7 +397,7 @@ public partial class Life : Node3D
             // Across a quiet street between junctions: look both ways first.
             if (!_c.Net.Edges.TryGetValue(-node, out var e)) return true; float s = leg / 10f; if (e.Cross.Length > 0 && e.CrossNear(s, 0.3f)) return Allowed(e, leg); for (int w = 0; w < 2; w++) for (int ln = -1; ln < e.T.Lanes(w); ln++) foreach (var v in Queue(e.Id, w, ln)) { float d = (w == 0 ? s : e.Length - s) - v.Nose; if (d > -v.Len - 1.5f && d < (tired ? 3 : v.V * v.V / 5.5f + 3.5f) && (v.V > 0.4f || d < 1.5f) || !tired && v.V < 0.4f && v.Wait > 4 && d > 0 && d < 5) return false; } return true; // they step out once a driver could still stop, and drivers do
         }
-        if (!_c.Net.Nodes.TryGetValue(node, out var n) || leg >= n.Legs.Length) return true; if (n.Control == NodeControl.Signals) { if (SignalPhase.State(n, leg) != 2 || SignalPhase.Arrow(n, leg) != 2) return false; float over = n.Legs[leg].E.T.Asphalt * 2 / Brisk, red = n.Cycle - SignalPhase.GreenOf(n, SignalPhase.Group(n, leg)); return SignalPhase.UntilGreen(n, leg) > Math.Max(Math.Min(over, red - 4), 0.55f * red); /* only who can still make it all the way */ /* the first part of the round is theirs; after that nobody steps out any more, and the cars that turn get their share */ } if (tired) return true; var l = n.Legs[leg]; byte way = (byte)(l.AtStart ? 1 : 0); float end = l.E.Length - (l.AtStart ? l.E.CutA : l.E.CutB);
+        if (!_c.Net.Nodes.TryGetValue(node, out var n) || leg >= n.Legs.Length) return true; if (n.Control == NodeControl.Signals) { if (!SignalPhase.Stands(n, leg)) return false; float over = n.Legs[leg].E.T.Asphalt * 2 / Brisk, red = SignalPhase.Quiet(n, leg); return SignalPhase.UntilGreen(n, leg) > Math.Max(Math.Min(over, red - 4), 0.55f * red); /* only who can still make it all the way */ /* the first part of the round is theirs; after that nobody steps out any more, and the cars that turn get their share */ } if (tired) return true; var l = n.Legs[leg]; byte way = (byte)(l.AtStart ? 1 : 0); float end = l.E.Length - (l.AtStart ? l.E.CutA : l.E.CutB);
         for (int ln = -1; ln < l.E.T.Lanes(way); ln++) foreach (var v in Queue(l.E.Id, way, ln)) { float d = end - v.S; if (v.V > 2.5f && d > -4 && d < v.V * 1.6f + 4 || v.V < 0.5f && v.Wait > 8 && d > 0 && d < v.Len * 0.5f + 5 && (n.Control == NodeControl.None || v.Stopped)) return false; /* they let somebody who has waited long go first */ }
         foreach (var v in InNode(node)) if (v.To == leg && v.U < v.L * 0.8f || v.From == leg && v.V > 0.5f && v.U < v.Len) return false; return true;
     }
