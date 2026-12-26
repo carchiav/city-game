@@ -56,7 +56,7 @@ jobs:
         with: { name: from-windows, path: cross }
       - name: The tests inside the game, without a window
         run: |
-          "out/City Game.app/Contents/MacOS/City Game" --headless -- --suite quick,full --out "$PWD/report" --jobs 3 --slow 1.5 | tee suite.txt; exit ${PIPESTATUS[0]}
+          "out/City Game.app/Contents/MacOS/City Game" --headless -- --suite quick,full,multi --out "$PWD/report" --jobs 3 --slow 1.5 | tee suite.txt; exit ${PIPESTATUS[0]}
         continue-on-error: true
         id: suite
       - name: The Mac joins the city from Windows
@@ -75,7 +75,7 @@ jobs:
           grep -q 'Guest says: hello' words.txt && grep -q 'Host says: I see it' words.txt && [ "$(grep -c '^   road .*51[0-9][0-9],' words.txt)" -ge 2 ]
       - name: The tests with a window
         run: |
-          perl -e 'alarm 1500; exec @ARGV' "out/City Game.app/Contents/MacOS/City Game" --headless -- --suite windows --windows 1 --out "$PWD/report-windows" --jobs 1 --slow 2 | tee windows.txt; exit ${PIPESTATUS[0]}
+          perl -e 'alarm 900; exec @ARGV' "out/City Game.app/Contents/MacOS/City Game" --headless -- --suite Show,Menus,Scroll,LabelTest,Street,Play --windows 1 --out "$PWD/report-windows" --jobs 1 --slow 2 | tee windows.txt; exit ${PIPESTATUS[0]}
         id: windows
         continue-on-error: true
       - name: Pack
