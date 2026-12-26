@@ -40,6 +40,9 @@ public partial class Hand : Node3D
             case "layout": { string say = w[1].Replace('_', ' '); var l = LayoutShelf.Ready.Concat(LayoutShelf.Mine).First(q => q.Name.Contains(say, StringComparison.OrdinalIgnoreCase)); _g.SetTool(_g.LayoutT); _g.LayoutT.Take(l); _g.LayoutT.Hover(V(2), false); for (int i = 0; w.Length > 4 && i < (int)N(4); i++) _g.LayoutT.Key(Godot.Key.Tab); await Frame(); Tap(V(2)); await Frame(); _g.SetTool(null); break; }
             case "raze": _g.SetTool(_g.DozeT); for (int i = 1; i + 1 < w.Length; i += 2) { Tap(V(i)); await Frame(); } _g.SetTool(null); break;
             case "days": { if (_g.City.Guest) throw new InvalidOperationException("only the host can let days pass; use wait"); bool still = _g.City.Paused; _g.City.Paused = false; double to = _g.City.Day + N(1); while (_g.City.Day < to && !_g.City.Paused) { ulong t = Time.GetTicksMsec(); while (_g.City.Day < to && Time.GetTicksMsec() - t < 25) _g.City.Tick(0.25f); await Frame(); } _g.City.Paused |= still; break; }
+            case "film": _ = Film(w[1], N(2), w.Length > 3 ? N(3) : 24); break;
+            case "glide": { var r = _g.Rig; r.Follow = null; var from = r.Focus; float d0 = r.Dist, p0 = r.Pitch, y0 = r.Yaw; double most = N(6); for (double t = 0; t < most; t += GetProcessDeltaTime()) { float f = (float)Mathf.SmoothStep(0, 1, t / most); var at = new Vector2(from.X, from.Z).Lerp(V(1), f); r.GoTo(new Vector3(at.X, Math.Max(0, _g.City.Hf.Sample(at.X, at.Y)), at.Y), Mathf.Lerp(d0, N(3), f)); r.Pitch = Mathf.Lerp(p0, N(4), f); r.Yaw = Mathf.Lerp(y0, N(5), f); r.Jump(); await Frame(); } break; }
+            case "aim": { for (int i = 1; i + 1 < w.Length; i += 2) { var q = new Vector3(N(i), Math.Max(0, _g.City.Hf.Sample(N(i), N(i + 1))), N(i + 1)); var l = _g.Rig.Cam.GlobalTransform.AffineInverse() * q; float s = -l.Z * MathF.Tan(Mathf.DegToRad(_g.Rig.Cam.Fov) / 2); Say($"{(l.X / s + 1) * 32:0.0} {(1 - l.Y / s) * 32:0.0}"); } break; } // where a player without a window, who looks the same way, has to point (64 by 64)
             case "map": Map(); break;
             case "wait": await Wait(N(1)); break; case "shot": await Wait(0.2); Shot(line.Trim()[5..]); break; case "quit": GetTree().Quit(); break; default: throw new ArgumentException("no such step; help lists them all");
         }
@@ -51,6 +54,13 @@ public partial class Hand : Node3D
     {
         var c = _g.City; var l = new List<string>(); foreach (var e in c.Net.Edges.Values.Concat(c.Rail.Edges.Values)) l.Add($"{e.T.Kind} {e.Id}: {e.C.A.X:0},{e.C.A.Y:0} to {e.C.B.X:0},{e.C.B.Y:0} height {e.Y[0]:0.0} to {e.Y[^1]:0.0}{(e.Bridge.Any(b => b) ? " bridge" : "")} {e.Length:0} m, {e.Name}, {e.TotalCars:0} cars{(e.A.Outside || e.B.Outside ? ", leaves the map" : "")}");
         foreach (var b in c.Buildings.Values) if (b.Civic != null) l.Add($"{b.Look}: {b.Center.X:0},{b.Center.Y:0} power {b.Powered} water {b.Watered}"); foreach (var s in c.MyLines) l.Add($"line {s.Name}: {s.Stops.Count} stops {s.Trouble}"); File.WriteAllLines(Path.Combine(_dir, "map.txt"), l);
+    }
+    /// <summary>Films the window while other steps go on: one picture each time, named by its milliseconds, for a video.</summary>
+    async Task Film(string name, double secs, double fps)
+    {
+        string to = Path.Combine(_dir, "film " + name); Directory.CreateDirectory(to); var sw = System.Diagnostics.Stopwatch.StartNew(); double next = 0; int busy = 0;
+        while (sw.Elapsed.TotalSeconds < secs) { await Frame(); double t = sw.Elapsed.TotalSeconds; if (t < next || busy > 6) continue; next = Math.Max(next + 1 / fps, t - 0.5 / fps); var img = GetViewport().GetTexture().GetImage(); string file = Path.Combine(to, $"{(int)(t * 1000):000000}.jpg"); System.Threading.Interlocked.Increment(ref busy); _ = Task.Run(() => { img.SaveJpg(file, 0.9f); img.Dispose(); System.Threading.Interlocked.Decrement(ref busy); }); }
+        while (busy > 0) await Frame(); File.WriteAllText(Path.Combine(to, "done.txt"), $"{sw.Elapsed.TotalSeconds:0.00}");
     }
     void Shot(string name) { if (!NoScreen) Photo(name); }
     void Photo(string name) => GetViewport().GetTexture().GetImage().SaveJpg(Path.Combine(_dir, name + ".jpg"), 0.88f);
