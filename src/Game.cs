@@ -161,7 +161,7 @@ public partial class Game : Node3D
     readonly byte[] _arrows = new byte[RoadView.DataW * RoadView.DataW * 4]; readonly byte[] _marks = new byte[RoadView.KerbW * RoadView.KerbH];
     void PushRoads()
     {
-        int lit = SelE?.Slot ?? -1; foreach (var e in City.Net.Edges.Values) Roads.SetData(e.Slot, City.Busy(e), MathF.Min(1, e.TotalCars / 9000f), e.Slot == lit ? 1 : 0); Roads.PushData(); City.KerbMarks(_marks); Roads.PushKerb(_marks); City.LaneMarks(_arrows); Roads.PushLanes(_arrows);
+        int lit = SelE?.Slot ?? -1; foreach (var e in City.Net.Edges.Values) Roads.SetData(e.Slot, City.Looks(e, City.Busy(e)), MathF.Min(1, e.TotalCars / 9000f), e.Slot == lit ? 1 : 0); Roads.PushData(); City.KerbMarks(_marks); Roads.PushKerb(_marks); City.LaneMarks(_arrows); Roads.PushLanes(_arrows);
     }
 
     // ------------------------------------------------------------ data maps

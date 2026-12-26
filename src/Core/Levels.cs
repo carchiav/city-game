@@ -18,7 +18,7 @@ public readonly record struct Center(Vector2 P, float R, CenterKind Kind = Cente
 /// <summary>Fires that start, grow, spread and have to be put out by somebody who gets there in time.</summary>
 public sealed partial class City
 {
-    public sealed class Blaze { public Building B, Station; public float Fire = 0.06f, Burnt, Eta = -1; public bool Crew, Told; /* where it began, and how many buildings have caught fire from there */ public Blaze Root; public int Size = 1; }
+    public sealed class Blaze { public Building B, Station; public float Fire = 0.06f, Burnt, Eta = -1; public bool Crew, Told; /* where it began, and how many buildings have caught fire from there */ public Blaze Root; public int Size = 1; /* the fire next door that its crew went on to */ public Blaze Next; }
     public readonly List<Blaze> Blazes = new(); /// <summary>A fire broke out, and engines (if any) are leaving their station.</summary>
     public event Action<Blaze> FireStarted; public event Action<Blaze, bool> FireOver;
     public Blaze BlazeAt(Building b) { foreach (var f in Blazes) if (f.B == b) return f; return null; }
@@ -51,18 +51,32 @@ public sealed partial class City
         else Say(f.Station != null ? $"Fire at {where}. Engines are on their way from {f.Station.Name ?? "the fire station"}." : $"Fire at {where}, and no fire station can get there.", f.Station != null ? 2 : 3, at); FireStarted?.Invoke(f);
     }
 
+    /// <summary>
+    /// A fire is over, one way or the other: its crew, there already or still on the way, takes the worst fire next to it that nobody has reached yet, without a new call. Those on the way arrive when
+    /// they would have arrived here. A fire whose own crew gets there sooner keeps it; a slower crew that is relieved this way goes to the next fire beside these, if there is one.
+    /// </summary>
+    void PassOn(Blaze f)
+    {
+        var crew = f.Station; float eta = f.Crew ? 3 : f.Eta; var by = f.B.Box; bool first = true; while (crew != null && eta >= 0 && Buildings.ContainsKey(crew.Id))
+        {
+            eta = Math.Max(eta, 0.1f); var near = by.Grow(16); Blaze next = null;
+            foreach (var o in Blazes) if (o != f && !o.Crew && Buildings.ContainsKey(o.B.Id) && near.Intersects(o.B.Box) && (o.Station == null || o.Eta < 0 || o.Eta > eta) && (next == null || o.Fire > next.Fire)) next = o;
+            if (next == null) return; var (slower, late) = (next.Station, next.Eta); next.Station = crew; next.Eta = eta; if (first) f.Next = next; first = false; (crew, eta, by) = (slower, late, by.Merge(next.B.Box));
+        }
+    }
+
     /// <summary>Real seconds at normal speed. A fire takes under two minutes to fill a house and another one and a half to burn it down, so a crew from anywhere inside its reach comes in time unless the streets are jammed.</summary>
-    void BurnFires(float dt)
+    internal void BurnFires(float dt)
     {
         if (Blazes.Count == 0) return; dt *= Speed == 1 ? 1 : Speed == 2 ? 1.8f : 3.3f; foreach (var f in Blazes.ToArray())
         {
-            var b = f.B; if (!Buildings.ContainsKey(b.Id)) { Blazes.Remove(f); continue; } float size = Math.Clamp(Poly.Area(b.Ground) / 700f, 0.7f, 3);
+            var b = f.B; if (!Buildings.ContainsKey(b.Id)) { Blazes.Remove(f); PassOn(f); continue; } float size = Math.Clamp(Poly.Area(b.Ground) / 700f, 0.7f, 3);
             if (f.Eta >= 0 && !f.Crew && (f.Eta -= dt) <= 0) { f.Crew = true; if (!Buildings.ContainsKey(f.Station.Id)) { f.Crew = false; f.Eta = -1; } }
             f.Fire = Math.Clamp(f.Fire + dt * (f.Crew ? -1 / (30 * size) : 1 / 105f), 0, 1); f.Burnt += f.Fire * dt / (140 * size); b.Burnt = Math.Max(b.Burnt, f.Burnt * 0.9f); b.Occupancy = Math.Min(b.Occupancy, 1 - 0.8f * f.Fire);
-            if (f.Fire <= 0) { Blazes.Remove(f); if (!BigCity || b.Civic != null || f.Root.Told && !Blazes.Any(x => x.Root == f.Root)) Say($"The fire {On(b)} is out.", 1, new Vector3(b.Center.X, b.Y, b.Center.Y)); BuildingChanged?.Invoke(b); FireOver?.Invoke(f, true); continue; }
+            if (f.Fire <= 0) { Blazes.Remove(f); PassOn(f); if (!BigCity || b.Civic != null || f.Root.Told && !Blazes.Any(x => x.Root == f.Root)) Say($"The fire {On(b)} is out.", 1, new Vector3(b.Center.X, b.Y, b.Center.Y)); BuildingChanged?.Invoke(b); FireOver?.Invoke(f, true); continue; }
             if (f.Burnt >= 1)
             {
-                Blazes.Remove(f); bool tell = !BigCity || b.Civic != null || f.Root.Told; if (!tell) { _lost++; if (f.Station == null) _lostFar++; } if (tell) Say($"Fire destroyed {(b.IsHome ? $"a home on {b.Edge?.Name}" : b.Name ?? b.Civic?.Name ?? "a building")}.{(f.Station == null ? " There is no fire station in reach." : " The engines came too late.")}", 3, new Vector3(b.Center.X, b.Y, b.Center.Y)); if (tell) Print("Fire", $"Fire destroys {(b.IsHome ? $"a home on {b.Edge?.Name}" : b.Name ?? b.Civic?.Name ?? "a building")}", f.Station == null ? "There is no fire station in reach." : "The engines came too late.", 3, 1.5f, 25, new Vector3(b.Center.X, b.Y, b.Center.Y)); FireOver?.Invoke(f, false); Unregister(b); ServicesDirty |= b.Civic != null; continue;
+                Blazes.Remove(f); PassOn(f); bool tell = !BigCity || b.Civic != null || f.Root.Told; if (!tell) { _lost++; if (f.Station == null) _lostFar++; } if (tell) Say($"Fire destroyed {(b.IsHome ? $"a home on {b.Edge?.Name}" : b.Name ?? b.Civic?.Name ?? "a building")}.{(f.Station == null ? " There is no fire station in reach." : " The engines came too late.")}", 3, new Vector3(b.Center.X, b.Y, b.Center.Y)); if (tell) Print("Fire", $"Fire destroys {(b.IsHome ? $"a home on {b.Edge?.Name}" : b.Name ?? b.Civic?.Name ?? "a building")}", f.Station == null ? "There is no fire station in reach." : "The engines came too late.", 3, 1.5f, 25, new Vector3(b.Center.X, b.Y, b.Center.Y)); FireOver?.Invoke(f, false); Unregister(b); ServicesDirty |= b.Civic != null; continue;
             }
             // Flames jump to whatever stands close, much less once a crew is hosing down the walls.
             if (f.Fire > 0.65f && _rng.NextDouble() < dt * 0.007 * (f.Crew ? 0.15 : 1)) { var near = BuildingsIn(b.Box.Grow(9)).Where(o => o != b && o.State != BuildState.Construction && BlazeAt(o) == null && o.Burnt < 0.02f && o.Civic?.Group != "Parks" && Poly.Penetration(Grown(b.Ground, 7), o.Ground) > 0).ToList(); if (near.Count > 0) Ignite(near[_rng.Next(near.Count)], f); }

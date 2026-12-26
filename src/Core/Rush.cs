@@ -39,6 +39,11 @@ public sealed partial class City
 
     /// <summary>How busy a road is at this hour: 1 is as much as it can take. The worse of the traffic on it and the junction it runs into.</summary>
     public float Busy(RoadEdge e) { float h = Hour, v = 0; for (int w = 0; w < 2; w++) { int l = e.T.Lanes(w); if (l == 0) continue; v = Math.Max(v, Math.Max(e.Fill[w], Junctions.Flow(e, w, h) / (Junctions.Sat * Math.Max(1, e.CarLanes(w)) * (e.T.Fast ? 1 : 0.9f)))); } return v; }
+    /// <summary>
+    /// How busy a road looks in the traffic views. Freeways stay green while cars still keep their distance, up to about 0.68 of what they can take, and are yellow from there until 0.85, where red begins as on
+    /// every other road. Streets and ramps look as they are. For colors only: nothing in the equations reads this.
+    /// </summary>
+    public static float Looks(RoadEdge e, float busy) => !e.T.TakesMergeLane || busy >= 0.85f ? busy : busy > 0.68f ? 0.55f + (busy - 0.68f) * (0.30f / 0.17f) : 0.55f * (busy / 0.68f) * (busy / 0.68f);
     /// <summary>Fills the streets with the queues of this hour at once, after a city is opened: the last four hours in a moment.</summary>
     public void WarmUp() { Flowing(0, 0); _flowOwed = 0; foreach (var e in Net.Edges.Values) e.Queue[0] = e.Queue[1] = 0; for (float t = -4 + FlowStep; t < 0.01f; t += FlowStep) foreach (var n in _flowNodes) Pass(n, Mathf.PosMod(Hour + t, 24), FlowStep, false); }
 

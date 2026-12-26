@@ -30,13 +30,20 @@ public partial class Overlay : Control
 
     public override void _Ready() { MouseFilter = MouseFilterEnum.Ignore; SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect); _font = Theme_.Font; }
     public override void _Process(double delta) => QueueRedraw();
-    readonly List<Rect2> _tags = new();
+    readonly List<Rect2> _tags = new(); /// <summary>How many labels with a box and how many quiet names the last picture has.</summary>
+    public int Boxes { get; private set; } public int Names { get; private set; }
     /// <summary>A label that gives way: it is left out when it would lie on one that was drawn before it.</summary>
     public bool Tag(Vector3 at, string text, Color c, int size = 13)
     {
-        if (string.IsNullOrEmpty(text) || !Project(at, out var s)) return false; var sz = _font.GetStringSize(text, HorizontalAlignment.Left, -1, size); var box = new Rect2(s - new Vector2(sz.X / 2 + 8, sz.Y * 0.5f + 5), sz + new Vector2(16, 8)); foreach (var r in _tags) if (r.Intersects(box)) return false; _tags.Add(box.Grow(2)); Label(at, text, c, Vector2.Zero, size); return true;
+        if (string.IsNullOrEmpty(text) || !Project(at, out var s)) return false; var sz = _font.GetStringSize(text, HorizontalAlignment.Left, -1, size); var box = new Rect2(s - new Vector2(sz.X / 2 + 8, sz.Y * 0.5f + 5), sz + new Vector2(16, 8)); foreach (var r in _tags) if (r.Intersects(box)) return false; _tags.Add(box.Grow(2)); Boxes++; Label(at, text, c, Vector2.Zero, size); return true;
     }
-    public override void _Draw() { _tags.Clear(); if (Cam != null) Paint?.Invoke(this); }
+    /// <summary>A quiet name without a box, for maps whose colors matter more: it hides nothing but its own letters, and is left out when another one is nearer than this many pixels, or when it is not wholly on the screen (false, so it does not use up a place).</summary>
+    public bool Faint(Vector3 at, string text, Color c, int size, float apart)
+    {
+        if (string.IsNullOrEmpty(text) || !Project(at, out var s)) return false; var sz = _font.GetStringSize(text, HorizontalAlignment.Left, -1, size); var box = new Rect2(s - sz * 0.5f, sz); if (!new Rect2(Vector2.Zero, Size).Encloses(box)) return false; var wide = box.GrowIndividual(apart, apart * 0.6f, apart, apart * 0.6f); foreach (var r in _tags) if (r.Intersects(wide)) return false; _tags.Add(box); Names++;
+        var p = new Vector2(box.Position.X, box.Position.Y + _font.GetAscent(size)); DrawStringOutline(_font, p, text, HorizontalAlignment.Left, -1, size, 4, new Color(0.08f, 0.10f, 0.11f, c.A * 0.45f)); DrawString(_font, p, text, HorizontalAlignment.Left, -1, size, c); return true;
+    }
+    public override void _Draw() { _tags.Clear(); Boxes = Names = 0; if (Cam != null) Paint?.Invoke(this); }
 
     bool Project(Vector3 p, out Vector2 s) { if (Cam.IsPositionBehind(p)) { s = default; return false; } s = Cam.UnprojectPosition(p); return s.X > -4000 && s.X < 8000 && s.Y > -4000 && s.Y < 8000; }
 

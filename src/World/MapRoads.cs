@@ -69,7 +69,7 @@ public sealed partial class MapRoads : Node3D
             {
                 int lanes = e.T.Lanes(w); if (lanes == 0) { _state[k + w] = _state[k + 2 + w] = 0; continue; }
                 float busy = Math.Max(e.Fill[w], Junctions.Flow(e, w, h) / (Junctions.Sat * Math.Max(1, e.CarLanes(w)) * (e.T.Fast ? 1 : 0.9f))), queue = e.Queue[w] * Junctions.Real * Junctions.Room / Math.Max(1, lanes) / Math.Max(1, e.Length);
-                _state[k + w] = (byte)(Math.Clamp(busy / 2, 0, 1) * 255); _state[k + 2 + w] = (byte)(queue * e.Length < 26 ? 0 : Math.Clamp(queue, 0, 1) * 255);
+                _state[k + w] = (byte)(Math.Clamp(City.Looks(e, busy) / 2, 0, 1) * 255); _state[k + 2 + w] = (byte)(queue * e.Length < 26 ? 0 : Math.Clamp(queue, 0, 1) * 255);
             }
         }
         _img.SetData(RoadView.DataW, RoadView.DataW, false, Image.Format.Rgba8, _state); _tex.Update(_img);

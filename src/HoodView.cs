@@ -41,13 +41,23 @@ public partial class Game
         var img = Image.CreateFromData(W.SimN, W.SimN, false, Image.Format.Rgba8, _dataPx); if (_dataTex == null) _dataTex = ImageTexture.CreateFromImage(img); else _dataTex.Update(img); _terrain.SetOverlay(_dataTex, 0.9f);
     }
 
+    /// <summary>From this camera distance on, neighborhoods show only a few light names.</summary>
+    const float WideHoods = 1800;
     readonly Dictionary<int, List<Vector3[]>> _borderAt = new(); int _borderFor = -1;
     void PaintHoods(Overlay o)
     {
         bool all = View is DataView.Hoods or DataView.Flows || Borders && View != DataView.None || City.Free && DevZones; if (SelH == null && !all) return; if (_borderFor != City.HoodVersion) { _borderFor = City.HoodVersion; _borderAt.Clear(); }
         if (all) foreach (var h in City.Hoods) if (h != SelH && h.Edges.Count > 1) foreach (var l in Lines(h)) { if (!Near(h)) break; _line.Clear(); _line.AddRange(l); _line.Add(l[0]); o.Poly3(_line, new Color(1, 1, 1, View == DataView.Flows ? 0.2f : 0.42f), View == DataView.Flows ? 1.1f : 1.6f); }
         if (SelH != null) foreach (var l in Lines(SelH)) { _line.Clear(); _line.AddRange(l); _line.Add(l[0]); o.Poly3(_line, new Color(1, 1, 1, 0.95f), 3.4f); }
-        if (View == DataView.Hoods) foreach (var h in City.Hoods.OrderByDescending(h => h == SelH ? 1e9f : h.People + h.Jobs)) if (h.Name != null && h.People + h.Jobs > 20 && Near(h)) { float v = HoodStats[HoodStat].of(City, h); o.Tag(Spot(h), float.IsNaN(v) ? h.Name : $"{h.Name}    {HoodStats[HoodStat].show(v)}", h == SelH ? new Color(1, 0.92f, 0.6f) : Colors.White, 13); }
+        // From high up the colors are what counts: a few of the biggest names without a box. The full label is there for the one under the pointer and the chosen one, and for all of them closer by.
+        if (View == DataView.Hoods)
+        {
+            bool wide = Rig.Shown > WideHoods; int names = 14; var under = _hasHover ? City.HoodAtSpot(_hover) : null; foreach (var h in City.Hoods.OrderByDescending(h => h == SelH ? 2e9f : h == under ? 1e9f : h.People + h.Jobs)) if (h.Name != null && h.People + h.Jobs > 20 && Near(h))
+            {
+                if (wide && h != SelH && h != under) { if (names > 0 && o.Faint(Spot(h), h.Name, new Color(1, 1, 1, 0.85f), 13, 70)) names--; continue; }
+                float v = HoodStats[HoodStat].of(City, h); o.Tag(Spot(h), float.IsNaN(v) ? h.Name : $"{h.Name}    {HoodStats[HoodStat].show(v)}", h == SelH ? new Color(1, 0.92f, 0.6f) : Colors.White, 13);
+            }
+        }
         if (SelH != null && SelNeed is { } k) NeedOnMap(o, SelH, k);
         bool Near(Hood h) => Rig.Shown > 2600 || new Vector2(Rig.ShownFocus.X, Rig.ShownFocus.Z).DistanceTo(h.Center) < Rig.Shown * 2.2f + 900;
         List<Vector3[]> Lines(Hood h) { if (_borderAt.TryGetValue(h.Id, out var x)) return x; return _borderAt[h.Id] = City.Border(h).Select(l => l.Select(p => new Vector3(p.X, Math.Max(City.Hf.Sample(p.X, p.Y), 0) + 2.5f, p.Y)).ToArray()).ToList(); }
