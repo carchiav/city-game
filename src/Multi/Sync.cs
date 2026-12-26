@@ -7,7 +7,7 @@ using Godot;
 namespace CityGame;
 
 /// <summary>What a piece of the city is, for keeping the cities of several players the same.</summary>
-public enum Shard : byte { Height, Node, Edge, RailNode, RailEdge, Lot, Life, Zones, Trees, Line, Sect }
+public enum Shard : byte { Height, Node, Edge, RailNode, RailEdge, Lot, Life, Zones, Trees, Line, Sect, /* the exact plots along a street, only sent when a square stays different after it was put right */ Plots }
 /// <summary>Everything that lies in no place. The first ones a player may change, the ones from Vital on only the host sends.</summary>
 public enum Sect { Rules, Time, Tax, Funding, Bonds, Centers, Props, Friends, Vital = 20, Books, Hoods, HoodMap, Demand, History, Desk, Fires, Crashes, Wear, Queues, Press }
 public readonly record struct ShardKey(Shard K, int Id)
@@ -234,7 +234,7 @@ public sealed partial class City
         }
         static List<(ShardKey k, byte[] b)> Pieces(Wire f, HashSet<int> drawers)
         {
-            for (int n = f.Count(0, Drawers); n > 0; n--) drawers.Add(f.R.ReadInt16()); int m = f.Count(0, 1 << 22); var l = new List<(ShardKey, byte[])>(Math.Min(m, 1 << 16)); for (; m > 0; m--) { var k = new ShardKey((Shard)f.R.ReadByte(), f.R.Read7BitEncodedInt()); if (k.K > Shard.Sect) throw new InvalidDataException("odd piece"); int len = f.R.Read7BitEncodedInt() - 1; if (len > 1 << 26) throw new InvalidDataException("odd piece"); var b = len < 0 ? null : f.R.ReadBytes(len); if (b != null && b.Length < len) throw new EndOfStreamException(); l.Add((k, b)); } return l;
+            for (int n = f.Count(0, Drawers); n > 0; n--) drawers.Add(f.R.ReadInt16()); int m = f.Count(0, 1 << 22); var l = new List<(ShardKey, byte[])>(Math.Min(m, 1 << 16)); for (; m > 0; m--) { var k = new ShardKey((Shard)f.R.ReadByte(), f.R.Read7BitEncodedInt()); if (k.K > Shard.Plots) throw new InvalidDataException("odd piece"); int len = f.R.Read7BitEncodedInt() - 1; if (len > 1 << 26) throw new InvalidDataException("odd piece"); var b = len < 0 ? null : f.R.ReadBytes(len); if (b != null && b.Length < len) throw new EndOfStreamException(); l.Add((k, b)); } return l;
         }
 
         /// <summary>The host takes over what a guest did. Gives back its number, which the guest hears of with the next pulse.</summary>
@@ -246,7 +246,7 @@ public sealed partial class City
         public void FromHost(uint ack, byte[] body)
         {
             var c = _c; var f = new Wire(body); double day = f.R.ReadDouble(), clock = f.R.ReadDouble(); int beat = f.R.ReadInt32(); float acc = f.R.ReadSingle(); double money = f.R.ReadDouble(); var drawers = new HashSet<int>(); var l = Pieces(f, drawers); _ack = ack; _spent.RemoveAll(x => x.seq <= ack); foreach (var k in _wait.Where(x => x.Value <= ack).Select(x => x.Key).ToArray()) _wait.Remove(k);
-            if (drawers.Count > 0) { foreach (var (k, b) in l) if (Hash(Read(k)) != Hash(b)) { Righted[k.K] = Righted.GetValueOrDefault(k.K) + 1; if (Righted[k.K] % 40 == 1 && Trace.Count < 40) { var o = Read(k); int at = -1; for (int i = 0; o != null && b != null && i < Math.Min(o.Length, b.Length); i++) if (o[i] != b[i]) { at = i; break; } Trace.Add($"{k.K} {k.Id}: {o?.Length ?? -1}/{b?.Length ?? -1} from {at}{(o != null && b != null && k.K == Shard.Life ? " " + Convert.ToHexString(o) + " " + Convert.ToHexString(b) : "")}"); } } var told = new HashSet<ShardKey>(l.Select(x => x.k)); foreach (int part in drawers.Select(d => d / (Drawers / Parts)).Distinct().ToArray()) foreach (var k in InPart(part)) if (k.K != Shard.Height && drawers.Contains(k.Drawer) && !told.Contains(k) && Read(k) != null) l.Add((k, null)); }
+            if (drawers.Count > 0) { foreach (var (k, b) in l) if (k.K != Shard.Plots && Hash(Read(k)) != Hash(b)) { Righted[k.K] = Righted.GetValueOrDefault(k.K) + 1; if (Righted[k.K] % 40 == 1 && Trace.Count < 40) { var o = Read(k); int at = -1; for (int i = 0; o != null && b != null && i < Math.Min(o.Length, b.Length); i++) if (o[i] != b[i]) { at = i; break; } Trace.Add($"{k.K} {k.Id}: {o?.Length ?? -1}/{b?.Length ?? -1} from {at}{(o != null && b != null && k.K == Shard.Life ? " " + Convert.ToHexString(o) + " " + Convert.ToHexString(b) : "")}"); } } var told = new HashSet<ShardKey>(l.Select(x => x.k)); foreach (int part in drawers.Select(d => d / (Drawers / Parts)).Distinct().ToArray()) foreach (var k in InPart(part)) if (k.K != Shard.Height && drawers.Contains(k.Drawer) && !told.Contains(k) && Read(k) != null) l.Add((k, null)); }
             l.RemoveAll(x => _wait.ContainsKey(x.k)); Apply(l); if (drawers.Count > 0) foreach (var (k, b) in l) if (k.K == Shard.Zones && Hash(Read(k)) != Hash(b) && Trace.Count < 60) Trace.Insert(0, $"zones {k.Id} still: {Cells(b)} but here {Cells(Read(k))}"); c.Money = money + _spent.Sum(x => x.sum); _base = c.Money; c.Day = day; double off = clock - c.Clock; c.Clock = Math.Abs(off) > 0.08 ? clock : c.Clock + off * 0.25; if (_beatWas < 0) _beatWas = c._beat; c._beat = beat; c._acc = acc; if (beat > _beatWas) c.GuestBeat(beat - _beatWas); _beatWas = beat;
             // Whatever taking this over changed on the side is no doing of the player.
             foreach (var k in _dirty) if (!_wait.ContainsKey(k)) Note(k, Read(k)); _dirty.Clear();
@@ -256,7 +256,7 @@ public sealed partial class City
         {
             if (l.Count == 0) return; Got += l.Count; var c = _c; c.SealUndo(); IEnumerable<(int id, byte[] b)> Of(Shard p) => l.Where(x => x.k.K == p).Select(x => (x.k.Id, x.b));
             foreach (var (id, b) in Of(Shard.Lot)) if (b == null && c.Buildings.TryGetValue(id, out var gone)) c.Unregister(gone);
-            Heights(Of(Shard.Height)); Roads(c.Net, Of(Shard.Node), Of(Shard.Edge), Shard.Edge); Roads(c.Rail, Of(Shard.RailNode), Of(Shard.RailEdge), Shard.RailEdge); Section(Sect.Centers); Zoned(Of(Shard.Zones)); Lots_(Of(Shard.Lot)); if (!_guest) MakeRoom(Of(Shard.Edge)); Lives(Of(Shard.Life)); Wood(Of(Shard.Trees)); Lines_(Of(Shard.Line)); Section(Sect.HoodMap);
+            Heights(Of(Shard.Height)); Roads(c.Net, Of(Shard.Node), Of(Shard.Edge), Shard.Edge); Roads(c.Rail, Of(Shard.RailNode), Of(Shard.RailEdge), Shard.RailEdge); Section(Sect.Centers); if (_guest) foreach (var (id, b) in Of(Shard.Plots)) if (b != null && c.Net.Edges.TryGetValue(id, out var street)) c.Zones.Take(new Wire(b).R, street); Zoned(Of(Shard.Zones)); Lots_(Of(Shard.Lot)); if (!_guest) MakeRoom(Of(Shard.Edge)); Lives(Of(Shard.Life)); Wood(Of(Shard.Trees)); Lines_(Of(Shard.Line)); Section(Sect.HoodMap);
             foreach (var (id, b) in Of(Shard.Sect)) if (b != null && (Sect)id is not (Sect.Centers or Sect.HoodMap)) SectOf(new Wire(b), (Sect)id); c.ReopenGroup();
             void Section(Sect s) { foreach (var (id, b) in Of(Shard.Sect)) if (id == (int)s && b != null) SectOf(new Wire(b), s); }
         }
@@ -317,11 +317,16 @@ public sealed partial class City
         ulong[] Sums(int part) { var a = new ulong[Drawers / Parts]; foreach (var k in InPart(part)) { int d = k.Drawer; var b = Read(k); if (b != null) a[d % a.Length] += Of(k, b); } return a; }
         /// <summary>A guest's question to the host: one of 256 parts of the city as it is here. All of them in turn, or a certain one. Ask right after Pulse.</summary>
         public byte[] Question(int part = -1) { if (part < 0) part = _part++ % Parts; var f = new Wire(); f.W.Write((byte)part); foreach (ulong u in Sums(part)) f.W.Write(u); return f.Bytes; }
-        /// <summary>The host's answer: every piece in the drawers that do not match, or null when all is well. Call after Pulse.</summary>
+        readonly HashSet<int> _off2 = new();
+    /// <summary>The host's answer: every piece in the drawers that do not match, or null when all is well. Call after Pulse.</summary>
         public byte[] Answer(byte[] question, out int wrong) // the guest notes in Righted what was off
         {
             var f = new Wire(question); int part = f.R.ReadByte(); wrong = 0; if (part >= Parts) return null; var mine = Sums(part); var bad = new HashSet<int>(); for (int i = 0; i < mine.Length; i++) if (f.R.ReadUInt64() != mine[i]) bad.Add(part * mine.Length + i); if (bad.Count == 0) return null; wrong = bad.Count;
-            var l = new List<(ShardKey, byte[])>(); foreach (var k in InPart(part)) if (bad.Contains(k.Drawer) && Read(k) is { } b) l.Add((k, b)); return Body(l, bad.ToList());
+            var l = new List<(ShardKey, byte[])>(); foreach (var k in InPart(part)) if (bad.Contains(k.Drawer) && Read(k) is { } b) l.Add((k, b));
+        // Plots that were put right a moment ago and are still off are cut differently over there: then the plots themselves go along.
+        var streets = new HashSet<int>(); foreach (int d in Enumerable.Range(part * mine.Length, mine.Length)) if (!bad.Contains(d)) _off2.Remove(d); else if (!_off2.Add(d)) for (int i = d; i < Squares * Squares; i += Drawers) foreach (var e in _c.Net.EdgesIn(new Rect2(new Vector2(i % Squares, i / Squares) * Square, new Vector2(Square, Square)).Grow(64))) if (streets.Count < 400) streets.Add(e.Id);
+        foreach (int id in streets) { var w = new Wire(); _c.Zones.Write(w.W, id); l.Add((new(Shard.Plots, id), w.Bytes)); }
+        return Body(l, bad.ToList());
         }
         /// <summary>For tests: one number for everything a player can see or change.</summary>
         public string Digest() { var d = new SortedDictionary<Shard, ulong>(); foreach (var k in Everything()) if (k.K != Shard.Sect && Read(k) is { } b) d[k.K] = d.GetValueOrDefault(k.K) + Of(k, k.K == Shard.Zones ? Kinds(b) : b); return string.Join(" ", d.Select(x => $"{x.Key}:{x.Value:x}")); }

@@ -108,8 +108,11 @@ public partial class Hud : Control
 
     public void Toast(string t, int kind) => Push(t, kind, null, 3.2f);
     public void News(News n) { if (!_g.Playing) return; Push(n.Text, n.Kind, n.Where, 9); if (n.Kind != 0) Sfx.Play("news"); }
+    /// <summary>For somebody who plays without looking: every message, as it comes up.</summary>
+    public Action<string> Heard;
     void Push(string t, int kind, Vector3? at, float secs)
     {
+        Heard?.Invoke(t);
         foreach (var o in _news.GetChildren()) if (o is Button q && q.GetMeta("t").AsString() == t) { q.QueueFree(); } while (_news.GetChildCount() > 5) { var o = _news.GetChild(0); _news.RemoveChild(o); o.QueueFree(); }
         var b = new Button { FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(330, 0), MouseFilter = MouseFilterEnum.Stop }; b.SetMeta("t", t); var m = new MarginContainer { MouseFilter = MouseFilterEnum.Ignore }; foreach (string k in new[] { "margin_left", "margin_right" }) m.AddThemeConstantOverride(k, 12); foreach (string k in new[] { "margin_top", "margin_bottom" }) m.AddThemeConstantOverride(k, 8); var l = L(t, 14, kind == 3 ? Theme_.Bad : kind == 2 ? Theme_.Warn : kind == 1 ? Theme_.Good : Theme_.Text, false, true); l.CustomMinimumSize = new Vector2(306, 0); m.AddChild(l); b.AddChild(m); m.Resized += () => b.CustomMinimumSize = new Vector2(330, m.Size.Y);
         b.Pressed += () => { if (at is { } p) { _g.Rig.Follow = null; _g.Life.Following = false; _g.Rig.GoTo(p, Math.Min(_g.Rig.Dist, 320)); } b.QueueFree(); }; _news.AddChild(b); var tw = b.CreateTween(); tw.TweenInterval(secs); tw.TweenProperty(b, "modulate:a", 0f, 0.6f); tw.TweenCallback(Callable.From(b.QueueFree));

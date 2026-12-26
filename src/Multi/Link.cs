@@ -12,7 +12,7 @@ using System.Threading.Tasks;
 
 namespace CityGame;
 
-public enum Msg : byte { Hello = 1, Wait, No, City, Ready, Diff, Traffic, Ask, Fix, Here, Ghost, Wish, News, Who, Bye, Ping }
+public enum Msg : byte { Hello = 1, Wait, No, City, Ready, Diff, Traffic, Ask, Fix, Here, Ghost, Wish, News, Who, Bye, Ping, Say }
 
 /// <summary>One connection between two players. Sending, receiving, packing and unpacking happen on two threads of its own, so a slow line never holds up the game. Whoever has not been let in yet can only send a few short messages.</summary>
 public sealed class Link : IDisposable

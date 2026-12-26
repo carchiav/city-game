@@ -12,7 +12,7 @@ public partial class Hand : Node3D
     Game _g; string _dir; int _n, _errors; double _slow; string _lastError = ""; ulong _was; (double ms, string what) _tap;
     SignalAwaiter Frame() => ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
     async Task Wait(double s) { for (double t = 0; t < s; t += GetProcessDeltaTime()) await Frame(); }
-    public override void _Process(double delta) { ulong now = Time.GetTicksMsec(); if (_was != 0) _slow = Math.Max(_slow, now - _was); _was = now; }
+    public override void _Process(double delta) { LetIn(); ulong now = Time.GetTicksMsec(); if (_was != 0) _slow = Math.Max(_slow, now - _was); _was = now; }
     static IEnumerable<Node> All(Node n) { foreach (var c in n.GetChildren()) { yield return c; foreach (var d in All(c)) yield return d; } }
     MouseButtonMask _down;
     async Task To(Vector2 px) { var was = Game.TestMouse; Game.TestMouse = GetWindow().GetFinalTransform().AffineInverse() * px; Input.ParseInputEvent(new InputEventMouseMotion { Position = px, GlobalPosition = px, ButtonMask = _down }); await Frame(); await Frame(); }
@@ -33,15 +33,15 @@ public partial class Hand : Node3D
             case "type": foreach (char c in line.Trim()[5..]) { Input.ParseInputEvent(new InputEventKey { Unicode = c, Keycode = (Key)char.ToUpper(c), Pressed = true }); await Frame(); Input.ParseInputEvent(new InputEventKey { Unicode = c, Keycode = (Key)char.ToUpper(c), Pressed = false }); await Frame(); } break;
             case "look": { var r = _g.Rig; r.Follow = null; r.GoTo(new Vector3(N(1), Math.Max(0, _g.City.Hf.Sample(N(1), N(2))), N(2)), N(3)); if (w.Length > 4) r.Pitch = N(4); if (w.Length > 5) r.Yaw = N(5); r.Jump(); await Wait(0.8); break; }
             case "with": With(w[1], w.Length > 2 ? w[2] : ""); await Frame(); break; case "tap": for (int i = 1; i + 1 < w.Length; i += 2) { Tap(V(i)); await Frame(); } break;
-            case "road": { string how = char.IsLetter(w[^1][0]) ? w[^1] : ""; With(w[1], how); for (int i = 2; i + 1 < w.Length && !char.IsLetter(w[i][0]); i += 2) { Tap(V(i)); await Frame(); await Frame(); } _g.RoadT.Cancel(); await Frame(); break; }
+            case "road": { string how = char.IsLetter(w[^1][0]) ? w[^1] : ""; With(w[1], how); for (int i = 2; i + 1 < w.Length && !char.IsLetter(w[i][0]); i += 2) { Tap(V(i)); await Frame(); await Frame(); } _hint = _g.RoadT.Hint; _g.RoadT.Cancel(); await Frame(); break; }
             case "zone": _g.SetTool(_g.ZoneT); _g.ZoneT.Zone = Enum.Parse<Zone>(w[1], true); _g.ZoneT.Brush = ZoneBrush.Box; for (int i = 2; i + 3 < w.Length; i += 4) { _g.ZoneT.Hover(V(i), false); _g.ZoneT.Click(V(i), true); _g.ZoneT.Hover(V(i + 2), false); _g.ZoneT.Click(V(i + 2), false); await Frame(); } _g.SetTool(null); break;
             case "place": { var look = Enum.Parse<Look>(w[1], true); _g.SetTool(_g.CivicT); _g.CivicT.Def = CivicDef.Of(look); Tap(V(2)); await Frame(); _g.SetTool(null); break; }
             case "line": _g.SetTool(_g.LineT); _g.LineT.Start(Enum.Parse<TransitKind>(w[1], true)); for (int i = 2; i + 1 < w.Length; i += 2) { Tap(V(i)); await Frame(); } _g.LineT.Cancel(); _g.SetTool(null); break;
             case "layout": { string say = w[1].Replace('_', ' '); var l = LayoutShelf.Ready.Concat(LayoutShelf.Mine).First(q => q.Name.Contains(say, StringComparison.OrdinalIgnoreCase)); _g.SetTool(_g.LayoutT); _g.LayoutT.Take(l); _g.LayoutT.Hover(V(2), false); for (int i = 0; w.Length > 4 && i < (int)N(4); i++) _g.LayoutT.Key(Godot.Key.Tab); await Frame(); Tap(V(2)); await Frame(); _g.SetTool(null); break; }
             case "raze": _g.SetTool(_g.DozeT); for (int i = 1; i + 1 < w.Length; i += 2) { Tap(V(i)); await Frame(); } _g.SetTool(null); break;
-            case "days": { bool still = _g.City.Paused; _g.City.Paused = false; double to = _g.City.Day + N(1); while (_g.City.Day < to && !_g.City.Paused) { ulong t = Time.GetTicksMsec(); while (_g.City.Day < to && Time.GetTicksMsec() - t < 25) _g.City.Tick(0.25f); await Frame(); } _g.City.Paused |= still; break; }
+            case "days": { if (_g.City.Guest) throw new InvalidOperationException("only the host can let days pass; use wait"); bool still = _g.City.Paused; _g.City.Paused = false; double to = _g.City.Day + N(1); while (_g.City.Day < to && !_g.City.Paused) { ulong t = Time.GetTicksMsec(); while (_g.City.Day < to && Time.GetTicksMsec() - t < 25) _g.City.Tick(0.25f); await Frame(); } _g.City.Paused |= still; break; }
             case "map": Map(); break;
-            case "wait": await Wait(N(1)); break; case "shot": await Wait(0.2); Shot(line.Trim()[5..]); break; case "quit": GetTree().Quit(); break; default: GD.Print($"unknown step: {line}"); break;
+            case "wait": await Wait(N(1)); break; case "shot": await Wait(0.2); Shot(line.Trim()[5..]); break; case "quit": GetTree().Quit(); break; default: throw new ArgumentException("no such step; help lists them all");
         }
     }
     /// <summary>A click on the ground, as the mouse would make it, with whatever tool is in hand.</summary>
@@ -52,22 +52,23 @@ public partial class Hand : Node3D
         var c = _g.City; var l = new List<string>(); foreach (var e in c.Net.Edges.Values.Concat(c.Rail.Edges.Values)) l.Add($"{e.T.Kind} {e.Id}: {e.C.A.X:0},{e.C.A.Y:0} to {e.C.B.X:0},{e.C.B.Y:0} height {e.Y[0]:0.0} to {e.Y[^1]:0.0}{(e.Bridge.Any(b => b) ? " bridge" : "")} {e.Length:0} m, {e.Name}, {e.TotalCars:0} cars{(e.A.Outside || e.B.Outside ? ", leaves the map" : "")}");
         foreach (var b in c.Buildings.Values) if (b.Civic != null) l.Add($"{b.Look}: {b.Center.X:0},{b.Center.Y:0} power {b.Powered} water {b.Watered}"); foreach (var s in c.MyLines) l.Add($"line {s.Name}: {s.Stops.Count} stops {s.Trouble}"); File.WriteAllLines(Path.Combine(_dir, "map.txt"), l);
     }
-    void Shot(string name) => GetViewport().GetTexture().GetImage().SaveJpg(Path.Combine(_dir, name + ".jpg"), 0.88f);
+    void Shot(string name) { if (!NoScreen) Photo(name); }
+    void Photo(string name) => GetViewport().GetTexture().GetImage().SaveJpg(Path.Combine(_dir, name + ".jpg"), 0.88f);
 
     public override async void _Ready()
     {
         AppDomain.CurrentDomain.FirstChanceException += (_, e) => { _errors++; _lastError = $"{e.Exception.GetType().Name}: {e.Exception.Message} {e.Exception.StackTrace?.Split('\n').FirstOrDefault()?.Trim()}"; };
-        _dir = ShotRig.Arg("dir"); Directory.CreateDirectory(_dir); string file = ShotRig.Arg("city", ""); DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed); DisplayServer.WindowSetSize(new Vector2I(1600, 900)); Game.TestCity = null; _g = new Game(); AddChild(_g); while (_g.City == null || _g.Busy) await Frame(); await Wait(1);
+        _dir = ShotRig.Arg("dir", ShotRig.Arg("play")); _pictures = !NoScreen && ShotRig.Arg("pictures", "on") != "off"; Settings.Player = ShotRig.Arg("name", "Claude"); Directory.CreateDirectory(_dir); string file = ShotRig.Arg("city", ""); DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed); DisplayServer.WindowSetSize(new Vector2I(1600, 900)); Game.TestCity = null; _g = new Game(); AddChild(_g); while (_g.City == null || _g.Busy) await Frame(); Settings.Player = ShotRig.Arg("name", "Claude"); _g.Hud.Heard = s => { if (_heard.Count < 60 && !_heard.Contains(s)) _heard.Add(s); }; await Wait(1);
         if (file != "") { _g.Open(() => SaveGame.Open(file), true); while (_g.Busy) await Frame(); await Wait(2); }
         string todo = Path.Combine(_dir, "do.txt"); await Seen(); while (true)
         {
             if (!File.Exists(todo)) { await Frame(); continue; } string[] steps; try { steps = File.ReadAllLines(todo); File.Delete(todo); } catch (IOException) { await Frame(); continue; }
-            foreach (string s in steps) try { await Do(s); } catch (Exception e) { GD.Print($"step failed: {s}: {e.Message}"); } while (_g.Busy) await Frame(); await Wait(0.25); await Seen();
+            foreach (string s in steps) await Step(s); while (_g.Busy) await Frame(); await Wait(_pictures ? 0.25 : 0.02); await Seen();
         }
     }
     async Task Seen()
     {
-        await Frame(); _n++; Shot($"seen {_n}"); var c = _g.City; string says = string.Join(" | ", All(_g.Hud).OfType<Button>().Where(b => b.HasMeta("t")).Select(b => b.GetMeta("t").AsString()));
-        File.WriteAllText(Path.Combine(_dir, "seen.tmp"), $"{_n}: {(_g.Playing ? $"{c.Name}, {c.Date:MMM yyyy}, {c.Population:N0} people, {c.Jobs:N0} jobs, ${c.Money:N0}, speed {(c.Paused ? 0 : c.Speed)}" : "title")}; day {c.Day - Math.Floor(c.Day) + c.Date.Day:0}, power {c.PowerUsed:0} of {c.PowerMade:0}, water {c.WaterUsed:0} of {c.WaterMade:0}, camera {_g.Rig.Focus.X:0} {_g.Rig.Focus.Z:0} {_g.Rig.Dist:0} {_g.Rig.Pitch:0.00} {_g.Rig.Yaw:0.00}; {Engine.GetFramesPerSecond():0} frames a second, longest {_slow:0} ms{(_tap.ms > 60 ? $" ({_tap.what})" : "")}; {_errors} errors {_lastError}\nmessages: {says}"); File.Move(Path.Combine(_dir, "seen.tmp"), Path.Combine(_dir, $"seen {_n}.txt"), true); _slow = 0; _tap = default;
+        await Frame(); _n++; if (_pictures) Shot($"seen {_n}"); string news = News(); var c = _g.City; string says = string.Join(" | ", All(_g.Hud).OfType<Button>().Where(b => b.HasMeta("t")).Select(b => b.GetMeta("t").AsString()));
+        File.WriteAllText(Path.Combine(_dir, "seen.tmp"), $"{_n}: {(_g.Playing ? $"{c.Name}, {c.Date:MMM yyyy}, {c.Population:N0} people, {c.Jobs:N0} jobs, ${c.Money:N0}, speed {(c.Paused ? 0 : c.Speed)}" : "title")}; day {c.Day - Math.Floor(c.Day) + c.Date.Day:0}, power {c.PowerUsed:0} of {c.PowerMade:0}, water {c.WaterUsed:0} of {c.WaterMade:0}, camera {_g.Rig.Focus.X:0} {_g.Rig.Focus.Z:0} {_g.Rig.Dist:0} {_g.Rig.Pitch:0.00} {_g.Rig.Yaw:0.00}; {Engine.GetFramesPerSecond():0} frames a second, longest {_slow:0} ms{(_tap.ms > 60 ? $" ({_tap.what})" : "")}; {_errors} errors {_lastError}\nmessages: {says}{(news == "" ? "" : "\n" + news)}"); File.Move(Path.Combine(_dir, "seen.tmp"), Path.Combine(_dir, $"seen {_n}.txt"), true); _slow = 0; _tap = default;
     }
 }

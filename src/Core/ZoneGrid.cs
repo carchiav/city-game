@@ -273,6 +273,28 @@ public sealed class ZoneGrid
         }
     }
 
+    /// <summary>The plots along a street exactly as they are cut here, for another player whose own cut came out differently: it depends on the order in which the streets around were built.</summary>
+    public void Write(System.IO.BinaryWriter w, int edge)
+    {
+        var ss = Strips.GetValueOrDefault(edge) ?? Array.Empty<Strip>(); w.Write((byte)ss.Length); foreach (var st in ss)
+        {
+            w.Write((sbyte)st.Side); w.Write((ushort)st.Cols); foreach (float s in st.S) w.Write(s); var l = st.Cells.Where(c => c != null).ToList(); w.Write((ushort)l.Count); foreach (var c in l) { w.Write((ushort)c.Col); w.Write((byte)c.Row); w.Write((byte)c.Zone); w.Write(c.Fullness); w.Write((byte)c.P.Length); foreach (var p in c.P) { w.Write(p.X); w.Write(p.Y); } }
+        }
+    }
+    /// <summary>Takes over such plots. Buildings stay where they are and get the plots under them.</summary>
+    public void Take(System.IO.BinaryReader r, RoadEdge e)
+    {
+        static float Num(float f) => float.IsFinite(f) ? f : throw new System.IO.InvalidDataException("odd plot"); int n = r.ReadByte(); if (n > 2) throw new System.IO.InvalidDataException("odd plots"); var now = new List<Strip>(); for (int i = 0; i < n; i++)
+        {
+            var st = new Strip { E = e, Side = r.ReadSByte() < 0 ? -1 : 1, Cols = r.ReadUInt16() }; st.Cells = new ZoneCell[st.Cols * Strip.Rows]; st.S = new float[st.Cols == 0 ? 1 : st.Cols + 1]; for (int k = 0; k < st.S.Length; k++) st.S[k] = Num(r.ReadSingle());
+            for (int m = r.ReadUInt16(); m > 0; m--) { var c = new ZoneCell { St = st, Col = r.ReadUInt16(), Row = r.ReadByte(), Zone = (Zone)r.ReadByte(), Fullness = Num(r.ReadSingle()) }; var p = new Vector2[r.ReadByte()]; for (int k = 0; k < p.Length; k++) p[k] = new(Num(r.ReadSingle()), Num(r.ReadSingle())); if (p.Length < 3 || c.Col >= st.Cols || c.Row >= Strip.Rows || c.Zone >= Zone.Count) throw new System.IO.InvalidDataException("odd plot"); c.P = p; c.C = Poly.Centroid(p); c.Area = Poly.Area(p); c.Far = ZoneCell.FarOf(p, c.C); st.Cells[c.Col * Strip.Rows + c.Row] = c; }
+            now.Add(st);
+        }
+        if (Strips.Remove(e.Id, out var old)) foreach (var s in old) foreach (var c in s.Cells) if (c != null) { _hash[HashOf(c.C)].Remove(c); c.B?.Cells.Remove(c); }
+        if (now.Count > 0) Strips[e.Id] = now.ToArray(); foreach (var s in now) foreach (var c in s.Cells) if (c != null) { var box = Poly.Bounds(c.P); foreach (var b in BuildingsIn(box)) if (b.Ground.Length > 2 && Poly.Contains(b.Ground, c.C)) { c.B = b; b.Cells.Add(c); break; } Add(c); }
+        Touch(e.C.Bounds(e.T.Half + 64));
+    }
+
     readonly HashSet<(Strip st, int col)> _parted = new();
     bool Between(RoadEdge own, Vector2 a, Vector2 b) { var box = new Rect2(a, Vector2.Zero).Expand(b).Grow(1); foreach (var e in Rail == null || Rail.Edges.Count == 0 ? _net.EdgesIn(box) : _net.EdgesIn(box).Concat(Rail.EdgesIn(box))) { if (e == own || e.T.IsSubway || e.T.IsPath) continue; for (int k = 0; k <= 8; k++) { float s = e.C.Closest(a.Lerp(b, k / 8f), out float d); if (d < e.Side - 0.8f && s > 0.01f && s < e.Length - 0.01f) return true; } } return false; }
 

@@ -38,7 +38,7 @@ public partial class Together : Node3D
         _h.Shared = true; _h.TakeSeat(0, 3); _hs = new City.Sync(_h, false); double sync = Took(); GD.Print("--   " + _hs.Times()); Took(); GD.Print($"the host's list: {_hs.Known:N0} pieces in {sync:0} ms"); _gs = new City.Sync[2]; for (int i = 0; i < 2; i++) { var g = _g[i]; g.Guest = g.Shared = true; g.TakeSeat(i + 1, 3); _gs[i] = new City.Sync(g, true); int me = i; g.Ask = (w, s, x) => _h.Grant(w, s, x); }
         var l = City.Sync.Compare(_hs, _gs[0]); GD.Print($"differ right after joining: {l.Count} of {_hs.Known:N0} ({string.Join(", ", l.Take(5))})"); Took(); int wrong = 0; long size = 0; for (int i = 0; i < 2; i++) for (int p = 0; p < City.Sync.Parts; p++) { var one = Stopwatch.StartNew(); var ask = _gs[i].Question(p); _worstAsk = Math.Max(_worstAsk, one.Elapsed.TotalMilliseconds); var a = _hs.Answer(ask, out int n); wrong += n; if (a != null) { size += a.Length; _gs[i].FromHost(0, a); } }
         GD.Print($"compared everything twice in {Took():0} ms ({_worstAsk:0.0} ms the longest question): {wrong} drawers wrong, {size / 1024.0:0} KB sent"); Settle(); Same("joined");
-        if (Part("build")) Build(); if (Part("undo")) Undo(); if (Part("run")) Run();
+        if (Part("build")) Build(); if (Part("undo")) Undo(); if (Part("run")) Run(); if (part == "mix") Mix();
     }
 
     /// <summary>A road in open country, tried at a few places.</summary>
@@ -73,6 +73,35 @@ public partial class Together : Node3D
         var a = Free(_h, 51, 180, RoadKind.Road); var b = Free(_g[0], 62, 180, RoadKind.Road); Settle(); if (a == null || b == null) { Check("two roads to undo", false); return; } string w = _h.Undo(); Settle(); Check("undo takes back only the own road", w == "road" && !_h.Net.Edges.ContainsKey(a.Id) && _h.Net.Edges.ContainsKey(b.Id) && !_g[1].Net.Edges.ContainsKey(a.Id) && _g[1].Net.Edges.ContainsKey(b.Id), w); Same("the host's undo");
         w = _g[0].Undo(); Settle(); Check("the guest can undo too", w == "road" && !_h.Net.Edges.ContainsKey(b.Id), w); Same("the guest's undo");
         var d = Free(_g[0], 73, 220, RoadKind.Road); Settle(); var e = _h.Net.Edges[d.Id]; var dir = e.C.Dir(110); var side = new Vector2(dir.Y, -dir.X); var pl = _h.Planner.Plan(new List<Curve2> { Curve2.Line(e.C.At(110), e.C.At(110) + side * 90) }, RoadType.Of(RoadKind.Street), 0, 0); bool ok = pl.Ok && _h.BuildRoad(pl).Count > 0; Settle(); if (!ok) { GD.Print($"--   no side street: {pl.Error}"); return; } w = _g[0].Undo(); Settle(); Check("a road somebody has built on from stays", w == "changed", w); Same("a refused undo");
+    }
+
+    /// <summary>--part mix: three players do things at random, often at the same moment and at the same place, while the city runs. --seed 1, --steps 240 (pulses).</summary>
+    void Mix()
+    {
+        var r = new Random((int)Num("seed", "1")); int steps = (int)Num("steps", "240"), roads = 0; var did = new SortedDictionary<string, int>(); var all = new[] { _h, _g[0], _g[1] }; _h.Paused = false; _h.Speed = 3; Task<byte[]> t = null; _h.TrafficUpdated += () => t = _h.SendTraffic(); Vector2 spot = _h.Buildings.Values.First(b => b.IsHome).Center; var kinds = new[] { RoadKind.Street, RoadKind.Road, RoadKind.Avenue, RoadKind.OneWay, RoadKind.Boulevard }; var zones = new[] { Zone.ResLow, Zone.ResMed, Zone.ResHigh, Zone.None }; var looks = new[] { Look.SmallPark, Look.Playground, Look.FireHouse };
+        string Act(City c, int who)
+        {
+            RoadEdge Near() { var l = c.Net.Edges.Values.Where(e => e.C.At(e.Length / 2).DistanceTo(spot) < 700 && e.T.Kind is not (RoadKind.Highway or RoadKind.Ramp)).ToList(); return l.Count == 0 ? null : l[r.Next(l.Count)]; } Building Any(Func<Building, bool> f) { var l = c.Buildings.Values.Where(b => b.Center.DistanceTo(spot) < 700 && f(b)).ToList(); return l.Count == 0 ? null : l[r.Next(l.Count)]; } var e = Near(); if (e == null) return "nothing near";
+            switch (r.Next(15))
+            {
+                case 0: case 1: case 2: { var p = e.C.At(e.Length * (float)r.NextDouble()); var pl = c.Planner.Plan(new List<Curve2> { Curve2.Line(p, p + Curve2.Unit((float)r.NextDouble() * 6.28f) * (60 + r.Next(200))) }, RoadType.Of(kinds[r.Next(kinds.Length)]), 0, 0); if (!pl.Ok) return "road refused"; c.BuildRoad(pl); return "road"; }
+                case 3: case 4: { var l = c.Zones.CellsIn(e.C.Bounds(40)).Where(q => q.B == null).ToList(); return c.PaintZone(l, zones[r.Next(zones.Length)]) > 0 ? "zone" : "zone, nothing to do"; }
+                case 5: c.Bulldoze(e); return "road gone"; case 6: { var b = Any(b => true); if (b == null) return "no building"; c.Bulldoze(b); return "building gone"; }
+                case 7: return c.UpgradeRoad(e, RoadType.Of(kinds[r.Next(kinds.Length)]), false, out _) ? "upgrade" : "upgrade refused"; case 8: return SimTest.Civic(c, looks[r.Next(looks.Length)], e.C.At(e.Length / 2)) != null ? "service" : "service refused";
+                case 9: { var s = c.Net.Edges.Values.Where(q => q.T.Kind is RoadKind.Road or RoadKind.Avenue && q.Length > 60 && q.C.At(q.Length / 2).DistanceTo(spot) < 900).OrderBy(_ => r.Next()).Take(3).ToList(); if (s.Count < 2) return "no line"; var line = c.NewLine(TransitKind.Bus); foreach (var q in s) line.Stops.Add(new LineStop { P = q.C.At(q.Length / 2), Y = q.HeightAt(q.Length / 2) }); c.LineChanged(); return "line"; }
+                case 10: { if (c.MyLines.Count == 0) return "no line to drop"; c.DropLine(c.MyLines[r.Next(c.MyLines.Count)]); return "line gone"; }
+                case 11: case 12: return "undo " + (c.Undo() ?? "nothing"); case 13: c.Tax[r.Next(3)] = 7 + r.Next(6); return "tax"; default: c.Net.SetControl(e.A, (byte)r.Next(4)); c.Net.Commit(); return "junction";
+            }
+        }
+        for (int i = 0; i < steps; i++)
+        {
+            if (i % 40 == 0) spot = _h.Buildings.Values.Where(b => b.IsHome).Skip(r.Next(Math.Max(1, _h.Buildings.Values.Count(b => b.IsHome) - 1))).First().Center; for (int who = 0; who < 3; who++) if (r.Next(3) > 0) try { string d = Act(all[who], who); did[d] = did.GetValueOrDefault(d) + 1; } catch (Exception e) { Check($"player {who} at step {i}", false, e.ToString()[..Math.Min(700, e.ToString().Length)]); if (_bad > 6) return; }
+            try { for (int k = 0; k < 8; k++) foreach (var c in all) c.Tick(1 / 30f); if (t is { IsCompleted: true }) { var b = t.Result; t = null; roads++; foreach (var g in _g) g.TakeTraffic(b); } Pulse(); } catch (Exception e) { Check($"the city at step {i}", false, e.ToString()[..Math.Min(900, e.ToString().Length)]); if (_bad > 6) return; }
+        }
+        GD.Print($"--   {string.Join(", ", did.Select(x => $"{x.Key} {x.Value}"))}; traffic {roads} times, {_h.Net.Edges.Count} roads, {_h.Population:N0} people"); _h.Paused = true; Settle(200);
+        for (int i = 0; i < 2; i++) { var off = City.Sync.Compare(_hs, _gs[i]).Where(x => !x.StartsWith("Life")).ToList(); GD.Print($"--   guest {i + 1} before anything is compared: {off.Count} pieces differ {string.Join(", ", off.Take(8))}"); if (off.Count > 0) foreach (string s in off.Take(3)) { var q = s.Split((char)32, (char)58); if (Enum.TryParse<Shard>(q[0], out var sh) && int.TryParse(q[1], out int id)) GD.Print($"       {s}: {City.Sync.Detail(_hs, _gs[i], sh, id)}"); } }
+        for (int turn = 0; turn < 3; turn++) { for (int i = 0; i < 2; i++) for (int p = 0; p < City.Sync.Parts; p++) { var a = _hs.Answer(_gs[i].Question(p), out _); if (a != null) _gs[i].FromHost(0, a); } Settle(); } Same("after the free-for-all");
+        foreach (var c in all) { int lost = c.Net.Edges.Values.Count(e => !c.Net.Nodes.ContainsKey(e.A.Id) || !c.Net.Nodes.ContainsKey(e.B.Id)); Check("roads end at junctions that exist", lost == 0, $"{lost}"); } var again = SaveGame.FromBytes(SaveGame.Bytes(_h)); Check("the city still saves and opens", Math.Abs(again.Buildings.Count - _h.Buildings.Count) <= 6 /* a lot in an odd corner may not stand a second look */ && again.Net.Edges.Count == _h.Net.Edges.Count, $"{again.Population} and {_h.Population} people, {again.Net.Edges.Count} and {_h.Net.Edges.Count} roads, {again.Buildings.Count} and {_h.Buildings.Count} buildings; gone: {string.Join(", ", _h.Buildings.Values.Where(b => !again.Buildings.ContainsKey(b.Id)).Take(6).Select(b => $"{b.Look} at {b.Center.X:0},{b.Center.Y:0} street {b.Edge?.Id.ToString() ?? "none"} plots {b.Cells.Count} pierced {_h.Pierces(b)}"))}");
     }
 
     void Run()

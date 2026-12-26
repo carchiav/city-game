@@ -107,8 +107,12 @@ public sealed partial class Session : Node
     {
         if (_sync == null) { _c.Shared = true; _c.TakeSeat(0, Most); _sync = new City.Sync(_c, false); } else Spread(); var city = SaveGame.Bytes(_c); foreach (var p in Others) if (p.Wants) { p.Wants = false; p.In = true; p.Ack = 0; p.Turn = _turn; var w = new Wire(); w.W.Write(_turn); w.W.Write((byte)p.Seat); w.W.Write(_c.GuestsCount); w.W.Write(Me.Name); w.W.Write(city.Length); w.W.Write(city); w.W.Write(traffic.Length); w.W.Write(traffic); p.L.Send(Msg.City, w.Bytes); } Tell();
     }
+    /// <summary>A line of text to everybody in the city, so players (and programs that play) can agree on things.</summary>
+    public void Say(string text) { text = Clean(text, 300); if (text == "" || !On) return; Hear(Me.Name, text); var w = new Wire(); w.W.Write(Me.Name); w.W.Write(text); if (Hosting) All(Msg.Say, w.Bytes); else _host?.Send(Msg.Say, w.Bytes); }
+    public readonly List<(string who, string text)> Said = new(); void Hear(string who, string text) { if (Said.Count < 5000) Said.Add((who, text)); if (who != Me.Name) _g.Hud.Toast($"{who}: {text}", 1); }
     bool Take(Player p, Msg m, byte[] b)
     {
+        if (m == Msg.Say) { if (!p.In || b.Length > 2000) return true; var f = new Wire(b); f.R.ReadString(); string t = Clean(f.R.ReadString(), 300); if (t == "") return true; Hear(p.Name, t); var w = new Wire(); w.W.Write(p.Name); w.W.Write(t); All(Msg.Say, w.Bytes, p); return true; }
         if (m == Msg.Bye) { Gone(p, null, $"{p.Name} has left"); return false; } if (m is Msg.Here or Msg.Ghost) { if (b.Length < 200000) { Note(p, m, b); var w = new Wire(); w.W.Write((byte)p.Seat); w.W.Write(b); All(m, w.Bytes, p); } return true; }
         if (_sync == null || !p.In || b.Length == 0 || b[0] != p.Turn) return true; /* about a city that is not played any more */ b = b[1..]; switch (m)
         {
@@ -139,7 +143,7 @@ public sealed partial class Session : Node
     {
         switch (m)
         {
-            case Msg.No: Lost(Clean(new Wire(b).R.ReadString(), 200)); return false; case Msg.Bye: Lost("The host has closed the city"); return false; case Msg.City: Enter(b); return false; case Msg.Who: ReadWho(b); return true;
+            case Msg.No: Lost(Clean(new Wire(b).R.ReadString(), 200)); return false; case Msg.Bye: Lost("The host has closed the city"); return false; case Msg.City: Enter(b); return false; case Msg.Who: ReadWho(b); return true; case Msg.Say: { var f = new Wire(b); string who = Named(f.R.ReadString()); Hear(who, Clean(f.R.ReadString(), 300)); return true; }
             case Msg.Here or Msg.Ghost: { int seat = b[0]; if (Others.Find(p => p.Seat == seat) is { } o) Note(o, m, b[1..]); return true; }
         }
         if (_sync == null) return true; switch (m)
