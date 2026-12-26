@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag: { description: "Release to add the Mac game to; empty for a trial", required: false, default: "" }
+      passed: { description: "This tag has already passed all tests on a Mac: put it on the release first, run them again after", type: boolean, default: false }
       publish: { description: "Put the Mac game on the release", type: boolean, default: true }
 permissions: { contents: write }
 env:
@@ -22,6 +23,7 @@ jobs:
       - name: The Windows game writes down a shared city
         run: |
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*Windows.zip' --dir dl && powershell -NoProfile -Command "Expand-Archive (Get-Item dl/*Windows.zip).FullName game" && mkdir cross
+          ./game/CityGame.exe --headless -- --suite ToolTest --out rep > /dev/null; head -1 rep/report.md; grep -q "0.${TAG#v}:" rep/report.md || { echo 'The Windows game has another version than the tag'; exit 1; }
           ./game/CityGame.exe --headless -- --test CrossPlay --part make --days 400 --dir "$(cygpath -w "$PWD/cross")" | tee make.txt; grep -q 'CROSS PLAY GOOD' make.txt
       - uses: actions/upload-artifact@v4
         with: { name: from-windows, path: cross }
@@ -54,6 +56,12 @@ jobs:
       - uses: actions/download-artifact@v4
         if: ${{ inputs.tag != '' }}
         with: { name: from-windows, path: cross }
+      - name: Put it on the release first (this tag has passed before)
+        if: ${{ inputs.tag != '' && inputs.publish && inputs.passed }}
+        run: |
+          "out/City Game.app/Contents/MacOS/City Game" --headless -- --test CrossPlay --part read --dir "$PWD/cross" | tee first.txt; grep -q 'CROSS PLAY GOOD' first.txt
+          mkdir first; cp -R "out/City Game.app" first/; cp "docs/Player guide.txt" "first/Read me.txt"; cp "docs/CLAUDE ON MAC.md" docs/play.sh first/; chmod +x first/play.sh; ditto -c -k --sequesterRsrc first "City-Game-${TAG#v}-Mac.zip"; rm -rf first; shasum -a 256 *.zip
+          gh release upload "$TAG" City-Game-*-Mac.zip --repo "$GITHUB_REPOSITORY" --clobber
       - name: The tests inside the game, without a window
         run: |
           "out/City Game.app/Contents/MacOS/City Game" --headless -- --suite quick,full,multi --out "$PWD/report" --jobs 3 --slow 3 | tee suite.txt; exit ${PIPESTATUS[0]}
