@@ -1,0 +1,358 @@
+# City Game: history
+
+What was done, when and why, newest first. What is still open is in `OPEN REQUESTS.md`, how to work here in `CLAUDE.md`. Last changed: 25 December 2026.
+
+**How this file works:** when an entry of `OPEN REQUESTS.md` is in a version the user can play, it moves here: one row in the table of requests, and under its version a line or two with the cause and the change, so that nobody makes the same mistake again. Nothing is deleted here. Older texts in full are in `_engine/backups/notes`.
+
+## Decisions of the user
+
+| When | What |
+|---|---|
+| 25 December | Three notes files: `CLAUDE.md`, `OPEN REQUESTS.md`, `HISTORY.md`. No more handoff files |
+| 25 December | Longer days: growth and money keep their speed, only the time of day slows down |
+| 25 December | Split phasing is for roads with 3 or 4 lanes in each direction |
+| 24 December | Versions only on GitHub, `github.ps1 save` needs no separate OK |
+| 24 December | Every new version also brings an updated Harbor Mesa and Harbor Mesa Plus, two separate cities |
+| 24 December | Buildings are replaced after rezoning only once the old one is 55 days old or abandoned, not placed by hand, there is demand, and the new one is much bigger or wealthier |
+| 24 December | No automatic transit lines at all. A subway instead of the monorail |
+| 24 December | Far fewer birds |
+| from the start | Fix the specific problem well, not zero issues in everything around it. Real San Diego dollars, no real brands |
+
+## Versions
+
+| Version | When | GitHub | What |
+|---|---|---|---|
+| 4.4.1 | 25 December 2026 | `v4.4.1` | Available space on curved off-ramps |
+| 4.4 | 25 December 2026 | `089793ac` | Lane planning, ramp queues, freeway zoom and colors, neighborhood labels and fire response |
+| 4.3 | 25 December 2026 | `dd9d3b75` | City centers, longer days, grass and ramp merges |
+| 4.2 | 25 December 2026 | `11a6b9e4` | what the big check of 4.1 found, merge lanes by rules, trumpets |
+| 4.1 | 24 December | `2c2f7d26` | ramps at streets, demand in big cities, Harbor Mesa Plus mended |
+| 4.0 | 24 December | `844e2891` | endless land, through traffic, kinds of centers, Harbor Mesa Plus |
+| 3.8 | 24 December | `1426c3b0` | no automatic lines, one-way track |
+| 3 to 3.7 | 24 December | `04712a3d` is version 3 | see below |
+| 1 and 2 | until 23 December | tag `v1` | the first finished game |
+
+The old games with their demo cities are in `_engine/backups/version <n> game`.
+
+## New in 4.4.1 (25 December)
+
+**#178. Off-ramp entry.** Drivers count space through connected ramp segments and bends, allowing room for cars already entering. In the 50 m test with three bends, two of seven followers used to wait outside. All seven now enter before the queue moves, with zero seconds held at the junction and no contact. All 33 ExitFollow cases passed, along with RampGap, TwoRamps and Weave. The statistical traffic model and save format are unchanged.
+
+The Windows executable passed its town check. The Street stress test still flagged 3.3 s between roundabout exits at triple speed (#180). Logs are in the local `Test report 4.4/followup/verified` folder.
+
+## New in 4.4 (25 December)
+
+Windows export installed and checked with the built-in town demo. The private repository contains the source and tests. See the local `Test report 4.4` folder for logs and pictures. The previous game and demo cities are backed up under `_engine/backups/version 4.3 game`.
+
+| Request | Change and evidence |
+| --- | --- |
+| 174 | Crews can transfer to an adjacent fire when the first one ends. FireNext passed for a neighbor on the same street, around a corner and no remaining fire. Tour passed. |
+| 175 | Wide views show up to 14 light names and retain full labels for hover or selection. LabelTest passed across three heights and twelve edge views. |
+| 176 | Freeway yellow starts around 0.70 in the displayed map. Street and ramp colors matched in 18,198 directions at both 11 and 17 hours. Traffic equations unchanged. |
+| 177 | High and Ultra prefill freeway traffic during approach. Six Ultra zooms in Harbor Mesa Plus had moving cars on the first measured frame. Some zoom frames still exceeded 80 ms. |
+| 179 | Drivers plan turns ahead, allow gaps and reroute where possible. Final peak sample had 49 turns with no wrong-lane turns and 54 lane changes with none in the last six metres. A driver without a legal alternative can still turn from a wrong lane. |
+
+Off-ramp lookahead now includes stopped vehicles beyond a short ramp segment. The original wait-for-empty report remains open under #178.
+
+Roundabout spacing and overlap remain open under #180. The logs were compared again after the release; no cause was proven and no code changed for it.
+
+## New in 4.3 (25 December)
+
+Windows build from dd9d3b7 with version 0.4.3. The exported game rendered a generated town and exited cleanly. Save format 12. The old executable and original saves are in `_engine/backups/version 4.2 game`.
+
+Includes the longer day, traffic, ramp and frame pacing changes, city centers, glass towers, grass, lighting, loading, parking and redevelopment work. The remaining issues in 149, 154 and 156 still need attention. No extended playtest yet.
+
+## New in 4.2 (requests 131 to 139, 25 December)
+- **The freeze** (an error in every frame, autosave stopped): cars in a junction remember their roads by number, and a road that went away left the number behind. Checked by demolishing in both demo cities.
+- **Junctions too close together** left no room for a car between them, so traffic stood in front of an empty road. The road tool now checks the room, also where a highway crosses a street; 291 such places in 16 random towns became 13 with streets only.
+- **A wide road made narrow** cut its houses off from power. They keep their street now.
+- **Gaps in zoned streets** at corners, tight bends and circles fill up. No building without a street in Harbor Mesa.
+- **Ramps** leave and join gently, or the tool says why not; no car takes a ramp from beside the median. Merge lanes follow rules (`MergeLane.Want`), a new "Narrow highway" has two lanes, trumpets go 3, 2, 1.
+- **Braking**: no car loses all its speed at once any more.
+- **Bridges**: overpasses can start at a raised end, room under bridges is kept, piers stay out of lanes and off rails.
+- **Forks and hairpins** under 15 degrees are refused; steep roads beside junctions are gone (101 places to 9).
+- **Saving**: "New city" no longer suggests the name of a saved one, a failed save says so, one broken file no longer stops the list.
+- **Ground**: lots on slopes no longer show ground through them (1,596 to 8 in Harbor Mesa), the edge of the map no longer shows as a line.
+- **Contentment**: the trip people accept grows with the city (14 minutes up to 20,000 people, 19 at 180,000); shortages of power and water hurt by how much is missing. Harbor Mesa opens at 54 and stays there.
+- The full reports: `Test report 4.1/REPORT.md` and `REPORT_2.md`, each with a table of what became of it. The short check of 4.2: `Test report 4.2/`.
+- Checked and fine in 4.2: wild clicking for 45 s in Harbor Mesa and 40 s in Maple Bay; people on balconies and in parks; neighborhoods in big cities; hourly queues against routes; lines in Harbor Mesa all run; buying land keeps the city intact.
+
+## New in 4.1 (requests 126 to 130, 24 December)
+- **Ramps at a street** (Monroe Boulevard): the street was level at the ramp and steep right after it, so the ground of one lay over the other. Ramps now follow the street until they part, sidewalks end in a point, and old cities are put right when they open (`LevelRamps`).
+- **Demand in big cities**: a fifth to a third of all jobs stood empty and homes still chased every one of them. Homes now follow jobs people hold; empty floors fill before new ones are built; builders find free plots in a big city; businesses without staff close; long trips to work slow growth, none at 38 minutes. Towns under 20,000 people are as before.
+- **Fewer notices** from 50,000 people: only fires that spread to a third building, public buildings that burn, and a summary now and then of what was lost. No single crashes. The city says so once when it gets there.
+- **A street that crosses a freeway on the level** gets signals; before, nobody had to stop.
+- **Harbor Mesa Plus**: the trumpet at (10890,2080) has its loop; 12 places where a street crossed a freeway on the level are gone (3 bridges, the others end before it); dead stubs near freeways removed; more power. 21 interchanges, all driven through (`Ways`) and looked at. About 439,000 people.
+- **Harbor Mesa**: about 1,900 businesses without staff made room for homes. 179,000 people (137,000 before), 27 minutes to work, mood 68.
+- Compared with 4.0 in the same run and no worse: `Mega`, `Checks`, `Ground`. `Visit --part ramps`, `Rows`, `Flow` and `Trams` complain exactly as they did in 4.0. `LotDrive` says 8 of 12 cars drive in to a place (not compared; no driving code changed). `Dusk` needs `--out`. Timed out before the end on the big city: `Exits` and `Buses` with Plus.
+
+## New in 4.0 (requests 101 to 125, 24 December)
+- **Endless land** (`Core/Land.cs`, `W.Tiles`): pieces a quarter of the first map, bought under Land. A road or track that left the map there ends at the old edge; the game says so before paying. Saves are version 9: older versions of the game can't open them. Land can't be sold back.
+- **Through traffic** (`ThroughShare`, 5% at first): cars that only cross the city. **Traffic waves** on full highways.
+- **Kinds of centers**: main downtown, satellite hub (about 1/2 as high), suburban center (about 1/3). More centers no longer make each other lower. Only high-rise zones follow the circle.
+- **Trips view** (`TripsView.cs`): one neighborhood at a time, bundled.
+- **Crosswalks in the middle of a block** (`RoadEdge.Cross`, `Life/Buttons.cs`): they never split the road, not close to intersections, with a light: 30 s of green for cars, at most about 33 s of waiting.
+- **Congestion warning** also when trips take much longer than on empty roads (test `Crush`).
+- **Birds** (`Life/Birds.cs`): 65 at most on Ultra; the user found 230 far too many (`Most`).
+- **Walking distance to stops** is shown while drawing lines and placing stations (`CircleOf`): bus 400 m, streetcar 600 m, subway 1,000 m, train 1,500 m along streets; the circle is that divided by 1.25.
+- **Ramps that end in a street**: one street that bends there has a round corner (`Turns`, `Around` in RoadMesher.cs) without a median in the bend, and a ramp only gives way to cars whose way it meets (`Junctions.Meet`). Before, trucks stood at such an exit for ever.
+- **Half as many trucks leave the map** (`Traffic.cs`, `exits ? 0.5f`).
+- **Steep banks** beside roads and lots are laid back (`Core/Slopes.cs`, `Soften`). **Gaps between lots** become lawn or part of the lot beside them (`YardView.cs`).
+- **Buildings across ramps**: a lot can no longer reach across a road or a ramp (`Between` in ZoneGrid.cs, `RoadThrough` in Slopes.cs). Those that stood there go when a city is opened.
+- A road can't be widened into another one any more ("... is in the way").
+- **Test windows** show the picture and a caption (`TestBanner.cs`); before, they were blue.
+- **Ten-minute play session** (`Playtest --part play`), found and fixed: crash when a car came in very close behind another (`MakeCar`), the exit at Mission Street, slopes, gaps, clipping roads, ramps to nowhere. `Playtest --part again --rounds 60,77` goes back to a round.
+- **Cities**: `tests/Mend.cs` repaired Harbor Mesa (interchange 7 had no streets, short pieces between intersections, buildings on ramps). **Harbor Mesa Plus** (`Demo --plus`, then `Mend`, then `Demo --plus --grow 1`): about 435,000 people on four times the land, a second downtown, three hubs, three suburban centers.
+- Run on the released source: LineTest, SimTest, Jams, Joins, Cross, Rides, Crush, PassTest, Stubs, Node1, Exits (Plus), Renew. A few hours earlier, before the last small changes: MoveTest, HoodTest small, LandTest, UndoKeys, LineLook, Street, Rows, Medians, Lorries, Faults, Long centers. The user asked to wrap up, so not rerun: Balance, Placed, Raze, Ground, Knots, Ramps, Flow, Trams, Loops, Rounds, Menus, Tour, Visit, Kerb, LotDrive, Checks, BirdTest after the cut.
+
+## New in 3.8 (requests 93 to 100, 24 December)
+- **No automatic lines.** Nothing runs until the player draws a line. `City.TakeOverAutomatic` turns the lines that ran by themselves in cities before save version 7 into the player's own.
+- **Streetcars.** A ring of track is solved as one round (`BuildLine`, `Ring`); turning back in the street costs 900 s in the search, so it only happens where there is no block, one-way track or roundabout to turn around on. `RoadEdge.Rails(way)` says which way track runs (`RoadOpt.TramFwd`, `TramBack`). Vehicles stay when a route shifts (`DropOldLines`), and lines keep to their streets (`_keep`).
+- **One-way strokes** (`RoadTool`: `Directed`, `Stroke`, `Finish`): one-way roads and one-way rails follow the drag and are built when the button is let go. Escape cancels. A free change counts for undo now (`UndoStep.Any`).
+- **Cars see a streetcar that waits half inside a junction** (`StandsAcross` in Drive.cs).
+- **Buses** (`RunLines`, `MyLine.Load`): enough vehicles that the fullest stop is about 70% full; when the depots run out, the emptiest lines give some up. Buses of one line keep apart (`HoldBack`).
+- **Neighborhood names**: `HoodNames.cs`.
+- **Freeway exits downtown look quiet at rush hour**: measured with `Exits`. Evening exits 41%, on-ramps 77%; morning exits 74%. Without transit the ramps only get 5% more. No through traffic existed.
+- Known: a streetcar jumps 0.9 m once in a while in the loop on a boulevard (also in 3.7). `Trams` needs over 170 s and shows small roughness, as in 3.7.
+
+## New in 3.7 (requests 88 to 92, 24 December)
+- **Skyline around a center** (`Levels.cs`): `FloorsAt` gives the floors wanted at a spot: a straight line from the peak to `Rim`, the average height of the Apartments standing around the edge of the circle, times noise by block and by lot. `GrowTall` picks the building type and size that comes closest. Nothing in a tower zone is lower than `Rim`; what was built lower earlier is replaced in time. Outside the circles nothing changed.
+- **Demo city** "Harbor Mesa" (`tests/Demo.cs`, headless): roads, services, lines, zones and growth in code. `--stop roads` draws only the plan, `--push` sets how hard it grows. `Fill` lays streets on all land still empty.
+- The finished demo city went through `Demo --touch file` (more power, bus lines, wider roads, signals, small parks) and `--quick 1` (settle, measure, save). At rush hour 14 of 1,749 junctions are over 1, the worst 2.46 at (5120, 7200). Strips beside the freeway and some lots are still open land.
+- Fixed on the way: street names like "3th", a crash with very narrow courtyard buildings.
+- `Street` says "cars follow each other out of the circle" BAD now and then, in 3.6 as in 3.7: it rests on 2 to 11 pairs of cars. `Rows` is the steadier check.
+- `tests/Postcards.cs`: pictures of any saved city, `--both 1` with and without menus, seventh part of a shot = a view (map, maptraffic, maptransit, junctions, Traffic, Transit ...).
+- Tests save into `_engine/lanes/<lane>/City Game/saves`, never into the player's folder.
+
+## New in 3.6 (requests 80 to 87, 24 December)
+- **Queues and routes agree** (`Rush.Pass`, `Junctions.Bustle`). Until 3.5 a trip never ended in the hourly queues: cars that had arrived drove on through the next junctions, so roads held 2 to 5 times what the routes put there (27 times at night), and route choice never saw those jams. Now arrivals leave, the hour changes everywhere at once (`RoadEdge.Meant`), and only what a jam holds back travels from junction to junction. `Bustle` (3) is the number of vehicles for each counted trip, my estimate, chosen so that rush hour is about as busy as before. Test `Flows`. City of 140,000: 3,800 cars waiting at 17:00, none by 22:00.
+- **Design of a junction** (`Design --city file --spot n --why 1`): stop signs, lights, turn lanes, lanes joined by hand, roundabout, with the camera 3 km away.
+- **Interchanges** in `tests/Shelf.cs` (`--probe clover|trumpet|ddi`, `--drive 1` sends cars through).
+- **Ramps**: `City.RampOf` and `Bulldoze(List)` take a whole ramp; `Curve2.Loop` makes loops; `RoadBlend.cs` draws the change from freeway to street. Tests `Stubs`, `Knots`.
+- **Drivers** (`Drive.cs`: `TopSpeed`, `Drift`, `Pedal`) and **jam memory** (`Life.cs`: `_stood`, `_recall`). Test `Rush --boost 1.5 --hour 17`. People at lights step out only in the first part of the green, so turning cars get through.
+- **Subway**: `Life/Platforms.cs` (stairs, passage, waiting, getting on and off), `TunnelView.cs`, `DataView.Under`, key N, shaders `ped_well`, `ped_below`. Test `Rides`.
+- A cut right at the end of a road made `BuildRoundabout` crash; fixed.
+- **Layouts** may be as steep as the streets they were copied from (`Planner.Steep`): levelled junctions leave short steep bits, and copies of them were refused.
+- **Fire engines** lose time to the queues on their way at that moment (`City.Held`), at most 15 s a road, no longer to the average rush hour.
+- Tests on 3.6: nothing fails that did not fail in 3.5 (`Checks --only walk` 2, `Loops --road Boulevard`, `Trams`, `LaneTest --part rules` with Maple Bay). Left alone: now and then two cars brush each other where ramps join the diverging diamond (`Shelf --probe ddi --drive 1`). Not run: `Balance` after the change of `Bustle` to 3 was run once and is close to 3.5; `Long`, `Memory`, `BrandsTest`, `FarTest`, `Outside`, `Rise`, `Dusk` were not rerun.
+
+## New in 3.5 (requests 76 to 79, 24 December)
+- **News** (`Core/Press.cs`, `UI/HudNews.cs`): the simulation calls `Print(...)` with what happened; the page shows at most five stories that matter now, with one lead story and a picture.
+- **Layouts** (`Core/Layout.cs`, `Tools/LayoutTool.cs`, key L, Roads > Layouts): drag a box to copy streets, signs, zones, services and placed buildings; turn, stamp, keep on a shelf (`user://layouts.txt`, for all cities). Five ready-made ones in `src/Core/layouts.txt`, drawn and written by `Shelf --write 1`. Rails and stations are not copied. Town layouts follow the land (`Spot.Iron`) and stand on filled ground over a dip up to 9 m (`FitExact`); anything with a highway keeps to one even slope. If a layout does not fit where it was pulled to a road end, it lies loose under the mouse.
+- **Two roads side by side** (`RoadTool.Pair`, `Beside`): the second road runs the other way when they are one-way. `[` and `]` change the space.
+- **Buildings** (`AssetTool`, key G) can be placed with normal money: 60% of what they would sell for (my choice). They start 35% full and fill up like others, are never abandoned or replaced. Hold and pull along a street for a row; one undo takes the whole row back.
+- **Lines** (`LineTool`): orange rings for the 24 biggest groups without a stop, a circle for the reach of each stop, people and jobs in reach.
+- A planned road shows faintly through hills and houses (`RoadTool.Through`).
+- Tests: `Paper`, `Shelf`, `Placed`, `Visit --part design|town|speed`.
+
+### Play session, 24 December (78): new towns on three maps, two copies of Maple Bay, Summerfield, the city of 140,000
+Fixed:
+1. Buildings placed beside a bridge got no power, water or people, without a word. The tool now says "The street is a bridge here".
+2. Copied streets became bridges over every dip, so nothing could stand along them (11 of 32 streets on a hilly map, now 1).
+3. Pulling a row of houses from a corner got stuck on the cross street.
+4. Every house in a row looked the same.
+5. Right after placing something, the spot turned red and said that a building was in the way.
+6. "Money is unlimited" was written in red when the city lost money.
+7. The label of a bus line ran two sentences together.
+Tests on 3.5: nothing fails that did not fail in 3.4 (`Checks --only walk` 2, `Flow` braking, `Stuck` 1 car over a median, `Loops --road Boulevard`).
+Seen, left alone: a new line says it needs a depot with power until the depot is finished.
+
+## New in 3.4 (requests 72 to 75, 24 December)
+- **Ramps begin on the outer lane.** Their curves used to start at the junction point in the middle of the highway, so they came out at an angle, with a gap in the wall. Now `MergeLane.Tie` gives the start, `City.Refit` bends a ramp anew when its merge lane or its highway's width changes, and `RefitAll` does it for old cities when they open (a ramp with no room keeps its shape). `RoadMesher.Corner` carries wall, ledge and edge line around the join.
+- **Trucks standing before exits.** `MayGo` wanted room for half a truck on the next piece, but pieces beside a ramp can have only 6 m left. At a joint without a junction whoever finds the next piece empty now drives on, and `RoomIn` counts the pieces after a short one. `Idle`, Maple Bay: 3 stood up to 84 s, now none.
+- Tests: `Visit --part ramps` compares preview and built ramp, also freehand and after undo; `Ramps --wide 1` changes every highway; `Flow` says who stands on a highway and why.
+- Seen, not fixed (3.3 does it too): about 1 in 200 trucks turns around on the highway beside Lincoln Drive (route 168/1 to 168/0; `Drive` forbids it, so it must come from `Traffic.cs`); hard braking where a ramp ends at an avenue with lights.
+
+- **Traffic far away (74).** `Life/FarCars.cs` with `shaders/far_car*.gdshader*`: boxes the graphics card moves along each lane, their number from the equations (`Life.OnRoad`: moving, waiting, share that waits at the light). They begin where the real cars end (`Life.Real`), and take over everywhere when the camera is very high. In a big city the circle of real cars shrinks to what the car limit can fill (`_fits`), so streets no longer look empty. Real cars beyond 1100 m are plain boxes (`veh_dot`). Only on High and Ultra. They don't stop at lights or turn; one can see that only from close by, where real cars are.
+- Frame times, 140,000 people, Ultra, night, no frame limit, 3.3 then 3.4: street 14.1 / 14.7 ms, town 22.2 / 26.3, high 11.8 / 12.3, higher 10.4 / 11.6, top 8.5 / 9.8, side 13.0 / 15.6 (`Above`).
+
+### Play session, 24 December (75): about 10 minutes in Summerfield, Maple Bay and a city of 140,000
+Fixed:
+1. Esc right after clicking a button in the top bar only closed the button's hint, not the window. `Game._Input` now takes Esc first when a window is open.
+2. Esc on the web map opened the menu. Now it closes the map.
+3. Several firms with the same name and sign side by side (three "Box Turtle Freight"). New buildings pick another name if one like it stands within 350 m (`City.SameNameNear`). Buildings already standing keep theirs.
+4. Two cars stood for a minute leaving a gap for somebody who did not come. After 20 s they close up.
+5. The Money and People windows covered part of the Dev panel. They now open beside it.
+6. News said "Nothing yet." in a city with years of history. It now says that nothing is new since the city was opened (old news is not saved).
+Seen, left alone: the numbers above the statistics graph are last month's, those below are today's; now and then a car stands up to about a minute while parking in a very busy street.
+
+- **Ramps** (`PathMaker.Slip`, `RoadTool.Path`) and **merge lanes** (`MergeLane.cs`, `RoadOpt.TurnA/TurnB` on a highway piece): `RoadEdge.Merge`, `MergeOpen`, `Extra`. `Ramps --merge 200` and `--city file` check lane width beside walls.
+- **City centers** have a ring (`City.Ring` 1.6, `NearCenter`, `Dig`). New looks `ApartmentMid`, `MixedTall`, `OfficeBlock`, `OfficeHigh` and seven city services, all drawn in `LotCity.cs`; `CivicDef.City` names the ordinary service each stands for.
+- **Parking**: `City.OwnBays` holds the shares, `Building.Garage` and `BuildingSpec.Park` (0 lot, 1 garage below, 2 few places) what is drawn; garage mouths in `LotDrives.Mouth`. Kerbs fill later than before, so public lots matter only in denser places.
+- **Bottom bar**: `Hud.RoadTabs`, `ZoneShelf`, `CivicShelf`, `Shelf`. A new service needs a place in `CivicShelf`; `Menus` fails if one is missing.
+- Failing before and after alike: `Trams` (a streetcar stands about 125 s), `Kerb`, `Medians` (3 of 405 at Maple Bay), `Checks --only walk`, `LaneTest --part rules` on a new save.
+- `Tour` needs `-TimeoutSec 420`.
+
+## New in 3.2 (requests 55 and 56, 24 December)
+- **Gridlock while watching.** Cars kept coming in from out of view however full the area was, went into full roads, circled for parking, and one waiting to park could hold a lane for two minutes. Now `Survey`, `Crowded` and `IntoJam` (Life.cs) keep crowded areas from filling up, `PullIn` (Curb.cs) gives up after 45 s, or 10 s with a line behind, and `Shift` (Drive.cs) no longer leaves cars across two lanes. `Watch`, Maple Bay: 2.8 to 3.6 m/s, 0.6 to 1.1 times the cars that belong there; before 1 to 2 m/s and three times too many. About 40% of the equations' cars get through a junction on screen; that gap is older and was not looked at.
+- **Lane connections** (`LaneLinks.cs`, `RoadTool.ByHand`): see `CLAUDE.md`. Signals still plan their arrows from the automatic lanes (`Signals.Plan`).
+- **Roads no longer sink**: every new sign or lane at a junction levelled it again and lowered the road a bit, until the ground showed through. Only junctions whose roads changed are levelled now (`_reshaped`).
+- When every space is taken, a car may still brush a parked one on its way into the yard (`Kerb`, "no place free", 3 cars in a test with everything full).
+- `LotDrive` needs `-TimeoutSec 240`; 8 of 12 in, 10 of 12 out, the same in 3.1.
+
+## New in 3.1 (requests 48 to 54, 24 December)
+- **Neighborhoods** (`HoodShapes.cs`): `HoodSpan` 700 m (was 1400), `HoodWish` 120 + 6 x root of people and jobs, 200 to 3500. A city from before settles into small ones at the first reshaping.
+- **Trucks**: loads a day for each job cut to a third (`Traffic.cs`, `Goods`). `Life.Scan` no longer draws a truck as two vehicles (the equations count it double). Fewer semis among them.
+- **Vanishing vehicles** in Summerfield were trucks whose trip ended at a corner: a town without a way out sends its loads to shops, and the last stretch to the shop was missing (`ends`, `door` in `Traffic.cs`). A trip that ends in the middle of town now fades out instead of dropping out.
+- **Parking** up to `City.ParkWalk` (400 m) from the door, nearest first; the walk back is part of the search time (`Rush.cs`, `Curb.cs`).
+- **City centers** shape all high-rise zones (`City.HighRise`): "High-rise mix" (was "Downtown"), homes and offices. Towers are never smaller than stage 5. Plots zoned outside a circle before this stay until the circles change.
+- **Medians**: arriving cars take the outer lane (`Arrives`), nose and tail stay off the median (`OffMedian`, end of `StepCar`), a lane change carries on across a joint (`Enter`). Whoever pulls in no longer waits for someone standing behind (`Hold`).
+
+## New in version 3
+- **Stuck cars.** Cause: after every road change, parked cars still counted as standing in the lane. Also two cars for one driveway, an alley far behind on very wide lots, and turning across a creeping car. A car that blocks others gives up its turn, drives on, or fades out (`InWayOf`, `Forced`).
+- U-turns at junctions (rare, costly), no driving over medians, half-crosswalk rule (`Meets`, `_onCross`, `_crossers` in Life.cs), also in the middle of a block.
+- Cars don't appear on top of somebody who is crossing (`Fits` in Life.cs). Who has waited long for people drives in behind the line, but no longer skips red lights or oncoming cars.
+- Streetcars turn on a real loop on avenues and boulevards; on narrower roads they change track (`TramTurns.cs`, `Trams.cs`).
+- Subway instead of monorail (`Rail/TunnelView.cs`). Cities with a monorail open as subway (`SaveGame.cs`, `tests/old_monorail.city`). Prices are estimates.
+- People on balconies, decks, patios, roof terraces and in parks by time of day (`Outside.cs`, `LotPeople.cs`).
+- Walls at onramps meet in a V, parking lines run on between segments, lots no longer lie on curved roads, a removed road takes the buildings facing it, roofs don't flicker, sun and shadows move smoothly, construction is twice as quick, scroll bars have their own space.
+
+## Questions the user asked, and the answers
+- **What if roads aren't repaired?** They get up to 35% slower, have up to six times the crashes (each blocks a lane for hours), homes beside them are less wanted, people grow less content, and the repair bill keeps growing.
+- **What if traffic backs up?** Queues reach back and block the junction before. Trips to work get longer, so jobs and shops drift out of reach, demand falls, fire engines arrive late, and past a point nobody builds tall there.
+- **Do fires show?** Yes: flames and smoke on the building, engines that drive there, and it burns down and spreads if no station can reach it.
+- **Is it a "statistics-based" simulation, and what is the approach called?** Suggested name: *flow-based city simulation*. One paragraph to give them: "The city is a set of neighborhoods that redraw their own borders as it grows. Each has so many people, jobs and skills. Equations match workers to jobs by travel time, spread shoppers, pupils and freight over the roads and lines, and let queues build up hour by hour. Travel time, land value, services and safety decide who wants to live or build where, and that changes the traffic again. No resident is simulated one by one; the people and cars you see are drawn from those flows, so they always agree with the numbers." It is statistical in that it works with averages and shares, but it is driven by equations, not by random draws from statistics.
+
+## Every request that is done
+
+"Built" means it is in the game but was never checked on its own.
+
+| # | Request | State |
+|---|---|---|
+| 1 | Local git versions, save version 1 first | done; replaced by GitHub only, see 76 |
+| 2 | Traffic management: junctions with a "how full" number, queues that back up into the junction before | done |
+| 3 | Real cars up close, equations only far away | done |
+| 5 | Many Cities: Skylines 2 style features without simulating each person | done, list grows below |
+| 6 | Freeform road drawing | built |
+| 7 | Cottage courts in middle density | done |
+| 8 | Time of day and rush hour; a month is one day; people age a month; no waves of deaths | done |
+| 9 | Zone box follows a tilted street grid | built |
+| 10 | Ctrl+Z for roads | done |
+| 11 | Carry a grid on from its rounded corner | done |
+| 12 | No bare gaps in bends, between houses, or behind a lot on a curve | done |
+| 13 | Speeds: a day in 10 minutes at 1x, 3 minutes at 3x, cars to match | done |
+| 14 | Trains, streetcars, transit lanes (the monorail of version 2 is now a subway, see 38) | done |
+| 15 | Buildings level up with the wealth around them | done |
+| 16 | Headlights no longer flicker | done |
+| 17 | Realistic parking, parking lots and a garage | done |
+| 19 | Many more business buildings, names and logos by wealth | done |
+| 20 | Fires show on buildings and need a fire station | done |
+| 21 | Snapping like Cities: Skylines 2, easy ramps | built, ramp test missing |
+| 22 | High-rise zones | done |
+| 23 | Cars no longer sink into parking lots | built |
+| 24 | Jaywalking only on Streets | built |
+| 25 | Roundabouts: no overlapping, no getting stuck | done |
+| 26 | Cars no longer vanish in sight | done |
+| 27 | Houses have parking, middle density a little, apartments none; angled parking streets | done |
+| 28 | Cars don't stack when traffic backs up | done |
+| 29 | City centers with a radius; Downtown only inside; edge as high as Apartments; homes and work mixed | done |
+| 30 | Roundabouts drop onto existing junctions | done |
+| 31 | Big city test, opening old saves, installing, saving version 2 | done with version 3 |
+| 32 | A car stands still with its right signal on (parking conflict) | done |
+| 33 | A streetcar needs a full loop to turn back on a single road | done: a loop on avenues and boulevards, points on narrower roads |
+| 34 | No driving through a median | done |
+| 35 | Parking lines run on between road segments | done |
+| 36 | Demolishing a road takes the buildings that face it along | done |
+| 37 | Roofs no longer flicker at dawn and dusk | done |
+| 38 | Trains, subway, streetcar and bus; no monorail | done: tunnels under everything, cities with a monorail open as subway |
+| 39 | Lots no longer cover the road on curves | done |
+| 40 | Jams that never end: the car that causes it takes another way, or fades out | done |
+| 41 | U-turns at junctions, rare | done |
+| 42 | Construction twice as fast and smoother; sun and shadows move smoothly | done |
+| 43 | The scroll bar no longer covers the person panel | done, in every scrolling window |
+| 44 | Cars wait only for people on their own half of a crosswalk | done, also in the middle of a block |
+| 45 | Walls no longer cross the lanes where a highway ramp joins | done |
+| 46 | A car stands still with a free lane in front of it | done: cars that had already parked still blocked the lane after a road was changed |
+| 47 | People on decks, balconies and in parks at the right times of day | done |
+| 48 | Neighborhoods are way too big | done: at most about 700 m across, and fewer people and jobs in each |
+| 49 | Way too many trucks | done: a third of the deliveries, and a truck no longer counts as two vehicles on screen |
+| 50 | Vehicles disappear at a junction (Summerfield, Grand Avenue and Forest Boulevard) | done: they were trucks whose trip ended at the junction; now they drive on to a shop. The lanes were not the cause |
+| 51 | How far can people park from where they are going? A few blocks | done: up to 400 m, the nearest free place first, and the walk back counts |
+| 52 | City center rules also for high-rise offices and high-rise homes | done: only inside the circle, tallest in the middle |
+| 53 | Rename "Downtown" | done: "High-rise mix" (it is shops, offices, hotels and homes) |
+| 54 | Cars still drive over medians | done: they turn in from the outer lane, long trucks keep nose and tail off it, no sideways jump where two road pieces meet |
+| 55 | Traffic goes to gridlock while zoomed in for a minute, and again after coming back | done: no new cars into a crowded area, no trips into full roads, no endless circling for parking, nobody holds a lane for minutes to park |
+| 56 | Custom lane connections at intersections, like TM:PE | done: Roads, Junctions, Lane connections; cars and equations both follow them |
+| 57 | Highway ramps are finicky; dedicated merge lanes after a ramp | done: ramps bend gently into the highway; merge lane from the ramp tool ([ and ] for its length) or Roads, Junctions, Merge lane |
+| 58 | Lane changes brake abruptly, jerky traffic | done: at a busy ramp hard braking fell from 2.4% to 0.4% of the time, standing from 15% to 3% |
+| 59 | Play 10 minutes in a medium city and look for bugs | done (Maple Bay copy, about 7 minutes): a chosen card lost its light on a second click, the Parking tab did not open; both fixed |
+| 60 | Trees and buildings stick through raised highways | done; grown buildings that pierce a raised road are gone when an old city opens |
+| 61 | Are buildings replaced after rezoning? | answered: only once the old one is 55 days old or abandoned, not placed by hand, there is demand, and the new one is much bigger or wealthier. The user chose to keep it this way (24 December) |
+| 62 | Smooth heights from the peak of a city center down to apartments | done: four new building types (13 to 42 floors) |
+| 63 | Why is nobody taking the subway, visually | done: riders were counted but not shown; now they walk to the stairs and come up |
+| 64 | ` hides and shows the bubbles over neighborhoods | done |
+| 65 | Dev view of intersections, green under 0.75, yellow to 1, red over 1 | done: F9, Intersections |
+| 66 | Several options for services, such as urban schools | done: seven city versions (Services, City lots); prices are estimates |
+| 67 | Make the bottom bar easier to use | done: six groups with headings; Roads has tabs; Parking is a tab of Roads, landmarks are under Parks |
+| 68 | Secondary zone around city centers without high-rises | done: a dashed ring, 1.6 times the circle; taller Apartments and garages below |
+| 69 | Parking by density | done: high 25% of residents in a garage; middle 40% in a garage in the center and ring, else 20% on the lot; low 80% on the lot. Offices with a garage: 10% of jobs (my choice) |
+| 70 | Bare strip across an avenue now and then | done: the ground showed through sunk roads; old cities are mended when they open |
+| 71 | Outer lane pinched by the wall at a ramp | done |
+| 72 | Built ramps snap oddly and aren't smooth, although the blue preview looks good | done in 3.4: ramps begin on the outer lane instead of in the middle of the highway, wall, ledge and white line run on without a break; ramps in old cities are bent anew when the city opens |
+| 73 | (from the second picture) Cars bunched up on the highway before an exit | done in 3.4: the piece of highway or ramp ahead can be very short; trucks thought they would not fit and stopped in their lane, up to 84 s |
+| 74 | Ultra and High: draw more, and make traffic look real from very high up, with small lights at night | done in 3.4: cars far away are worked out from the traffic on each road (up to 16,000 on High, 50,000 on Ultra), white lamps in front and red ones behind at night; detailed buildings, trees, cars and people reach further out |
+| 75 | Play for another 10 minutes, make small fixes, document them | done in 3.4 |
+| 76 | No local git versions, only GitHub | done: `github.ps1` is the only way to save; the hidden folder that git needs to talk to GitHub stays, without history |
+| 77 | News window: look newsy, only what matters now, not a long list | done in 3.5: a newspaper page, at most five stories |
+| 78 | Play another 10 minutes, find issues | done in 3.5 |
+| 79 | Make designing the city really good and put it up front: roads, transit, houses, buildings, with unlimited or normal money | done in 3.5: copy and stamp layouts, two roads at once, rows of buildings (with normal money too), transit shows whom a line reaches. More ideas can follow once the user has tried it |
+| 80 | Ready-made highway interchanges: compact trumpet, four-way cloverleaf, diverging diamond | in 3.6: Roads, Layouts |
+| 81 | The last piece of an onramp is very short, hard to delete, and leaves small bits | in 3.6: demolishing takes the whole ramp and its merge lane (Shift: one piece), no bits stay behind |
+| 82 | People go all the way down the subway stairs; an underground view with stations, people and trains loading; click people there | in 3.6: key N, or "Look below" at a station |
+| 83 | Better junction between freeway and street; look at the handmade cloverleaf and mend the snapping | in 3.6: road, lines and walls change over gradually; ramps can turn in real loops, and old loops are bent anew when a city opens |
+| 84 | Drivers more human: different speeds, small flaws | in 3.6 |
+| 85 | Roads can still be overwhelmed, at least at rush hour; the jam is there before you look and still there when you come back | in 3.6 |
+| 86 | The design of an intersection counts for its traffic even when nobody looks | in 3.6: checked with five designs of one crossing, camera 3 km away (`Design`); queues and routes now use the same numbers |
+| 87 | What is jam behavior based on (example) | answered |
+| 88 | Close the game, install 3.6 | done 24 December, 4:55 pm |
+| 89 | A demo city file that looks very realistic: freeway, downtown, large suburbs, transit that works, traffic that flows; land near the freeway and open areas filled in | done: "Harbor Mesa" is with the saves, made by `tests/Demo.cs` |
+| 90 | Good screenshots of it, each with and without the menus, also the web map and traffic | `tests/Postcards.cs --both 1`; `Final pictures/Demo city` |
+| 91 | City center heights fall to apartment height at the edge: a straight line with some noise, not a smooth cone | in 3.7: `City.FloorsAt` |
+| 92 | The lowest height in tower zones is that of the apartments at the edge of the primary zone; without any, the lowest apartments there are | in 3.7: `City.Rim`, `LeastFlats` (a 4 floor walk-up) |
+| 93 | Why freeway exits downtown don't look busy at rush hour | answered, measured with `Exits` |
+| 94 | No automatic lines at all | in 3.8 |
+| 95 | Streetcar loops work; one-way track, a block or a roundabout replaces the loop in the street | in 3.8: test `OneWay`, `Rounds` |
+| 96 | Direction of one-way rails and roads by click, drag and let go, like CS2 | in 3.8 |
+| 97 | Much more varied neighborhood names | in 3.8 |
+| 98 | Buses work well and don't overcrowd | in 3.8 |
+| 99 | Harbor Mesa is updated with every version | standing rule, see CLAUDE.md; test `Renew` |
+| 100 | What a map with 4x the area costs | answered |
+| 101 | Endless map: buy tiles (a quarter of the first map) by dragging, land is only made when bought, warning when an outside connection is cut | in 4.0 |
+| 102 | Trips from edge to edge as an adjustable percentage | in 4.0 |
+| 103 | Phantom traffic waves | in 4.0 |
+| 104 | City centers: main downtown, satellite hub (half as tall), suburban center (a third); more centers no longer lower each other | in 4.0 |
+| 105 | Harbor Mesa Plus: the map in the corner of a square 4x as big, with several centers | in 4.0 |
+| 106 | Play the new game for 10 minutes and fix what turns up | in 4.0 |
+| 107 | Trips between neighborhoods: one neighborhood at a time, bundled by direction, and something it helps with | in 4.0 |
+| 108 | Harbor Mesa Plus is its own city, the old Harbor Mesa stays; all neighborhoods laid out, other street patterns, a second downtown and smaller centers | in 4.0 |
+| 109 | Check that jams build up and matter: too many homes on one road, too many people through one way out | in 4.0: test `Crush`; the traffic icon now also comes when trips take much longer than on empty roads |
+| 110 | Crosswalks in the middle of a block, on roads and wider; never split the road, not close to intersections | in 4.0 |
+| 111 | A light at those crosswalks; people wait so that traffic keeps moving, but not too long | in 4.0: 30 s of green for cars, at most about 33 s of waiting |
+| 112 | Explain the scripted recession | answered |
+| 113 | Birds | in 4.0 |
+| 114 | Test windows only showed blue | fixed (`TestBanner.cs`) |
+| 115 | How far people walk to a stop, and see it while drawing lines | in 4.0 |
+| 116 | Which zones follow a satellite or suburban center | answered: high-rise mix, high-rise homes, high-rise offices |
+| 117 | Exit at Mission Street (picture p16): trucks stood for ever, odd corner, cars through the median | in 4.0 |
+| 118 | Rounds 60, 77, 83, 89: roads that clip or look odd | mostly in 4.0; where two roads part at a narrow angle there is still one bare patch of asphalt |
+| 119 | Round 67: gaps between lots | in 4.0 |
+| 120 | Round 74: steep ground beside roads and lots | in 4.0 |
+| 121 | Very short pieces between intersections in Harbor Mesa and Plus, on roads and larger | most removed; about 10 left in Harbor Mesa where a cut would take away a needed link |
+| 122 | Freeway interchanges in Harbor Mesa that reach no local streets | in 4.0; also 6 more in Plus |
+| 123 | Buildings standing on ramps (pictures) | in 4.0: cannot happen any more, old ones go when a city opens |
+| 124 | Far fewer birds | in 4.0: 65 at most instead of 230 |
+| 125 | Notes and git access ready for another agent | done; now in `CLAUDE.md`, "Versions" |
+| 126 | A test brief for an agent that only has the exe, with the city it tests in saved | done on 24 December; the brief is no longer there |
+| 127 | Ramps at Monroe Boulevard: ground over the ramp ends, broken sidewalks (picture) | in 4.1, in every city, also when an old one is opened |
+| 128 | Demand that holds up in a very big city | in 4.1: homes follow jobs that people really hold, empty floors fill first, long trips to work slow growth |
+| 129 | No notice for each and every fire once a city is big | in 4.1, from 50,000 people |
+| 130 | Harbor Mesa Plus: unfinished trumpet, freeway crossing a boulevard on the level, and more | in 4.1: every interchange checked by driving it (`Ways`) and in pictures |
+| 131 | Fix what the big check of 4.1 found | in 4.2; state of each point in `Test report 4.1/REPORT.md` and `REPORT_2.md` |
+| 133 | Play the game like a normal person for 20 minutes and fix the errors seen; code may speed it up, but no row of tests | in 4.2: a new town and a copy of Harbor Mesa |
+| 134 | Trumpets: not three lanes into one; better merge lanes | in 4.2: 3, 2, 1 with the new "Narrow highway"; one lane from an onramp to a near exit |
+| 135 | Zoned buildings without gaps on jagged, curved and angled roads | in 4.2 |
+| 136 | Ramps never from the lane beside the median | in 4.2 |
+| 137 | Odd brown lines in empty plots (picture) | in 4.2: grass follows the ground exactly |
+| 138 | Rules for an agent that builds a city | `Test report 4.1/CITY_BUILDING_RULES.md` |
+| 132 | Put the notes in order | done 25 December, and once more the same day with three files: `CLAUDE.md`, `OPEN REQUESTS.md`, `HISTORY.md` |
+| 139 | Another round of testing, with fresh notes for the agent that fixes what it finds | done 25 December: tests and pictures in `Test report 4.2/`, the points are in `OPEN REQUESTS.md` |

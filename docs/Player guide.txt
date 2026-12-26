@@ -1,0 +1,39 @@
+CITY GAME, version 4.4.1 (25 December 2026)
+
+Off-ramps now count available space around bends. Cars can follow a queue
+onto the ramp while there is room to stop safely.
+
+Drivers plan turns earlier and look farther down off-ramps for queues.
+Freeways stay green longer and fill sooner when zooming in on High or Ultra.
+Zoomed-out neighborhood maps show fewer labels. Fire crews can move on
+to a nearby fire if their original building burns down.
+Harbor Mesa 4.4 and Harbor Mesa Plus 4.4 are separate saves.
+The patch uses the same save format and cities as 4.4.
+
+START
+Double-click CityGame.exe. Nothing else needs to be installed.
+If Windows shows a blue "Windows protected your PC" box, that is because the game is not signed.
+Click "More info", then "Run anyway".
+
+MOVE IT TO ANOTHER PC
+Copy this whole folder. Your cities are in a different place:
+press Windows + R, type  %APPDATA%\City Game\saves  and press Enter.
+Copy the files from there to the same place on the other PC.
+
+GRAPHICS
+The game picks a level by itself the first time it starts. Change it any time under Settings.
+Ultra is meant for a strong graphics card. If it runs slowly, lower Sharpness first.
+
+DEV MODE
+Choose it when you start a new city for endless money and free placement of anything.
+
+THE FIRST MINUTES
+1. Start a road at the edge of the map and bring it to where the town should be.
+2. Build two or three streets from it.
+3. Zone homes, some shops, and industry a little further away.
+4. Place a wind turbine and a water tower beside a road.
+5. Watch the monthly balance at the top left. Start small.
+
+YOUR CITIES FROM OLDER VERSIONS
+They open here. A monorail becomes a subway under the ground.
+Once this version saves a city, an older version may not open that file any more.
