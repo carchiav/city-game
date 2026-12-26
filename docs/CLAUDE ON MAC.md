@@ -49,7 +49,9 @@ Both need the same version. The files and the network are the same on both syste
 
 macOS may ask whether the game (or the terminal) may find devices on the local network. The player has to allow that, or nothing is found and joining fails.
 
-Then try it the other way round, with the Mac as the host. If joining fails: same version? same network? port 27520 (TCP) blocked by a firewall?
+Then the other way round: `"$G" -- --test JoinCheck --host ~/citygame-test/town.city --secs 120 --out ~/citygame-host`. It prints the Mac's address, lets everybody in who asks, and says who came and what they built. The player joins from the other computer with that address.
+
+If joining fails: same version? same network? port 27520 (TCP) blocked by a firewall?
 
 ## Known on the Mac
 

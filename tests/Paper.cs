@@ -13,7 +13,7 @@ public partial class Paper : Node
     {
         string dir = ShotRig.Arg("out"); int k = 0; foreach (string f in new[] { ShotRig.Arg("city"), ShotRig.Arg("city2") }.Where(x => x != ""))
         {
-            var c = SaveGame.Load(f); Game.TestCity = () => c; var g = new Game(); AddChild(g); await Wait(3); c.Paused = false;
+            var c = SaveGame.Load(f); Game.TestCity = () => c; var g = new Game(); AddChild(g); while (g.Life == null || g.Busy || g.City != c) await Wait(0.1); await Wait(1); c.Paused = false;
             for (int part = 0; part < 3; part++)
             {
                 if (part == 1) { c.Free = false; var b = c.Buildings.Values.First(x => x.IsJob && x.State == BuildState.Active); c.Ignite(b); }
