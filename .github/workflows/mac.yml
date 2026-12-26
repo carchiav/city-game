@@ -1,0 +1,99 @@
+# Builds the Mac game on a Mac at GitHub, runs the tests inside it, and checks that a Mac and a Windows PC can share a city.
+# Started by hand: gh workflow run mac.yml -f tag=v5.1   The release with that tag must already hold the Windows game.
+# Without a tag it is a trial: it builds and tests what is on the branch, leaves out Windows and changes no release.
+name: Mac
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { description: "Release to add the Mac game to; empty for a trial", required: false, default: "" }
+      publish: { description: "Put the Mac game on the release", type: boolean, default: true }
+permissions: { contents: write }
+env:
+  TAG: ${{ inputs.tag }}
+  GH_TOKEN: ${{ github.token }}
+  GODOT: 4.8-stable
+jobs:
+  windows-writes:
+    if: ${{ inputs.tag != '' }}
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults: { run: { shell: bash } }
+    steps:
+      - name: The Windows game writes down a shared city
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*Windows.zip' --dir dl && unzip -q dl/*Windows.zip -d game && mkdir cross
+          ./game/CityGame.exe --headless -- --test CrossPlay --part make --days 400 --dir "$(cygpath -w "$PWD/cross")" | tee make.txt; grep -q 'CROSS PLAY GOOD' make.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: from-windows, path: cross }
+  mac:
+    needs: windows-writes
+    if: ${{ !cancelled() && needs.windows-writes.result != 'failure' }}
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.tag }}" }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - name: Get Godot and its Mac export files
+        run: |
+          base="https://github.com/godotengine/godot/releases/download/$GODOT/Godot_v$GODOT"
+          curl -fsSL -o /tmp/g.zip "${base}_mono_macos.arm64.zip" || curl -fsSL -o /tmp/g.zip "${base}_mono_macos.universal.zip"; unzip -q /tmp/g.zip -d /tmp/godot; app=$(find /tmp/godot -maxdepth 2 -name '*.app' | head -1); echo "GD=$app/Contents/MacOS/Godot" >> "$GITHUB_ENV"
+          curl -fsSL -o /tmp/t.tpz "${base}_mono_export_templates.tpz"; d="$HOME/Library/Application Support/Godot/export_templates/4.8.stable.mono"; mkdir -p "$d"; unzip -q -j /tmp/t.tpz templates/macos.zip templates/version.txt -d "$d"; rm /tmp/t.tpz; ls -la "$d"
+      - name: Build
+        run: |
+          printf '<?xml version="1.0" encoding="utf-8"?>\n<configuration><packageSources><clear /><add key="nuget.org" value="https://api.nuget.org/v3/index.json" /></packageSources></configuration>\n' > nuget.config
+          perl -0pi -e 's/(textures\/vram_compression\/import_s3tc_bptc=true)/$1\ntextures\/vram_compression\/import_etc2_astc=true/' project.godot
+          dotnet build CityGame.csproj -c Debug -v q 2>&1 | tail -5
+          "$GD" --headless --path . --import 2>&1 | tail -15
+          mkdir -p out; "$GD" --headless --path . --export-release macOS "$PWD/out/City Game.app" 2>&1 | tee export.txt | tail -25; ls -la out; ls "out/City Game.app/Contents/Resources" | head
+      - name: Sign for itself (no Apple account)
+        run: |
+          printf '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>com.apple.security.cs.allow-jit</key><true/><key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/><key>com.apple.security.cs.disable-library-validation</key><true/></dict></plist>' > /tmp/e.plist
+          codesign --force --deep --sign - --entitlements /tmp/e.plist "out/City Game.app"; codesign --verify --deep --strict --verbose=1 "out/City Game.app"; lipo -archs "out/City Game.app/Contents/MacOS/City Game"; du -sh "out/City Game.app"
+      - uses: actions/download-artifact@v4
+        if: ${{ inputs.tag != '' }}
+        with: { name: from-windows, path: cross }
+      - name: The tests inside the game, without a window
+        run: |
+          "out/City Game.app/Contents/MacOS/City Game" --headless -- --suite quick,full --out "$PWD/report" --jobs 3 --slow 3 | tee suite.txt; exit ${PIPESTATUS[0]}
+        continue-on-error: true
+        id: suite
+      - name: The Mac joins the city from Windows
+        run: |
+          mkdir -p cross; [ -f cross/shared.bin ] || cp report/cross/* cross/   # a trial joins the Mac's own city
+          "out/City Game.app/Contents/MacOS/City Game" --headless -- --test CrossPlay --part read --dir "$PWD/cross" | tee cross.txt; grep -q 'CROSS PLAY GOOD' cross.txt
+        id: cross
+        continue-on-error: true
+      - name: The tests with a window
+        run: |
+          perl -e 'alarm 1500; exec @ARGV' "out/City Game.app/Contents/MacOS/City Game" --headless -- --suite windows --windows 1 --out "$PWD/report-windows" --jobs 1 --slow 2 | tee windows.txt; exit ${PIPESTATUS[0]}
+        id: windows
+        continue-on-error: true
+      - name: Pack
+        run: |
+          mkdir pack; cp -R "out/City Game.app" pack/; cp "docs/Player guide.txt" "pack/Read me.txt"; cp "docs/CLAUDE ON MAC.md" pack/; v="${TAG#v}"; v="${v:-trial}"; ditto -c -k --sequesterRsrc pack "City-Game-$v-Mac.zip"; ls -la *.zip; shasum -a 256 *.zip
+          mkdir -p say; cp export.txt suite.txt cross.txt windows.txt say/ 2>/dev/null || true; cp -R report say/ 2>/dev/null || true; cp -R report-windows say/ 2>/dev/null || true; find say -name '*.city' -delete; find say -name '*.bin' -delete
+      - uses: actions/upload-artifact@v4
+        with: { name: mac-reports, path: say }
+      - uses: actions/upload-artifact@v4
+        with: { name: from-mac, path: cross }
+      - name: Put it on the release
+        if: ${{ inputs.tag != '' && inputs.publish && steps.suite.outcome == 'success' && steps.cross.outcome == 'success' }}
+        run: gh release upload "$TAG" City-Game-*-Mac.zip --repo "$GITHUB_REPOSITORY" --clobber
+      - name: Say how it went
+        run: |
+          echo "suite ${{ steps.suite.outcome }}, cross play ${{ steps.cross.outcome }}, windows ${{ steps.windows.outcome }}"; cat report/report.md >> "$GITHUB_STEP_SUMMARY" || true; [ "${{ steps.suite.outcome }}" = success ] && [ "${{ steps.cross.outcome }}" = success ]
+  windows-reads:
+    needs: mac
+    if: ${{ inputs.tag != '' }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: from-mac, path: cross }
+      - name: The Windows game opens the save from the Mac and takes its road
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*Windows.zip' --dir dl && unzip -q dl/*Windows.zip -d game
+          ./game/CityGame.exe --headless -- --test CrossPlay --part back --dir "$(cygpath -w "$PWD/cross")" | tee back.txt; grep -q 'CROSS PLAY GOOD' back.txt

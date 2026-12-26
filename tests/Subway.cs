@@ -56,6 +56,7 @@ public partial class Subway : Node3D
     void Old()
     {
         // A real one, saved by the game when its trains still ran on beams: two stations and a line of the player's.
+        if (!System.IO.File.Exists(ProjectSettings.GlobalizePath("res://tests/old_monorail.city"))) { GD.Print("--   the old city is not in the finished game, so opening it is left out"); return; }
         string file = System.IO.Path.Combine(SaveGame.Dir, "zz before.city"); System.IO.Directory.CreateDirectory(SaveGame.Dir); System.IO.File.Copy(ProjectSettings.GlobalizePath("res://tests/old_monorail.city"), file, true); var c = SaveGame.Load(file); System.IO.File.Delete(file); Opened("old city", c, 2);
         // And one made by hand, with a lake and a hill on the way.
         c = Town(); var st = new[] { Station(c, P(-200, -150)), Station(c, P(400, 160)), Station(c, P(100, 1060)) }; for (int i = 0; i < 2; i++) { var q = Way(c, End(c, st[i], st[i + 1].Center), End(c, st[i + 1], st[i].Center)); if (c.BuildTrack(q) == null) GD.Print($"BAD  {q.Error}"); }

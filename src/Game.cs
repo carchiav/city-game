@@ -21,11 +21,14 @@ public partial class Game : Node3D
     /// <summary>Tests hand in a city to open instead of the title screen.</summary>
     public static Func<City> TestCity; public static Vector2? TestMouse; /// <summary>Playing together (Multi/Session.cs). Stage holds what belongs to this city, Drawn what the tool in hand drew last.</summary>
     public Session Party; public Node3D Stage => _world; public Sketch Drawn { get; private set; } public Vector3? Pointer => _hasHover && !OverUi ? new Vector3(_hover.X, _aim ?? Math.Max(0, City.Hf.Sample(Math.Clamp(_hover.X, 0, W.Size), Math.Clamp(_hover.Y, 0, W.Size))), _hover.Y) : null;
-    bool Visiting => City?.Guest == true;
+    bool Visiting => City?.Guest == true; /// <summary>On a Mac the Command key does what Ctrl does elsewhere, and Ctrl with a click is a right-click.</summary>
+    public static readonly bool Mac = OS.GetName() == "macOS";
 
     public override void _Ready()
     {
         // CityGame.exe -- --selfcheck 1 --out <folder>: grows a town, takes pictures, saves, loads and quits.
+        // CityGame -- --suite quick --out <folder>: the tests inside the game (tests/Suite.cs).
+        if (Suite.Start(this)) { QueueFree(); return; }
         if (TestCity == null && ShotRig.Arg("selfcheck") != "") { GetTree().Root.CallDeferred(Node.MethodName.AddChild, new Show()); QueueFree(); return; }
         I = this; Settings.Load(); BuildingFactory.Init(); GetTree().AutoAcceptQuit = false;
         Rig = new CameraRig(); AddChild(Rig); Sky = new SkyRig(); AddChild(Sky); GraphicsSettings.Apply(Gfx.Preset, GetViewport(), Sky); Gfx.Changed += Regrade; Sfx.Init(this);
@@ -256,7 +259,7 @@ public partial class Game : Node3D
 
     bool OnKey(InputEventKey k)
     {
-        if (k.CtrlPressed) { if (k.Keycode == Key.Z && !k.Echo) { Undo(); return true; } if (k.Keycode == Key.S && !k.Echo) { SaveNow(City.Name); return true; } return false; }
+        if (k.CtrlPressed || Mac && k.MetaPressed) { if (k.Keycode == Key.Z && !k.Echo) { Undo(); return true; } if (k.Keycode == Key.S && !k.Echo) { SaveNow(City.Name); return true; } return false; }
         if (Hud.LetterOpen && k.Keycode != Key.Escape) return false; if (Tool != null && Tool.Key(k.Keycode)) { Hud.RefreshTool(); return true; } if (k.Echo) return false;
         switch (k.Keycode)
         {
