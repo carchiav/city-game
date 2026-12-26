@@ -21,7 +21,7 @@ jobs:
     steps:
       - name: The Windows game writes down a shared city
         run: |
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*Windows.zip' --dir dl && unzip -q dl/*Windows.zip -d game && mkdir cross
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*Windows.zip' --dir dl && powershell -NoProfile -Command "Expand-Archive (Get-Item dl/*Windows.zip).FullName game" && mkdir cross
           ./game/CityGame.exe --headless -- --test CrossPlay --part make --days 400 --dir "$(cygpath -w "$PWD/cross")" | tee make.txt; grep -q 'CROSS PLAY GOOD' make.txt
       - uses: actions/upload-artifact@v4
         with: { name: from-windows, path: cross }
@@ -103,5 +103,5 @@ jobs:
         with: { name: from-mac, path: cross }
       - name: The Windows game opens the save from the Mac and takes its road
         run: |
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*Windows.zip' --dir dl && unzip -q dl/*Windows.zip -d game
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*Windows.zip' --dir dl && powershell -NoProfile -Command "Expand-Archive (Get-Item dl/*Windows.zip).FullName game"
           ./game/CityGame.exe --headless -- --test CrossPlay --part back --dir "$(cygpath -w "$PWD/cross")" | tee back.txt; grep -q 'CROSS PLAY GOOD' back.txt
