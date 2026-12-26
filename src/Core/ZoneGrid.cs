@@ -353,14 +353,14 @@ public sealed class ZoneGrid
         // Side as seen looking out from the node.
         int look = atStart ? side : -side;
         int corner = look > 0 ? me : (me + k - 1) % k; int other = look > 0 ? (me + 1) % k : corner;
-        float gap = L[corner].Gap, hm = e.T.Half, ho = L[other].E.T.Half; bool merge = n.Shape == JunctionShape.Merge, slip = merge && (e.T.Fast || L[other].E.T.Fast || !L[other].E.T.Zonable);
-        if (slip) return new(Math.Max(L[me].Cut, 8f));
+        float gap = L[corner].Gap, hm = e.T.Half, ho = L[other].E.T.Half; bool merge = n.Shape == JunctionShape.Merge || n.Soft, slip = merge && (e.T.Fast || L[other].E.T.Fast || !L[other].E.T.Zonable); float cut = n.Soft ? n.Parted : L[me].Cut; /* a soft joint reaches further along the road, the plots stay where they were */
+        if (slip) return new(Math.Max(cut, 8f));
         if (MathF.Abs(gap - MathF.PI) < 0.3f) return default;
         float so;
         if (gap < 2.85f)
         {
             float si, sj; bool ok = look > 0 ? RoadNetwork.SolveCorner(L[me], L[other], hm, ho, out si, out sj, out _) : RoadNetwork.SolveCorner(L[other], L[me], ho, hm, out sj, out si, out _);
-            if (!ok && merge) return new(Math.Max(L[me].Cut, 8f)); so = ok ? si : L[me].Cut;
+            if (!ok && merge) return new(Math.Max(cut, 8f)); so = ok ? si : cut;
         }
         else so = hm / MathF.Tan(gap / 2);
         bool mine = !Yields(n, L[me], L[other]); float tan = MathF.Tan(gap);

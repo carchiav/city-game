@@ -25,7 +25,8 @@ public sealed partial class City
     /// <summary>The day on the streets takes this much longer than a month in the calendar, so that a rush hour lasts about 10 minutes at normal speed and 3 at the fastest: time to watch a jam grow and to do something about it.</summary>
     public const float LongDay = 20;
     /// <summary>The clock on the streets, in hours. Whole days count on, for the days of the week. A new city begins in the morning.</summary>
-    public double Clock = 8; public void SetHour(double h) => Clock = Math.Floor(Clock / 24) * 24 + h;
+    public double Clock = 8; public void SetHour(double h) => Clock = Math.Floor(Clock / 24) * 24 + h; /// <summary>One hour later on the streets, past midnight into the next day. The calendar, money and growth stay where they are.</summary>
+    public void DevHour() => Clock += 1;
     /// <summary>The city lives through four rounds of growth, moving and working for every date in the calendar.</summary>
     public const int Beats = 4; int _beat; readonly Queue<Action> _jobs = new(); int DaysNow => DateTime.DaysInMonth(Date.Year, Date.Month);
     /// <summary>Time of day on the streets, 0 to 24.</summary>

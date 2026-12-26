@@ -123,7 +123,7 @@ public partial class Game : Node3D
         if (!City.Paused) { SignalPhase.Time += Math.Min(dt, 0.1f) * Life.Pace[Math.Clamp(City.Speed - 1, 0, 2)]; RenderingServer.GlobalShaderParameterSet("signal_time", SignalPhase.Time); }
         if (Playing && !City.Over) { long tk = System.Diagnostics.Stopwatch.GetTimestamp(); City.Tick(dt); double tms = System.Diagnostics.Stopwatch.GetElapsedTime(tk).TotalMilliseconds; SimMs += (tms - SimMs) * 0.05; SimWorst = Math.Max(tms, SimWorst * 0.997); } Overlay.MetresPerPixel = 2 * Rig.Shown * MathF.Tan(Rig.Cam.Fov * MathF.PI / 360) / Math.Max(1, GetViewport().GetVisibleRect().Size.Y);
         PointAtGround(); bool ui = OverUi; if (Tool != null) { Tool.Process(dt); if (_hasHover) Tool.Hover(_hover, ui); } Life.Under = Tunnels.Visible = Below; bool grid = Tool is RoadTool or CivicTool { Def: not null } && !ui && _hasHover; _terrain.SetGrid(grid ? 0.6f : 0, _hover, 160);
-        City.Clocked("life", () => Life.Step(dt, Rig.ShownFocus, Rig.Cam.GlobalPosition, Map.On && Life.Who == null ? 1e5f : Rig.Shown, Gfx.Night)); City.Clocked("far cars", () => Far.Step(dt, Life.Moved, new Vector2(Rig.ShownFocus.X, Rig.ShownFocus.Z), Life.Real, Map.On)); Birds.Step(dt, Life.Moved, Rig.ShownFocus, Rig.Shown, Hour, Map.On || View != DataView.None); // MAP: nobody to draw, nobody new to send out
+        City.Clocked("life", () => Life.Step(dt, Rig.ShownFocus, Rig.Cam.GlobalPosition, Rig.Shown, Gfx.Night, Map.On)); City.Clocked("far cars", () => Far.Step(dt, Life.Moved, new Vector2(Rig.ShownFocus.X, Rig.ShownFocus.Z), Life.Real, Map.On)); Birds.Step(dt, Life.Moved, Rig.ShownFocus, Rig.Shown, Hour, Map.On || View != DataView.None); // MAP: nobody to draw; Life fills the streets there only once the map is zoomed in
         if ((_push -= delta) <= 0) { _push = 2; City.Clocked("road colors", PushRoads); } if (View != DataView.None && (_dataT -= delta) <= 0) { _dataT = 1.2; PaintData(); } City.Clocked("hood frame", () => HoodFrame(delta)); if (_stopsFor != City.LinesDrawn) { _stopsFor = City.LinesDrawn; ShowStops(); }
         if (Playing && TestCity == null && AutosaveMinutes > 0 && (_autosave += delta) > AutosaveMinutes * 60) { _autosave = 0; Autosave(); }
     }
@@ -137,18 +137,19 @@ public partial class Game : Node3D
     public TunnelView Tunnels;
     /// <summary>Whether the subway shows through the ground: in the Transit view, and while the player works on it. Otherwise nobody sees it.</summary>
     public bool Below => !Map.On && (View is DataView.Transit or DataView.Under || Life?.Selected is Walker { Deep: true } || SelT is { T.IsSubway: true } || Tool is RoadTool { Kind: RoadKind.Subway } or CivicTool { Def.Stop: RoadKind.Subway } or LineTool { Kind: TransitKind.Subway } or MoveTool { Held.Civic.Stop: RoadKind.Subway } or BulldozeTool { Digs: true });
-    float? _aim;
+    float? _aim; /// <summary>What the pointer is on for the zoom: the ground or bridge one sees there, whatever a tool makes of it. Null in the sky, and past the end of the land unless a tool works there.</summary>
+    Vector3? _sight; static Vector3? Level(Vector3 o, Vector3 d, float y) => d.Y < -0.01f && o.Y > y ? o + d * ((y - o.Y) / d.Y) : null;
     bool OverUi { get { var c = GetViewport().GuiGetHoveredControl(); return c != null && c != Ov; } }
     void PointAtGround()
     {
-        var m = TestMouse ?? GetViewport().GetMousePosition(); var o = Rig.Cam.ProjectRayOrigin(m); var d = Rig.Cam.ProjectRayNormal(m); _hasHover = City.Hf.Raycast(o, d, out var hit); if (Tool == LandT && LandT != null && (!_hasHover || !W.Inside(hit.X, hit.Z))) { if (_hasHover = d.Y < -0.01f) { hit = o + d * ((Math.Max(12, Rig.ShownFocus.Y) - o.Y) / d.Y); _hover = new Vector2(hit.X, hit.Z); } return; }
-        if (!_hasHover && Tool is RoadTool { Kind: not RoadKind.Subway } && d.Y < -0.01f) { var p = _hover; float y = 0; for (int i = 0; i < 4; i++) { y = Math.Max(0, City.Hf.Sample(p.X, p.Y)); float t = (y - o.Y) / d.Y; p = new Vector2(Math.Clamp(o.X + d.X * t, 0, W.Size), Math.Clamp(o.Z + d.Z * t, 0, W.Size)); } if (_hasHover = W.Inside(p.X, p.Y, -1)) { _hover = p; RoadT.Aim = _aim = y; } return; } // past the end of the land a road is meant to leave there
+        var m = TestMouse ?? GetViewport().GetMousePosition(); var o = Rig.Cam.ProjectRayOrigin(m); var d = Rig.Cam.ProjectRayNormal(m); _sight = null; _hasHover = City.Hf.Raycast(o, d, out var hit); if (Tool == LandT && LandT != null && (!_hasHover || !W.Inside(hit.X, hit.Z))) { _sight = Level(o, d, Math.Max(12, Rig.ShownFocus.Y)); if (_hasHover = d.Y < -0.01f) { hit = o + d * ((Math.Max(12, Rig.ShownFocus.Y) - o.Y) / d.Y); _hover = new Vector2(hit.X, hit.Z); } return; }
+        if (!_hasHover && Tool is RoadTool { Kind: not RoadKind.Subway } && d.Y < -0.01f) { var p = _hover; float y = 0; for (int i = 0; i < 4; i++) { y = Math.Max(0, City.Hf.Sample(p.X, p.Y)); float t = (y - o.Y) / d.Y; p = new Vector2(Math.Clamp(o.X + d.X * t, 0, W.Size), Math.Clamp(o.Z + d.Z * t, 0, W.Size)); } if (_hasHover = W.Inside(p.X, p.Y, -1)) { _hover = p; RoadT.Aim = _aim = y; _sight = Level(o, d, y); } return; } // past the end of the land a road is meant to leave there
         if (!_hasHover) return;
         // Over water the surface counts, not the bed.
         if (hit.Y < 0 && d.Y < -0.001f) hit = o + d * (-o.Y / d.Y); _aim = hit.Y;
         // A bridge in front of the ground is what the pointer is on.
         float far = o.DistanceTo(hit); foreach (var net in new[] { City.Net, City.Rail }) if (City.RayDeck(net, o, d, far, out var deck)) { hit = deck; far = o.DistanceTo(deck); _aim = deck.Y; }
-        _hover = new Vector2(hit.X, hit.Z); if (RoadT == null) return; if (Tool is RoadTool { Kind: RoadKind.Subway }) { PointBelow(o, d); return; } RoadT.Aim = _aim; DozeT.Aim = _aim; if (Tool == DozeT) { DozeT.Glass = View == DataView.Transit && !Map.On; DozeT.Under = City.RayTunnel(o, d, out _, out _); } if (Tool == DozeT || Tool == MoveT) DozeT.Seen = MoveT.Seen = PickBuilding(o, d, far, out _, 12, 3);
+        _sight = hit; _hover = new Vector2(hit.X, hit.Z); if (RoadT == null) return; if (Tool is RoadTool { Kind: RoadKind.Subway }) { PointBelow(o, d); return; } RoadT.Aim = _aim; DozeT.Aim = _aim; if (Tool == DozeT) { DozeT.Glass = View == DataView.Transit && !Map.On; DozeT.Under = City.RayTunnel(o, d, out _, out _); } if (Tool == DozeT || Tool == MoveT) DozeT.Seen = MoveT.Seen = PickBuilding(o, d, far, out _, 12, 3);
     }
 
     /// <summary>With a subway tunnel in hand the pointer reaches through the ground: to a tunnel that is there, or else to the depth a new one would have.</summary>
@@ -227,7 +228,7 @@ public partial class Game : Node3D
         switch (ev)
         {
             case InputEventMouseButton mb:
-                if (mb.ButtonIndex == MouseButton.WheelUp && mb.Pressed) Rig.Zoom(mb.Factor > 0 ? mb.Factor : 1, _hasHover ? new Vector3(_hover.X, 0, _hover.Y) : null); else if (mb.ButtonIndex == MouseButton.WheelDown && mb.Pressed) Rig.Zoom(-(mb.Factor > 0 ? mb.Factor : 1), null);
+                if (mb.ButtonIndex == MouseButton.WheelUp && mb.Pressed) Rig.Zoom(mb.Factor > 0 ? mb.Factor : 1, _sight); else if (mb.ButtonIndex == MouseButton.WheelDown && mb.Pressed) Rig.Zoom(-(mb.Factor > 0 ? mb.Factor : 1), null);
                 else if (mb.ButtonIndex == MouseButton.Right) { if (mb.Pressed) { _orbit = true; _moved = 0; } else if (_orbit) { _orbit = false; if (_moved < 7) Back(); } } else if (mb.ButtonIndex == MouseButton.Middle) _pan = mb.Pressed;
                 else if (mb.ButtonIndex == MouseButton.Left) { PointAtGround(); if (Tool != null) { if (_hasHover || !mb.Pressed) { if (mb.Pressed) Tool.Hover(_hover, false); Tool.Click(_hover, mb.Pressed); Hud.RefreshTool(); } } else if (mb.Pressed) Pick(); }
                 break;

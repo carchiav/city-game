@@ -60,28 +60,30 @@ public static class Junctions
             {
                 case NodeControl.Signals:
                 {
+                    // The right arrow while the arm before this one has green: cars that get through one lane in that time, what one of them in every round makes in an hour, and who turns right at all.
+                    float lit = SignalPhase.RightFor(n, i, new(cycle, green, left0, left1), out uint lead), burst = lit > 0 ? (lit + 2) * Sat * Real / 3600 : 0, each = 3600 / cycle / Real, rights = lit > 0 ? RightShare(n, i, lead) : 0;
                     int grp = SignalPhase.Group(n, i); float first = grp == 0 ? left0 : left1; if (first >= 9 && SignalPhase.Splits(n, grp))
                     {
                         // Directions that take turns: nobody comes the other way, so whoever turns left goes with the rest.
-                        float own = Sat * ((SignalPhase.First(n, i) ? first - SignalPhase.Yellow - SignalPhase.Red : (grp == 0 ? green : 1 - green) * greens) + 2) / cycle; cap[i] = hand ? own * LaneRules.Usable(n, i, 1) : pocket ? Math.Min(own * lanes / Math.Max(0.05f, 1 - left), own / Math.Max(0.02f, left)) : own * lanes; break;
+                        float own = Sat * ((SignalPhase.First(n, i) ? first - SignalPhase.Yellow - SignalPhase.Red : (grp == 0 ? green : 1 - green) * greens) + 2) / cycle; cap[i] = hand ? own * LaneRules.Usable(n, i, 1, lead, burst, each / own) : pocket ? Math.Min((own * lanes + OnArrow(own, lanes, rights / Math.Max(0.05f, 1 - left), burst, each)) / Math.Max(0.05f, 1 - left), own / Math.Max(0.02f, left)) : own * lanes + OnArrow(own, lanes, rights, burst, each); break;
                     }
                     float arrow = Sat * Math.Max(0, (grp == 0 ? left0 : left1) - 1.5f) / cycle, sneak = 2 * 3600 / cycle * 0.42f; /* two always slip through on yellow */ float g = ((grp == 0 ? green : 1 - green) * greens + 2) / cycle, gaps = Math.Clamp(1 - 0.85f * opp / (Sat * g * Math.Max(1, lanes)), 0.12f, 1);
-                    if (hand) { cap[i] = Sat * g * LaneRules.Usable(n, i, Math.Min(1, gaps + (sneak + arrow) / Math.Max(1, Sat * g))); break; }
+                    if (hand) { cap[i] = Sat * g * LaneRules.Usable(n, i, Math.Min(1, gaps + (sneak + arrow) / Math.Max(1, Sat * g)), lead, burst, each / Math.Max(1, Sat * g)); break; }
                     // Turning left means waiting for a gap. Without a lane of its own, everyone behind waits as well.
-                    if (pocket) { float through = Sat * g * lanes / Math.Max(0.05f, 1 - left), turn = (Sat * g * gaps + sneak + arrow) / Math.Max(0.02f, left); cap[i] = Math.Min(through, turn); }
-                    else { float inner = Math.Min(1, left * lanes), slow = Sat * g / (1 + inner * (1 / gaps - 1)); cap[i] = Sat * g * (lanes - 1) + Math.Max(slow, Math.Min(Sat * g, (sneak + arrow) / Math.Max(0.05f, inner))) + arrow * 0.6f * Math.Min(1, left * lanes * 2); }
+                    if (pocket) { float through = (Sat * g * lanes + OnArrow(Sat * g, lanes, rights / Math.Max(0.05f, 1 - left), burst, each)) / Math.Max(0.05f, 1 - left), turn = (Sat * g * gaps + sneak + arrow) / Math.Max(0.02f, left); cap[i] = Math.Min(through, turn); }
+                    else { float inner = Math.Min(1, left * lanes), slow = Sat * g / (1 + inner * (1 / gaps - 1)); cap[i] = Sat * g * (lanes - 1) + Math.Max(slow, Math.Min(Sat * g, (sneak + arrow) / Math.Max(0.05f, inner))) + arrow * 0.6f * Math.Min(1, left * lanes * 2) + OnArrow(Sat * g, lanes, rights, burst, each); }
                     break;
                 }
                 case NodeControl.RightOnly:
                 {
                     // The main road never stops. Everyone else needs a gap in the one stream they turn into.
-                    if (e.T.Merges && MergeLane.Free(n, e)) { cap[i] = Sat * 0.95f; break; } /* a lane of its own to merge from */ if (i == n.MainA || i == n.MainB) { cap[i] = Sat * (hand ? LaneRules.Usable(n, i, 1) : lanes); break; } float by = 0; for (int j = 0; j < k; j++) if ((j == n.MainA || j == n.MainB) && L[j].CanArrive && n.Half(j, false) == n.Half(i, false)) by += q[j]; by /= 0.42f * Math.Max(1, L[n.MainA].E.T.Fwd) * 0.8f; float v = by / 3600; bool ramp = e.T.Merges; float gap = ramp ? 5.0f : 5.2f, next = ramp ? 2.0f : 3.0f; /* ramps: what the cars on screen really do with traffic on every lane (RampGap) */
+                    if (e.T.Merges && LaneRules.Free(n, i)) { cap[i] = Sat * 0.95f; break; } /* a lane of its own to merge from */ if (i == n.MainA || i == n.MainB) { cap[i] = Sat * (hand ? LaneRules.Usable(n, i, 1) : lanes); break; } float by = 0; for (int j = 0; j < k; j++) if ((j == n.MainA || j == n.MainB) && L[j].CanArrive && n.Half(j, false) == n.Half(i, false)) by += q[j]; by /= 0.42f * Math.Max(1, L[n.MainA].E.T.Fwd) * 0.8f; float v = by / 3600; bool ramp = e.T.Merges; float gap = ramp ? 5.0f : 5.2f, next = ramp ? 2.0f : 3.0f; /* ramps: what the cars on screen really do with traffic on every lane (RampGap) */
                     cap[i] = 0.42f * (v < 1e-4f ? 3600 / next : 3600 * v * MathF.Exp(-v * gap) / (1 - MathF.Exp(-v * next))); break;
                 }
                 case NodeControl.AllStop: cap[i] = 0.42f * 520 * MathF.Pow(hand ? LaneRules.Usable(n, i, 1) : lanes, 0.6f) * (1 + 0.2f * (4 - k)); break;
                 default:
                 {
-                    bool gives = n.Control == NodeControl.Stop ? L[i].Stop : Yields(n, i); if (gives && e.T.Merges && MergeLane.Free(n, e)) { cap[i] = Sat * 0.95f; break; } if (!gives) { cap[i] = hand ? Sat * LaneRules.Usable(n, i, 0.65f) : Sat * lanes * (pocket || e.T.Merges && opp <= 0 ? 1 : 1 - 0.35f * left); /* a ramp that bends left into the beginning of a road waits for nobody */ if (!hand && k == 3 && lanes > 1 && e.T.Merges && !e.T.IsRamp && Forked(n, i) is > 0 and var one) cap[i] = Math.Min(cap[i], Sat * Math.Max(1, lanes * 0.5f) / one); break; }
+                    bool gives = n.Control == NodeControl.Stop ? L[i].Stop : Yields(n, i); if (gives && e.T.Merges && LaneRules.Free(n, i)) { cap[i] = Sat * 0.95f; break; } if (!gives) { cap[i] = hand ? Sat * LaneRules.Usable(n, i, 0.65f) : Sat * lanes * (pocket || e.T.Merges && opp <= 0 ? 1 : 1 - 0.35f * left); /* a ramp that bends left into the beginning of a road waits for nobody */ if (!hand && k == 3 && lanes > 1 && e.T.Merges && !e.T.IsRamp && Forked(n, i) is > 0 and var one) cap[i] = Math.Min(cap[i], Sat * Math.Max(1, lanes * 0.5f) / one); break; }
                     float against = 0; for (int j = 0; j < k; j++) if (j != i && L[j].CanArrive && !(n.Control == NodeControl.Stop ? L[j].Stop : Yields(n, j))) against += q[j]; if (e.T.Merges && Array.TrueForAll(L, l => !l.E.T.Fast || l.E.T.Merges)) against = InTheWay(n, i, q); against /= 0.42f;
                     // Entering a stream takes a gap in it: about 6.4 seconds from a stop sign, 4.4 into a roundabout.
                     float gap = n.Control == NodeControl.Stop ? 6.4f : 4.4f, next = n.Control == NodeControl.Stop ? 3.3f : 2.7f, v = against / 3600; cap[i] = 0.42f * MathF.Pow(hand ? LaneRules.Usable(n, i, 1) : lanes, 0.8f) * (v < 1e-4f ? 3600 / next : 3600 * v * MathF.Exp(-v * gap) / (1 - MathF.Exp(-v * next))) * (pocket && !hand ? 1.25f : 1);
@@ -97,7 +99,7 @@ public static class Junctions
     static void TakeTurns(RoadNode n, float[] q, float[] cap)
     {
         var L = n.Legs; int k = L.Length, to = -1, ramps = 0, lanes = 0; if (k > 16) return; for (int i = 0; i < k; i++) { if (L[i].CanLeave) { if (to >= 0 || L[i].CanArrive) return; to = i; } else if (!L[i].E.T.IsRamp) return; else { ramps++; lanes += Math.Max(1, L[i].E.CarLanes(L[i].Way)); } }
-        if (to < 0 || ramps < 2) return; int on = Math.Max(1, L[to].E.CarLanes(1 - L[to].Way)); if (on >= lanes) return;
+        if (to < 0 || ramps < 2) return; int on = Math.Max(1, L[to].E.CarLanes(1 - L[to].Way)); if (n.Exits.Length > 0 && LaneRules.Freeway(n)) { uint into = 0; for (int i = 0; i < k; i++) if (i != to) foreach (var q0 in LaneRules.Of(n, i)) into |= 1u << q0.Into; on = Math.Clamp(System.Numerics.BitOperations.PopCount(into), 1, on); } /* only the lanes somebody was sent into */ if (on >= lanes) return;
         Span<float> want = stackalloc float[k]; for (int i = 0; i < k; i++) want[i] = Math.Min(q[i], cap[i]);
         for (int i = 0; i < k; i++)
         {
@@ -139,6 +141,23 @@ public static class Junctions
             if (j == i) continue; var o = L[j].Dir(0); float c = d.Cross(o), a = d.Dot(o); if (a > 0.6f && L[j].CanArrive && q != null) opposing += q[j]; if (!L[j].CanLeave) continue; float t = known ? n.Turn[i * k + j] : 1; all += t; if (c < -0.5f) left += t;
         }
         return all > 0 ? left / all : 0;
+    }
+
+    /// <summary>Share of an arm's traffic that goes to these arms.</summary>
+    public static float RightShare(RoadNode n, int i, uint to)
+    {
+        var L = n.Legs; int k = L.Length; float some = 0, all = 0; bool known = n.Turn.Length == k * k; for (int j = 0; j < k; j++) { if (j == i || !L[j].CanLeave || !n.May(i, j)) continue; float t = known ? n.Turn[i * k + j] : 1; all += t; if ((to >> j & 1) != 0) some += t; } return all > 0 ? some / all : 0;
+    }
+    /// <summary>Cars that leave a lane while only its right arrow is lit, when this share of the lane turns right and at most "most" get through: they go one after the other until somebody stands in front who wants to go elsewhere.</summary>
+    public static float Burst(float share, float most) => share <= 0 || most <= 0 ? 0 : share > 0.999f ? most : share * (1 - MathF.Pow(share, most)) / (1 - share);
+    /// <summary>
+    /// What a right arrow adds to an arm whose lanes each bring "own" vehicles an hour on their green. Who turns right stands in the outer lane, the others in the lanes beside it and, as far as they don't fit
+    /// there, in the outer lane as well, where they hold up those behind them. Looks for the most traffic that fits.
+    /// </summary>
+    static float OnArrow(float own, int lanes, float right, float most, float each)
+    {
+        if (right <= 0 || most <= 0 || own <= 0) return 0; right = Math.Min(1, right); float low = own * lanes, high = low + most * each, had = low;
+        for (int step = 0; step < 12; step++) { float all = (low + high) / 2, turn = all * right, outer = turn + Math.Max(0, all - turn - own * (lanes - 1)); if (outer <= own + Burst(turn / outer, most) * each) low = all; else high = all; } return low - had;
     }
 
     /// <summary>Seconds lost at the end of a road when its arm is this full through the busiest hour.</summary>

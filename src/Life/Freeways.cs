@@ -17,7 +17,9 @@ public partial class Life
     /// <summary>How far around the place the player looks at the cars of Life are drawn on freeways and ramps. Beyond it FarCars draws them. Negative: nobody has said yet.</summary>
     public static float FreewayReal { get; private set; } = -1;
     /// <summary>How far cars are sent out, how many of them beyond the streets, and how far from the camera VehicleRenderer still draws one.</summary>
-    static (float reach, int cars, float drawn) FreewayLimits => Gfx.Preset switch { GfxPreset.High => (2300, 450, 3000), GfxPreset.Ultra => (4200, 1400, 5500), _ => (0, 0, 0) };
+    static (float reach, int cars, float drawn) FreewayLimits => Gfx.Preset switch { GfxPreset.High => (2300, 450, 3000), GfxPreset.Ultra => (4200, MoreFreeway > 0 ? MoreFreeway : 1400, 5500), _ => (0, 0, 0) };
+    /// <summary>For tests: another number of cars beyond the streets on Ultra.</summary>
+    public static int MoreFreeway;
 
     /// <summary>One direction of a freeway in the circle: whether its cars are there. Once they are it stays so until the road is out of the circle again.</summary>
     sealed class Filled { public int Tries, Seen; public float Since, /* since when a busy freeway has hardly any cars although it is open */ Thin; public bool Open; }
@@ -27,6 +29,9 @@ public partial class Life
 
     /// <summary>For tests: how far freeways are loaded, the cars beyond the streets, and how many directions are loaded and how many of those still wait for their cars.</summary>
     public (float radius, int beyond, int roads, int waiting) FreewayState { get { int n = 0; foreach (var q in _fw) if (!q.State.Open) n++; return (_fwR, _fwBand, _fw.Count, n); } }
+
+    /// <summary>Whether everything near the player has its cars: all streets in the circle and the freeways within 1,200 metres. Beyond that FarCars draws them.</summary>
+    public bool AllThere { get { if (_lacking.Count > 0) return false; foreach (var q in _fw) if (q.Far < 1200 && !q.State.Open) return false; return true; } }
 
     void ForgetFreeways(Vector2 at) { _fw.Clear(); _fwState.Clear(); _fwCars.Clear(); _fwBand = 0; _fwR = _fwWait = _fwAge = 0; _fwPace = Vector2.Zero; _fwAt = _fwFrom = _fwScanAt = at; _fwCold = true; _fwOpening = false; _fwFor = -1; }
 
@@ -38,7 +43,7 @@ public partial class Life
         var step = at - _fwAt; _fwAt = at; if (step.Length() > Math.Max(300, _fwR * 0.35f)) { _fwPace = Vector2.Zero; _fwCold = true; } else _fwPace = _fwPace.Lerp(step / Math.Max(dt, 0.004f), 1 - MathF.Exp(-dt * 8));
         var lead = _fwPace * 1.2f; float far = Math.Clamp(_fwR - reach, 0, _fwR * 0.3f); if (lead.Length() > far) lead = lead.Normalized() * far; var ahead = at + lead; _fwAge += dt; _fwWait -= dt;
         if (_fwCold || _fwWait <= 0 || _fwFor != _c.RoadsVersion || _fwAge > 0.08f && ahead.DistanceTo(_fwFrom) > Math.Max(100, _fwR * 0.06f)) ScanFreeways(at, ahead, reach, most, cap);
-        FillFreeways(reach, cap, cam, !near ? 1.5 : !_fwOpening ? 0.4 : _warm > 0 ? 1.2 : 2);
+        FillFreeways(reach, cap, cam, Opening.On ? Opening.Room : !near ? 1.5 : !_fwOpening ? 0.4 : _warm > 0 || Flies ? 1 : 2);
         // Up to the nearest freeway that still waits for its cars, and never further than cars are loaded or drawn.
         float moved = at.DistanceTo(_fwScanAt), ready = Math.Min(_fwR - at.DistanceTo(_fwFrom), drawn - camDist); _fwOpening = false;
         foreach (var q in _fw)
@@ -100,8 +105,8 @@ public partial class Life
     /// <summary>Nearer than this nobody appears in the picture; a car is about five pixels long there. While a freeway has hardly any cars: nearer than ThinSight. Seconds in which a car thins in where one may be seen appearing.</summary>
     const float PlainSight = 1500, ThinSight = 250, FadeIn = 0.6f;
     ViewCull _eye; Vector3 _eyeAt; bool _eyeOn; readonly Dictionary<Car, float> _fwNew = new(); readonly Dictionary<int, float> _fwMet = new(); readonly List<(float s, byte paint)> _spots = new();
-    /// <summary>Once a frame, before anybody is sent out.</summary>
-    void LookOut(Vector3 cam) { _eyeOn = GetViewport()?.GetCamera3D() != null; if (_eyeOn) _eye = ViewCull.From(this); _eyeAt = cam; if (_fwNew.Count > 0) foreach (var (v, born) in _fwNew) if (v.Gone || _clock - born >= FadeIn) _fwNew.Remove(v); }
+    /// <summary>Once a frame, before anybody is sent out. Under the web map nobody sees anything.</summary>
+    void LookOut(Vector3 cam) { _eyeOn = !_unseen && !Opening.On /* nor behind the loading screen */ && GetViewport()?.GetCamera3D() != null; if (_eyeOn) _eye = ViewCull.From(this); _eyeAt = cam; if (_fwNew.Count > 0) foreach (var (v, born) in _fwNew) if (v.Gone || _clock - born >= FadeIn) _fwNew.Remove(v); }
     /// <summary>How much of a car that has just been sent out is still missing: 1 all of it, 0 nothing.</summary>
     float Arriving(Car v) => _fwNew.Count > 0 && _fwNew.TryGetValue(v, out float born) ? Math.Clamp(1 - (_clock - born) / FadeIn, 0, 1) : 0;
     /// <summary>For tests: whether this car thins in at the moment instead of being there at once.</summary>
@@ -144,6 +149,6 @@ public partial class Life
     /// <summary>Whether this car is drawn by Life or its road by FarCars: streets as far as Real, freeways and ramps as far as FreewayReal.</summary>
     public bool InPicture(Car v)
     {
-        float d = Flat(v.Pos).DistanceTo(_drawAt); if (d <= Math.Min(Real, FreewayReal)) return true; if (d > Math.Max(Real, FreewayReal)) return false; return d <= (_c.Net.Edges.TryGetValue(v.Edge, out var e) && e.T.Fast ? FreewayReal : Real);
+        float d = Flat(v.Pos).DistanceTo(_drawAt); if (d <= Math.Min(Real, FreewayReal)) return true; if (d <= _lineReach && (v.Line != null || v.Fire != null || v.Urgent)) return true; /* nobody else draws a bus or an engine while the streets around it still wait for their cars */ if (d > Math.Max(Real, FreewayReal)) return false; return d <= (_c.Net.Edges.TryGetValue(v.Edge, out var e) && e.T.Fast ? FreewayReal : Real);
     }
 }

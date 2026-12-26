@@ -19,7 +19,16 @@ public partial class CameraRig : Node3D
     void Move(Vector2 m) { float s = MathF.Sin(Yaw), c = MathF.Cos(Yaw); Focus += new Vector3(c * m.X + s * m.Y, 0, -s * m.X + c * m.Y); float b = Beyond ? 12000 : 0; Focus = new Vector3(Math.Clamp(Focus.X, -b, W.Size + b), Focus.Y, Math.Clamp(Focus.Z, -b, W.Size + b)); }
     public void Zoom(float steps, Vector3? toward)
     {
-        float was = Dist; Dist = Math.Clamp(Dist * MathF.Pow(0.84f, steps), MinD, MaxD); if (Follow != null || toward is not { } t || steps < 0) return; float k = 1 - Dist / was; Focus = new Vector3(Mathf.Lerp(Focus.X, t.X, k), Focus.Y, Mathf.Lerp(Focus.Z, t.Z, k));
+        float was = Dist; Dist = Math.Clamp(Dist * MathF.Pow(0.84f, steps), MinD, MaxD); if (Follow != null || toward is not { } t || steps < 0) return; float k = 1 - Dist / was; var a = Anchor(t, was); float b = Beyond ? 12000 : 0; Focus = new Vector3(Math.Clamp(Mathf.Lerp(Focus.X, a.X, k), -b, W.Size + b), Focus.Y, Math.Clamp(Mathf.Lerp(Focus.Z, a.Y, k), -b, W.Size + b));
+    }
+    /// <summary>How far ahead of the camera a zoom may aim, in view distances: up to here exactly at the pointer, beyond that less and less, never past one more.</summary>
+    const float Reach = 2;
+    /// <summary>The spot a zoom closes in on. Near the horizon the ground under the pointer lies kilometres away, and a sixth of that with every notch threw the view across the map.
+    /// Such a spot is pulled in along the line from the camera to it: it stays in the same direction, and hardly moves up or down on the screen because it is so far off.</summary>
+    Vector2 Anchor(Vector3 t, float dist)
+    {
+        float back = MathF.Cos(Pitch) * dist; var cam = new Vector2(Focus.X + MathF.Sin(Yaw) * back, Focus.Z + MathF.Cos(Yaw) * back); var to = new Vector2(t.X, t.Z) - cam; float far = to.Length() / dist; if (far <= Reach) return new Vector2(t.X, t.Z);
+        float over = far - Reach; return cam + to * ((Reach + over / (1 + over)) / far);
     }
 
     public void Step(float dt)

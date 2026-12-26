@@ -19,7 +19,7 @@ public partial class RoadView : Node3D
     Mesh[] _propMesh; Material _signalMat;
     public const float LampStep = 36f;
 
-    enum Prop { Lamp, LampDouble, Signal, StopSign, Pier, PathLamp, Bench, TramSpan, TramPole, TramWire, Count }
+    enum Prop { Lamp, LampDouble, Signal, StopSign, Pier, PathLamp, Bench, TramSpan, TramPole, TramWire, RightArrow, Count }
 
     void Again() { foreach (var e in _net.Edges.Values) _dirty.Add(ChunkOf(e.C.At(e.Length / 2))); }
     public override void _ExitTree() => Gfx.Changed -= Again;
@@ -77,7 +77,9 @@ public partial class RoadView : Node3D
     }
 
     /// <summary>Redraws the lights of junctions whose timing changed.</summary>
-    public void Refresh(IEnumerable<RoadNode> nodes) { foreach (var n in nodes) if (_lamps.TryGetValue(n.Id, out var l)) foreach (var (m, at, leg) in l) if (IsInstanceValid(m) && at < m.InstanceCount && leg < n.Legs.Length) m.SetInstanceCustomData(at, Timing(n, leg)); }
+    public void Refresh(IEnumerable<RoadNode> nodes) { foreach (var n in nodes) if (_lamps.TryGetValue(n.Id, out var l)) foreach (var (m, at, leg) in l) { int i = leg % RightSide; if (IsInstanceValid(m) && at < m.InstanceCount && i < n.Legs.Length) m.SetInstanceCustomData(at, leg >= RightSide ? SignalPhase.RightLamp(n, i) : Timing(n, i)); } }
+    /// <summary>Added to the number of an arm in _lamps: the small lamp of its right arrow, not its lights.</summary>
+    const int RightSide = 1000; readonly List<(int node, int leg, Color timing)> _rightOf = new();
     /// <summary>The lights at a crosswalk between two junctions. People press a button there, so the lamp is told what to show: 2 green, 1 yellow, 0 red.</summary>
     public void Blink(int edge, int mark, int on) { if (_lamps.TryGetValue(-edge, out var l)) foreach (var (m, at, leg) in l) if (leg / 2 == mark && IsInstanceValid(m) && at < m.InstanceCount) m.SetInstanceCustomData(at, new Color(on, -1, 1, 0)); }
     /// <summary>For tests and for a picture drawn anew: what the light at this crosswalk shows now.</summary>
@@ -104,7 +106,7 @@ public partial class RoadView : Node3D
 
     void Rebuild(int chunk)
     {
-        _lampOf.Clear(); var buf = new RoadBuf(); var far = new RoadBuf { Far = true }; bool shade = false; var props = new List<Transform3D>[(int)Prop.Count]; var custom = new List<Color>();
+        _lampOf.Clear(); _rightOf.Clear(); var buf = new RoadBuf(); var far = new RoadBuf { Far = true }; bool shade = false; var props = new List<Transform3D>[(int)Prop.Count]; var custom = new List<Color>();
         for (int i = 0; i < props.Length; i++) props[i] = new();
         var area = new Rect2(chunk % N * Chunk, chunk / N * Chunk, Chunk, Chunk);
         var nodes = new HashSet<RoadNode>();
@@ -136,16 +138,16 @@ public partial class RoadView : Node3D
             if (!_props.TryGetValue(key, out var mm))
             {
                 if (props[p].Count == 0) continue;
-                mm = new MultiMeshInstance3D { VisibilityRangeEnd = p == (int)Prop.Pier ? 6000 : (p >= (int)Prop.PathLamp ? 420 : 750) * Gfx.Reach, VisibilityRangeEndMargin = 40, CastShadow = p is (int)Prop.StopSign or (int)Prop.TramSpan or (int)Prop.TramPole or (int)Prop.TramWire ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On };
+                mm = new MultiMeshInstance3D { VisibilityRangeEnd = p == (int)Prop.Pier ? 6000 : (p >= (int)Prop.PathLamp && p != (int)Prop.RightArrow ? 420 : 750) * Gfx.Reach, VisibilityRangeEndMargin = 40, CastShadow = p is (int)Prop.StopSign or (int)Prop.TramSpan or (int)Prop.TramPole or (int)Prop.TramWire ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On };
                 AddChild(mm); _props[key] = mm;
             }
             mm.Position = origin;
-            var m = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = p == (int)Prop.Signal, Mesh = _propMesh[p] };
+            var m = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = p is (int)Prop.Signal or (int)Prop.RightArrow, Mesh = _propMesh[p] };
             m.InstanceCount = props[p].Count;
             for (int i = 0; i < props[p].Count; i++)
             {
                 var t = props[p][i]; t.Origin -= origin; m.SetInstanceTransform(i, t);
-                if (p == (int)Prop.Signal) { m.SetInstanceCustomData(i, custom[i]); var (node, leg) = _lampOf[i]; if (!_lamps.TryGetValue(node, out var ll)) _lamps[node] = ll = new(); ll.RemoveAll(x => x.leg == leg); ll.Add((m, i, leg)); }
+                if (p is (int)Prop.Signal or (int)Prop.RightArrow) { bool right = p == (int)Prop.RightArrow; m.SetInstanceCustomData(i, right ? _rightOf[i].timing : custom[i]); var (node, leg) = right ? (_rightOf[i].node, _rightOf[i].leg) : _lampOf[i]; if (!_lamps.TryGetValue(node, out var ll)) _lamps[node] = ll = new(); ll.RemoveAll(x => x.leg == leg); ll.Add((m, i, leg)); }
             }
             mm.Multimesh = m;
         }
@@ -251,6 +253,7 @@ public partial class RoadView : Node3D
             {
                 props[(int)Prop.Signal].Add(new Transform3D(basis, pos));
                 signalData.Add(Timing(n, i)); _lampOf.Add((n.Id, i));
+                if (SignalPhase.HasRight(n, i)) { props[(int)Prop.RightArrow].Add(new Transform3D(basis, pos)); _rightOf.Add((n.Id, i + RightSide, SignalPhase.RightLamp(n, i))); }
             }
             else props[(int)Prop.StopSign].Add(new Transform3D(basis, pos));
         }
@@ -320,6 +323,11 @@ public partial class RoadView : Node3D
         // The arrow for cars turning left hangs over the inner lane. Its lenses are marked a little darker, and it hides where there is no arrow.
         Box(a, new(-4.45f, 5.50f, 0), new(0.36f, 1.05f, 0.22f), new Color(0.05f, 0.05f, 0.05f, 0.95f)); for (int q = 0; q < 3; q++) { var c = new Color(q == 0 ? 1 : q == 1 ? 1 : 0.1f, q == 0 ? 0.08f : q == 1 ? 0.6f : 1, q == 2 ? 0.45f : 0.02f, 0.38f - q * 0.04f); float y = 5.83f - q * 0.33f; Box(a, new(-4.43f, y, 0.115f), new(0.15f, 0.05f, 0.03f), c); Box(a, new(-4.51f, y + 0.035f, 0.115f), new(0.05f, 0.11f, 0.03f), c); Box(a, new(-4.51f, y - 0.035f, 0.115f), new(0.05f, 0.11f, 0.03f), c); }
         _propMesh[(int)Prop.Signal] = End(a);
+
+        // The right arrow: a small lamp of two lenses beside the one on the pole, amber and green. It is dark while there is no arrow, and then the big lights count.
+        a = St(); Box(a, new(0.42f, 3.4f, 0.15f), new(0.36f, 0.72f, 0.22f), new Color(0.05f, 0.05f, 0.05f, 0.95f)); Box(a, new(0.2f, 3.4f, 0.1f), new(0.14f, 0.06f, 0.06f), new Color(0.2f, 0.22f, 0.24f, 0.95f));
+        for (int q = 0; q < 2; q++) { var c = new Color(q == 0 ? 1 : 0.1f, q == 0 ? 0.6f : 1, q == 0 ? 0.02f : 0.45f, 0.34f - q * 0.04f); float y = 3.565f - q * 0.33f; Box(a, new(0.40f, y, 0.265f), new(0.15f, 0.05f, 0.03f), c); Box(a, new(0.48f, y + 0.035f, 0.265f), new(0.05f, 0.11f, 0.03f), c); Box(a, new(0.48f, y - 0.035f, 0.265f), new(0.05f, 0.11f, 0.03f), c); }
+        _propMesh[(int)Prop.RightArrow] = End(a);
 
         a = St();
         Tube(a, Vector3.Zero, new(0, 2.7f, 0), 0.035f, 0.035f, new Color(0.55f, 0.56f, 0.57f, 1), 6);

@@ -103,7 +103,7 @@ public sealed class RoadType
             Half = 8, Asphalt = 6.3f, LaneW = 3.7f, Fwd = 1, Back = 1, SpeedKmh = 90, Capacity = 7600, MaxGrade = 0.10f, Rank = 6 },
         new() { Kind = RoadKind.Highway2, Name = "Four-lane highway", Blurb = "Two fast lanes each way with a barrier between them, built as one road. Ramps join on the right, bigger roads can cross it at lights.",
             Half = 12, Asphalt = 10.8f, MedianHalf = 1.2f, LaneW = 3.6f, Fwd = 2, Back = 2, SpeedKmh = 105, Capacity = 16500, MaxGrade = 0.09f, Rank = 7 },
-        new() { Kind = RoadKind.HighwayNarrow, Name = "Narrow highway", Blurb = "Two fast one-way lanes. For quieter links, and for interchanges: two ramps can part from it or run into it, each with a lane of its own.",
+        new() { Kind = RoadKind.HighwayNarrow, Name = "Narrow highway", Blurb = "Two fast one-way lanes. For quieter links, and for interchanges: two ramps can part from it or run into it, each with a lane of its own. Where it joins a highway from the right, both lanes run on beside it and end one after the other.",
             Half = 6.2f, Asphalt = 5.5f, LaneW = 3.6f, Fwd = 2, Back = 0, SpeedKmh = 100, Capacity = 14000, MaxGrade = 0.09f, Rank = 6 },
     };
     public static RoadType Of(RoadKind k) => All[(int)k];
@@ -126,7 +126,8 @@ public sealed class RoadNode
     public Leg[] AnyLegs => Legs.Length > 0 ? Legs : PathLegs;
     /// <summary>A path meets the middle of a road here: zebra crossing, and cars give way.</summary>
     public bool Zebra;
-    public JunctionShape Shape;
+    public JunctionShape Shape; /// <summary>Two roads of different width meet at an angle where the inner corner has no room for a round kerb: one soft bend carries the lanes and both walkways over (RoadBlend). Parted is where the two carriageways would come apart; the plots beside them begin there. 0 anywhere else.</summary>
+    public float Parted; public bool Soft => Parted > 0;
     public NodeControl Control;
     /// <summary>The player's own choice of control: 0 automatic, otherwise 1 + NodeControl.</summary>
     public byte Set;
@@ -142,11 +143,12 @@ public sealed class RoadNode
     /// <summary>Lanes the player joined by hand (see LaneRules). A road without any works by itself.</summary>
     public LaneLink[] Links = Array.Empty<LaneLink>(); /// <summary>Which arms each arm set by hand may go to, as bits; 0 for the others, and empty when nothing is set here. Worked out again after every edit.</summary>
     public uint[] Exits = Array.Empty<uint>(); /// <summary>The roads that met here when the lanes were last looked at.</summary>
-    public HashSet<int> Known;
+    public HashSet<int> Known; /// <summary>How many lanes each arriving road had then, its merge lane included (LaneRules.Settle).</summary>
+    public Dictionary<int, int> Wide;
     public bool Linked(int leg) => Exits.Length > 0 && leg >= 0 && leg < Exits.Length && Exits[leg] != 0;
     /// <summary>Seconds in a full round of the lights, seconds of left arrow before each of the two greens, and when the round starts.</summary>
     public float Cycle = 40, Left0, Left1, Offset; /// <summary>Which of the two roads lets its directions go one after the other, remembered for these arms (SignalPhase.Splits).</summary>
-    internal byte SplitBits, SplitSet; internal Leg[] SplitLegs;
+    internal byte SplitBits, SplitSet; internal Leg[] SplitLegs; internal SignalPhase.RightTurns Rights; /* which arms can have a right arrow, remembered the same way */
     /// <summary>Share of the green time that goes to the main road. Follows the traffic.</summary>
     public float Green = 0.5f, GreenWant = 0.5f; /// <summary>How long the signs here have been overwhelmed.</summary>
     /// <summary>How full the junction gets in the day that drivers plan by; Factor is this very moment.</summary>
@@ -169,7 +171,8 @@ public struct Leg
     public float Want;
     /// <summary>Corner to the right of this leg (between it and the next leg): turning angle in radians and kerb fillet radius.</summary>
     public float Gap, Radius;
-    public Vector2 Fillet; public float FilletSi, FilletSj; public bool HasFillet;
+    public Vector2 Fillet; public float FilletSi, FilletSj; public bool HasFillet; /// <summary>A blunt corner between streets of different width, where no round kerb fits: kerb and walkway go over from one to the other in a soft bend.</summary>
+    public bool Blunt;
     /// <summary>Where the walkways of this leg (right side) and the next leg (left side) meet.</summary>
     public Vector2 WalkCorner;
     /// <summary>Distance from the node where people cross this leg, and whether arriving traffic must stop here.</summary>
@@ -461,7 +464,7 @@ public sealed class RoadNetwork
     /// <summary>The same road under a new number: lanes joined to it by hand stay joined.</summary>
     public static void Rename(RoadNode n, int was, int now)
     {
-        if (n.Links.Length == 0) return; n.Links = n.Links.Select(k => new LaneLink(k.From == was ? now : k.From, k.Lane, k.To == was ? now : k.To, k.Into)).ToArray(); if (n.Known != null && n.Known.Remove(was)) n.Known.Add(now);
+        if (n.Links.Length == 0) return; n.Links = n.Links.Select(k => new LaneLink(k.From == was ? now : k.From, k.Lane, k.To == was ? now : k.To, k.Into)).ToArray(); if (n.Known != null && n.Known.Remove(was)) n.Known.Add(now); if (n.Wide != null && n.Wide.Remove(was, out int lanes)) n.Wide[now] = lanes;
     }
     /// <summary>This road has other lanes now: what was joined to them starts over.</summary>
     static void Forget(RoadNode n, int id) { if (n.Links.Length > 0) n.Links = n.Links.Where(k => k.From != id && k.To != id).ToArray(); }
@@ -637,7 +640,7 @@ public sealed class RoadNetwork
         var L = legs.ToArray(); int k = L.Length;
         n.Legs = L;
         n.Shape = k switch { 0 or 1 => JunctionShape.DeadEnd, 2 => JunctionShape.Through, _ => JunctionShape.Junction };
-        n.Control = NodeControl.None;
+        n.Control = NodeControl.None; n.Parted = 0;
         if (k == 1) { L[0].WalkCorner = n.P; return; }
         if (k == 0) return;
 
@@ -692,12 +695,18 @@ public sealed class RoadNetwork
                     float side = (p - L[j].At(s)).Dot(L[j].Right(s));
                     if (d > tj.Asphalt + 0.6f && side < 0) break;
                 }
+                // A street that leaves the end of a wider one at a slight angle does not part from it: the walkway goes on around that corner. The bend has to begin far enough back to go around the end of the wide one.
+                L[i].Blunt = k > 2 && gap >= MathF.PI / 2 && ti.HasWalk && tj.HasWalk; if (L[i].Blunt) s = Math.Max(s, Math.Min(max, Math.Max(9, Math.Max(ti.Half, tj.Half) * 1.6f * MathF.Tan((MathF.PI - gap) / 2))));
                 si = sj = s; L[i].HasFillet = false;
             }
             L[i].Cut = Math.Max(L[i].Cut, si); L[j].Cut = Math.Max(L[j].Cut, sj);
         }
         for (int i = 0; i < k; i++) L[i].Cut = Math.Max(L[i].Cut, 1.5f);
+        // A wide road that goes on as a narrow one at a blunt angle: the kerbs on the inside meet behind the end of the wide one, so no round corner fits. Those two don't part, they are one road that narrows in a bend. (Ramps and one-way highways keep their own rules.)
+        float blunt = k == 2 ? Math.Min(L[0].Gap, L[1].Gap) : 0; bool soft = n.Shape == JunctionShape.Merge && blunt >= MathF.PI / 2 && !L[0].E.T.Merges && !L[1].E.T.Merges;
+        if (soft) { n.Shape = JunctionShape.Taper; n.Parted = Math.Max(L[0].Cut, L[1].Cut); /* long enough that the inner edge never folds over */ float ease = Math.Max(L[0].E.T.Fast || L[1].E.T.Fast ? 16 : 9, Math.Max(L[0].E.T.Half, L[1].E.T.Half) * 1.25f * MathF.Tan((MathF.PI - blunt) / 2)); for (int i = 0; i < 2; i++) L[i].Cut = Math.Min(ease, L[i].E.Length * 0.4f); }
         SetWalkCorners(n, L);
+        if (soft && RoadBlend.Of(n) is { } over) { float w = (L[0].E.T.WalkOffset + L[1].E.T.WalkOffset) * 0.5f; L[0].WalkCorner = over.At(0.5f, -w).p; L[1].WalkCorner = over.At(0.5f, w).p; }
 
         n.MainA = n.MainB = -1; if (k >= 3) (n.MainA, n.MainB) = Through(L);
         if (k >= 3 && n.MainA >= 0)
@@ -783,19 +792,31 @@ public sealed class RoadNetwork
         return si > -0.01f && sj > -0.01f && si < Math.Min(li.E.Length, 90) && sj < Math.Min(lj.E.Length, 90);
     }
 
+    /// <summary>The middle of the curve that RoadMesher.Corner draws w metres behind the kerbs, from the right side of one arm to the left side of the next.</summary>
+    static Vector2 Bent(in Leg a, in Leg b, float w) { var u = a.Off(a.Cut, a.E.T.Asphalt + Math.Min(w, a.E.T.WalkW)); var v = b.Off(b.Cut, -b.E.T.Asphalt - Math.Min(w, b.E.T.WalkW)); return (u + v) * 0.5f - (a.Dir(a.Cut) + b.Dir(b.Cut)) * (u.DistanceTo(v) * 0.38f * 0.375f); }
     static void SetWalkCorners(RoadNode n, Leg[] L)
     {
         for (int i = 0; i < L.Length; i++)
         {
             int j = (i + 1) % L.Length;
-            float wi = L[i].E.T.WalkOffset, wj = L[j].E.T.WalkOffset;
+            float wi = L[i].E.T.WalkOffset, wj = L[j].E.T.WalkOffset; if (Nose(n, L[i], L[j]))
+            {
+                // Around the tip, in the middle of the walkway there (RoadMesher.Corner bends it the same way).
+                var a = L[i]; var b = L[j]; Vector2 Mid(float w) => Bent(a, b, w);
+                L[i].WalkCorner = (Mid(0) + Mid(a.Off(a.Cut, a.E.T.Asphalt).DistanceTo(b.Off(b.Cut, -b.E.T.Asphalt)) * 0.5f)) * 0.5f; continue;
+            }
+            // Where no round kerb fits, the walkway goes over from one street to the other in a soft bend: its middle there.
+            if (!L[i].HasFillet && L[i].E.T.HasWalk && L[j].E.T.HasWalk && (n.Soft || L[i].Blunt || n.Shape == JunctionShape.Merge && L[i].Gap >= 2.85f)) { L[i].WalkCorner = (Bent(L[i], L[j], 0) + Bent(L[i], L[j], 1e4f)) * 0.5f; continue; }
+            if (L[i].HasFillet && n.Shape == JunctionShape.Merge && L[i].E.T.HasWalk && L[j].E.T.HasWalk && SolveCorner(L[i], L[j], L[i].E.T.Half, L[j].E.T.Half, out _, out _, out var back)) { var u = (back - L[i].Fillet).Normalized(); L[i].WalkCorner = (L[i].Fillet + u * L[i].Radius + back) * 0.5f; continue; } /* halfway between the round kerb and the corner of the lots */
             if (L[i].Gap < 2.85f && SolveCorner(L[i], L[j], wi, wj, out _, out _, out var p)) { L[i].WalkCorner = p; continue; }
             var dir = L[i].Right(0) - L[j].Right(0);
             dir = dir.LengthSquared() < 0.01f ? L[i].Right(0) : dir.Normalized();
             float half = Mathf.Clamp(MathF.Cos((L[i].Gap - MathF.PI) * 0.5f), 0.5f, 1);
-            L[i].WalkCorner = n.P + dir * ((wi + wj) * 0.5f / half);
+            var mid = L[i].E.T.HasWalk && L[j].E.T.HasWalk ? (L[i].At(0) + L[j].At(0)) * 0.5f : n.P; /* a one-way road may begin beside the point, in its own half of a wide road */ L[i].WalkCorner = mid + dir * ((wi + wj) * 0.5f / half);
         }
     }
+    /// <summary>The tip between two one-way streets that part here, one leaving where the other arrives, as at a diverging diamond: their walkways come together in it. a comes before b around the junction.</summary>
+    public static bool Nose(RoadNode n, in Leg a, in Leg b) => n.Shape == JunctionShape.Merge && n.Legs.Length > 2 && a.Gap < 2.85f && !a.HasFillet && !a.Blunt && a.AtStart != b.AtStart && a.E != b.E && a.E.T.OneWay && b.E.T.OneWay && a.E.T.HasWalk && b.E.T.HasWalk;
 
     // ------------------------------------------------------------ snapshots (undo and saves)
 

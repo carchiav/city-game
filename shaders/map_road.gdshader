@@ -14,6 +14,7 @@ uniform int lit_slot = -1;        // the selected road
 uniform sampler2D road_state : filter_nearest, repeat_disable; // 128 x 128: how busy each direction is (halved), share of the length its queue covers
 
 const int F_ONEWAY = 1, F_OPEN_A = 2, F_OPEN_B = 4, F_CUT_A = 8, F_CUT_B = 16; // open: goes on without a joint, so no round casing there; cut: no round end on the fill either, it would cover the traffic of the next stretch
+const int F_JAMMED = 32, F_BANDS = 64; // a road once more on top of a junction it runs on across: whole but only while traffic is shown, or nothing but its traffic
 const int LAST = 8; // classes: 0 street, 1 avenue, 2 ramp, 3 highway, 4 foot path, 5 railway, 6 subway, 7 streetcar, 8 transit line
 
 varying flat vec4 v_a;  // class, slot, flags, interface units per metre
@@ -61,21 +62,22 @@ void fragment() {
 		if (cls == 0) a *= mix(0.45, 1.0, smoothstep(0.35, 1.3, upm)); // a town full of side streets stays quiet from high up
 	} else if (cls <= 3) {
 		c = cls == 3 ? map_rgb(0xFBD27C) : cls == 2 ? map_rgb(0xFCDD9A) : cls == 1 ? map_rgb(0xFFF9E9) : vec3(1.0);
-		bool one = (fl & F_ONEWAY) != 0; float px = hw * upm;
+		bool one = (fl & F_ONEWAY) != 0, bands = (fl & F_BANDS) != 0; float px = hw * upm, shown = 0.0;
 		if (traffic > 0.0) {
 			vec4 q = texelFetch(road_state, ivec2(slot & 127, slot >> 7), 0); vec2 v = q.rg * 2.0;
-			if (q.b > 0.0 && s > len * (1.0 - q.b)) v.x = max(v.x + 0.3, 0.95); if (q.a > 0.0 && s < len * q.a) v.y = max(v.y + 0.3, 0.95); // in the queue it is worse; without one, the bit that overlaps the next stretch keeps its color
+			if (q.b > 0.0 && s > len * (1.0 - q.b)) v.x = max(v.x + 0.3, 0.95); if (one) { v.y = 0.0; if (q.a > 0.0 && s > len * (1.0 - q.a) && (px < 5.0 || x > hw * 0.3)) v.x = max(v.x, 0.95); } /* the line in the exit lane: close up only that lane is red */ else if (q.a > 0.0 && s < len * q.a) v.y = max(v.y + 0.3, 0.95); // in the queue it is worse; without one, the bit that overlaps the next stretch keeps its color
 			float busy, line;
 			if (one || px < 3.4) { busy = max(v.x, v.y); line = px < 2.4 ? 1.0 : clamp((hw * 0.60 - abs(x)) / fw + 0.5, 0.0, 1.0); }
 			else { busy = x > 0.0 ? v.x : v.y; line = clamp((hw * 0.27 - abs(abs(x) - hw * 0.46)) / fw + 0.5, 0.0, 1.0); }
 			if (cls == 0) line *= max(smoothstep(0.95, 1.4, upm), smoothstep(0.50, 0.58, busy)); // side streets only close up, or when they are busy
-			c = mix(c, jam(busy), line * traffic * (past > 0.0 ? 0.0 : 1.0));
+			shown = line * traffic * (past > 0.0 ? 0.0 : 1.0); c = mix(c, jam(busy), bands ? 1.0 : shown);
 		}
 		if (one && upm > 1.3) {
 			float size = min(15.0 / upm, hw * 1.7), y = mod(s - 14.0, 46.0) / size, ax = abs(x) / size, e = fw / size, shaft = min(0.075 - ax, min(y - 0.05, 0.62 - y)), head = min(y - 0.52, (1.0 - y) * 0.62 - ax);
 			if (len > 24.0 && past == 0.0 && s + (1.0 - y) * size <= len) c = mix(c, cls >= 2 ? map_rgb(0xB9822F) : map_rgb(0xA9A59C), clamp(max(shaft, head) / e + 0.5, 0.0, 1.0) * smoothstep(1.3, 1.9, upm) * (1.0 - 0.6 * traffic));
 		}
 		if (slot == lit_slot) c = mix(c, map_rgb(0x5B9BF0), 0.75);
+		if (bands) a *= shown; else if ((fl & F_JAMMED) != 0) a *= traffic;
 	} else if (cls == 4) { c = map_rgb(0x7DB87A); a *= mix(0.75, dashes(s, 5.0, 0.58, upm, fs), 0.96); if (past > 0.0) a = 0.0; }
 	else if (cls == 5) {
 		c = map_rgb(0x8F9196); float gap = 1.0 - dashes(s, 9.0, 0.5, upm, fs); c = mix(c, vec3(1.0), gap * clamp((hw * 0.52 - d) / fw + 0.5, 0.0, 1.0) * step(2.0, 2.0 * hw * upm));

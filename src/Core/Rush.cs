@@ -131,7 +131,7 @@ public sealed partial class City
             float have = line[j] + d * dt, go = Math.Min(have, room * dt); line[j] = have - go; _mv[i * k + j] = go / dt; gone += go / dt; wants += d + line[j] / 0.5f; if (sh > 0 || have > 0) lets += room; sum += line[j]; if (line[j] > 0.05f) wide++;
         }
         // The others have what the ramp leaves of the junction, and no more than the lanes nobody stands in.
-        float taken = Math.Clamp(sum / OneLane(e, w) - Own(e, w), 0, Math.Min(wide, lanes - 1)), cap = Math.Max(30, Math.Min(total - gone, total * (1 - taken / lanes))) * (1 - 0.92f * (rest > 0.001f ? held / rest : 0)), side = me.Side[w], q = _q[i] * rest, here = me.Queue[w] - side + q * dt, by = Math.Min(here, cap * dt);
+        float taken = Math.Clamp(sum / OneLane(e, w) - Own(e, w), 0, Math.Min(wide, lanes - 1)), cap = Math.Max(30, Math.Min(n.Linked(i) ? Math.Min(total, Junctions.Sat * LaneRules.Through(n, i)) /* joined by hand: only the lanes that lead on */ : total, Math.Min(total - gone, total * (1 - taken / lanes)))) * (1 - 0.92f * (rest > 0.001f ? held / rest : 0)), side = me.Side[w], q = _q[i] * rest, here = me.Queue[w] - side + q * dt, by = Math.Min(here, cap * dt);
         for (int j = 0; j < k; j++) if (!Ramp(j)) _mv[i * k + j] = by / dt * (rest > 0.001f ? _sh[i * k + j] / rest : j == on ? 1 : 0); _out[i] = me.Out[w] = gone + by / dt;
         LineUp(me, e, w, h, plan, sum, Math.Max(1, wide)); here = Math.Min(here - by, Beside(me, e, w) * 1.02f); me.Queue[w] = here + me.Side[w];
         // Nobody waits for the ramp: the arm is as full as it always was. Otherwise it is what its drivers find on average, those who stand and those who pass.

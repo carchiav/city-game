@@ -1,6 +1,6 @@
 # City Game: open requests
 
-Version 4.5 (tag `v4.5`) was installed on 25 December 2026. See `HISTORY.md` for #174 to #179 and #182 to #184. Entries marked "shipped in 4.3" stay here only for the caveats they still list.
+Version 4.6 was released on 26 December 2026. See `HISTORY.md` for the changes and test results. Remaining checks are listed below.
 
 ## How this file works
 
@@ -9,9 +9,14 @@ Version 4.5 (tag `v4.5`) was installed on 25 December 2026. See `HISTORY.md` for
 - **Whoever fixes** keeps the state in the table right, and moves the entry to `HISTORY.md` in a line or two once it is built, tested and in a version the user can play.
 - States: **open**, **in work**, **in the source** (built and checked, not in the installed game yet), **asked** (needs an answer from the user).
 - Lines in quotes are the user's own words. The user's rule: "THE GOAL IS NOT ZERO ISSUES WITH A SPECIFIC GAME ELEMENT, IT IS JUST TO ADDRESS MY SPECIFIC PROBLEM AND FIX IT WELL."
-- Next free number: 185.
+- Next free number: 198.
 
 ## What is open
+
+- **178, 188, 190, 186.** Check the freeway split, diverging diamond, curb queues at Saucy Badger and Loopy Llama, and horizon zoom by hand in 4.6. Keep the Canyon to West Sunset queue as the comparison.
+- **182.** Check Liberty Street and Clinton Road in Clearham. One-way to two-way transitions and sharp bends with a side street can still leave gaps.
+- **187, 194.** Check closing the map immediately after a jump, heights of 1,700 to 2,600 m and presets 0 and 2. Some cars still load late during fast travel.
+- **195.** Under full load, a car can briefly stop at the final lane drop.
 
 - **181. Highway 97 toward 63, Harbor Mesa Plus** — Partial in 4.5. Exit demand now backs up on 97 and the unqueued first ramp segment changed from dark red to yellow. Check the 60 vehicles/hour discharge on pieces 2 and 3. Trace the downstream exit and how LineUp shares overflow beyond HighwayNarrow #35336 before changing the physical model. Preserve real downstream jams. See Test report 4.5/verify97.log and RampDemand --city file --hour 17.
 

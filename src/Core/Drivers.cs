@@ -22,6 +22,7 @@ public sealed partial class City
     {
         if (leg < 0 || n.Outside || n.Linked(leg) && (n.Exits[leg] >> leg & 1) == 0) return float.PositiveInfinity; var e = n.Legs[leg].E; if (e.T.OneWay || e.T.IsPath || e.T.Fast) return float.PositiveInfinity; if (n.Legs.Length == 1) return truck ? 60 : 15;
         if (n.Shape != JunctionShape.Junction || n.Control == NodeControl.RightOnly) return float.PositiveInfinity; foreach (var l in n.Legs) if (Junctions.Ring(l.E)) return float.PositiveInfinity;
+        if (SignalPhase.NoTurnBack(n, leg)) return float.PositiveInfinity; // others turn right into this arm on an arrow while it has green
         // Around a wide median it is one easy sweep. A narrow street takes the whole junction, and a truck can hardly do it at all.
         bool wide = e.T.Divided; return TurnBackCost * (wide ? 1 : 1.6f) + (truck ? wide ? 60 : 500 : 0);
     }

@@ -16,8 +16,8 @@ public sealed class RoadBlend
 
     RoadBlend(RoadNode n) { _n = n; _a = n.Legs[0]; _b = n.Legs[1]; _p0 = _a.At(_a.Cut); _p1 = _b.At(_b.Cut); _d0 = -_a.Dir(_a.Cut); _d1 = _b.Dir(_b.Cut); _on = _a.Dir(0).Dot(_b.Dir(0)) < -0.9995f; _flow = _a.E.T.OneWay && _a.AtStart ? -1 : 1; _fa = Marks(_a.E.T, _b.E.T); _fb = Marks(_b.E.T, _a.E.T); }
 
-    /// <summary>Null where the two don't go together: a sharp bend, or a one-way road meeting a two-way one.</summary>
-    public static RoadBlend Of(RoadNode n) => Of(n, -0.955f);
+    /// <summary>Null where the two don't go together: a sharp bend, or a one-way road meeting a two-way one. Where no round corner fits (RoadNode.Soft) it goes around wider bends too, kerbs and walkways included.</summary>
+    public static RoadBlend Of(RoadNode n) => Of(n, n.Soft ? 0.01f : -0.955f);
     /// <summary>Two streets of different width that meet at a corner. The curbs there are laid like at any corner; this only carries the lanes around it.</summary>
     public static RoadBlend Corner(RoadNode n) => n.Shape == JunctionShape.Taper && n.Legs.Length == 2 && Array.TrueForAll(n.Legs, l => !l.E.T.Fast && l.E.T.HasWalk) && n.Legs[0].Dir(0).Dot(n.Legs[1].Dir(0)) is > -0.955f and < 0.35f ? Of(n, 0.35f) : null;
     static RoadBlend Of(RoadNode n, float least)

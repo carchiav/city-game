@@ -8,15 +8,16 @@ namespace CityGame;
 /// <summary>
 /// Roads, tracks and transit lines of the web map as flat ribbons (map_road.gdshader). The network is cut into 2 km squares and
 /// each square into layers. All casings are drawn before all fills, layer by layer, so junctions flow together the way they do on
-/// paper; whatever stands on a bridge comes after everything on the ground. Meshes stay while the map is off and are renewed
+/// paper; whatever stands on a bridge comes after everything on the ground. Roads that run on across a local junction are drawn
+/// once more on top of it while traffic is shown, so their traffic has no gap there (Across, Rebuild). Meshes stay while the map is off and are renewed
 /// only where something was built.
 /// </summary>
 public sealed partial class MapRoads : Node3D
 {
     /// <summary>What a ribbon looks like; the numbers stand in the shader as well.</summary>
     enum Class { Street, Avenue, Ramp, Highway, Path, Rail, Subway, Streetcar, Line }
-    enum Layer { Path, Street, Avenue, Highway, Rail, Upper, Thin, Count }
-    static int N => W.Tiles * 2; const float Square = 2048; const int OneWay = 1, OpenA = 2, OpenB = 4, CutA = 8, CutB = 16;
+    enum Layer { Path, Street, Avenue, Highway, Cross, Rail, Upper, UpperCross, Thin, Count }
+    static int N => W.Tiles * 2; const float Square = 2048; const int OneWay = 1, OpenA = 2, OpenB = 4, CutA = 8, CutB = 16, Jammed = 32, Bands = 64;
 
     City _c; readonly bool[] _dirty = new bool[N * N]; readonly MeshInstance3D[,] _mesh = new MeshInstance3D[N * N, (int)Layer.Count * 2]; readonly ShaderMaterial[] _mat = new ShaderMaterial[(int)Layer.Count * 2 + 2]; readonly MeshInstance3D[] _lines = new MeshInstance3D[2];
     readonly byte[] _state = new byte[RoadView.DataW * RoadView.DataW * 4]; Image _img; ImageTexture _tex; Shader _shader; Dictionary<RoadEdge, Color> _paint = new(); int _linesFor = -1;
@@ -26,8 +27,8 @@ public sealed partial class MapRoads : Node3D
     public void Init(City c)
     {
         _c = c; _shader = GD.Load<Shader>("res://shaders/map_road.gdshader"); _img = Image.CreateFromData(RoadView.DataW, RoadView.DataW, false, Image.Format.Rgba8, _state); _tex = ImageTexture.CreateFromImage(_img);
-        // Casings of the three kinds of road, their fills, then tracks, bridges, thin lines and at last the transit lines.
-        int[] order = { -20, 0, -19, -16, -18, -15, -17, -14, -13, 0, -12, -11, -10, 0, -9, -8 };
+        // Two numbers for each layer. Casings of the three kinds of road, their fills, traffic across junctions, then tracks, bridges, traffic across junctions on bridges, thin lines and at last the transit lines.
+        int[] order = { -22, 0, -21, -18, -20, -17, -19, -16, -15, 0, -14, 0, -13, -12, -11, 0, -10, 0, -9, -8 };
         for (int i = 0; i < _mat.Length; i++) { _mat[i] = new ShaderMaterial { Shader = _shader, RenderPriority = order[i] }; _mat[i].SetShaderParameter("part", (Cased(i / 2) || i >= _mat.Length - 2) && i % 2 == 0 ? 0 : 1); _mat[i].SetShaderParameter("road_state", _tex); }
         for (int i = 0; i < 2; i++) { _lines[i] = new MeshInstance3D { MaterialOverride = _mat[_mat.Length - 2 + i], CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false, ExtraCullMargin = 60 }; AddChild(_lines[i]); }
         c.Net.Changed += Mark; c.Rail.Changed += Mark; Array.Fill(_dirty, true);
@@ -38,7 +39,7 @@ public sealed partial class MapRoads : Node3D
     void Mark(HashSet<RoadEdge> edges, HashSet<RoadNode> nodes, HashSet<int> removed, Rect2 r)
     {
         for (int z = Math.Clamp((int)(r.Position.Y / Square), 0, N - 1); z <= Math.Clamp((int)(r.End.Y / Square), 0, N - 1); z++) for (int x = Math.Clamp((int)(r.Position.X / Square), 0, N - 1); x <= Math.Clamp((int)(r.End.X / Square), 0, N - 1); x++) _dirty[z * N + x] = true;
-        foreach (var n in nodes) foreach (var e in n.Edges) _dirty[SquareOf(e)] = true; // how a road ends depends on its neighbors, which may be drawn with another square
+        foreach (var n in nodes) { _dirty[SquareOf(n.P)] = true; foreach (var e in n.Edges) _dirty[SquareOf(e)] = _dirty[SquareOf(e.Other(n).P)] = true; } // how a road ends depends on its neighbors, which may be drawn with another square
     }
 
     // ------------------------------------------------------------ what the map asks for
@@ -58,7 +59,8 @@ public sealed partial class MapRoads : Node3D
         for (int i = 0; i < _dirty.Length; i++) if (_dirty[i]) { _dirty[i] = false; Rebuild(i); }
     }
     int LinesNow() { int h = _c.Lines.Count; foreach (var l in _c.Lines) h = HashCode.Combine(h, l.Paint, l.Way.Count, l.Stops.Count, l.Way.Count > 0 ? l.Way[0].e.Id : 0, l.Way.Count > 0 ? l.Way[^1].e.Id : 0, (int)l.Length); return h; }
-    static int SquareOf(RoadEdge e) { var p = e.C.At(e.Length / 2); return Math.Clamp((int)(p.Y / Square), 0, N - 1) * N + Math.Clamp((int)(p.X / Square), 0, N - 1); }
+    static int SquareOf(RoadEdge e) => SquareOf(e.C.At(e.Length / 2));
+    static int SquareOf(Vector2 p) { return Math.Clamp((int)(p.Y / Square), 0, N - 1) * N + Math.Clamp((int)(p.X / Square), 0, N - 1); }
 
     /// <summary>How busy every road is right now, each direction for itself, and how far its queue reaches back.</summary>
     public void PushTraffic()
@@ -68,9 +70,9 @@ public sealed partial class MapRoads : Node3D
             int k = e.Slot * 4; if (k < 0 || k + 3 >= _state.Length) continue;
             for (int w = 0; w < 2; w++)
             {
-                int lanes = e.T.Lanes(w); if (lanes == 0) { _state[k + w] = _state[k + 2 + w] = 0; continue; }
-                float busy = Math.Max(e.Fill[w], Junctions.Flow(e, w, h) / (Junctions.Sat * Math.Max(1, e.CarLanes(w)) * (e.T.Fast ? 1 : 0.9f))), queue = e.Queue[w] * Junctions.Real * Junctions.Room / Math.Max(1, lanes) / Math.Max(1, e.Length);
-                _state[k + w] = (byte)(Math.Clamp(City.Looks(e, busy) / 2, 0, 1) * 255); _state[k + 2 + w] = (byte)(queue * e.Length < 26 ? 0 : Math.Clamp(queue, 0, 1) * 255);
+                int lanes = e.T.Lanes(w); if (lanes == 0) { _state[k + w] = 0; if (!e.T.OneWay) _state[k + 2 + w] = 0; continue; }
+                float busy = Math.Max(e.Fill[w], Junctions.Flow(e, w, h) / (Junctions.Sat * Math.Max(1, e.CarLanes(w)) * (e.T.Fast ? 1 : 0.9f))), each = Junctions.Real * Junctions.Room / Math.Max(1, e.Length), side = e.Now.Side[w] * each, queue = Math.Max(0, e.Queue[w] - e.Now.Side[w]) * each / Math.Max(1, lanes); /* who waits for a ramp stands in the exit lane alone, one behind the other: that line is as long as it is, not a third of it */
+                _state[k + w] = (byte)(Math.Clamp(City.Looks(e, busy) / 2, 0, 1) * 255); byte Long(float q) => (byte)(q * e.Length < 26 ? 0 : Math.Clamp(q, 0, 1) * 255); _state[k + 2 + w] = Long(e.T.OneWay ? queue : Math.Max(queue, side)); if (e.T.OneWay) _state[k + 3] = Long(side); /* a one-way road has no other direction: its place says how far the line in the exit lane reaches */
             }
         }
         _img.SetData(RoadView.DataW, RoadView.DataW, false, Image.Format.Rgba8, _state); _tex.Update(_img);
@@ -118,7 +120,33 @@ public sealed partial class MapRoads : Node3D
     /// <summary>How a road ends on the map. Meets: another one goes on from here, and both end on the same line with the same width, so their traffic flows on without a break. Cut: no round end, because it would cover the traffic of its neighbors.</summary>
     readonly record struct Joint(bool Meets, bool Cut, float Slant, float Wide, float Least);
     static Vector2 Out(RoadEdge e, RoadNode n) => e.A == n ? e.C.Dir(0) : -e.C.Dir(e.Length);
-    /// <summary>The road that goes on from e at n: the only other one there, or where nothing but highways and ramps meet, the straightest of its own kind. Also how many others there are, and whether all are fast.</summary>
+    /// <summary>
+    /// The roads that run on across a local junction, two arms each, the least important first: the bigger road ends up on top, and of two equal ones always the same, so a street does not go over one neighbor and under the next.
+    /// Only what drivers may really do counts: nearly straight on, in every direction both arms have. The stem of a T, a side street that may only turn right, ramps, and a one-way road that goes on as a two-way one stay out. Where only highways and ramps meet, Next decides.
+    /// </summary>
+    static List<(RoadEdge a, RoadEdge b)> Across(RoadNode n)
+    {
+        var way = new List<(RoadEdge a, RoadEdge b)>(); var L = n.Legs; if (L.Length < 3 || L.All(l => l.E.T.Fast)) return way; var all = new List<(float k, RoadEdge a, RoadEdge b)>();
+        for (int i = 0; i < L.Length; i++) for (int j = i + 1; j < L.Length; j++)
+        {
+            var a = L[i].E; var b = L[j].E; if (a == b || a.A == a.B || b.A == b.B || a.T.IsRamp || b.T.IsRamp || a.T.OneWay != b.T.OneWay || a.T.Merges != b.T.Merges) continue;
+            bool there = L[i].CanArrive && L[j].CanLeave, back = L[j].CanArrive && L[i].CanLeave; if (!there && !back || there && !n.May(i, j) || back && !n.May(j, i)) continue;
+            float k = -Out(a, n).Dot(Out(b, n)); if (k < 0.8f || L[i].At(0).DistanceTo(L[j].At(0)) >= 0.3f) continue;
+            // Of two that are about as straight, the one that is the same road.
+            if (a.Name == b.Name && !string.IsNullOrEmpty(a.Name)) k += 0.1f; if (Style(a.T).cls == Style(b.T).cls) k += 0.05f; all.Add((k, a, b));
+        }
+        foreach (var (_, a, b) in all.OrderByDescending(x => x.k)) if (!way.Exists(w => w.a == a || w.b == a || w.a == b || w.b == b)) way.Add((a, b));
+        if (way.Count > 1) way = way.OrderBy(w => Math.Max((int)Style(w.a.T).cls, (int)Style(w.b.T).cls)).ThenBy(w => w.a.T.Rank + w.b.T.Rank).ThenBy(w => string.CompareOrdinal(w.a.Name, w.b.Name) < 0 ? w.a.Name : w.b.Name, StringComparer.Ordinal).ThenBy(w => Math.Min(w.a.Id, w.b.Id)).ToList(); return way;
+    }
+    static RoadEdge Across(RoadEdge e, RoadNode n) { foreach (var (a, b) in Across(n)) { if (a == e) return b; if (b == e) return a; } return null; }
+    /// <summary>How far from the middle of a junction the other arms still lie over this one, with some to spare: from high up roads look wider than they are. It never comes near the next junction.</summary>
+    static float Reach(RoadEdge e, RoadEdge on, RoadNode n)
+    {
+        float w = Math.Max(Style(e.T).wide, Style(on.T).wide), far = w; var d = Out(e, n);
+        foreach (var l in n.Legs) { if (l.E == e || l.E == on) continue; float q = Style(l.E.T).wide, k = d.Dot(Out(l.E, n)); far = Math.Max(far, k > 0 ? (q + w * k) / Math.Max(0.15f, MathF.Sqrt(Math.Max(0, 1 - k * k))) : q + w); }
+        return Math.Min(far * 1.5f + 4, e.Length * (e.Other(n).Legs.Length > 2 ? 0.5f : 1));
+    }
+    /// <summary>The road that goes on from e at n: the only other one there, the one straight across a local junction, or where nothing but highways and ramps meet, the straightest of its own kind. Also how many others there are, and whether all are fast.</summary>
     static RoadEdge Next(RoadEdge e, RoadNode n, out int others, out bool fast)
     {
         RoadEdge only = null, best = null; float top = 0.9f; others = 0; fast = e.T.Fast; var mine = Style(e.T).cls; var d = Out(e, n);
@@ -127,7 +155,7 @@ public sealed partial class MapRoads : Node3D
             if (o == e || Style(o.T).cls > Class.Highway) continue; others++; only = o; fast &= o.T.Fast; if (Style(o.T).cls != mine || o.T.OneWay != e.T.OneWay || e.T.OneWay && (o.A == n) == (e.A == n)) continue;
             float k = -d.Dot(Out(o, n)); if (k > top) { top = k; best = o; }
         }
-        return others == 1 ? only : fast ? best : null;
+        return others == 1 ? only : fast ? best : Across(e, n);
     }
     static Joint End(RoadEdge e, bool start)
     {
@@ -157,6 +185,16 @@ public sealed partial class MapRoads : Node3D
             }
         }
         foreach (var (_, e, s0, s1, a, b) in up.OrderBy(x => x.y)) { var st = Style(e.T); var ja = End(e, true); var jb = End(e, false); r[(int)Layer.Upper].Add(e, s0, s1, o, st.cls, st.wide, st.least, (e.T.OneWay ? OneWay : 0) | (a ? OpenA : 0) | (b ? OpenB : 0) | (s0 > 0 || ja.Cut ? CutA : 0) | (s1 < e.Length || jb.Cut ? CutB : 0), default, 0, ja, jb); }
+        // Roads that run on across a local junction once more, on top of whatever ends there. Where two of them cross, the bigger one hides the other at first; then both get their traffic back, the bigger one's on top.
+        var cross = new List<(RoadNode n, List<(RoadEdge a, RoadEdge b)> ways, Ribbons to)>(); var seen = new HashSet<RoadNode>();
+        foreach (var e in _c.Net.EdgesIn(area)) foreach (var n in new[] { e.A, e.B })
+        {
+            if (n.Legs.Length < 3 || SquareOf(n.P) != square || !seen.Add(n)) continue; var ways = Across(n); if (ways.Count == 0) continue; bool high = n.Legs.Any(l => l.E.BridgeAt(l.AtStart ? 0 : l.E.Length));
+            if (high && Math.Min(_c.Net.DeckOver(n.P, n.Y, 20), _c.Rail.DeckOver(n.P, n.Y, 20)) < float.MaxValue) continue; /* a junction on a bridge under another bridge: it must not show through that one */ cross.Add((n, ways, r[(int)(high ? Layer.UpperCross : Layer.Cross)]));
+        }
+        void Again(Ribbons to, RoadEdge e, RoadEdge on, RoadNode n, int how) { var st = Style(e.T); float far = Reach(e, on, n); bool a = e.A == n; to.Add(e, a ? 0 : e.Length - far, a ? far : e.Length, o, st.cls, st.wide, st.least, (e.T.OneWay ? OneWay : 0) | CutA | CutB | how, default, 0, End(e, true), End(e, false)); }
+        foreach (var (n, ways, to) in cross) foreach (var (a, b) in ways) { Again(to, a, b, n, Jammed); Again(to, b, a, n, Jammed); }
+        foreach (var (n, ways, to) in cross) if (ways.Count > 1) foreach (var (a, b) in ways) { Again(to, a, b, n, Bands); Again(to, b, a, n, Bands); }
         for (int l = 0; l < r.Length; l++)
         {
             var m = r[l].Mesh(); for (int p = 0; p < (Cased(l) ? 2 : 1); p++)

@@ -35,6 +35,7 @@ const int ONEW[22] = int[](0, 0, 1, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0,
 // Flags on a stretch of road
 const int F_STOP_A = 1, F_STOP_B = 2, F_JUNCTION = 4, F_BUS = 8, F_TRAM = 16, F_NOPARK = 32, F_TURN_A = 64, F_TURN_B = 128, F_NOTRUCK = 256, F_RIGHT_A = 512, F_RIGHT_B = 1024, F_GRASS = 2048, F_PAVED = 4096, F_ON_A = 8192, F_ON_B = 16384, F_BEND = 32768; // ON: the same street goes on at this end
 const int F_LOOP_A = 65536, F_LOOP_B = 131072, F_SWAP_A = 262144, F_SWAP_B = 524288, F_RAIL_A = 1048576, F_RAIL_B = 2097152; // streetcars turn back at this end: around a loop, or over to the other track. The numbers are those of TramTurns.cs
+const int F_BARE = 4194304; // no lines of its own: LanePaint.cs draws them from the lanes
 const float LOOPR[22] = float[](0.0, 0.0, 0.0, 9.4, 0.0, 0.0, 0.0, 0.0, 0.0, 12.4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 9.4, 0.0, 12.4, 0.0, 0.0, 0.0);
 // How wide the grass beside the kerb is.
 const float VERGE[22] = float[](1.15, 0.0, 0.0, 1.6, 0.0, 0.0, 0.0, 1.0, 0.0, 2.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.6, 1.0, 2.0, 0.0, 0.0, 0.0);
@@ -136,7 +137,7 @@ float edge_line(float x, float l, float lw, float k, bool past, bool off, float 
 // The lane beside a highway that leads into an exit: an arrow to the right every now and then, x from its middle, d metres before it leaves.
 float exit_arrows(float x, float d) { if (abs(x) > 1.4 || d > 230.0) return 0.0; float m = mod(d - 14.0, 60.0); return m < 5.0 && d > 14.0 ? arrow(vec2(x * 0.8 + 0.1, (5.0 - m) * 0.62 - 0.2), 1.0) : 0.0; }
 void paint(int t, float x, float s, float d0, float d1, int fl, int slot, out float white, out float yellow) {
-	white = 0.0; yellow = 0.0;
+	white = 0.0; yellow = 0.0; if ((fl & F_BARE) != 0) return;
 	float fx = fwidth(x), fs = fwidth(s), ax = abs(x), as = ASPH[t], lw = LANEW[t], pk = (fl & F_NOPARK) != 0 ? 0.0 : PARK[t]; int n = LANES[t];
 	bool stopA = (fl & F_STOP_A) != 0, stopB = (fl & F_STOP_B) != 0, pocketA = (fl & F_TURN_A) != 0, pocketB = (fl & F_TURN_B) != 0;
 	float mergeR = 0.0, mergeL = 0.0; if (t == 4 || t == 10 || t >= 19) { if (pocketB) mergeR = merge_open(d0, d1, (fl & F_RIGHT_A) != 0, (fl & F_RIGHT_B) != 0); if (pocketA) mergeL = merge_open(d1, d0, (fl & F_GRASS) != 0, (fl & F_PAVED) != 0); }
@@ -232,7 +233,7 @@ void fragment() {
 		nrm = texture(asphalt_nrm, w * 0.21).rgb; nd = 0.7;
 		rough = 0.88;
 		// Tar seams and patches.
-		if (px < 0.10) alb *= mix(tar_lines(w, x, surf == 0 ? s : 1000.0, max(old, 0.35), px), 1.0, smoothstep(0.04, 0.10, px));
+		if (px < 0.10) alb *= mix(tar_lines(w, x, surf == 0 && !junction ? s : 1000.0, max(old, 0.35), px), 1.0, smoothstep(0.04, 0.10, px));
 		if (surf == 0) {
 			// Darker, smoother wheel tracks and an oil line in each lane.
 			float lw = LANEW[type]; float inner = MEDH[type]; bool odd = ONEW[type] == 1 && LANES[type] % 2 == 1;
@@ -243,7 +244,7 @@ void fragment() {
 			// More where many drive, and most where they brake and wait for a light.
 			float d = ONEW[type] == 1 || x > 0.0 ? ((fl & F_STOP_B) != 0 ? v_c.z : 99.0) : (fl & F_STOP_A) != 0 ? v_c.y : 99.0, wait = smoothstep(38.0, 4.0, d), streak = 0.55 + 0.9 * gc_noise(vec2(floor(abs(x) / lw) * 9.0 + own * 40.0, s * 0.045));
 			alb *= 1.0 - (track * (0.17 + 0.12 * rd.g + 0.08 * wait) + oil * (0.09 + 0.14 * wait) * (0.4 + 1.2 * gc_noise(w * 0.8))) * streak;
-			if (px < 0.5) alb *= mix(repairs(x, s, old, own, px), 1.0, smoothstep(0.2, 0.5, px));
+			if (px < 0.5 && !junction) alb *= mix(repairs(x, s, old, own, px), 1.0, smoothstep(0.2, 0.5, px));
 			// Dust and grit where no wheel sweeps: along the kerb, and between parked cars.
 			float side = ASPH[type] - abs(x), grit = gc_noise(vec2(x * 1.3, s * 0.35) + own * 17.0) * 0.6 + gc_noise(w * 2.1) * 0.4; if (type != 5) alb = mix(alb, alb * mix(vec3(0.70, 0.69, 0.68), vec3(1.10, 1.02, 0.86), dry_land * 0.6), smoothstep(0.95, 0.05, side + grit * 0.7) * 0.8);
 			if (PARK[type] > 0.0 && side < PARK[type]) alb *= 1.0 - 0.28 * smoothstep(0.58, 0.80, gc_noise(vec2(x * 1.1, s * 0.62) + own * 9.0));

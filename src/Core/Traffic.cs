@@ -46,7 +46,7 @@ public sealed partial class City
 
     public sealed class TrafficResult
     {
-        public int[] EdgeId = Array.Empty<int>(); public float[] Cars0, Cars1, Trucks0, Trucks1, Walk0, Walk1, Commute, Freight, Riders, Search, ParkDay, ParkNight; public float[][] Why; public int[] NodeId, NodeAt, NodeLegs; public float[] Turn, RailOD, Waits, LotDay, LotNight, StopOn, StopOff, StopFull; public int[] LotId; public int[] StopId;
+        public int[] EdgeId = Array.Empty<int>(); public float[] Cars0, Cars1, Trucks0, Trucks1, Walk0, Walk1, Commute, Freight, Riders, Search, ParkDay, ParkNight; public float[][] Why; public int[] NodeId, NodeAt, NodeLegs; /* seconds along every road, both ways, in the morning and then in the evening rush: what drivers judge by */ public float[] Rush, Lets; public float[] Turn, RailOD, Waits, LotDay, LotNight, StopOn, StopOff, StopFull; public int[] LotId; public int[] StopId;
         public readonly List<Trip> Trips = new();
         public readonly Dictionary<int, List<Trip>> CarTrips = new(), WalkTrips = new(), BusTrips = new(); // by edge id
         /// <summary>Cars by reason and direction (see RoadEdge.Why), then by wave, then by road.</summary>
@@ -55,7 +55,7 @@ public sealed partial class City
 
     sealed class Snap
     {
-        public int Nodes, Edges; public int[] A, B, Id; /* where each direction of a road leaves from and arrives at. A junction with right turns only counts as two, one for each side of its main road */ public int[] A0, A1, B0, B1; public int Tail(int e, int dir) => dir == 0 ? A0[e] : B1[e]; public int Head_(int e, int dir) => dir == 0 ? B0[e] : A1[e]; public float[] Len, T0, T1; /* metres of detour to a door across the road */ public float[] Around; public bool[] OneWay, Bus, Walk, Path; public Vector2[] Mid; public float[] Free, Link, D0, D1, Tr0, Tr1, CapA0, CapA1, CapP0, CapP1, P0, P1, Search; public float[][][] Wave; public float[][] Pass; public float Share; public bool[] Fast; public int[] Rank; public Vector2[] At_; public bool Fresh; public bool[] NoTruck;
+        public float Mix; public int Nodes, Edges; public int[] A, B, Id; /* where each direction of a road leaves from and arrives at. A junction with right turns only counts as two, one for each side of its main road */ public int[] A0, A1, B0, B1; public int Tail(int e, int dir) => dir == 0 ? A0[e] : B1[e]; public int Head_(int e, int dir) => dir == 0 ? B0[e] : A1[e]; public float[] Len, T0, T1; /* metres of detour to a door across the road */ public float[] Around; public bool[] OneWay, Bus, Walk, Path; public Vector2[] Mid; public float[] Free, Link, D0, D1, Tr0, Tr1, CapA0, CapA1, CapP0, CapP1, P0, P1, Search; public float[][][] Wave; public float[][] Pass; public float Share; public bool[] Fast; public int[] Rank; public Vector2[] At_; public bool Fresh; public bool[] NoTruck;
         public int[] LegA, LegB, NodeAt, NodeLegs, NodeId; public int TurnSize; public float[] Bays, Own, Cars_, BusV; public (int id, Vector2 p, float bays)[] Lots; public TransitMap Stops; public int[][] Near; public float[][] NearFeet;
         public int[] WHead, WNext, WTo, WEdge; public byte[] WDir; public int WArcs;    // the same for people on foot, always both ways
         public int[] Head, Next, To, From, ArcEdge /* -1 joins the end of one road to the start of another, inside a junction whose lanes were set by hand */; public byte[] ArcDir; public int Arcs;      // outgoing arcs
@@ -63,7 +63,9 @@ public sealed partial class City
         public List<(int id, int n, byte wealth, bool home, float shop, float park, float seat)>[] Blds; public int[] Dist, HoodNode; public int H; public float[] HoodWas; public Vector2[] HoodPos; public Dictionary<int, int> HoodAt; public float[] Kids, Seat, Fill, HasCar, CarN, HomeN; public List<int> Exits = new(); public float OutJobs; public int Seed; public float[] BalPrev;
     }
     readonly Dictionary<int, float> _balance = new(), _fill = new();
-    const int Waves = 10, Haulers = 8; const float Rethink = 0.45f;
+    const int Waves = 10, Haulers = 8; /// <summary>How many drivers think again in one count. Were it many, they would all leave a full road for the quiet one beside it and be back the next time, and road times would jump. Right after roads were built or torn down more do, so new ways fill up soon. Steady: always this share (tests).</summary>
+    const float Rethink = 0.2f, Rethought = 0.45f; public static float Steady; int _mixRoads = -1; float _mix = Rethink;
+    float Mixing(bool fresh) { bool built = _mixRoads >= 0 && _mixRoads != RoadsVersion; _mixRoads = RoadsVersion; if (fresh) { _mix = Rethought / 0.8f; return 1; } _mix = built ? Rethought : Math.Max(Rethink, _mix * 0.8f); return Steady > 0 ? Steady : _mix; }
     /// <summary>How much longer a road takes when it is this full. Hardly at all up to half its capacity, 1.9 times at capacity, then a queue that grows with every extra car.</summary>
     public static float Delay_(float load) => load < 1.15f ? 1 + 0.9f * load * load * load * load : 2.574f + (load - 1.15f) * 5.475f;
     /// <summary>How much a job pulls at someone who lives this many seconds away.</summary>
@@ -157,7 +159,7 @@ public sealed partial class City
         foreach (var (real, q) in hand) { var n = nodes[real]; for (int i = 0; i < n.Legs.Length; i++) for (int j = 0; j < n.Legs.Length; j++) if (n.Legs[i].CanArrive && n.Legs[j].CanLeave && n.May(i, j)) Arc(q + i * 2, q + j * 2 + 1, -1, 0); }
         // Bring over what each wave drove last time. Roads built since start out empty.
         s.Share = Math.Clamp(ThroughShare, 0, 1); s.Pass = new[] { new float[m], new float[m] }; s.Fast = edges.Select(e => e.T.Fast).ToArray(); s.Rank = edges.Select(e => e.T.Rank).ToArray(); s.At_ = nodes.Select(n => n.P).ToArray(); if (Traffic.Pass != null) for (int k = 0; k < Traffic.EdgeId.Length; k++) if (index.TryGetValue(Traffic.EdgeId[k], out int i)) { s.Pass[0][i] = Traffic.Pass[0][k]; s.Pass[1][i] = Traffic.Pass[1][k]; }
-        s.Fresh = Traffic.Wave == null; for (int c = 0; c < 6; c++) { s.Wave[c] = new float[Waves][]; for (int b = 0; b < Waves; b++) s.Wave[c][b] = new float[m]; }
+        s.Fresh = Traffic.Wave == null; s.Mix = Mixing(s.Fresh); for (int c = 0; c < 6; c++) { s.Wave[c] = new float[Waves][]; for (int b = 0; b < Waves; b++) s.Wave[c][b] = new float[m]; }
         if (!s.Fresh) { var was = Traffic; var now = new int[was.EdgeId.Length]; for (int k = 0; k < now.Length; k++) now[k] = index.TryGetValue(was.EdgeId[k], out int i) ? i : -1; Parallel.For(0, 6 * Waves, q => { var from = was.Wave[q / Waves][q % Waves]; var to = s.Wave[q / Waves][q % Waves]; for (int k = 0; k < now.Length; k++) if (now[k] >= 0) to[now[k]] = from[k]; }); }
         void Arc(int a, int b, int e, byte d) { int k = s.Arcs++; s.To[k] = b; s.From[k] = a; s.ArcEdge[k] = e; s.ArcDir[k] = d; s.Next[k] = s.Head[a]; s.Head[a] = k; }
         void Foot(int a, int b, int e, byte d) { int k = s.WArcs++; s.WTo[k] = b; s.WEdge[k] = e; s.WDir[k] = d; s.WNext[k] = s.WHead[a]; s.WHead[a] = k; }
@@ -439,11 +441,11 @@ public sealed partial class City
             }
         });
         // Only part of the wave changes its mind at once, unless this is the first time anyone drives here.
-        float mix = s.Fresh ? 1 : Rethink;
+        float mix = s.Mix;
         for (int c = 0; c < 6; c++) { var w = s.Wave[c][wave]; var t = sum[c]; for (int i = 0; i < m; i++) { float n = 0; foreach (var p in parts) if (p != null) n += p.C[c][i]; n = w[i] + (n - w[i]) * mix; t[i] += n - w[i]; w[i] = n; } }
         }
         var passTurns = new float[s.TurnSize]; var passTrips = new List<Trip>(); Times(); PassBy(s, r, sum, parts.Sum(p => p?.Car ?? 0), passTurns, passTrips);
-        Times(); r.Wave = s.Wave; r.Why = sum; r.Waits = new float[m * 2]; for (int i = 0; i < m; i++) { r.Waits[i * 2] = (s.T0[i] + s.P0[i]) * 0.5f; r.Waits[i * 2 + 1] = (s.T1[i] + s.P1[i]) * 0.5f; }
+        Times(); r.Wave = s.Wave; r.Why = sum; r.Waits = new float[m * 2]; r.Rush = new float[m * 4]; r.Lets = new float[m * 2]; for (int i = 0; i < m; i++) { r.Lets[i * 2] = s.CapA0[i]; r.Lets[i * 2 + 1] = s.CapA1[i]; r.Rush[i * 4] = s.T0[i]; r.Rush[i * 4 + 1] = s.T1[i]; r.Rush[i * 4 + 2] = s.P0[i]; r.Rush[i * 4 + 3] = s.P1[i]; r.Waits[i * 2] = (s.T0[i] + s.P0[i]) * 0.5f; r.Waits[i * 2 + 1] = (s.T1[i] + s.P1[i]) * 0.5f; }
 
         // Freight: everything industrial ships to the nearest way off the map, or to the shops when there is none.
         // Shippers judge routes a little differently, and only some change their mind at a time. With one shared answer all

@@ -1,4 +1,9 @@
-CITY GAME, version 4.5 (25 December 2026)
+CITY GAME, version 4.6 (26 December 2026)
+
+Use the junction tool to edit freeway lane paths. For existing two-lane
+freeway entrances, try Merging mode where there is room for both lanes.
+In free play, +1 hour beside the speed controls advances the clock
+without changing the date, money or growth.
 
 On High and Ultra, freeway traffic loads farther ahead as you move.
 Drivers aim to join the exit queue earlier. A queue can extend back
@@ -17,7 +22,7 @@ Drivers plan turns earlier and look farther down off-ramps for queues.
 Freeways stay green longer and fill sooner when zooming in on High or Ultra.
 Zoomed-out neighborhood maps show fewer labels. Fire crews can move on
 to a nearby fire if their original building burns down.
-The 4.5 build uses the same save format as 4.4.
+The 4.6 build uses the same save format as 4.5.
 
 START
 Double-click CityGame.exe. Nothing else needs to be installed.

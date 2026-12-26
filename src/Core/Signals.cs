@@ -13,17 +13,18 @@ namespace CityGame;
 /// One round: arrow and green for the main road, yellow, all red, then the same for the other road.
 /// Where a road has three or four lanes each way, its two directions go one after the other instead (split phasing): whoever has green has all of it, left, straight on
 /// and right. Then Left0 (or Left1) is not an arrow but the whole turn of the first direction with its yellow and red, and the green after it belongs to the other one.
+/// While one of them has its turn, the next arm clockwise may turn right on an arrow of its own (RightArrows.cs). That arrow lies inside the greens there are; it changes none of them.
 /// </summary>
-public static class SignalPhase
+public static partial class SignalPhase
 {
     public const float Yellow = 3f, Red = 1f, ArrowEnd = 1.5f;
     /// <summary>Seconds of real time driving the lights; pushed to the shaders as signal_time.</summary>
     public static float Time;
     /// <summary>Seconds of green to share out in each round.</summary>
     public static float Greens(RoadNode n) => n.Cycle - n.Left0 - n.Left1 - 2 * (Yellow + Red);
-    public static float GreenOf(RoadNode n, int group) => Greens(n) * (group == 0 ? n.Green : 1 - n.Green);
-    static float Start(RoadNode n, int group) => group == 0 ? n.Left0 : n.Left0 + GreenOf(n, 0) + Yellow + Red + n.Left1;
-    static float LeftOf(RoadNode n, int group) => group == 0 ? n.Left0 : n.Left1;
+    public static float GreenOf(RoadNode n, int group) => GreenOf(Now(n), group); static float GreenOf(LightRound r, int group) => (r.Cycle - r.Left0 - r.Left1 - 2 * (Yellow + Red)) * (group == 0 ? r.Green : 1 - r.Green);
+    static float Start(RoadNode n, int group) => Start(Now(n), group); static float Start(LightRound r, int group) => group == 0 ? r.Left0 : r.Left0 + GreenOf(r, 0) + Yellow + Red + r.Left1;
+    static float LeftOf(RoadNode n, int group) => LeftOf(Now(n), group); static float LeftOf(LightRound r, int group) => group == 0 ? r.Left0 : r.Left1;
     /// <summary>Of two arms that face each other, the one that goes first where they take turns.</summary>
     public static bool First(RoadNode n, int leg) { int main = 0; for (int i = 1; i < n.Legs.Length; i++) if (n.Legs[i].E.T.Rank > n.Legs[main].E.T.Rank) main = i; float a = n.Legs[leg].Angle - n.Legs[main].Angle, c = MathF.Cos(a); return MathF.Abs(c) > 0.7f ? c > 0 : MathF.Sin(a) > 0; }
     /// <summary>Whether the two directions of this road should take turns here: three lanes or more each way, somebody coming from both sides, and the player didn't ask for the other way.</summary>
@@ -37,14 +38,14 @@ public static class SignalPhase
         return (n.SplitBits >> group & 1) != 0;
     }
     /// <summary>The same for the round that runs now: one from before the lights changed still has its arrows.</summary>
-    public static bool Split(RoadNode n, int group) => Splits(n, group) && LeftOf(n, group) >= 9;
+    public static bool Split(RoadNode n, int group) => Split(n, group, Now(n)); static bool Split(RoadNode n, int group, LightRound r) => Splits(n, group) && LeftOf(r, group) >= 9;
     /// <summary>When the green of this arm begins in the round, and how long it is.</summary>
-    static (float at, float len) Turn(RoadNode n, int leg) { int g = Group(n, leg); float s = Start(n, g); return Split(n, g) && First(n, leg) ? (s - LeftOf(n, g), LeftOf(n, g) - Yellow - Red) : (s, GreenOf(n, g)); }
-    /// <summary>Seconds of green for one arm, and how long nobody comes along its road from either side.</summary>
+    static (float at, float len) Turn(RoadNode n, int leg) => Turn(n, leg, Now(n)); static (float at, float len) Turn(RoadNode n, int leg, LightRound r) { int g = Group(n, leg); float s = Start(r, g); return Split(n, g, r) && First(n, leg) ? (s - LeftOf(r, g), LeftOf(r, g) - Yellow - Red) : (s, GreenOf(r, g)); }
+    /// <summary>Seconds of green for one arm, and how long nobody comes along its road from either side, nor turns right from this arm on an arrow.</summary>
     public static float GreenFor(RoadNode n, int leg) => Turn(n, leg).len;
-    public static float Quiet(RoadNode n, int leg) { int g = Group(n, leg); return n.Cycle - GreenOf(n, g) - (Split(n, g) ? LeftOf(n, g) : 0); }
-    /// <summary>Whether both directions of this road stand, so that people can cross it.</summary>
-    public static bool Stands(RoadNode n, int leg) { int g = Group(n, leg); float t = At(n) - Start(n, g) + LeftOf(n, g); return t < 0 || t >= LeftOf(n, g) + GreenOf(n, g) + Yellow; }
+    public static float Quiet(RoadNode n, int leg) { var (_, len, walk) = RightTurn(n, leg, Now(n)); if (len > 0 && walk > 0) return walk; int g = Group(n, leg); return n.Cycle - GreenOf(n, g) - (Split(n, g) ? LeftOf(n, g) : 0); }
+    /// <summary>Whether both directions of this road stand and nobody turns right from this arm on an arrow, so that people can cross it.</summary>
+    public static bool Stands(RoadNode n, int leg) { var (at, len, _) = RightTurn(n, leg, Now(n)); if (len > 0 && Mathf.PosMod(At(n) - at, n.Cycle) < len + Yellow + Red) return false; int g = Group(n, leg); float t = At(n) - Start(n, g) + LeftOf(n, g); return t < 0 || t >= LeftOf(n, g) + GreenOf(n, g) + Yellow; }
     /// <summary>What a lamp needs to know, small enough for its four numbers: how far we are past the start of its own green, how long the round is, how long its green, and the seconds of arrow before that (-1: the arrow is lit along with the green, where directions take turns).</summary>
     public static Color Lamp(RoadNode n, int leg) { int g = Group(n, leg); var (at, len) = Turn(n, leg); return new(Mathf.PosMod(n.Offset - at, n.Cycle), n.Cycle, len, Split(n, g) ? -1 : LeftOf(n, g)); }
 
@@ -59,8 +60,8 @@ public static class SignalPhase
     public static int State(RoadNode n, int leg) { var (at, len) = Turn(n, leg); float t = At(n) - at; return t < 0 ? 2 : t < len ? 0 : t < len + Yellow ? 1 : 2; }
     /// <summary>Whether cars turning left have the junction to themselves now: 0 arrow, 1 the arrow is about to go, 2 none.</summary>
     public static int Arrow(RoadNode n, int leg) { int g = Group(n, leg); if (Split(n, g)) return State(n, leg); float len = g == 0 ? n.Left0 : n.Left1; if (len <= 0) return 2; float t = At(n) - Start(n, g) + len; return t < 0 || t >= len ? 2 : t < len - ArrowEnd ? 0 : 1; }
-    /// <summary>Seconds until this road next gets a green or an arrow, from whichever side.</summary>
-    public static float UntilGreen(RoadNode n, int leg) { int g = Group(n, leg); float s = Start(n, g) - (g == 0 ? n.Left0 : n.Left1); return Mathf.PosMod(s - At(n), n.Cycle); }
+    /// <summary>Seconds until this road next gets a green or an arrow, from whichever side, or this arm its right arrow.</summary>
+    public static float UntilGreen(RoadNode n, int leg) { int g = Group(n, leg); float s = Start(n, g) - (g == 0 ? n.Left0 : n.Left1), until = Mathf.PosMod(s - At(n), n.Cycle); var (at, len, _) = RightTurn(n, leg, Now(n)); return len > 0 ? Math.Min(until, Mathf.PosMod(at - At(n), n.Cycle)) : until; }
 
     /// <summary>The best round for this much traffic (vehicles an hour in town scale, arriving at each arm).</summary>
     /// <param name="round">The round to keep to at least, for lights that run in step.</param>

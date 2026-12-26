@@ -20,7 +20,7 @@ public partial class Life
         {
             if (_seenBays.Count > most * 3) return null; if (e != null) { var u = use.GetValueOrDefault(e.Id); u.due += fill; if (_bays.TryGetValue(id, out var o) && o.Taken) u.there++; use[e.Id] = u; } int h = Mix(id), paint = Mix(id ^ 0x5bd1e995) % VehicleRenderer.PaintCount; bool want = h % 1000 / 1000f < fill; if (!_bays.TryGetValue(id, out var b)) _bays[id] = b = new Bay { Id = id, Taken = want, Kind = KindOf(h, wealth), Paint = (byte)paint, Since = -99 };
             // Out of sight the bays fill and empty with the hour. In sight only a driver can do that.
-            else if (b.Taken != want && _clock - b.Since > 40 && (view == null || p.DistanceTo(cam) > 260 || !view.IsPositionInFrustum(p))) { b.Taken = want; b.Kind = KindOf(h, wealth); b.Paint = (byte)paint; }
+            else if (b.Taken != want && _clock - b.Since > 40 && (_unseen || view == null || p.DistanceTo(cam) > 260 || !view.IsPositionInFrustum(p))) { b.Taken = want; b.Kind = KindOf(h, wealth); b.Paint = (byte)paint; }
             b.P = p; b.D = d; b.E = e; b.S = s; b.Way = way; _seenBays.Add(id); if (lot != null) { if (!_lotBays.TryGetValue(lot.Id, out var l)) _lotBays[lot.Id] = l = new(); l.Add(b); } else if (e != null) { if (!_kerb.TryGetValue(e.Id, out var l)) _kerb[e.Id] = l = new(); l.Add(b); } return b;
         }
         foreach (var b in _c.BuildingsIn(new Rect2(at, Vector2.Zero).Grow(reach + 60)))
@@ -186,9 +186,22 @@ public partial class Life
         var d = Place(e, v.Way, s, Side(e, v.Way, lane, s), out var dd); v.Lat = Side(e, v.Way, lane, s); v.Pos = from.P; v.Dir = from.D; v.V = 0; v.Spot = from; v.Parking = back ? 3 : 1; v.A = from.P; v.D = d; if (back) { v.B = from.P - from.D * 3.5f; v.C = d - dd * 1.5f; v.L = from.P.DistanceTo(d) * 1.15f + 0.5f; v.U = 0; } else Bend(v, from.P, from.D, d, dd); SweepOf(v); if (Opposite(e, d, dd, from.P) && (e.T.Divided || !AcrossFree(e, v.Way, s, true)) || Taken(v, e, 1, 999) || Clash(v) || !Join(v, e, v.Way, lane, s)) return false; v.Spot = from; from.Taken = false; from.Since = _clock; Cars.Add(v); _manoeuvre.Add(v); return true;
     }
 
+    /// <summary>For tests: whoever leaves a place or a driveway creeps all the way to its spot in the lane, as before 25 December 2026.</summary>
+    public static bool OldPullOut; static bool Polite(Car v) => OldPullOut || v.Let < 5;
+    /// <summary>
+    /// How fast somebody drives who is already in the lane, on the last stretch out of a place or a driveway. Once the car points along the road it picks up speed like any other, as far as the lane ahead is free;
+    /// creeping to the end of that path held up the whole curb lane with an open road in front of it.
+    /// </summary>
+    (float want, float pull) Off(Car v, RoadEdge e, float slow)
+    {
+        float left = Math.Max(0, v.L - v.U); var h = Facing(v, v.U); var way = v.Way == 0 ? e.C.Dir(Math.Clamp(v.S, 0, e.Length)) : -e.C.Dir(Math.Clamp(e.Length - v.S, 0, e.Length)); float along = h.Dot(way.Normalized()); if (along < 0.9f) return (slow, 1.6f);
+        float free = e.Length - CutOut(e, v.Way) - v.S - v.Len * 0.5f; foreach (var o in Queue(e.Id, v.Way, v.Lane)) if (o != v && o.S > v.S) free = Math.Min(free, o.Tail - v.S - v.Len * 0.5f - 2); free = left + Math.Max(0, free);
+        return (Math.Max(Math.Min(slow, 0.5f + left * 0.8f), Math.Min(8, MathF.Sqrt(2 * 2.2f * Math.Max(0, free)) * 0.9f)), 2.2f);
+    }
+
     void StepParking(Car v, float dt)
     {
-        if (v.Gone) return; if (v.Loop != null) { StepTurn(v, dt); return; } if (v.Track != null && v.Parking != 1) { StepLot(v, dt); return; } float top = v.Parking == 3 ? 1.6f : 2.6f; bool wait = _c.Net.Edges.TryGetValue(v.Edge, out var on) && Hold(v, on, dt); v.V = wait ? Mathf.MoveToward(v.V, 0, dt * 6) : Mathf.MoveToward(v.V, Math.Min(top, 0.5f + (v.L - v.U) * 0.8f), dt * 1.6f); v.U += v.V * dt; v.Odo += v.V * dt * (v.Parking == 3 ? -1 : 1); float t = Math.Min(1, v.U / v.L); v.Pos = Along(v, v.U); v.Lights = v.Parking == 2 ? CarLights.Right | CarLights.Brake : v.Parking == 3 ? CarLights.Brake : CarLights.Left;
+        if (v.Gone) return; if (v.Loop != null) { StepTurn(v, dt); return; } if (v.Track != null && v.Parking != 1) { StepLot(v, dt); return; } float top = v.Parking == 3 ? 1.6f : 2.6f; bool wait = _c.Net.Edges.TryGetValue(v.Edge, out var on) && Hold(v, on, dt); float want = Math.Min(top, 0.5f + (v.L - v.U) * 0.8f), pull = 1.6f; if (v.Parking == 1 && on != null && !OldPullOut) (want, pull) = Off(v, on, want); v.V = wait ? Mathf.MoveToward(v.V, 0, dt * 6) : Mathf.MoveToward(v.V, want, dt * (want < v.V ? 3 : pull)); v.U += v.V * dt; v.Odo += v.V * dt * (v.Parking == 3 ? -1 : 1); float t = Math.Min(1, v.U / v.L); v.Pos = Along(v, v.U); v.Lights = v.Parking == 2 ? CarLights.Right | CarLights.Brake : v.Parking == 3 ? CarLights.Brake : CarLights.Left;
         if (!_c.Net.Edges.TryGetValue(v.Edge, out var e)) { v.Gone = true; return; }
         if (v.Parking == 3) { Place(e, v.Way, v.S, 0, out var go); v.Dir = v.Spot.D.Lerp(go, t * t * (3 - 2 * t)).Normalized(); } else if (v.Track != null) { var h = v.Track.Heading(v.U); if (h != Vector3.Zero) v.Dir = h; } else { var q = Bez(v.A, v.B, v.C, v.D, Math.Min(1, t + 0.05f)) - Bez(v.A, v.B, v.C, v.D, Math.Max(0, t - 0.05f)); if (q.LengthSquared() > 1e-6f) v.Dir = q.Normalized(); }
         OffMedian(v, e); if (v.Parking == 2 && t > 0.55f && v.Hold == 0) { v.Hold = 1; Quit(v); } if (t < 1) return;

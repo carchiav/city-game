@@ -192,13 +192,15 @@ public static class RoadMesher
         {
             if (n.Shape != JunctionShape.Merge) continue; int k = n.Legs.Length, i = Array.FindIndex(n.Legs, x => x.E == e && x.AtStart == start); if (i < 0) continue; foreach (int right in new[] { 1, -1 })
             {
-                var c = n.Legs[right > 0 ? i : (i + k - 1) % k]; var o = n.Legs[right > 0 ? (i + 1) % k : (i + k - 1) % k]; if (c.Gap > 2.85f || c.HasFillet || o.E.T.Kind != RoadKind.Ramp || o.E == e) continue; int side = start ? right : -right; float at = start ? e.CutA : e.Length - e.CutB, way = start ? 1 : -1, s = at;
+                var c = n.Legs[right > 0 ? i : (i + k - 1) % k]; var o = n.Legs[right > 0 ? (i + 1) % k : (i + k - 1) % k]; if (c.Gap > 2.85f || c.HasFillet || o.E.T.Kind != RoadKind.Ramp && !RoadNetwork.Nose(n, c, right > 0 ? o : n.Legs[i]) || o.E == e) continue; int side = start ? right : -right; float at = start ? e.CutA : e.Length - e.CutB, way = start ? 1 : -1, s = at;
                 for (; s >= 0 && s <= e.Length && Gap(o.E, s, side) < full; s += way * 2) (steps ??= new()).Add(Math.Clamp(s, e.CutA, e.Length - e.CutB)); (l ??= new()).Add((o.E, side, Math.Min(at, s), Math.Max(at, s)));
             }
         }
         if (l == null) return null; return ((s, side) => { float w = full; foreach (var (r, sd, a, b) in l) if (sd == side && s >= a - 0.1f && s <= b + 0.1f) w = Math.Min(w, Math.Max(0, Gap(r, s, side))); return w; }, steps ?? new());
-        float Gap(RoadEdge r, float s, int side) { r.C.Closest(e.C.Offset(s, e.T.Asphalt * side), out float d); return d - r.T.Half; }
+        float Gap(RoadEdge r, float s, int side) { if (r.T.HasWalk) return Share(e, r, s, side) + 0.02f; r.C.Closest(e.C.Offset(s, e.T.Asphalt * side), out float d); return d - r.T.Half; }
     }
+    /// <summary>How wide the walkway of a street can be where another street lies beside it: each gets half of the ground between the two kerbs.</summary>
+    static float Share(RoadEdge e, RoadEdge o, float s, int side) { o.C.Closest(e.C.Offset(s, e.T.Asphalt * side), out float d); return Math.Max(0, (d - o.T.Asphalt) * 0.5f); }
     static Flank Flanks(RoadEdge e, List<RoadEdge> near)
     {
         var fl = new Flank { Open = Openings(e, near) ?? new() }; float s0 = e.CutA, s1 = e.Length - e.CutB; foreach (var (from, to, side) in fl.Open) { if (from > s0 + 0.05f) fl.Ends.Add((from, side, 1)); if (to < s1 - 0.05f) fl.Ends.Add((to, side, -1)); }
@@ -348,7 +350,7 @@ public static class RoadMesher
         int Flat(Vector2 p, float y, float surf, Vector3 nn, float type = 0) => m.Add(V(p, y), nn, p.X - n.P.X, p.Y - n.P.Y, surf, -1, type, 99, 99, F);
         float kind = 0; foreach (var l in L) kind = Math.Max(kind, (float)l.E.T.Kind);
         // Right turns only: the main road, its median and its lanes run straight on, and the side road ends at its edge.
-        int ma = n.MainA, mb = n.MainB; bool right = n.Control == NodeControl.RightOnly || RunsPast(n, out ma, out mb); if (n.Control == NodeControl.RightOnly) (ma, mb) = (n.MainA, n.MainB); if (right) foreach (int i in new[] { ma, mb }) { var l = L[i]; var e = l.E; float a = l.AtStart ? 0 : e.Length - l.Cut, b = l.AtStart ? l.Cut : e.Length; if (b - a > 0.05f) Sweep(m, e.C, e.T, a, b, e.HeightAt, null, e.Slot, PastFlags(n, l), 0, true, 0, null, n.Shape == JunctionShape.Merge && e.T.Fast && b - a > 4 ? new Flank { At = Enumerable.Range(1, (int)((b - a) / 2)).Select(i => a + (b - a) * i / ((int)((b - a) / 2) + 1)).ToList() } : null, e.Merge(0) || e.Merge(1) ? e.Extra : null); }
+        int ma = n.MainA, mb = n.MainB; bool right = n.Control == NodeControl.RightOnly || RunsPast(n, out ma, out mb); if (n.Control == NodeControl.RightOnly) (ma, mb) = (n.MainA, n.MainB); bool painted = LanePaint.Draws(n, right && ma >= 0 && mb >= 0 && L[ma].E.T == L[mb].E.T); /* the lines follow the lanes, see below */ if (right) foreach (int i in new[] { ma, mb }) { var l = L[i]; var e = l.E; float a = l.AtStart ? 0 : e.Length - l.Cut, b = l.AtStart ? l.Cut : e.Length; if (b - a > 0.05f) Sweep(m, e.C, e.T, a, b, e.HeightAt, null, e.Slot, PastFlags(n, l) | (painted ? LanePaint.Bare : 0), 0, true, 0, null, n.Shape == JunctionShape.Merge && e.T.Fast && b - a > 4 ? new Flank { At = Enumerable.Range(1, (int)((b - a) / 2)).Select(i => a + (b - a) * i / ((int)((b - a) / 2) + 1)).ToList() } : null, e.Merge(0) || e.Merge(1) ? e.Extra : null); }
         // A street that turns a corner right where ramps join it: the outside of the bend is round. The median stays out of it, cars curve through from where the lanes end.
         bool bent = !right && Turns(n, out ma, out mb);
         // Two streets that part at a narrow angle share a long piece of asphalt: the lanes of the straighter one run on over it, up to the middle of the junction.
@@ -372,7 +374,7 @@ public static class RoadMesher
                     if (prev >= 0) m.Quad(prev, prev + 1, v + 1, v);
                     prev = v;
                 }
-                if (l.E.T.Kind != RoadKind.Ramp || !Beside(n, l) || m.Far) continue;
+                if (l.E.T.Kind != RoadKind.Ramp || !Beside(n, l) || m.Far || painted) continue;
                 // The line along its outer edge runs on from that of the highway.
                 int past = -1; for (int j = 0; j < k; j++) if (L[j].E.T.TakesMergeLane && L[j].Dir(0).Dot(l.Dir(0)) < -0.9f) past = j; if (past < 0) continue; var h = L[past]; float a0 = l.E.T.Asphalt, off = (l.At(0) - n.P).Dot(l.Right(0)); int sd = off > 0 ? 1 : -1; float line = (h.E.T.OneWay ? 0.5f * h.E.T.Fwd * h.E.T.LaneW + 0.15f : h.E.T.MedianHalf + h.E.T.Fwd * h.E.T.LaneW + 0.12f) + (Extra(h, -sd, 0) > 0.1f ? h.E.T.LaneW : 0), shift = line - MathF.Abs(off) - 2.05f; prev = -1;
                 for (int i = 0; i <= c; i++)
@@ -381,6 +383,7 @@ public static class RoadMesher
                     int v = m.Add(V(l.Off(s, sd * (mid - 0.2f)), y), Vector3.Up, way * 1.85f, l.AtStart ? s : -s, SAsphalt, -1, (float)RoadKind.Ramp, 99, 99, F); m.Add(V(l.Off(s, sd * (mid + 0.2f)), y), Vector3.Up, way * 2.25f, l.AtStart ? s : -s, SAsphalt, -1, (float)RoadKind.Ramp, 99, 99, F); if (prev >= 0) { if (sd > 0) m.Quad(prev, prev + 1, v + 1, v); else m.Quad(prev + 1, prev, v, v + 1); } prev = v;
                 }
             }
+            if (painted) LanePaint.Draw(m, n);
             // And the last bit of asphalt between two that part, up to where their walls begin.
             for (int li = 0; li < k; li++)
             {
@@ -416,7 +419,13 @@ public static class RoadMesher
                 foreach (var (l, s) in new[] { (li, li.AtStart ? 1 : -1), (lj, lj.AtStart ? -1 : 1) }) { float a = l.AtStart ? 0 : l.E.Length - l.Cut, b = l.AtStart ? l.Cut : l.E.Length; if (b - a > 0.05f) Sweep(m, l.E.C, l.E.T, a, b, l.E.HeightAt, null, l.E.Slot, 0, 0, false, s, null, null, l.E.Merge(0) || l.E.Merge(1) ? l.E.Extra : null); } continue;
             }
             if (bent && li.Gap >= 2.85f && kerb.Count > 1) { int c = Flat(n.P, n.Y - 0.015f, SPlain, Vector3.Up, kind), prev = -1; foreach (var (p, y) in kerb) { int v = Flat(p, y - 0.015f, SPlain, Vector3.Up, kind); if (prev >= 0) m.Tri(c, prev, v); prev = v; } }
-            else if (n.Shape == JunctionShape.Merge && li.Gap >= 2.85f && kerb.Count > 1)
+            else if ((RoadNetwork.Nose(n, li, lj) || n.Shape == JunctionShape.Merge && li.HasFillet && li.E.T.HasWalk && lj.E.T.HasWalk) && kerb.Count > 1)
+            {
+                // Asphalt from the middle up to the tip between two that part, or to the round kerb at another corner here.
+                int c = Flat(n.P, n.Y - 0.012f, SPlain, Vector3.Up, kind), prev = -1; void To(Vector2 p, float y) { int v = Flat(p, y - 0.012f, SPlain, Vector3.Up, kind); if (prev >= 0) m.Tri(c, prev, v); prev = v; }
+                To(li.At(0), li.Y(0)); int parts = m.Far ? 6 : 24; /* fine enough that the edge of a bend shows no slit */ for (int q = 0; q < parts; q++) { float s = li.Cut * q / parts; To(li.Off(s, li.E.T.Asphalt), li.Y(s)); } foreach (var (p, y) in kerb) To(p, y); for (int q = parts - 1; q >= 0; q--) { float s = lj.Cut * q / parts; To(lj.Off(s, -lj.E.T.Asphalt), lj.Y(s)); } To(lj.At(0), lj.Y(0));
+            }
+            else if (n.Shape == JunctionShape.Merge && (li.Gap >= 2.85f || li.Blunt) && kerb.Count > 1)
             {
                 // Arms that part slowly leave a sliver between themselves and the kerb that curves past both.
                 float all = li.Cut + lj.Cut; int prev = -1; for (int q = 0; q < kerb.Count; q++)
@@ -578,7 +587,8 @@ public static class RoadMesher
             FollowOut(lj, li.FilletSj, lj.Cut, aj, hj, kerb, outer);
             square = true; return;
         }
-        if (li.Gap < 2.85f && n.Shape == JunctionShape.Merge)
+        if (RoadNetwork.Nose(n, li, lj)) { hi = ai + Math.Min(li.E.T.WalkW, Share(li.E, lj.E, li.AtStart ? li.Cut : li.E.Length - li.Cut, li.AtStart ? 1 : -1)); hj = aj + Math.Min(lj.E.T.WalkW, Share(lj.E, li.E, lj.AtStart ? lj.Cut : lj.E.Length - lj.Cut, lj.AtStart ? -1 : 1)); }
+        else if (li.Gap < 2.85f && n.Shape == JunctionShape.Merge && !li.Blunt)
         {
             Follow(li, li.Cut, li.FilletSi > 0 ? li.FilletSi : li.Cut, ai, ai + 0.7f, kerb, outer);
             int c0 = kerb.Count; Follow(lj, lj.Cut, li.FilletSj > 0 ? li.FilletSj : lj.Cut, -aj, -aj - 0.7f, kerb, outer);

@@ -131,13 +131,13 @@ public sealed class RoadTool : ITool
             case RoadMode.Junction when Joining && _lane is { } held && _c.Net.Nodes.TryGetValue(held.node, out var pin) && pin.Legs.Any(l => l.E.Id == held.edge && l.CanArrive): _node = pin; _spot = SpotAt(_raw); break;
             case RoadMode.Junction when Walking: _lane = null; _spot = null; _up = _c.RoadAt(_raw, 18, Aim, out _crossS); _crossHas = -1; if (_up != null) foreach (float x in _up.Cross) if (MathF.Abs(x - _crossS) < 5) _crossHas = x; break;
             case RoadMode.Junction when Control == Merging: _lane = null; _spot = null; _node = _c.Net.NearestNode(_raw, 60, n => City.RampsAt(n).Any()); break;
-            case RoadMode.Junction: _lane = null; _node = _c.Net.NearestNode(_raw, 34, n => n.Legs.Length > 2 && n.Shape == JunctionShape.Junction); _spot = Joining ? SpotAt(_raw) : null; break;
+            case RoadMode.Junction: _lane = null; _node = (Joining ? _c.Net.NearestNode(_raw, 130, n => LaneRules.Freeway(n) && Touches(n, _raw)) : null) ?? _c.Net.NearestNode(_raw, 34, n => n.Legs.Length > 2 && n.Shape == JunctionShape.Junction); _spot = Joining ? SpotAt(_raw) : null; break;
             case RoadMode.Roundabout: _ring = _c.FitRoundabout(_hover.P, RingRadius, out _ringError); break;
             case RoadMode.Grid when _start != null: PlanGrid(); break;
             case RoadMode.Straight or RoadMode.Curve or RoadMode.Free when _start != null:
                 var pcs = Path(); if (pcs == null) break; (_up0, _up1) = Heights(pcs);
                 _plan = Planner.Plan(pcs, T, _up0, _up1, _from, _to, null, _even); if (_no != null) _plan.Error = _no; else if (!_plan.Ok && T.Merges && Flows && !_inking && Swing() is { } free) _plan = free; if (!_plan.Ok && !_inking && (_no != null || Kind == RoadKind.Ramp && (Crowded(_start.Value, _main0) || Crowded(_hover, _main1))) && Elsewhere() is { } tip) _plan.Error = tip.StartsWith("Traffic") ? tip : _plan.Error + ". " + tip;
-                if (OneEnds && (Mode != RoadMode.Straight || !_plan.Ok) && Strand() is { } strand) _plan = strand;
+                if (OneEnds && (Mode != RoadMode.Straight || !_plan.Ok) && Strand() is { } strand) _plan = strand; else if (OwnHalf() is { } half) _plan = half;
         if (Pair) { _twin = Beside(pcs); if (_twin != null && !_twin.Ok) _plan.Error ??= _twin.Error; }
                 if (_plan.Ok && _c.Purse < _plan.Cost + (_twin?.Cost ?? 0)) _plan.Error = "Not enough money";
                 break;
@@ -172,11 +172,11 @@ public sealed class RoadTool : ITool
     {
         if (!_plan.Ok) { _toast(_plan.Error, 2); Sfx.Play("deny"); return; }
         var end = _plan.Pieces[^1]; var endP = end.B; var endD = end.Dir(end.Length); float elev = _up1; bool joined = _plan.Cross.Any(x => !x.Over && x.S > _plan.Length - 2);
-        bool ramp = Kind == RoadKind.Ramp && MergeSize > 0, two = _twin is { Ok: true }; if (ramp || two) _c.BeginGroup("upgrade"); var made = T.IsRail ? _c.BuildTrack(_plan) : _c.BuildRoad(_plan); if (two && made != null) { var tw = Planner.Plan(_twin.Pieces, T, T.OneWay ? _up1 : _up0, T.OneWay ? _up0 : _up1, null, null, null, T.OneWay ? Turned : _even); if (tw.Ok) _c.BuildRoad(tw); else _toast($"The second road was left out. {tw.Error}", 2); _c.EndGroup(); } if (made == null) { if (ramp || two) _c.EndGroup(); _toast("Not enough money", 2); return; }
+        bool ramp = Kind is RoadKind.Ramp or RoadKind.HighwayNarrow /* two lanes that join a highway get two to run on in */ && MergeSize > 0, two = _twin is { Ok: true }; if (ramp || two) _c.BeginGroup("upgrade"); var made = T.IsRail ? _c.BuildTrack(_plan) : _c.BuildRoad(_plan); if (two && made != null) { var tw = Planner.Plan(_twin.Pieces, T, T.OneWay ? _up1 : _up0, T.OneWay ? _up0 : _up1, null, null, null, T.OneWay ? Turned : _even); if (tw.Ok) _c.BuildRoad(tw); else _toast($"The second road was left out. {tw.Error}", 2); _c.EndGroup(); } if (made == null) { if (ramp || two) _c.EndGroup(); _toast("Not enough money", 2); return; }
         if (ramp)
         {
             // A new ramp brings its merge lane, where there is room for one.
-            string no = null; bool any = false; foreach (var p in new[] { _plan.From ?? _plan.Pieces[0].A, _plan.To ?? endP }) if (_c.Net.NearestNode(p, 2, x => x.Legs.Length > 2) is { } at) foreach (var r in City.RampsAt(at).ToArray()) if (made.Contains(r)) { var why = _c.SetMergeLane(at, r, MergeSize, MergePicked); if (why == null) any = true; else { no = why; _c.SetMergeLane(at, r, 0); } }
+            string no = null; bool any = false; foreach (var p in new[] { _plan.From ?? _plan.Pieces[0].A, _plan.To ?? endP }) if (_c.Net.NearestNode(p, 2, x => x.Legs.Length > 2) is { } at) foreach (var r in City.RampsAt(at).ToArray()) if (made.Contains(r) && Net.Edges.ContainsKey(r.Id)) { var why = _c.SetMergeLane(at, r, MergeSize, MergePicked); if (why == null) any = true; else { no = why; _c.SetMergeLane(at, r, 0); } }
             _c.EndGroup(); if (!any && no != null) _toast($"Built without a merge lane. {no}", 0);
         }
         Sfx.Play("road"); _chain.Add((_c.LastStep, _start.Value)); _bend = null;
@@ -203,13 +203,33 @@ public sealed class RoadTool : ITool
     /// <summary>It leaves the one straight ahead, swings over and arrives in line with the other. So both directions fit side by side at the end of a two-way road, and flow into its own half.</summary>
     RoadPlan Strand()
     {
-        var a = _start.Value.P; var b = _hover.P; Vector2? On(RoadNode n, Vector2 to, bool leave) { Vector2? best = null; float most = 0.5f; foreach (var e in n.Edges) { if (e.T.IsPath || e.T.OneWay && (e.B == n) != leave) continue; var d = e.A == n ? -e.C.Dir(0) : e.C.Dir(e.Length); if (!leave) d = -d; float k = d.Dot(to); if (k > most) { most = k; best = d; } } return best; }
+        var a = _start.Value.P; var b = _hover.P;
         var way = (b - a).Normalized(); if (On(_start.Value.Node, way, true) is not { } da || On(_hover.Node, way, false) is not { } db) return null;
         // At a road with a median each direction has a half of its own: the strand runs right into the middle of that, beside the point where the road ends.
-        float Half(RoadNode n) { foreach (var e in n.Edges) if (e.T.MedianHalf > 0 && !e.T.OneWay) return Math.Max((e.T.MedianHalf + e.T.Asphalt - e.T.Parking) / 2, T.Half); return 0; } float ha = Half(_start.Value.Node), hb = Half(_hover.Node);
+        float ha = Half(_start.Value.Node), hb = Half(_hover.Node);
         if (ha + hb > 0) { var a1 = a + Curve2.RightOf(da) * ha; var b1 = b + Curve2.RightOf(db) * hb; if (PathMaker.Smooth(a1, da, b1, db) is { } own && Planner.Plan(own, T, _up0, _up1, ha > 0 ? a : null, hb > 0 ? b : null) is { Ok: true } side) return side; }
         if (PathMaker.Smooth(a, da, b, db) is not { } l) return null;
         var plan = Planner.Plan(l, T, _up0, _up1); return plan.Ok ? plan : null;
+    }
+    /// <summary>The way a one-way road runs on from the end of a road (or into it), or null where that would be too sharp a turn.</summary>
+    static Vector2? On(RoadNode n, Vector2 to, bool leave) { Vector2? best = null; float most = 0.5f; foreach (var e in n.Edges) { if (e.T.IsPath || e.T.OneWay && (e.B == n) != leave) continue; var d = e.A == n ? -e.C.Dir(0) : e.C.Dir(e.Length); if (!leave) d = -d; float k = d.Dot(to); if (k > most) { most = k; best = d; } } return best; }
+    /// <summary>How far beside the end of a road with a median the middle of one of its halves lies, 0 where there is no median.</summary>
+    float Half(RoadNode n) { foreach (var e in n.Edges) if (e.T.MedianHalf > 0 && !e.T.OneWay) return Math.Max((e.T.MedianHalf + e.T.Asphalt - e.T.Parking) / 2, T.Half); return 0; }
+    /// <summary>
+    /// The same for a one-way road that is drawn any other way: straight, or from the end of a road with a median out to open ground. It keeps its shape and only begins (or ends) in the half
+    /// its traffic uses, once the other direction has a road of its own there or when it is drawn towards that side. Null when there is no such half, it is taken, or that doesn't fit.
+    /// </summary>
+    RoadPlan OwnHalf()
+    {
+        if (RoadPlanner.OldEnds || !T.OneWay || T.Fast || _inking || _bend != null || Pair || _start is not { } s) return null; var a = s.P; var b = _hover.P; var way = (b - a).Normalized();
+        Vector2? Own(Anchor q, bool leave)
+        {
+            if (q.Node is not { Edges.Count: > 0 and < 3 } n) return null; float h = Half(n); if (h <= 0 || On(n, way, leave) is not { } d || n.Edges.Any(e => e.T.OneWay && (e.A == n) == leave)) return null;
+            var r = Curve2.RightOf(d) * h; return n.Edges.Any(e => e.T.OneWay) || (leave ? b - a : a - b).Dot(r) > h * h * 0.5f ? q.P + r : null;
+        }
+        var a1 = Own(s, true); var b1 = Own(_hover, false); if (a1 == null && b1 == null) return null;
+        var keep = (_start, _hover); var end = _hover; s.P = a1 ?? a; end.P = b1 ?? b; _start = s; _hover = end; var l = Shape(); (_start, _hover) = keep; if (l == null) return null;
+        var plan = Planner.Plan(l, T, _up0, _up1, a1 != null ? a : null, b1 != null ? b : null); return plan.Ok ? plan : null;
     }
     /// <summary>How high over the ground the road in hand begins and ends.</summary>
     float _up0, _up1;
@@ -327,16 +347,21 @@ public sealed class RoadTool : ITool
     // ------------------------------------------------------------ joining lanes by hand
 
     /// <summary>Where the dot of a lane lies: at the stop line for traffic that arrives, where the road begins for traffic that leaves.</summary>
-    static Vector3 DotOf(Leg l, int lane, bool leaving, out Vector3 dir)
+    internal static Vector3 DotOf(Leg l, int lane, bool leaving, out Vector3 dir)
     {
         var e = l.E; int way = leaving ? 1 - l.Way : l.Way; float s = leaving ? l.AtStart ? e.CutA : e.CutB : e.Length - (l.AtStart ? e.CutA : e.CutB); return Life.Place(e, way, s, Lanes.Offset(e, way, lane, leaving ? Math.Max(0, e.Length - e.CutA - e.CutB) : 0), out dir) + Vector3.Up * 0.5f;
+    }
+    /// <summary>Whether a point lies on the long piece of asphalt where a freeway parts or comes together, or just beside its dots.</summary>
+    static bool Touches(RoadNode n, Vector2 p)
+    {
+        foreach (var l in n.Legs) { float s = l.E.C.Closest(p, out float d); if (d < l.E.Side + 3 && (l.AtStart ? s : l.E.Length - s) < l.Cut + 10) return true; } return false;
     }
     IEnumerable<(Leg l, int lane, bool leaving, Vector3 at)> Dots(RoadNode n)
     {
         for (int i = 0; i < n.Legs.Length; i++)
         {
-            var l = n.Legs[i]; if (l.CanArrive) for (int k = Lanes.Pocket(l.E, l.Way) ? -1 : 0; k < l.E.T.Lanes(l.Way); k++) yield return (l, k, false, DotOf(l, k, false, out _));
-            if (l.CanLeave && _lane is { } h && (h.edge != l.E.Id || LaneRules.CanTurnBack(n, i))) for (int k = 0; k < l.E.T.Lanes(1 - l.Way); k++) yield return (l, k, true, DotOf(l, k, true, out _));
+            var l = n.Legs[i]; if (l.CanArrive) for (int k = Lanes.Pocket(l.E, l.Way) ? -1 : 0; k < LaneRules.Count(n, l, true); k++) yield return (l, k, false, DotOf(l, k, false, out _));
+            if (l.CanLeave && _lane is { } h && (h.edge != l.E.Id || LaneRules.CanTurnBack(n, i))) for (int k = 0; k < LaneRules.Count(n, l, false); k++) yield return (l, k, true, DotOf(l, k, true, out _));
         }
     }
     (int edge, int lane, bool leaving)? SpotAt(Vector2 p)

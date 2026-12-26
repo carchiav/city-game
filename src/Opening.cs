@@ -18,7 +18,7 @@ public static class Opening
 public partial class Game
 {
     /// <summary>Seconds after which the screen goes in any case, and seconds in which nothing got further.</summary>
-    const double LongestWait = 75, Stuck = 8;
+    const double LongestWait = 75, Stuck = 8, /* seconds for the cars at the very end */ MostForCars = 2.5;
 
     /// <summary>Makes the city on another thread while the bar moves. How long that takes is a guess from what most cities need.</summary>
     async Task<City> Read(Func<City> make, string say)
@@ -41,6 +41,8 @@ public partial class Game
             if (Opening.Now == Opening.Step.Build && s + b == 0) Opening.Now = Opening.Step.Yards; if (!City.Counted) City.PumpTraffic(); /* the routes too, or the first seconds would show streets without cars */ if (s + b + y == 0 && (City.Counted || City.Net.Edges.Count == 0)) break;
             float done = 0.15f * (1 - s / streets) + 0.6f * (1 - b / lots) + 0.25f * (1 - y / yards); if (done > best) { best = done; moved = sw.Elapsed.TotalSeconds; } _share = from + (1 - from) * best; Hud.Loading(s > streets / 2 ? "Laying the streets" : s + b > 0 ? "Putting up the buildings" : "Planting the yards", _share);
         }
-        City.ClearMouths(1000); Opening.Now = Opening.Step.No; Hud.Loading("Planting the yards", 1); for (int i = 0; i < 2; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); // trees and ground once, with all of it
+        City.ClearMouths(1000); Hud.Loading("Getting traffic moving", 1); var cars = Stopwatch.StartNew(); /* nobody should see roads without cars in the first seconds, or a jam that is still coming together. The city stands still meanwhile */
+        for (int i = 0; i < 90 && cars.Elapsed.TotalSeconds < MostForCars; i++) { Rig.Step(0.001f); Life.Step(0.02f, Rig.ShownFocus, Rig.Cam.GlobalPosition, Rig.Shown, Gfx.Night); Far.Step(0.02f, Life.Moved, new Vector2(Rig.ShownFocus.X, Rig.ShownFocus.Z), Life.Real, false); if (i > 2 && Life.AllThere) break; await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+        Opening.Now = Opening.Step.No; Hud.Loading("Planting the yards", 1); for (int i = 0; i < 2; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); // trees and ground once, with all of it
     }
 }

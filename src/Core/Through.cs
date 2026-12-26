@@ -44,9 +44,27 @@ public sealed partial class City
                 }
             }
         }
-        float mix = s.Fresh ? 1 : Rethink; for (int d = 0; d < 2; d++) for (int i = 0; i < m; i++) { float was = s.Pass[d][i]; now[d][i] = was + (now[d][i] - was) * mix; sum[4 + d][i] = Math.Max(0, sum[4 + d][i] + now[d][i] - was); }
+        float mix = s.Mix; for (int d = 0; d < 2; d++) for (int i = 0; i < m; i++) { float was = s.Pass[d][i]; now[d][i] = was + (now[d][i] - was) * mix; sum[4 + d][i] = Math.Max(0, sum[4 + d][i] + now[d][i] - was); }
     }
     static void Parallel_(int[] keys, Func<int, Tree[]> make, Dictionary<int, Tree[]> into) { var got = new Tree[keys.Length][]; System.Threading.Tasks.Parallel.For(0, keys.Length, i => got[i] = make(keys[i])); for (int i = 0; i < keys.Length; i++) into[keys[i]] = got[i]; }
+
+    // ------------------------------------------------------------ slow freeways
+
+    /// <summary>For tests: every piece of a slow freeway has a knot of standing cars at its end and empty road behind it, as up to 4.5.</summary>
+    public static bool OldKnots; readonly Dictionary<int, (float share, ulong at)> _creep = new();
+    /// <summary>The share of their speed cars drive at on a freeway that is slow but not stopped; 1 everywhere else. The equations keep the waiting cars of each piece at its end. Where the freeway simply goes on there,
+    /// nobody stands before anything: those cars are spread over the whole piece and all of them drive slowly, down to walking speed where it is full, so a jam is one line from its first piece to its last. A piece that loses a lane keeps its standing queue.</summary>
+    public float Creep(RoadEdge e, int w)
+    {
+        if (OldKnots || !e.T.TakesMergeLane) return 1; int key = e.Id * 2 + w; ulong now = Engine.GetProcessFrames(); if (_creep.TryGetValue(key, out var c) && now - c.at < 20) return c.share; float share = Creep1(e, w); _creep[key] = (share, now); return share;
+    }
+    static float Stands(RoadEdge e, int w, float wait) => wait / Math.Max(1, (e.Length - 6) * e.T.Lanes(w) / Junctions.Room * 0.9f);
+    float Creep1(RoadEdge e, int w)
+    {
+        var n = w == 0 ? e.B : e.A; if (n.Outside || n.Control != NodeControl.None) return 1; var (go, wait, _) = Life.OnRoad(e, w, Hour); if (wait < 0.5f) return 1;
+        var d = w == 0 ? e.C.Dir(e.Length) : -e.C.Dir(0); RoadEdge best = null; int bw = 0; float most = 0.5f; foreach (var x in n.Edges) { if (x == e || !x.T.TakesMergeLane) continue; int xw = x.A == n ? 0 : 1; if (xw == 1 && x.T.OneWay) continue; float k = d.Dot(xw == 0 ? x.C.Dir(0) : -x.C.Dir(x.Length)); if (k > most) { most = k; best = x; bw = xw; } }
+        if (best == null || best.T.Lanes(bw) < e.T.Lanes(w)) return 1; return Math.Clamp(go / (go + wait), Mathf.Lerp(0.12f, 0.04f, Mathf.SmoothStep(0.4f, 0.8f, Stands(e, w, wait))), 1); /* a full piece hardly moves at all: about walking speed */
+    }
 
     // ------------------------------------------------------------ waves of stop and go
 
@@ -67,7 +85,7 @@ public sealed partial class City
     /// <summary>The share of their speed people drive at here because of a wave: 1 between the waves. It follows from the place and the time alone, so a wave is there before anybody looks, and still there, further back, when they look again.</summary>
     public float WaveAt(RoadEdge e, int w, float s, double time)
     {
-        float g = Wavy(e, w); if (g < 0.03f) return 1; if (_chainFor != RoadsVersion) Chain(); if (!_chain.TryGetValue(e.Id * 2 + w, out float at)) return 1;
+        float slow = Creep(e, w); if (slow < 1) return slow; float g = Wavy(e, w); if (g < 0.03f) return 1; if (_chainFor != RoadsVersion) Chain(); if (!_chain.TryGetValue(e.Id * 2 + w, out float at)) return 1;
         double u = (at + s + WaveSpeed * time) / WaveLength; int k = (int)Math.Floor(u); float x = (float)(u - k), size = People.Mix(k, 91) % 1000 / 1000f; /* no two alike, and some never come to much */
         float deep = Math.Clamp(g * 1.25f - size * 0.75f, 0, 0.93f), wide = 0.05f + 0.13f * g; if (deep < 0.05f) return 1; float off = MathF.Abs(x - 0.5f); return 1 - deep * (1 - Mathf.SmoothStep(wide * 0.45f, wide, off));
     }

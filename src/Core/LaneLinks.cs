@@ -21,13 +21,59 @@ public static class LaneRules
     {
         if (from == to) return -1; var a = -n.Legs[from].Dir(n.Legs[from].Cut); var b = n.Legs[to].Dir(n.Legs[to].Cut); float t = MathF.Atan2(a.Cross(b), a.Dot(b)); return t > 0.6f ? 1 : t < -0.6f ? -1 : 0;
     }
+    /// <summary>Where only highways and ramps part or come together at a narrow angle: the lanes there can be joined by hand like at any junction, the merge lane included.</summary>
+    public static bool Freeway(RoadNode n) { if (n.Shape != JunctionShape.Merge || n.Legs.Length < 3) return false; foreach (var l in n.Legs) if (!l.E.T.Fast) return false; return true; }
+    /// <summary>Whether single lanes can be joined here.</summary>
+    public static bool Editable(RoadNode n) => n.Legs.Length is > 2 and <= 32 && (n.Shape == JunctionShape.Junction || Freeway(n));
+    /// <summary>The lanes of an arm for traffic that arrives (or leaves) here. On a freeway a merge lane that is open at this end is one more, the outermost.</summary>
+    public static int Count(RoadNode n, in Leg l, bool arriving)
+    {
+        int w = arriving ? l.Way : 1 - l.Way, lanes = l.E.T.Lanes(w); return l.E.Merge(w) && !(arriving ? l.E.TaperOut(w) : l.E.TaperIn(w)) && Freeway(n) ? lanes + 1 : lanes;
+    }
+    /// <summary>Whether a ramp lies on the left of the highway it joins or leaves here. The same rule as for the cars.</summary>
+    static bool OnLeft(RoadNode n, RoadEdge ramp) => MergeLane.Fork(n, ramp) < 0 || MergeLane.At(n, ramp, out _, out _, out _, out bool right) && !right;
+    /// <summary>
+    /// What the lanes do by themselves where highways and ramps meet, just as the cars drive there: a ramp comes in on its own side, into the merge lane if there is one; an exit is reached from its merge lane or
+    /// from the lane beside it; everybody else stays in their lane, and lanes that end run into the last one that goes on.
+    /// </summary>
+    static List<LaneLink> OnFreeway(RoadNode n, int leg)
+    {
+        var res = new List<LaneLink>(); var l = n.Legs[leg]; if (!l.CanArrive) return res; int lanes = l.E.T.Lanes(l.Way), open = Count(n, l, true), exit = -1; bool ramp = l.E.T.IsRamp; void Add(int k, in Leg o, int into) => res.Add(new(l.E.Id, (sbyte)k, o.E.Id, (sbyte)into));
+        if (!ramp) for (int j = 0; j < n.Legs.Length; j++) { var o = n.Legs[j]; if (j != leg && o.CanLeave && o.E.T.IsRamp && n.MayCross(leg, j) && Turn(n, leg, j) == 0 && !OnLeft(n, o.E)) exit = open - 1; }
+        for (int j = 0; j < n.Legs.Length; j++)
+        {
+            var o = n.Legs[j]; if (j == leg || !o.CanLeave || !n.MayCross(leg, j)) continue; int all = o.E.T.Lanes(1 - o.Way), room = Count(n, o, false), turn = Turn(n, leg, j);
+            if (ramp) { int into = OnLeft(n, l.E) ? 0 : room - 1; for (int k = 0; k < lanes; k++) Add(k, o, o.E.T.TakesMergeLane ? into : Math.Min(k, all - 1)); }
+            else if (turn != 0) Add(turn > 0 ? lanes - 1 : 0, o, turn > 0 ? all - 1 : 0);
+            else if (o.E.T.IsRamp) { int side = MergeLane.Fork(n, o.E); if (side == 0) Add(OnLeft(n, o.E) ? 0 : exit, o, 0); else for (int k = side < 0 ? 0 : lanes / 2; k < (side < 0 ? Math.Max(1, lanes / 2) : open); k++) Add(k, o, 0); }
+            else
+            {
+                for (int k = 0; k < lanes; k++) if (k < all || k != exit) Add(k, o, Math.Min(k, all - 1));
+                if (open > lanes && (room > all || exit < lanes)) Add(lanes, o, room - 1);
+            }
+        }
+        return res;
+    }
+    /// <summary>The lanes of an arriving road that lead into one lane of another, whether by hand or by themselves.</summary>
+    public static IEnumerable<int> Feeding(RoadNode n, int from, int to, int into) { if (!n.Legs[from].CanArrive) yield break; int b = n.Legs[to].E.Id; foreach (var k in Of(n, from)) if (k.To == b && k.Into == into) yield return k.Lane; }
+    /// <summary>Whether nobody but this arm drives into that lane.</summary>
+    public static bool Alone(RoadNode n, int from, int to, int into) { for (int i = 0; i < n.Legs.Length; i++) if (i != from && i != to && n.Legs[i].CanArrive && Feeding(n, i, to, into).Any()) return false; return true; }
+    /// <summary>Whether a ramp that arrives here has a lane to itself, so that it waits for nobody. Where lanes were joined by hand they say so.</summary>
+    public static bool Free(RoadNode n, int leg)
+    {
+        if (n.Exits.Length == 0 || !Freeway(n)) return MergeLane.Free(n, n.Legs[leg].E); foreach (var k in Of(n, leg)) { int j = LegOf(n, k.To, false); if (j >= 0 && Alone(n, leg, j, k.Into)) return true; } return false;
+    }
+    /// <summary>How many lanes of an arriving highway lead on along a highway, not only off it.</summary>
+    public static int Through(RoadNode n, int leg) { uint m = 0; foreach (var k in Of(n, leg)) if (LegOf(n, k.To, false) is >= 0 and var j && !n.Legs[j].E.T.IsRamp) m |= 1u << (k.Lane + 1); return System.Numerics.BitOperations.PopCount(m); }
+
     /// <summary>What the lanes of an arriving road do when nobody sets them.</summary>
     public static IEnumerable<LaneLink> Usual(RoadNode n, int leg)
     {
+        if (Freeway(n)) { foreach (var k in OnFreeway(n, leg)) yield return k; yield break; }
         var l = n.Legs[leg]; if (!l.CanArrive) yield break; int lanes = l.E.T.Lanes(l.Way); bool pocket = Lanes.Pocket(l.E, l.Way);
         for (int j = 0; j < n.Legs.Length; j++)
         {
-            var o = n.Legs[j]; if (!o.CanLeave || (j == leg ? !l.E.T.Divided || !CanTurnBack(n, leg) : !n.MayCross(leg, j))) continue; int way = o.AtStart ? 0 : 1, open = o.E.CarLanes(way), all = o.E.T.Lanes(way), turn = Turn(n, leg, j);
+            var o = n.Legs[j]; if (!o.CanLeave || (j == leg ? !l.E.T.Divided || !CanTurnBack(n, leg) || SignalPhase.NoTurnBack(n, leg) : !n.MayCross(leg, j))) continue; int way = o.AtStart ? 0 : 1, open = o.E.CarLanes(way), all = o.E.T.Lanes(way), turn = Turn(n, leg, j);
             if (j == leg) yield return new(l.E.Id, (sbyte)(pocket ? -1 : 0), o.E.Id, (sbyte)(open - 1));
             else if (turn > 0) yield return new(l.E.Id, (sbyte)(lanes - 1), o.E.Id, (sbyte)(open - 1));
             else if (turn < 0) yield return new(l.E.Id, (sbyte)(pocket ? -1 : 0), o.E.Id, 0);
@@ -49,19 +95,22 @@ public static class LaneRules
     }
     static bool Exists(RoadNode n, LaneLink k, int i, int j)
     {
-        if (i < 0 || j < 0) return false; var a = n.Legs[i]; var b = n.Legs[j]; return k.Lane < a.E.T.Lanes(a.Way) && (k.Lane >= 0 || k.Lane == -1 && Lanes.Pocket(a.E, a.Way)) && k.Into >= 0 && k.Into < b.E.T.Lanes(b.AtStart ? 0 : 1);
+        if (i < 0 || j < 0) return false; var a = n.Legs[i]; var b = n.Legs[j]; return k.Lane < Count(n, a, true) && (k.Lane >= 0 || k.Lane == -1 && Lanes.Pocket(a.E, a.Way)) && k.Into >= 0 && k.Into < Count(n, b, false);
     }
 
     /// <summary>After an edit: forgets lanes that are gone, joins roads that are new here to the ones that were set by hand, and works out which arm may go where.</summary>
     public static void Settle(RoadNode n)
     {
         if (n.Links.Length == 0) { n.Exits = Array.Empty<uint>(); n.Known = null; return; }
-        var L = n.Legs; if (L.Length < 3 || L.Length > 32 || n.Shape != JunctionShape.Junction) { n.Links = Array.Empty<LaneLink>(); n.Exits = Array.Empty<uint>(); n.Known = null; return; }
+        var L = n.Legs; if (!Editable(n)) { n.Links = Array.Empty<LaneLink>(); n.Exits = Array.Empty<uint>(); n.Known = null; return; }
         var keep = n.Links.Where(k => Exists(n, k, LegOf(n, k.From, true), LegOf(n, k.To, false))).Distinct().ToList(); n.Exits = Array.Empty<uint>();
         if (n.Known != null)
         {
             var fresh = L.Select(l => l.E.Id).Where(id => !n.Known.Contains(id)).ToHashSet(); if (fresh.Count > 0) for (int i = 0; i < L.Length; i++) if (keep.Any(k => k.From == L[i].E.Id)) keep.AddRange(Usual(n, i).Where(k => fresh.Contains(k.To)));
+            // A merge lane that has come since then leads where it would by itself, or whoever is in it could not go on.
+            if (n.Wide != null) for (int i = 0; i < L.Length; i++) if (L[i].CanArrive && n.Wide.TryGetValue(L[i].E.Id, out int had) && Count(n, L[i], true) > had && keep.Any(k => k.From == L[i].E.Id)) keep.AddRange(Usual(n, i).Where(k => k.Lane >= had));
         }
+        n.Wide = new(); foreach (var l in L) if (l.CanArrive) n.Wide[l.E.Id] = Count(n, l, true);
         n.Links = keep.Distinct().ToArray(); n.Known = L.Select(l => l.E.Id).ToHashSet(); if (n.Links.Length == 0) return;
         var exits = new uint[L.Length]; foreach (var k in n.Links) if (Works(n, k)) exits[LegOf(n, k.From, true)] |= 1u << LegOf(n, k.To, false); n.Exits = exits; if (exits.All(x => x == 0)) n.Exits = Array.Empty<uint>();
     }
@@ -75,18 +124,21 @@ public static class LaneRules
     /// <summary>
     /// How many lanes' worth of the green an arm that was set by hand can really use: everybody spreads over the lanes that lead where they want to go,
     /// and the fullest lane decides. "left" is how much of a full lane's flow turning left manages here, because it waits for gaps.
+    /// "arrowTo" are the arms a right arrow leads to, "burst" the cars that get through one lane while it lasts, and "each" what one of them in every round adds, in lanes' worth of the green (Junctions.Burst).
     /// </summary>
-    public static float Usable(RoadNode n, int i, float left)
+    public static float Usable(RoadNode n, int i, float left, uint arrowTo = 0, float burst = 0, float each = 0)
     {
-        var L = n.Legs; int k = L.Length; var e = L[i].E; int w = L[i].Way, open = e.CarLanes(w); Span<float> load = stackalloc float[12]; load.Clear(); bool known = n.Turn.Length == k * k; float all = 0; for (int j = 0; j < k; j++) if (n.May(i, j)) all += known ? n.Turn[i * k + j] : 1; bool even = all <= 0.01f; if (even) for (int j = 0; j < k; j++) if (n.May(i, j)) all++; if (all <= 0) return 1;
+        var L = n.Legs; int k = L.Length; var e = L[i].E; int w = L[i].Way, open = e.CarLanes(w); Span<float> load = stackalloc float[12], right = stackalloc float[12]; load.Clear(); right.Clear(); bool known = n.Turn.Length == k * k; float all = 0; for (int j = 0; j < k; j++) if (n.May(i, j)) all += known ? n.Turn[i * k + j] : 1; bool even = all <= 0.01f; if (even) for (int j = 0; j < k; j++) if (n.May(i, j)) all++; if (all <= 0) return 1;
         // Those with the fewest lanes to choose from go first, the rest fill up what is left.
         Span<int> order = stackalloc int[32]; int m = 0; for (int j = 0; j < k; j++) if (n.May(i, j)) order[m++] = j; for (int a = 1; a < m; a++) for (int b = a; b > 0 && Bits(LanesTo(n, i, order[b])) < Bits(LanesTo(n, i, order[b - 1])); b--) (order[b], order[b - 1]) = (order[b - 1], order[b]);
         for (int a = 0; a < m; a++)
         {
             int j = order[a]; float share = (known && !even ? n.Turn[i * k + j] : 1) / all / 12, slow = Turn(n, i, j) < 0 ? 1 / Math.Clamp(left, 0.05f, 1) : 1; uint can = LanesTo(n, i, j), cars = can; for (int b = open; b < e.T.Lanes(w); b++) cars &= ~(1u << (b + 1)); if (cars != 0) can = cars; if (can == 0) continue;
-            for (int step = 0; step < 12; step++) { int best = -1; for (int b = 0; b < 12; b++) if ((can >> b & 1) != 0 && (best < 0 || load[b] < load[best])) best = b; load[best] += share * slow; }
+            for (int step = 0; step < 12; step++) { int best = -1; for (int b = 0; b < 12; b++) if ((can >> b & 1) != 0 && (best < 0 || load[b] < load[best])) best = b; load[best] += share * slow; if ((arrowTo >> j & 1) != 0) right[best] += share * slow; }
         }
-        float worst = 0.05f; foreach (float x in load) worst = Math.Max(worst, x); return 1 / worst; static int Bits(uint x) => System.Numerics.BitOperations.PopCount(x);
+        for (int b = 0; b < 12; b++) if (right[b] > 0) load[b] /= 1 + each * Junctions.Burst(right[b] / load[b], burst); /* the arrow lets some of this lane through on top of its green */ float worst = 0.05f; foreach (float x in load) worst = Math.Max(worst, x); float most = 1 / worst; if (!e.T.Fast || n.Shape != JunctionShape.Merge) return most;
+        // On a freeway: never more than its own lanes, and where several lanes run into fewer they take turns.
+        most = Math.Min(most, Math.Max(1, open)); for (int j = 0; j < k; j++) { if (!n.May(i, j)) continue; float share = (known && !even ? n.Turn[i * k + j] : 1) / all; if (share < 0.001f) continue; uint into = 0; foreach (var q in n.Links) if (q.From == e.Id && q.To == L[j].E.Id) into |= 1u << q.Into; if (into != 0) most = Math.Min(most, Bits(into) / share); } return most; static int Bits(uint x) => System.Numerics.BitOperations.PopCount(x);
     }
 
     /// <summary>The arrows on the road before a junction that was set by hand: three bits a lane (left, straight, right), from the innermost out, and 0 for the usual ones.</summary>
@@ -110,7 +162,7 @@ public sealed partial class City
         int i = Array.FindIndex(n.Legs, l => l.E.Id == k.From && l.CanArrive), j = Array.FindIndex(n.Legs, l => l.E.Id == k.To && l.CanLeave); if (i < 0 || j < 0) return "That road is gone";
         if (on && i == j && !LaneRules.CanTurnBack(n, i)) return "There is no room to turn around here"; if (on && i != j && !n.MayCross(i, j)) return "Only right turns are allowed at this junction";
         var now = LaneRules.Of(n, i).ToHashSet(); if (on ? !now.Add(k) : !now.Remove(k)) return null; if (now.Count == 0) return "Every road needs a way on. Join it to another lane first";
-        if (!on && i != j && !now.Any(x => x.To == k.To) && (n.Legs[j].E.Other(n) is { Legs.Length: 1, Outside: false }) && !Enumerable.Range(0, n.Legs.Length).Any(x => x != i && x != j && n.Legs[x].CanArrive && n.May(x, j))) return $"Nobody could get into {n.Legs[j].E.Name} any more";
+        if (!on && i != j && !now.Any(x => x.To == k.To) && (LaneRules.Freeway(n) || n.Legs[j].E.Other(n) is { Legs.Length: 1, Outside: false }) && !Enumerable.Range(0, n.Legs.Length).Any(x => x != i && x != j && n.Legs[x].CanArrive && n.May(x, j))) return $"Nobody could get into {n.Legs[j].E.Name} any more";
         ChangeLinks(n, n.Links.Where(x => x.From != k.From).Concat(now)); return null;
     }
     /// <summary>Lets the lanes of one arriving road, or of all of them, work by themselves again.</summary>
