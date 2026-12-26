@@ -73,22 +73,24 @@ jobs:
           export CITYGAME="$PWD/out/City Game.app"; chmod +x docs/play.sh; a() { PLAYDIR=/tmp/pa docs/play.sh "$@"; }; b() { PLAYDIR=/tmp/pb docs/play.sh "$@"; }
           { a start "Host"; b start "Guest"; a "open $PWD/report/town.city" 'speed 1' 'host 27710' 'auto on'; b 'join 127.0.0.1:27710'; b 'say hello' 'road Street 5100 3300 5300 3300' 'zone ResLow 5100 3260 5300 3340' 'at 5200 3300' 'wait 2'; a 'at 5200 3300' 'say I see it' 'wait 1'; b 'undo' 'undo' 'leave'; a stop; b stop; } 2>&1 | tee words.txt
           grep -q 'Guest says: hello' words.txt && grep -q 'Host says: I see it' words.txt && [ "$(grep -c '^   road .*51[0-9][0-9],' words.txt)" -ge 2 ]
+      - name: Pack
+        run: |
+          mkdir pack; cp -R "out/City Game.app" pack/; cp "docs/Player guide.txt" "pack/Read me.txt"; cp "docs/CLAUDE ON MAC.md" docs/play.sh pack/; chmod +x pack/play.sh; v="${TAG#v}"; v="${v:-trial}"; ditto -c -k --sequesterRsrc pack "City-Game-$v-Mac.zip"; ls -la *.zip; shasum -a 256 *.zip
+      - name: Put it on the release
+        if: ${{ inputs.tag != '' && inputs.publish && steps.suite.outcome == 'success' && steps.cross.outcome == 'success' }}
+        run: gh release upload "$TAG" City-Game-*-Mac.zip --repo "$GITHUB_REPOSITORY" --clobber
       - name: The tests with a window
         run: |
           perl -e 'alarm 900; exec @ARGV' "out/City Game.app/Contents/MacOS/City Game" --headless -- --suite Show,Menus,Scroll,LabelTest,Street,Play --windows 1 --out "$PWD/report-windows" --jobs 1 --slow 2 | tee windows.txt; exit ${PIPESTATUS[0]}
         id: windows
         continue-on-error: true
-      - name: Pack
+      - name: Collect the reports
         run: |
-          mkdir pack; cp -R "out/City Game.app" pack/; cp "docs/Player guide.txt" "pack/Read me.txt"; cp "docs/CLAUDE ON MAC.md" docs/play.sh pack/; chmod +x pack/play.sh; v="${TAG#v}"; v="${v:-trial}"; ditto -c -k --sequesterRsrc pack "City-Game-$v-Mac.zip"; ls -la *.zip; shasum -a 256 *.zip
           mkdir -p say; cp export.txt suite.txt cross.txt windows.txt words.txt say/ 2>/dev/null || true; cp -R report say/ 2>/dev/null || true; cp -R report-windows say/ 2>/dev/null || true; find say -name '*.city' -delete; find say -name '*.bin' -delete
       - uses: actions/upload-artifact@v4
         with: { name: mac-reports, path: say }
       - uses: actions/upload-artifact@v4
         with: { name: from-mac, path: cross }
-      - name: Put it on the release
-        if: ${{ inputs.tag != '' && inputs.publish && steps.suite.outcome == 'success' && steps.cross.outcome == 'success' }}
-        run: gh release upload "$TAG" City-Game-*-Mac.zip --repo "$GITHUB_REPOSITORY" --clobber
       - name: Say how it went
         run: |
           echo "suite ${{ steps.suite.outcome }}, by text ${{ steps.words.outcome }}, cross play ${{ steps.cross.outcome }}, windows ${{ steps.windows.outcome }}"; cat report/report.md >> "$GITHUB_STEP_SUMMARY" || true; [ "${{ steps.suite.outcome }}" = success ] && [ "${{ steps.cross.outcome }}" = success ]
