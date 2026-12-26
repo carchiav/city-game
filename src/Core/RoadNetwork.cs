@@ -511,7 +511,8 @@ public sealed class RoadNetwork
         int roads = n.Edges.Count(e => !e.T.IsPath);
         float wide = n.Edges.Max(e => e.T.Half) + 5f;
         // Where a ramp slips off a highway or on to it both simply follow the slope: a level spot there would be a bump, and each would have its own.
-        Vector2 Out(RoadEdge e) => e.A == n ? e.C.Dir(0) : -e.C.Dir(e.Length); if (roads > 2 && n.Edges.All(e => !e.T.IsPath) && n.Edges.Any(e => e.T.Kind == RoadKind.Ramp) && (n.Edges.Count(e => e.T.Kind != RoadKind.Ramp) == 2 || n.Edges.All(e => e.T.Merges)) && n.Edges.All(e => MathF.Abs(Out(e).Dot(Out(n.Edges[0]))) > 0.97f)) roads = 2;
+        // The same for two lanes that join (TwinLane): the highway gets wider there, was levelled a second time, and then too steep for the two lanes to stay beside it.
+        Vector2 Out(RoadEdge e) => e.A == n ? e.C.Dir(0) : -e.C.Dir(e.Length); if (roads > 2 && n.Edges.All(e => !e.T.IsPath) && n.Edges.Any(e => e.T.Kind == RoadKind.Ramp || TwinLane.Is(n, e)) && (n.Edges.Count(e => e.T.Kind != RoadKind.Ramp) == 2 || n.Edges.All(e => e.T.Merges)) && n.Edges.All(e => MathF.Abs(Out(e).Dot(Out(n.Edges[0]))) > 0.97f)) roads = 2;
         foreach (var e in n.Edges)
         {
             // A path joining a road never flattens the road, only itself.

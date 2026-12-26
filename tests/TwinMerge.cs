@@ -6,13 +6,15 @@ using Godot;
 
 namespace CityGame;
 
-/// <summary>A two-lane road that joins a highway: both lanes run on beside it and end one after the other. --part rules (lengths, lanes, undo, taking it away), --part cars (--main Highway|HighwayNarrow|HighwayWide, --link 1200 and --through 2400 cars an hour, --off 1: as it was), --part look --out folder</summary>
+/// <summary>A two-lane road that joins a highway: both lanes run on beside it and end one after the other. --part rules (lengths, lanes, undo, taking it away), --part cars (--main Highway|HighwayNarrow|HighwayWide, --link 1200 and --through 2400 cars an hour, --off 1: as it was), --part look --out folder, --part deck (high up on a slope: heights, walls, paint and lane widths), --deck 1 (cars and pictures up there)</summary>
 public partial class TwinMerge : Node3D
 {
     int _bad; City _c; void Check(string n, bool ok, string more = "") { if (!ok) _bad++; GD.Print($"{(ok ? "ok  " : "BAD ")} {n}   {more}"); } static float Num(string k, string d) => float.Parse(ShotRig.Arg(k, d), System.Globalization.CultureInfo.InvariantCulture);
     static Vector2 P(float x, float z) => new(4096 + x, 4096 + z);
-    RoadEdge[] Lay(RoadKind k, List<Curve2> way, Vector2? to = null) { var p = _c.Planner.Plan(way, RoadType.Of(k), 0, 0, null, to); if (!p.Ok || _c.BuildRoad(p) is not { } made) { Check($"{k} is built", false, p.Error); return Array.Empty<RoadEdge>(); } return made.ToArray(); }
-    public override async void _Ready() { City.OldKnots = ShotRig.Arg("knots", "0") == "1"; try { switch (ShotRig.Arg("part", "rules")) { case "cars": await Cars(false); break; case "look": await Cars(true); break; case "city": Old(); break; default: Rules(); break; } } catch (Exception e) { Check("ran to the end", false, e.ToString()); } GD.Print(_bad == 0 ? "TWIN GOOD" : $"{_bad} PROBLEMS"); GetTree().Quit(); }
+    /// <summary>How high above the land everything is built, and land that rises along the highway and falls away to the side the two lanes come from.</summary>
+    float _up; static City Hill() { var c = Checks.Flat(); for (int z = 0; z < W.HN; z++) for (int x = 0; x < W.HN; x++) c.Hf.H[z * W.HN + x] = 45 + 0.035f * Math.Clamp(x * 4f - 4096, -900, 1500) - 0.05f * Math.Clamp(z * 4f - 4096, -100, 200); c.Prepare(); return c; }
+    RoadEdge[] Lay(RoadKind k, List<Curve2> way, Vector2? to = null) { var p = _c.Planner.Plan(way, RoadType.Of(k), _up, _up, null, to); if (!p.Ok || _c.BuildRoad(p) is not { } made) { Check($"{k} is built", false, p.Error); return Array.Empty<RoadEdge>(); } return made.ToArray(); }
+    public override async void _Ready() { City.OldKnots = ShotRig.Arg("knots", "0") == "1"; try { switch (ShotRig.Arg("part", "rules")) { case "cars": await Cars(false); break; case "look": await Cars(true); break; case "city": Old(); break; case "deck": Deck(); break; default: Rules(); break; } } catch (Exception e) { Check("ran to the end", false, e.ToString()); } GD.Print(_bad == 0 ? "TWIN GOOD" : $"{_bad} PROBLEMS"); GetTree().Quit(); }
 
     /// <summary>A highway going east, and two lanes that come in from the south in a long bend and join it at x = 0, first to its middle as the road tool does it.</summary>
     (RoadNode n, RoadEdge link) Make(RoadKind main, float z, float after = 1500)
@@ -36,6 +38,28 @@ public partial class TwinMerge : Node3D
         One(RoadKind.Highway, 1500, "-900..0 3, 0..350 4+1, 350..700 4, 700..1500 3"); One(RoadKind.HighwayNarrow, 1500, "-900..0 2, 0..350 3+1, 350..700 3, 700..1500 2"); One(RoadKind.HighwayWide, 1500, "-900..0 4, 0..350 4+1, 350..1500 4"); One(RoadKind.Highway, 500, "-900..0 3, 0..220 4+1, 220..440 4, 440..500 3"); One(RoadKind.Highway, 250, "");
     }
 
+    /// <summary>The same join high up on a slope: both decks level with each other as long as they touch, no wall on anybody's asphalt or paint, and both lanes at full width all the way through.</summary>
+    void Deck()
+    {
+        foreach (var k in new[] { RoadKind.HighwayNarrow, RoadKind.Highway, RoadKind.HighwayWide })
+        {
+            _c = Hill(); _c.Free = true; _up = 8; var (n, link) = Make(k, 0); if (link == null) { Check($"two lanes join a raised {k}", false, $"{n?.Edges.Count} roads"); continue; } Shape(n, $"{k}, as built"); var why = _c.SetMergeLane(n, link, MergeLane.Auto); Check($"{k}: both lanes get their own", why == null, $"{Along(0)} {why}"); if (why != null) continue; Shape(n, $"{k}, with lanes");
+            int leg = Array.FindIndex(n.Legs, l => TwinLane.Is(n, l.E)); var on = LaneRules.Of(n, leg).ToList(); Check("   two lanes lead into two", on.Count == 2 && on.Select(l => l.Into).Distinct().Count() == 2, string.Join(" ", on.Select(l => $"{l.Lane}>{l.Into}")));
+            var mid = LanePaint.Lines(n).SelectMany(l => l.Of).Distinct().Where(l => l.I == leg).OrderBy(l => l.A).ToList(); float near = 99; if (mid.Count == 2) for (int q = 0; q < mid[0].Mid.Length; q++) near = Math.Min(near, mid[0].Mid[q].DistanceTo(mid[1].Mid[q])); Check("   and never squeeze together", mid.Count == 2 && near > 3, $"{near:0.0} m between their middles");
+        }
+    }
+    void Shape(RoadNode n, string name)
+    {
+        var link = n.Legs.First(l => TwinLane.Is(n, l.E)); var main = n.Legs.First(l => l.CanArrive && l.E != link.E); Check($"{name}: it stands on a bridge", link.E.BridgeAt(link.E.Length - link.Cut - 1) && main.E.BridgeAt(main.E.Length - main.Cut - 1), $"cut {link.Cut:0} and {main.Cut:0} m");
+        float off = 0, at = 0; int seen = 0; for (float s = 0; s < link.E.Length; s += 1) { var p = link.At(s); float q = main.E.C.Closest(p, out float d); if (d - main.E.T.Asphalt - link.E.T.Asphalt > 1.5f) break; seen++; float up = MathF.Abs(main.E.HeightAt(q) - link.Y(s)); if (up > off) { off = up; at = s; } } Check("   the two decks are level while they touch", seen > 20 && off < 0.4f, $"{off:0.00} m apart at {at:0} of {seen} m");
+        // Walls of either road that stand on the other one, and walls close to the lines that are painted in the junction.
+        int on = 0; var walls = new List<Vector2>(); foreach (var (a, b) in new[] { (link, main), (main, link) })
+        {
+            var open = RoadMesher.Openings(a.E); for (float s = a.E.CutA; s <= a.E.Length - a.E.CutB; s += 0.5f) for (int sd = -1; sd <= 1; sd += 2) { if (open != null && open.Any(o => o.side == sd && s > o.a - 0.05f && s < o.b + 0.05f)) continue; var p = a.E.C.Offset(s, (a.E.T.Asphalt + 0.22f + a.E.Extra(s, sd)) * sd); float q = b.E.C.Closest(p, out float d); if (q > 0.02f && q < b.E.Length - 0.02f && d < b.E.T.Asphalt && MathF.Abs(b.E.HeightAt(q) - a.E.HeightAt(s)) < RoadPlanner.ClearHeight) on++; if (p.DistanceTo(n.P) < 200) walls.Add(p); }
+        }
+        Check("   no wall stands on the other road", on == 0, $"{on * 0.5f:0} m of it"); float close = 99; foreach (var l in LanePaint.Lines(n)) for (int q = 0; q < l.S.Length; q++) if (l.S[q] != LanePaint.Style.None) { var p = new Vector2(l.P[q].X, l.P[q].Z); foreach (var w in walls) close = Math.Min(close, w.DistanceTo(p)); } Check("   no wall comes near the painted lanes", walls.Count > 0 && close > 0.8f, $"{close:0.0} m");
+    }
+
     /// <summary>Every place in a saved city where two lanes join a highway: can they get lanes of their own?</summary>
     void Old()
     {
@@ -43,7 +67,7 @@ public partial class TwinMerge : Node3D
     }
     async Task Cars(bool look)
     {
-        SignalAwaiter Frame() => ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); Engine.MaxFps = 60; Game.TestCity = () => Checks.Flat(); var g = new Game(); AddChild(g); while (g.Life == null || g.Busy) await Frame(); _c = g.City; _c.Free = true; while (_c.Current is { } m) { _c.Answer(m, 0); await Frame(); } g.HoldHour = 11; Gfx.Set((GfxPreset)3);
+        SignalAwaiter Frame() => ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); Engine.MaxFps = 60; bool deck = ShotRig.Arg("deck", "0") == "1"; if (deck) _up = 8; Game.TestCity = () => deck ? Hill() : Checks.Flat(); var g = new Game(); AddChild(g); while (g.Life == null || g.Busy) await Frame(); _c = g.City; _c.Free = true; while (_c.Current is { } m) { _c.Answer(m, 0); await Frame(); } g.HoldHour = 11; Gfx.Set((GfxPreset)3);
         var kind = Enum.Parse<RoadKind>(ShotRig.Arg("main", "Highway")); var (n, link) = Make(kind, 0); var why = ShotRig.Arg("off") == "1" ? null : _c.SetMergeLane(n, link, MergeLane.Auto); _c.Net.Commit(); GD.Print($"      {Along(0)} {why}"); var house = _c.PlaceFree(Look.ApartmentSlab, 5, 2, 7, P(-1500, 1500), 0, 4, 4, false); house.State = BuildState.Active; house.Occupancy = 1; for (int i = 0; i < 4; i++) await Frame();
         Building By(Vector2 p) { var e = _c.Net.Nearest(p, 14, out float s); return new() { Id = -7, Spec = new BuildingSpec(Look.House, 2, 3, 1, 1, 1), Edge = e, EdgeS = s }; } Trip Way(Vector2 a, Vector2 b) { var r = _c.Route(By(a), By(b), Mode.Car, Purpose.Work, false); return new Trip { Wealth = 2, Mode = Mode.Car, Purpose = Purpose.Work, Weight = 1, Edges = r.Edges, Dirs = r.Dirs, Meters = r.Meters, Seconds = r.Seconds }; }
         var ways = new[] { (n: "from the two lanes", t: Way(P(-325, 148), P(1480, 0)), h: Num("link", "1200")), (n: "on the highway", t: Way(P(-880, 0), P(1480, 0)), h: Num("through", "2400")) };
@@ -55,7 +79,7 @@ public partial class TwinMerge : Node3D
             var l = on.Keys.Where(v => !v.Gone && v.Pos.X > 4096 - 60 && v.Pos.X < 4096 + 900).ToList(); for (int i = 0; i < l.Count; i++) for (int j = i + 1; j < l.Count; j++) { var d = l[j].Pos - l[i].Pos; if (MathF.Abs(d.X) < (l[i].Len + l[j].Len) * 0.5f - 0.3f && MathF.Abs(d.Z) < 1.5f && near.Add((l[i], l[j]))) { touch++; if (touch < 9) GD.Print($"      touch at {l[i].Pos.X - 4096:0}: {string.Join(" and ", new[] { l[i], l[j] }.Select(v => $"{ways[on[v].k].n}, lane {v.Lane} wants {v.Want}, {v.V:0} m/s, z {v.Pos.Z - 4096:0.0}{(v.Crossing ? " in the junction" : "")}"))}"); } }
             if (look && now > secs - 0.1) break;
         }
-        if (look) { string to = ShotRig.Arg("out", "."); System.IO.Directory.CreateDirectory(to); foreach (var (name, x, d) in new[] { ("whole", 330f, 900f), ("join", 60f, 210f), ("first", 350f, 230f), ("second", 700f, 230f) }) { g.Rig.Focus = new Vector3(4096 + x, 14, 4096 + 8); g.Rig.Dist = d; g.Rig.Pitch = 1.25f; g.Rig.Yaw = 0; g.Rig.Jump(); for (int i = 0; i < 40; i++) await Frame(); await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SavePng($"{to}/{name}.png"); } return; }
+        if (look) { string to = ShotRig.Arg("out", "."); System.IO.Directory.CreateDirectory(to); foreach (var (name, x, d) in new[] { ("whole", 330f, 900f), ("join", 60f, 210f), ("nose", -65f, 110f), ("first", 350f, 230f), ("second", 700f, 230f) }) { g.Rig.Focus = new Vector3(4096 + x, deck ? n.Y : 14, 4096 + 8); g.Rig.Dist = d; g.Rig.Pitch = name == "nose" ? 0.85f : 1.25f; g.Rig.Yaw = name == "nose" ? -MathF.PI / 2 : 0; g.Rig.Jump(); for (int i = 0; i < 40; i++) await Frame(); await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SavePng($"{to}/{name}.png"); } return; }
         for (int k = 0; k < 2; k++) { var l = done.Where(x => x.k == k).ToList(); if (l.Count == 0) { Check($"cars {ways[k].n} get through", false, "none"); continue; } var slow = l.Select(x => x.slow).OrderBy(x => x).ToList(); Check($"cars {ways[k].n} never stand", l.All(x => x.stood < 3), $"{l.Count} cars, {l.Average(x => x.took):0} s each, slowest {slow[0]:0.0} m/s, a tenth under {slow[slow.Count / 10]:0.0}, half under {slow[slow.Count / 2]:0.0}; {l.Count(x => x.stood >= 3)} stood"); }
         Check("all cars get through", on.Count <= in0 * 0.02f, $"{on.Count} of {in0} are still on the way"); Check("cars keep apart", touch == 0, $"{touch}");
     }

@@ -1,6 +1,6 @@
 # City Game: open requests
 
-Version 4.6 was released on 26 December 2026. See `HISTORY.md` for the changes and test results. Remaining checks are listed below.
+Local patch 4.6.1 was installed on 26 December 2026. It is on GitHub as v4.6.1, with the Windows game.
 
 ## How this file works
 
@@ -9,14 +9,16 @@ Version 4.6 was released on 26 December 2026. See `HISTORY.md` for the changes a
 - **Whoever fixes** keeps the state in the table right, and moves the entry to `HISTORY.md` in a line or two once it is built, tested and in a version the user can play.
 - States: **open**, **in work**, **in the source** (built and checked, not in the installed game yet), **asked** (needs an answer from the user).
 - Lines in quotes are the user's own words. The user's rule: "THE GOAL IS NOT ZERO ISSUES WITH A SPECIFIC GAME ELEMENT, IT IS JUST TO ADDRESS MY SPECIFIC PROBLEM AND FIX IT WELL."
-- Next free number: 198.
+- Next free number: 199.
 
 ## What is open
 
+- **198. Level in 4.6.1.** - Known: it only sees the piece in hand. A piece that ends right before a hill stays level, and the next one may be too close to climb. After a hill it does not come down by itself: PgDn does that. Where two lanes join a highway and get their merge lane, the last 220 m are drawn anew without Level (`City.Refit`), as before.
 - **178, 188, 190, 186.** Check the freeway split, diverging diamond, curb queues at Saucy Badger and Loopy Llama, and horizon zoom by hand in 4.6. Keep the Canyon to West Sunset queue as the comparison.
 - **182.** Check Liberty Street and Clinton Road in Clearham. One-way to two-way transitions and sharp bends with a side street can still leave gaps.
 - **187, 194.** Check closing the map immediately after a jump, heights of 1,700 to 2,600 m and presets 0 and 2. Some cars still load late during fast travel.
-- **195.** Under full load, a car can briefly stop at the final lane drop.
+- **195. Reopened in 4.6.** The screenshot in `Final pictures/after 4.6/195 elevated merge.png` shows an elevated two-lane entrance under an overpass. The barrier projects into the painted merge area and the lane guides appear to converge abruptly. Reproduce at this angle with a three-lane mainline. Check deck overlap, barrier ends, paint and actual paths against the junction editor. Both incoming lanes should continue before dropping separately where space allows. The TwinMerge rules test checks lane counts only. Also check the four-lane mainline fallback, which currently adds only one lane. Under full load, a car can briefly stop at the final lane drop.
+  Fixed for newly built entrances in 4.6.1. Existing saves retain old geometry until rebuilt. Verify the original overpass in the player city. The four-lane fallback still adds one lane.
 
 - **181. Highway 97 toward 63, Harbor Mesa Plus** — Partial in 4.5. Exit demand now backs up on 97 and the unqueued first ramp segment changed from dark red to yellow. Check the 60 vehicles/hour discharge on pieces 2 and 3. Trace the downstream exit and how LineUp shares overflow beyond HighwayNarrow #35336 before changing the physical model. Preserve real downstream jams. See Test report 4.5/verify97.log and RampDemand --city file --hour 17.
 

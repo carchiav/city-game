@@ -36,6 +36,20 @@ What was done, when and why, newest first. What is still open is in `OPEN REQUES
 
 The old games with their demo cities are in `_engine/backups/version <n> game`.
 
+## Local patch 4.6.1 (26 December)
+
+#198 and #195. LevelRoad, climb, Joins, ToolTest, Ramps and TwinMerge passed. FlattenAt no longer flattens the highway a second time when adding lanes. All six raised deck checks measured 0.00 m apart and 111 cars cleared the test merge without contact. Windows launch check passed. No save changes.
+
+  - Wish: Level also for streets, avenues and one-way roads. It holds its height on flat and mild land, climbs in good time where a hill would leave it in a deep trench, and is level again after that, without a new start. PgUp and PgDn still work for cuts and bridges.
+  - Now: Level is there for every road but ramps, paths and tracks. Land up to 4 m over the road is cut through. From 9 m on the road climbs all the way up, in between part of the way, so nothing jumps while drawing. It climbs as gently as there is room for (47 to 85% of the steepest grade), with soft curves. Once up it stays at that height. The next piece carries on from the height and grade of the last one.
+  - Joins: a road at the end or on the way keeps its height. A level road goes up or down to it only as early as it needs to. Until now it was one slope from the start.
+  - PgDn goes 18 m below the ground with Level on, and hills may then be cut that much deeper. PgUp raises as before. Two side by side are equally high.
+  - If it can't get over a hill (more than 7 m of cut left that nobody asked for) it is red and says so: start further back, go around, or PgDn.
+  - Code: `src/Core/LevelRoads.cs`, called by `RoadPlanner.Plan`; `RoadTool.cs` (`Heights`, `Second`), text in `Hud.cs`. Also put right: undo of a piece drawn after PgUp gave the next one the wrong height, and a highway that swings into a street ignored Level.
+  - Found by reading the code: `RoadPlanner.FitProfile` held only a `Ramp` at the height of the highway beside it. A two-lane entrance (`HighwayNarrow`) kept a slope of its own. Where the two decks are more than 1.2 m apart in height, `RoadMesher.Beside` no longer sees them as neighbors, so the barrier is not opened and stands in the shoulder of the other road. `TwinMerge` built only on flat land, where this cannot happen. That fits the screenshot, but it is not proven to be its cause.
+  - Changed: `src/Core/RoadPlanner.cs` (`Slips`, `Beside`, `FitProfile`): a two-lane entrance that ends beside a one-way highway stays level with it while they touch. Lane links, the junction editor and the equations were not touched.
+  - New check in `tests/TwinMerge.cs`: `--part deck` (raised and on a slope, onto two, three and four lanes: heights, walls on the other road, walls near paint, lane widths). `--part look --deck 1 --out folder` takes pictures there, with a new one of the nose.
+
 ## New in 4.6 (26 December)
 
 The Windows build rendered the test town. Both 4.6 demos reopened. The refresh dropped low-use 7 Crosstown from Harbor Mesa and unfinished Bus 1 from Plus. Plus reopened with 548,512 residents, 48 fewer than before the reload. The 4.5 originals are unchanged.

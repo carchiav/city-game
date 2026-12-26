@@ -1,4 +1,8 @@
-CITY GAME, version 4.6 (26 December 2026)
+CITY GAME, version 4.6.1 (26 December 2026)
+
+Level now works on ordinary roads too. Draw across the hill in one pull
+to give the road room to climb. Use PgDn to lower it after the crest.
+Rebuild an existing raised two-lane entrance to apply the deck fix.
 
 Use the junction tool to edit freeway lane paths. For existing two-lane
 freeway entrances, try Merging mode where there is room for both lanes.

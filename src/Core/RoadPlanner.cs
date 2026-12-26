@@ -51,7 +51,7 @@ public sealed class RoadPlan
     public bool BridgeAt(float s) => Bridge != null && Bridge[Math.Clamp((int)MathF.Round(s / Math.Max(Length, 0.01f) * (Bridge.Length - 1)), 0, Bridge.Length - 1)];
 }
 
-public sealed class RoadPlanner
+public sealed partial class RoadPlanner
 {
     readonly RoadNetwork _net; readonly HeightField _hf;
     public bool RoundCorners = true; /* a copied road may be as steep as the one it was copied from: levelled junctions leave short steep bits beside them */ public float Steep;
@@ -81,8 +81,8 @@ public sealed class RoadPlanner
 
     /// <summary>Roads that are about to go, and so are never in the way.</summary>
     public HashSet<RoadEdge> Ignore; bool Counts(RoadEdge e) => Ignore == null || !Ignore.Contains(e);
-    /// <param name="even">One even line between these two heights, whatever the land under it does: a level freeway.</param>
-    public RoadPlan Plan(List<Curve2> pieces, RoadType type, float elevStart, float elevEnd, Vector2? from = null, Vector2? to = null, float[] exact = null, (float a, float b)? even = null)
+    /// <param name="even">A road that holds its height instead of following the land, and climbs only where it would end in a trench (LevelRoads.cs).</param>
+    public RoadPlan Plan(List<Curve2> pieces, RoadType type, float elevStart, float elevEnd, Vector2? from = null, Vector2? to = null, float[] exact = null, LevelLine even = null)
     {
         var plan = new RoadPlan { Type = type, From = from, To = to, Pieces = new List<Curve2>(pieces), Exact = exact != null };
         plan.Pieces.RemoveAll(p => p.Length < 0.05f);
@@ -96,9 +96,10 @@ public sealed class RoadPlanner
             if (p.IsArc && p.R < Math.Max(type.Half + 3.9f, type.MinRadius)) plan.Error ??= "Curve is too tight";
             for (int i = 0, n = Math.Max(1, (int)(p.Length / 32)); i <= n; i++) { var q = p.At(p.Length * i / n); if (!W.Inside(q.X, q.Y, -1)) { plan.Error ??= "Outside your land"; break; } }
         }
-        float[] ground; if (even is { } line) ExactProfile(plan, new[] { line.a, line.b }, out ground); else if (exact != null) ExactProfile(plan, exact, out ground); else if (type.IsSubway) TunnelProfile(plan, out ground); else RawProfile(plan, elevStart, elevEnd, out ground);
+        float[] ground; _level = 1; if (even != null) LevelProfile(plan, even, out ground); else if (exact != null) ExactProfile(plan, exact, out ground); else if (type.IsSubway) TunnelProfile(plan, out ground); else RawProfile(plan, elevStart, elevEnd, out ground);
         FindCrossings(plan); if (Other != null) MeetOther(plan); if (type.IsRail) Switches(plan);
-        if (exact != null || even != null) FitExact(plan, ground);
+        if (even != null) { FitLevel(plan, even, ground); if (plan.Error == null && Steepest(plan) > type.MaxGrade * 1.03f) { plan.Earth = 0; _level = 0.5f; FitLevel(plan, even, ground); } }
+        else if (exact != null) FitExact(plan, ground);
         else
         {
             // Junctions are level all across. Where the way up between two of them gets too steep for that, half as much has to do.
@@ -121,7 +122,7 @@ public sealed class RoadPlanner
         }
         plan.Cost += plan.Earth * type.CostPerM * 0.07f; // digging and banking
         foreach (var (e, tip) in plan.Square) plan.Cost += (e.A.P.DistanceTo(tip) + e.B.P.DistanceTo(tip)) * e.T.CostPerM * 0.5f;
-        if (plan.MaxGrade > Math.Max(type.MaxGrade * 1.03f, exact != null ? Steep : 0)) plan.Error ??= "Too steep";
+        if (plan.MaxGrade > Math.Max(type.MaxGrade * 1.03f, exact != null ? Steep : 0)) plan.Error ??= even != null ? "Too steep between these two heights. Make it longer, or change the height with PgUp and PgDn" : "Too steep";
         return plan;
     }
 
@@ -258,9 +259,9 @@ public sealed class RoadPlanner
     /// than about half a kilometre. Minimises (y - ground)^2 + k (change of slope)^2, passing through the pinned points.
     /// Where that would need a deep cut or a high bank, it is allowed to follow the land more closely.
     /// </summary>
-    static float[] Grade(float[] want, Dictionary<int, float> pin, float ds, RoadType t)
+    static float[] Grade(float[] want, Dictionary<int, float> pin, float ds, RoadType t, float bend = 0)
     {
-        int n = want.Length; if (n < 3) return want; float wave = t.IsSubway ? 420 : t.Fast || t.IsRail ? 1100 : t.IsPath ? 160 : t.Kind == RoadKind.Avenue ? 720 : 520, k = MathF.Pow(wave / (MathF.Tau * ds), 4), room = t.IsSubway ? 2.5f : t.Fast || t.IsRail ? 7 : t.IsPath ? 1.2f : 4.5f; var w = new double[n]; Array.Fill(w, 1.0); var y = want;
+        int n = want.Length; if (n < 3) return want; float wave = bend > 0 ? bend : t.IsSubway ? 420 : t.Fast || t.IsRail ? 1100 : t.IsPath ? 160 : t.Kind == RoadKind.Avenue ? 720 : 520, k = MathF.Pow(wave / (MathF.Tau * ds), 4), room = t.IsSubway ? 2.5f : t.Fast || t.IsRail ? 7 : t.IsPath ? 1.2f : 4.5f; var w = new double[n]; Array.Fill(w, 1.0); var y = want;
         for (int pass = 0; pass < 6; pass++)
         {
             // Five diagonals, solved directly.
@@ -278,12 +279,18 @@ public sealed class RoadPlanner
         return y;
     }
 
-    /// <summary>A ramp stays level with the highway it joins or leaves for as long as the two lie side by side.</summary>
+    /// <summary>Whether a road slips on to a highway here (or off it) and has to keep its height: any ramp, and two lanes that end beside a one-way highway that runs on (TwinLane). Two highways that only follow each other do not.</summary>
+    bool Slips(RoadPlan plan, in RoadPlan.Crossing c)
+    {
+        if (plan.Type.Kind == RoadKind.Ramp) return true; if (plan.Type.Kind != RoadKind.HighwayNarrow || c.Over || c.S < plan.Length - 1) return false; plan.At(plan.Length, out var go); bool Main(RoadEdge e) => e.T.TakesMergeLane && e.T.OneWay && Counts(e);
+        if (c.Node == null) return c.E != null && Main(c.E) && c.E.C.Dir(c.ES).Dot(go) > 0.6f; bool comes = false, goes = false; foreach (var e in c.Node.Edges) { if (!Main(e)) continue; comes |= e.B == c.Node && e.C.Dir(e.Length).Dot(go) > 0.6f; goes |= e.A == c.Node && e.C.Dir(0).Dot(go) > 0.6f; } return comes && goes;
+    }
+    /// <summary>A ramp stays level with the highway it joins or leaves for as long as the two lie side by side, and so do two lanes that join one. Else their walls and decks would stand in each other.</summary>
     void Beside(RoadPlan plan, Dictionary<int, float> pin, float ds, int n)
     {
         foreach (var c in plan.Cross)
         {
-            bool start = c.S < 1; if (c.Over || !start && c.S < plan.Length - 1) continue; float h = c.Node?.Y ?? c.E.HeightAt(c.ES); var near = _net.EdgesIn(new Rect2(c.P - Vector2.One * 170, Vector2.One * 340)).Where(e => e.T.Kind != RoadKind.Ramp && !e.T.IsPath && !e.T.IsRail && (e.T.Fast || e == c.E || c.Node != null && (e.A == c.Node || e.B == c.Node))).ToList();
+            bool start = c.S < 1; if (c.Over || !start && c.S < plan.Length - 1 || !Slips(plan, c)) continue; float h = c.Node?.Y ?? c.E.HeightAt(c.ES); var near = _net.EdgesIn(new Rect2(c.P - Vector2.One * 170, Vector2.One * 340)).Where(e => e.T.Kind != RoadKind.Ramp && Counts(e) /* not the old way of the road that is drawn anew */ && !e.T.IsPath && !e.T.IsRail && (e.T.Fast || e == c.E || c.Node != null && (e.A == c.Node || e.B == c.Node))).ToList();
             for (int k = 1; k * ds < Math.Min(170, plan.Length * 0.6f); k++)
             {
                 int i = start ? k : n - 1 - k; var p = plan.At(i * ds, out _); float best = 1e9f, y = h; foreach (var e in near) { float q = e.C.Closest(p, out float d), at = e.HeightAt(q); d -= e.T.Asphalt + plan.Type.Asphalt; if (d < best && MathF.Abs(at - h) < 1.5f) { best = d; y = at; } }
@@ -309,7 +316,7 @@ public sealed class RoadPlanner
             // One smooth line through every road it meets, instead of a bump at each of them.
             var pin = new Dictionary<int, float>(); foreach (var c in plan.Cross) if (!c.Over) pin[Math.Clamp((int)MathF.Round(c.S / ds), 0, n - 1)] = c.Node?.Y ?? c.E.HeightAt(c.ES); foreach (var l in plan.Level) pin.TryAdd(Math.Clamp((int)MathF.Round(l.s / ds), 0, n - 1), l.y);
             if (!plan.Type.IsPath && !plan.Type.Fast && !plan.Type.IsRail && !plan.Type.IsSubway) foreach (var c in plan.Cross) if (!c.Over && TakenBy(plan, c) is > 0 and var wide) for (int i = 0; i < n; i++) if (MathF.Abs(i * ds - c.S) <= (wide + 1.5f) * _level) pin.TryAdd(i, c.Node?.Y ?? c.E.HeightAt(c.ES));
-            if (beside && plan.Type.Kind == RoadKind.Ramp) Beside(plan, pin, ds, n);
+            if (beside) Beside(plan, pin, ds, n);
             y = plan.Y = Grade(y, pin, ds, plan.Type); foreach (var (i, h) in pin) { y[i] = h; isFixed[i] = true; }
             for (int i = 0; i < n; i++) if (!isFixed[i]) y[i] = plan.Type.IsSubway ? Math.Min(y[i], _ub[i]) : Math.Max(y[i], _lb[i]);
         }
@@ -334,7 +341,7 @@ public sealed class RoadPlanner
             if (c.Over) continue; float want = c.Node?.Y ?? c.E.HeightAt(c.ES);
             if (c.S < 0.6f) y[0] = want; else if (c.S > plan.Length - 0.6f) y[n - 1] = want;
         }
-        if (beside && plan.Type.Kind == RoadKind.Ramp) for (int i = 1; i < n; i++) if (MathF.Abs(plan.Y[i] - plan.Y[i - 1]) > g * 1.02f * ds) { plan.Y = raw; FitProfile(plan, ground, false); return; } // no room for that: down or up right away
+        if (beside && plan.Cross.Any(c => Slips(plan, c))) for (int i = 1; i < n; i++) if (MathF.Abs(plan.Y[i] - plan.Y[i - 1]) > g * 1.02f * ds) { plan.Y = raw; FitProfile(plan, ground, false); return; } // no room for that: down or up right away
         if (plan.Type.IsSubway) { for (int i = 1; i < n - 1; i++) if (ground[i] - y[i] < Roof) plan.Error ??= "Too steep"; foreach (var c in plan.Cross) if (c.Over && MathF.Abs(plan.HeightAt(c.S) - c.E.HeightAt(c.ES)) < Under - 0.6f) plan.Error ??= "Too short to get below the other tunnel"; return; } // no bridges, no cuts, one price all the way
         for (int i = 0; i < n; i++) plan.Bridge[i] = y[i] - ground[i] > 3.4f || ground[i] < W.Water - 0.4f;
         for (int i = 1; i < n - 1; i++) if (plan.Bridge[i - 1] && plan.Bridge[i + 1]) plan.Bridge[i] = true;
