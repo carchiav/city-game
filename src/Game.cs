@@ -19,7 +19,9 @@ public partial class Game : Node3D
     public bool Playing, Busy; public bool DayCycle = true; public float Hour = 10; /// <summary>Dev mode and pictures can stop the sun; the city's own clock runs on.</summary>
     public float? HoldHour; public double AutosaveMinutes = 5; public float FrameMs { get; private set; } public double SimMs, SimWorst;
     /// <summary>Tests hand in a city to open instead of the title screen.</summary>
-    public static Func<City> TestCity; public static Vector2? TestMouse;
+    public static Func<City> TestCity; public static Vector2? TestMouse; /// <summary>Playing together (Multi/Session.cs). Stage holds what belongs to this city, Drawn what the tool in hand drew last.</summary>
+    public Session Party; public Node3D Stage => _world; public Sketch Drawn { get; private set; } public Vector3? Pointer => _hasHover && !OverUi ? new Vector3(_hover.X, _aim ?? Math.Max(0, City.Hf.Sample(Math.Clamp(_hover.X, 0, W.Size), Math.Clamp(_hover.Y, 0, W.Size))), _hover.Y) : null;
+    bool Visiting => City?.Guest == true;
 
     public override void _Ready()
     {
@@ -27,7 +29,7 @@ public partial class Game : Node3D
         if (TestCity == null && ShotRig.Arg("selfcheck") != "") { GetTree().Root.CallDeferred(Node.MethodName.AddChild, new Show()); QueueFree(); return; }
         I = this; Settings.Load(); BuildingFactory.Init(); GetTree().AutoAcceptQuit = false;
         Rig = new CameraRig(); AddChild(Rig); Sky = new SkyRig(); AddChild(Sky); GraphicsSettings.Apply(Gfx.Preset, GetViewport(), Sky); Gfx.Changed += Regrade; Sfx.Init(this);
-        _ui = new CanvasLayer { Layer = 5 }; AddChild(_ui); Ov = new Overlay { Paint = PaintOverlay }; _ui.AddChild(Ov); Hud = new Hud(this); _ui.AddChild(Hud); Scale(); GetViewport().SizeChanged += Scale; Map = new MapMode(); AddChild(Map); Map.Init(this); // MAP
+        _ui = new CanvasLayer { Layer = 5 }; AddChild(_ui); Ov = new Overlay { Paint = PaintOverlay }; _ui.AddChild(Ov); Hud = new Hud(this); _ui.AddChild(Hud); Party = new Session(this); AddChild(Party); Scale(); GetViewport().SizeChanged += Scale; Map = new MapMode(); AddChild(Map); Map.Init(this); // MAP
         if (TestCity != null) { Open(TestCity, true); return; }
         // A quiet map turns behind the title.
         int seed = (int)(Time.GetUnixTimeFromSystem() % 9999) + 1; Open(() => Fresh("New City", (MapKind)Locale.All[0].Maps[seed % 3].map, seed), false); Hud.ShowTitle(true);
@@ -37,7 +39,7 @@ public partial class Game : Node3D
     bool _leaving, _failed;
     public async void Quit()
     {
-        if (_leaving) return; if (Playing && City != null && TestCity == null && !(_failed && Hud.WindowOpen)) // closing the window while the question below is open means yes
+        if (_leaving) return; if (Playing && City != null && !Visiting && TestCity == null && !(_failed && Hud.WindowOpen)) // closing the window while the question below is open means yes
         {
             _leaving = true; Hud.Loading("Saving"); string why = await Store(City, City.Name + SaveGame.Auto); _leaving = false; _failed = why != null;
             if (why != null) { Hud.Loading(null); Hud.Ask("Your city could not be saved", why + ". If you quit now, everything since the last save is lost.", ("Try again", Quit, "save"), ("Quit without saving", () => GetTree().Quit(), "close")); return; }
@@ -49,13 +51,15 @@ public partial class Game : Node3D
     /// <summary>Another city instead of the one that is played. What was built since the last save is stored first, like on quitting; a city that is over keeps the autosave from before.</summary>
     public async void Change(Func<City> make, Action then = null, string say = "Shaping the land")
     {
-        if (Busy || _leaving) return; if (Playing && City is { Over: false } && TestCity == null)
+        if (Busy || _leaving) return; if (Party.Joined) Party.Stop(false); else if (Playing && City is { Over: false, Guest: false } && TestCity == null)
         {
             _leaving = true; Hud.Loading("Saving"); string why = await Store(City, City.Name + SaveGame.Auto); _leaving = false; Hud.Loading(null);
             if (why != null) { Hud.Ask("Your city could not be saved", why + ". If you go on now, everything since the last save is lost.", ("Try again", () => Change(make, then, say), "save"), ("Go on without saving", () => Open(make, true, say, then), "close")); return; }
         }
         Open(make, true, say, then);
     }
+    /// <summary>Back to the title screen with its quiet map.</summary>
+    public void Title() { int seed = (int)(Time.GetUnixTimeFromSystem() % 9999) + 1; Open(() => Fresh("New City", (MapKind)Locale.All[0].Maps[seed % 3].map, seed), false); }
     /// <summary>Writes a city down. Gives back null when that worked, and else why not, in words for the player.</summary>
     static async Task<string> Store(City c, string name)
     {
@@ -73,7 +77,7 @@ public partial class Game : Node3D
     /// <summary>Pays for the land chosen with the land tool and opens the city again with it.</summary>
     public void BuyLand()
     {
-        var pick = LandT.Picked.ToList(); if (pick.Count == 0 || Busy) return; double cost = LandT.Price; if (!City.Free) { if (City.Money < cost) { Hud.Toast("Not enough money", 2); return; } City.Money -= cost; } string cut = LandT.CutText; Sfx.Play("cash"); var c = City; Grow(pick, () => Hud.Toast(cut == null ? $"{pick.Count} new square{(pick.Count == 1 ? "" : "s")} of land" : $"{pick.Count} new square{(pick.Count == 1 ? "" : "s")} of land. Now build {cut} on to the new edge", cut == null ? 1 : 2), () => { if (!c.Free) c.Money += cost; });
+        var pick = LandT.Picked.ToList(); if (pick.Count == 0 || Busy) return; double cost = LandT.Price; if (!City.Free) { if (City.Money < cost) { Hud.Toast("Not enough money", 2); return; } City.Money -= cost; } if (Visiting) { if (!City.Free) City.Money += cost; City.Ask?.Invoke(City.Wish.Land, string.Join(";", pick.Select(p => $"{p.x},{p.z}")), 0); LandT.Clear(); Hud.Toast("The city opens again with the new land in a moment", 0); return; } string cut = LandT.CutText; Sfx.Play("cash"); var c = City; Grow(pick, () => Hud.Toast(cut == null ? $"{pick.Count} new square{(pick.Count == 1 ? "" : "s")} of land" : $"{pick.Count} new square{(pick.Count == 1 ? "" : "s")} of land. Now build {cut} on to the new edge", cut == null ? 1 : 2), () => { if (!c.Free) c.Money += cost; });
     }
     /// <summary>Opens the city that is played again with more land, and leaves everything else as it is: the view, the pace, the tray.</summary>
     public void Grow(List<(int x, int z)> tiles, Action then = null, Action failed = null)
@@ -93,7 +97,7 @@ public partial class Game : Node3D
         Roads = new RoadView(); _world.AddChild(Roads); Roads.Init(c.Net, c.Hf); c.SignalsRetimed += Roads.Refresh; Tracks = new RoadView(); _world.AddChild(Tracks); Tracks.Init(c.Rail, c.Hf); Zones = new ZoneView(); _world.AddChild(Zones); Zones.Init(c.Zones, c.Hf); Blds = new BuildingView(); _world.AddChild(Blds); Blds.Init(c); Yards = new YardView(); _world.AddChild(Yards); Yards.Init(c); var pr = new PedRenderer(); _world.AddChild(pr); var vr = new VehicleRenderer(); _world.AddChild(vr); Life = new Life(); _world.AddChild(Life); Far = new FarCars(); _world.AddChild(Far); Far.Init(c); Birds = new Birds(); _world.AddChild(Birds); var rr = new RailRenderer(); _world.AddChild(rr); Life.Init(c, pr, vr, rr); Birds.Init(c, Life); Life.LightChanged = Roads.Blink; Roads.LightNow = (id, s) => Life.ButtonAt(id, s); Life.Yards = Yards; Tunnels = new TunnelView(); _world.AddChild(Tunnels); Tunnels.Init(c, Life); Fires = new FireView(); _world.AddChild(Fires); Fires.Init(c); StreetStops = new StopRenderer(); _world.AddChild(StreetStops); StreetStops.AddToGroup(MapMode.HideGroup); _stopsFor = -1;
         RoadT = new RoadTool(c, Roads, _world, Hud.Toast); ZoneT = new ZoneTool(c, Zones, Hud.Toast) { Yaw = () => Rig.Yaw }; CivicT = new CivicTool(c, Blds, Hud.Toast); DozeT = new BulldozeTool(c, Blds, Roads, Hud.Toast); AssetT = new AssetTool(c, Blds) { Say = Hud.Toast }; LayoutT = new LayoutTool(c, Roads, _world, Hud.Toast) { Yaw = () => Rig.Yaw }; LayoutT.Changed += Hud.RefreshTool; CenterT = new CenterTool(c, Hud.Toast) { View = Zones }; MoveT = new MoveTool(c, Blds, Hud.Toast); LineT = new LineTool(c, Hud.Toast); LandT = new LandTool(c, Hud.Toast); RoadT.Changed += Hud.RefreshTool;
         c.Newsflash += Hud.News; c.DeskChanged += Hud.ShowDesk; c.GameOver += Hud.ShowDesk; bool warm = false; c.TrafficUpdated += () => { _push = 0; if (!warm) { warm = true; c.WarmUp(); } }; Life.SelectionChanged += () => { if (Life.Who != null) { DropHood(); SelB = null; SelE = null; SelT = null; SelC = null; Blds.Highlight(null); } SelectionChanged?.Invoke(); }; c.BuildingRemoved += b => { if (SelB == b) Select(null, null); };
-        Rig.Hf = c.Hf; Rig.Follow = null; Rig.Focus = Centre(c); Rig.Dist = play ? 750 : 1500; Rig.Pitch = play ? 0.75f : 0.35f; Rig.Jump(); look?.Invoke(); SetView(DataView.None); c.Paused = true; if (c.Net.Edges.Count > 0) c.StartTraffic(); if (play) await Settle(); Opening.Now = Opening.Step.No; Playing = play; c.Paused = !play; _autosave = 0; Busy = false; Hud.Loading(null); Hud.ShowTitle(!play); CityChanged?.Invoke(); if (play && c.ChapterDay == 0 && c.ChapterNo == 0 && c.Desk.Count == 0) c.OpenBooks(); if (play) Hud.ShowDesk();
+        Rig.Hf = c.Hf; Rig.Follow = null; Rig.Focus = Centre(c); Rig.Dist = play ? 750 : 1500; Rig.Pitch = play ? 0.75f : 0.35f; Rig.Jump(); look?.Invoke(); SetView(DataView.None); c.Paused = true; if (c.Net.Edges.Count > 0) c.StartTraffic(); if (play) await Settle(); Opening.Now = Opening.Step.No; Playing = play; c.Paused = !play; _autosave = 0; Busy = false; Hud.Loading(null); Hud.ShowTitle(!play); CityChanged?.Invoke(); if (play && !c.Guest && c.ChapterDay == 0 && c.ChapterNo == 0 && c.Desk.Count == 0) c.OpenBooks(); if (play) Hud.ShowDesk();
         Ov.Cam = Rig.Cam; then?.Invoke();
     }
 
@@ -125,7 +129,7 @@ public partial class Game : Node3D
         PointAtGround(); bool ui = OverUi; if (Tool != null) { Tool.Process(dt); if (_hasHover) Tool.Hover(_hover, ui); } Life.Under = Tunnels.Visible = Below; bool grid = Tool is RoadTool or CivicTool { Def: not null } && !ui && _hasHover; _terrain.SetGrid(grid ? 0.6f : 0, _hover, 160);
         City.Clocked("life", () => Life.Step(dt, Rig.ShownFocus, Rig.Cam.GlobalPosition, Rig.Shown, Gfx.Night, Map.On)); City.Clocked("far cars", () => Far.Step(dt, Life.Moved, new Vector2(Rig.ShownFocus.X, Rig.ShownFocus.Z), Life.Real, Map.On)); Birds.Step(dt, Life.Moved, Rig.ShownFocus, Rig.Shown, Hour, Map.On || View != DataView.None); // MAP: nobody to draw; Life fills the streets there only once the map is zoomed in
         if ((_push -= delta) <= 0) { _push = 2; City.Clocked("road colors", PushRoads); } if (View != DataView.None && (_dataT -= delta) <= 0) { _dataT = 1.2; PaintData(); } City.Clocked("hood frame", () => HoodFrame(delta)); if (_stopsFor != City.LinesDrawn) { _stopsFor = City.LinesDrawn; ShowStops(); }
-        if (Playing && TestCity == null && AutosaveMinutes > 0 && (_autosave += delta) > AutosaveMinutes * 60) { _autosave = 0; Autosave(); }
+        if (Playing && !Visiting && TestCity == null && AutosaveMinutes > 0 && (_autosave += delta) > AutosaveMinutes * 60) { _autosave = 0; Autosave(); }
     }
 
     /// <summary>Bus and streetcar stops on the pavement, in the color of their line.</summary>
@@ -139,7 +143,7 @@ public partial class Game : Node3D
     public bool Below => !Map.On && (View is DataView.Transit or DataView.Under || Life?.Selected is Walker { Deep: true } || SelT is { T.IsSubway: true } || Tool is RoadTool { Kind: RoadKind.Subway } or CivicTool { Def.Stop: RoadKind.Subway } or LineTool { Kind: TransitKind.Subway } or MoveTool { Held.Civic.Stop: RoadKind.Subway } or BulldozeTool { Digs: true });
     float? _aim; /// <summary>What the pointer is on for the zoom: the ground or bridge one sees there, whatever a tool makes of it. Null in the sky, and past the end of the land unless a tool works there.</summary>
     Vector3? _sight; static Vector3? Level(Vector3 o, Vector3 d, float y) => d.Y < -0.01f && o.Y > y ? o + d * ((y - o.Y) / d.Y) : null;
-    bool OverUi { get { var c = GetViewport().GuiGetHoveredControl(); return c != null && c != Ov; } }
+    bool OverUi { get { if (Session.Home && TestMouse != null) return false; /* three test games share one real mouse */ var c = GetViewport().GuiGetHoveredControl(); return c != null && c != Ov; } }
     void PointAtGround()
     {
         var m = TestMouse ?? GetViewport().GetMousePosition(); var o = Rig.Cam.ProjectRayOrigin(m); var d = Rig.Cam.ProjectRayNormal(m); _sight = null; _hasHover = City.Hf.Raycast(o, d, out var hit); if (Tool == LandT && LandT != null && (!_hasHover || !W.Inside(hit.X, hit.Z))) { _sight = Level(o, d, Math.Max(12, Rig.ShownFocus.Y)); if (_hasHover = d.Y < -0.01f) { hit = o + d * ((Math.Max(12, Rig.ShownFocus.Y) - o.Y) / d.Y); _hover = new Vector2(hit.X, hit.Z); } return; }
@@ -262,16 +266,16 @@ public partial class Game : Node3D
         }
         return false;
     }
-    public void ToggleDev() { City.Free = !City.Free; if (!City.Free) { City.Boost = false; if (Tool == AssetT) SetTool(null); } else if (City.Over) { City.Over = false; City.RedMonths = 0; City.Desk.Clear(); } Hud.Toast(City.Free ? "Dev mode on. Money is unlimited, and Buildings places anything anywhere" : "Dev mode off", 1); Hud.DevChanged(); }
+    public void ToggleDev() { if (Visiting) { Hud.Toast("Only the host can turn dev mode on or off", 0); return; } City.Free = !City.Free; if (!City.Free) { City.Boost = false; if (Tool == AssetT) SetTool(null); } else if (City.Over) { City.Over = false; City.RedMonths = 0; City.Desk.Clear(); } Hud.Toast(City.Free ? "Dev mode on. Money is unlimited, and Buildings places anything anywhere" : "Dev mode off", 1); Hud.DevChanged(); }
     public void Undo()
     {
-        SelB = null; SelE = null; SelT = null; SelC = null; if (Tool == null || !Tool.TakeBack()) { string w = City.Undo(); Hud.Toast(w switch { null => "Nothing to undo", "road" => "Road undone", "roads" => "Roads undone", "upgrade" => "Road change undone", "roundabout" => "Roundabout undone", "bulldoze" => "Demolition undone", "zone" => "Zoning undone", "rail" => "Track undone", "center" => "City center undone", "move" => "Moved back", _ => "Undone" }, 0); if (w != null) Sfx.Play("click"); } else Sfx.Play("click");
+        SelB = null; SelE = null; SelT = null; SelC = null; if (Tool == null || !Tool.TakeBack()) { string w = City.Undo(); Hud.Toast(w switch { null => "Nothing to undo", "road" => "Road undone", "roads" => "Roads undone", "upgrade" => "Road change undone", "roundabout" => "Roundabout undone", "bulldoze" => "Demolition undone", "zone" => "Zoning undone", "rail" => "Track undone", "center" => "City center undone", "move" => "Moved back", "changed" => "Somebody has built there since, so it stays", _ => "Undone" }, 0); if (w != null) Sfx.Play("click"); } else Sfx.Play("click");
         Hud.RefreshTool(); SelectionChanged?.Invoke();
     }
     public void ToggleFollow() { if (Life.Who == null) return; Life.Following = !Life.Following; if (Life.Following) { Rig.Dist = Math.Min(Rig.Dist, 26); Rig.Pitch = Math.Min(Rig.Pitch, 0.42f); Rig.Follow = Life.WhereNow; } else Rig.Follow = null; Hud.RefreshTool(); }
     public async void SaveNow(string name, bool sure = false)
     {
-        // A city keeps its own file. Under any other name that is taken it would wipe out another city.
+        if (Visiting) { Hud.Toast("The host's computer saves this city", 0); return; } // A city keeps its own file. Under any other name that is taken it would wipe out another city.
         if (!sure && !SaveGame.Same(name, City.Name) && SaveGame.Taken(name)) { Hud.Ask($"There is already a city called {name}", "Saving under this name replaces it, and it can't be brought back.", ("Replace it", () => SaveNow(name, true), "save"), ("Choose another name", Hud.SaveAs, "close")); return; }
         var c = City; string was = c.Name, why; c.Name = name; why = await Store(c, name); if (why != null) c.Name = was; if (!IsInstanceValid(this) || !IsInsideTree()) return; Hud.Toast(why == null ? "Saved" : $"Not saved. {why}", why == null ? 1 : 3); Hud.RefreshSaves();
     }
@@ -294,7 +298,7 @@ public partial class Game : Node3D
     readonly List<Vector3> _line = new();
     void PaintOverlay(Overlay o)
     {
-        if (City == null || Busy || Life == null) return; if (Tool != null) Tool.DrawOverlay(o); if (Tool is RoadTool) { var f = Rig.Focus; /* close to the ground only near the edge: it would lie across the whole street */ if (Math.Min(Math.Min(f.X, f.Z), Math.Min(W.Size - f.X, W.Size - f.Z)) < 300 + Rig.Shown * 4) LandT.Border(o, new Color(0.45f, 0.95f, 0.60f, 0.6f), 2); }
+        if (City == null || Busy || Life == null) return; if (Party.On) { o.Rec = Drawn = new Sketch(); Tool?.DrawOverlay(o); o.Rec = null; Party.Draw(o); } else Tool?.DrawOverlay(o); if (Tool is RoadTool) { var f = Rig.Focus; /* close to the ground only near the edge: it would lie across the whole street */ if (Math.Min(Math.Min(f.X, f.Z), Math.Min(W.Size - f.X, W.Size - f.Z)) < 300 + Rig.Shown * 4) LandT.Border(o, new Color(0.45f, 0.95f, 0.60f, 0.6f), 2); }
         if (Life.Selected is { } a)
         {
             _line.Clear(); a.Ahead(City, _line); for (int i = 0; i < _line.Count; i++) _line[i] += Vector3.Up * 0.25f; o.Poly3(_line, new Color(0.40f, 0.80f, 1f, 0.85f), 3); if (_line.Count > 1) o.Ring(_line[^1], 2.2f, new Color(1f, 0.86f, 0.35f), 2.5f);
@@ -350,7 +354,8 @@ public partial class Game : Node3D
 /// <summary>Choices that belong to the player rather than to a city.</summary>
 public static class Settings
 {
-    const string File = "user://settings.cfg"; public static float UiScale = 1;
+    const string File = "user://settings.cfg"; public static float UiScale = 1; /// <summary>What the others call this player.</summary>
+    public static string Player = "";
     /// <summary>How many people the city remembers for good. 0 follows the graphics preset and the memory in this computer.</summary>
     public static int People; public static int PeopleAuto => (int)((Gfx.Preset switch { GfxPreset.Low => 60, GfxPreset.Medium => 200, GfxPreset.High => 500, _ => 1500 }) * (OS.GetMemoryInfo()["physical"].AsInt64() switch { > 0 and < 9000000000L => 0.5f, > 45000000000L => 4, > 28000000000L => 2, _ => 1 }));
     /// <summary>Cards that can carry Ultra: the upper end of recent generations.</summary>
@@ -358,7 +363,7 @@ public static class Settings
     public static void Load()
     {
         var f = new ConfigFile(); bool has = f.Load(File) == Error.Ok; bool small = RenderingServer.GetVideoAdapterType() != RenderingDevice.DeviceType.DiscreteGpu;
-        Gfx.Preset = has ? (GfxPreset)(int)f.GetValue("video", "preset", 1) : small ? GfxPreset.Medium : Strong ? GfxPreset.Ultra : GfxPreset.High; Gfx.Scale = (float)f.GetValue("video", "scale", 0f); Sfx.Volume = (float)f.GetValue("sound", "volume", 0.6f); UiScale = (float)f.GetValue("ui", "scale", 1f); People = (int)f.GetValue("city", "people", 0); Units.Metric = (bool)f.GetValue("ui", "metric", false);
+        Gfx.Preset = has ? (GfxPreset)(int)f.GetValue("video", "preset", 1) : small ? GfxPreset.Medium : Strong ? GfxPreset.Ultra : GfxPreset.High; Gfx.Scale = (float)f.GetValue("video", "scale", 0f); Sfx.Volume = (float)f.GetValue("sound", "volume", 0.6f); UiScale = (float)f.GetValue("ui", "scale", 1f); People = (int)f.GetValue("city", "people", 0); Units.Metric = (bool)f.GetValue("ui", "metric", false); Player = Session.Clean((string)f.GetValue("party", "name", ""), 24);
     }
-    public static void Save(Game g) { var f = new ConfigFile(); f.SetValue("video", "preset", (int)Gfx.Preset); f.SetValue("video", "scale", Gfx.Scale); f.SetValue("sound", "volume", Sfx.Volume); f.SetValue("ui", "scale", UiScale); f.SetValue("city", "people", People); f.SetValue("ui", "metric", Units.Metric); f.SetValue("ui", "edge", g.Rig.EdgeScroll); f.SetValue("ui", "daycycle", g.DayCycle); f.Save(File); }
+    public static void Save(Game g) { var f = new ConfigFile(); f.SetValue("video", "preset", (int)Gfx.Preset); f.SetValue("video", "scale", Gfx.Scale); f.SetValue("sound", "volume", Sfx.Volume); f.SetValue("ui", "scale", UiScale); f.SetValue("city", "people", People); f.SetValue("ui", "metric", Units.Metric); f.SetValue("party", "name", Player); f.SetValue("ui", "edge", g.Rig.EdgeScroll); f.SetValue("ui", "daycycle", g.DayCycle); f.Save(File); }
 }

@@ -102,7 +102,7 @@ public partial class BuildingView : Node3D
         if (v.Near.IsValid) { Set(v, PConstruct, grow); Set(v, PPowered, power ? 1f : 0f); Set(v, PDecay, decay); Set(v, PHighlight, lit ? 1f : 0f); }
         if (!b.Planted && !b.Rising)
         {
-            b.Planted = true; _c.PlantYard(b); void Plant(TreeInst t, Vector2 at) { var q = v.X * new Vector3(at.X, 0, at.Y); _c.Trees.Add(_c.Local(new TreeInst { X = q.X, Z = q.Z, Height = t.Height, Rot = t.Rot, Kind = t.Kind })); }
+            b.Planted = true; if (_c.Guest) return; /* the host plants, and the trees come over */ _c.PlantYard(b); void Plant(TreeInst t, Vector2 at) { var q = v.X * new Vector3(at.X, 0, at.Y); _c.Trees.Add(_c.Local(new TreeInst { X = q.X, Z = q.Z, Height = t.Height, Rot = t.Rot, Kind = t.Kind })); }
             for (int i = 0; i < v.Shape.Trees.Length; i++) { var t = v.Shape.Trees[i]; Plant(t, v.Line.Map(t.X, t.Z, v.Shape.Snug[i])); } if (b.Civic == null) foreach (var t in v.Line.SpareTrees(b.Id * 31 + 5)) Plant(t, new Vector2(t.X, t.Z));
         }
     }
@@ -217,11 +217,18 @@ public partial class BuildingView : Node3D
 
     // ------------------------------------------------------------ see-through previews
 
+    /// <summary>The see-through building in this player's hand, for the others to see.</summary>
+    public (BuildingSpec spec, float y, Vector2[] quad, float light, float bad)? Held { get; private set; }
+    /// <summary>A see-through building in another player's hand. Null until its shape is made.</summary>
+    public MeshInstance3D Stand(MeshInstance3D at, BuildingSpec spec, float y, Vector2[] quad, float light, float bad)
+    {
+        var m = BuildingFactory.Get(spec); if (m == null) return at; if (at == null || !IsInstanceValid(at)) { at = new MeshInstance3D { CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Transparency = 0.25f }; AddChild(at); } at.Mesh = m.Near; at.SetInstanceShaderParameter("lot_size", new Vector2(spec.WidthCells * W.Cell, spec.DepthCells * W.Cell)); var t = new Building { Spec = spec, Y = y }; t.SetGround(quad); at.Transform = t.Xform(); at.Visible = true; at.SetInstanceShaderParameter("highlight", light); at.SetInstanceShaderParameter("decay", bad); return at;
+    }
     BuildingSpec _anySpec; bool _any;
     /// <summary>See-through model of any asset in dev mode.</summary>
     public void GhostAny(BuildingSpec? maybe, float y, Vector2[] quad, float glow)
     {
-        if (quad == null || maybe is not { } spec) { if (_ghost != null) _ghost.Visible = false; return; } if (_ghost == null) { _ghost = new MeshInstance3D { CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Transparency = 0.25f }; AddChild(_ghost); }
+        Held = quad == null || maybe is not { } see ? null : (see, y, quad, 0.5f, 0f); if (quad == null || maybe is not { } spec) { if (_ghost != null) _ghost.Visible = false; return; } if (_ghost == null) { _ghost = new MeshInstance3D { CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Transparency = 0.25f }; AddChild(_ghost); }
         if (!_any || !spec.Equals(_anySpec)) { var m = BuildingFactory.Get(spec); if (m == null) return; _anySpec = spec; _any = true; _ghostLook = Look.Count; _ghost.Mesh = m.Near; _ghost.SetInstanceShaderParameter("lot_size", new Vector2(spec.WidthCells * W.Cell, spec.DepthCells * W.Cell)); }
         var t = new Building { Spec = spec, Y = y }; t.SetGround(quad); _ghost.Transform = t.Xform(); _ghost.Visible = true; _ghost.SetInstanceShaderParameter("highlight", 0.5f); _ghost.SetInstanceShaderParameter("decay", 0f);
     }
@@ -229,8 +236,8 @@ public partial class BuildingView : Node3D
     /// <summary>See-through model of a building the player is about to place.</summary>
     public void Ghost(CivicDef d, Vector2[] quad, float y, bool ok)
     {
-        if (d == null) { if (_ghost != null) _ghost.Visible = false; return; } if (_ghost == null) { _ghost = new MeshInstance3D { CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Transparency = 0.25f }; AddChild(_ghost); }
-        var (w, dp) = _c.CivicSize(d.Look); var spec = new BuildingSpec(d.Look, (byte)w, (byte)dp, 4, 2, 1); if (_ghostLook != d.Look) { _ghostLook = d.Look; _any = false; _ghost.Mesh = BuildingFactory.GetNow(spec).Near; _ghost.SetInstanceShaderParameter("lot_size", new Vector2(w * W.Cell, dp * W.Cell)); }
+        if (d == null) { Held = null; if (_ghost != null) _ghost.Visible = false; return; } if (_ghost == null) { _ghost = new MeshInstance3D { CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Transparency = 0.25f }; AddChild(_ghost); }
+        var (w, dp) = _c.CivicSize(d.Look); var spec = new BuildingSpec(d.Look, (byte)w, (byte)dp, 4, 2, 1); Held = quad == null ? null : (spec, y, quad, ok ? 0.7f : 0f, ok ? 0f : 1f); if (_ghostLook != d.Look) { _ghostLook = d.Look; _any = false; _ghost.Mesh = BuildingFactory.GetNow(spec).Near; _ghost.SetInstanceShaderParameter("lot_size", new Vector2(w * W.Cell, dp * W.Cell)); }
         var t = new Building { Spec = spec, Y = y }; t.SetGround(quad); _ghost.Transform = t.Xform(); _ghost.Visible = true; _ghost.SetInstanceShaderParameter("highlight", ok ? 0.7f : 0f); _ghost.SetInstanceShaderParameter("decay", ok ? 0f : 1f);
     }
 }

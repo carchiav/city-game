@@ -35,10 +35,10 @@ public sealed partial class City
 
     // ------------------------------------------------------------ tools
 
-    public void DevCrash(RoadEdge e) { if (e == null || e.T.IsPath) return; e.Crash = 3; if (!_crashed.Contains(e)) _crashed.Add(e); Crashed?.Invoke(e); }
-    public void DevLevel(Building b, int by) { if (b == null || b.Civic != null || b.State != BuildState.Active) return; if (b.Stage0 == 0) b.Stage0 = b.Spec.Stage; int to = Math.Clamp(b.Level + by, 1, 5); if (to != b.Level) SetLevel(b, to); }
+    public void DevCrash(RoadEdge e) { if (e == null || e.T.IsPath || Wishes(Wish.Crash, "", e.Id)) return; e.Crash = 3; if (!_crashed.Contains(e)) _crashed.Add(e); Crashed?.Invoke(e); }
+    public void DevLevel(Building b, int by) { if (b == null || b.Civic != null || b.State != BuildState.Active || Wishes(Wish.Level, by < 0 ? "-" : "+", b.Id)) return; if (b.Stage0 == 0) b.Stage0 = b.Spec.Stage; int to = Math.Clamp(b.Level + by, 1, 5); if (to != b.Level) SetLevel(b, to); }
     public void DevWear(float to) { foreach (var e in Net.Edges.Values) e.Wear = to; WearRoads(); }
     /// <summary>A month in one go.</summary>
-    public void DevMonth() { int m = Date.Month; for (int i = 0; i < 40 && Date.Month == m; i++) { StepDay(); TrafficDone(); } }
-    public void DevReshape() { _shapedAt = -99; UpdateHoods(); Measure(); }
+    public void DevMonth() { if (Wishes(Wish.Month)) return; int m = Date.Month; for (int i = 0; i < 40 && Date.Month == m; i++) { StepDay(); TrafficDone(); } }
+    public void DevReshape() { if (Wishes(Wish.Reshape)) return; _shapedAt = -99; UpdateHoods(); Measure(); }
 }

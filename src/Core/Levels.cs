@@ -38,7 +38,7 @@ public sealed partial class City
     public const int QuietFrom = 50000; public bool BigCity => Population >= QuietFrom; int _lost, _lostFar;
     public void Ignite(Building b, Blaze from = null)
     {
-        if (BlazeAt(b) != null || b.Burnt > 0.02f || !Buildings.ContainsKey(b.Id)) return; var f = new Blaze { B = b }; f.Root = from?.Root ?? f; if (from != null) f.Root.Size++; Blazes.Add(f);
+        if (BlazeAt(b) != null || b.Burnt > 0.02f || !Buildings.ContainsKey(b.Id) || Wishes(Wish.Fire, "", b.Id)) return; var f = new Blaze { B = b }; f.Root = from?.Root ?? f; if (from != null) f.Root.Size++; Blazes.Add(f);
         // The nearest crew that isn't out already. Each station can answer three calls at once.
         float best = 1e9f; foreach (var s in Buildings.Values)
         {

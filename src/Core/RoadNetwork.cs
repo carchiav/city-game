@@ -259,7 +259,7 @@ public sealed class RoadEdge
 }
 
 /// <summary>The road graph: nodes joined by straight or arc edges with their own height profiles.</summary>
-public sealed class RoadNetwork
+public sealed partial class RoadNetwork
 {
     public readonly Dictionary<int, RoadNode> Nodes = new();
     public readonly Dictionary<int, RoadEdge> Edges = new();
@@ -286,7 +286,7 @@ public sealed class RoadNetwork
 
     public RoadNode AddNode(Vector2 p, float y, int id = 0)
     {
-        var n = new RoadNode { Id = id > 0 ? id : _nextNode, P = p, Y = y };
+        var n = new RoadNode { Id = id > 0 ? id : Fresh(_nextNode), P = p, Y = y };
         _nextNode = Math.Max(_nextNode, n.Id + 1);
         Nodes[n.Id] = n; _dirtyN.Add(n); _reshaped.Add(n);
         return n;
@@ -294,7 +294,7 @@ public sealed class RoadNetwork
 
     public RoadEdge AddEdge(RoadNode a, RoadNode b, RoadType t, Curve2 c, float[] y, bool[] bridge, string name, int id = 0, RoadOpt opt = 0)
     {
-        var e = new RoadEdge { Id = id > 0 ? id : _nextEdge, A = a, B = b, T = t, C = c, Y = y, Bridge = bridge, Name = name, Opt = opt };
+        var e = new RoadEdge { Id = id > 0 ? id : Fresh(_nextEdge), A = a, B = b, T = t, C = c, Y = y, Bridge = bridge, Name = name, Opt = opt };
         _nextEdge = Math.Max(_nextEdge, e.Id + 1);
         e.Slot = _freeSlots.Count > 0 ? _freeSlots.Pop() : _slotTop++;
         e.Time[0] = e.Time[1] = e.FreeTime;

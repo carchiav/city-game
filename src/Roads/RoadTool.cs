@@ -738,7 +738,10 @@ public sealed class RoadTool : ITool
         if (_through == null) { string code = m.Shader.Code; int a = code.IndexOf("render_mode"); _through = new Shader { Code = a >= 0 ? code.Insert(a + 11, " depth_test_disabled,") : code.Insert(code.IndexOf(";") + 1, "\nrender_mode depth_test_disabled;") }; }
         var t = (ShaderMaterial)m.Duplicate(); t.Shader = _through; t.SetShaderParameter("ghost_color", new Color(col, col.A * 0.42f)); t.RenderPriority = 4; return t;
     }
-    public static Node3D GhostOf(RoadPlan p, Color col, RoadView view, Node3D root)
+    /// <summary>The see-through roads on screen that are this player's own, for the others to see. Foreign: one of another player is being made.</summary>
+    public static readonly List<(Node3D node, RoadPlan plan, Color col)> Ghosts = new(); public static bool Foreign;
+    public static Node3D GhostOf(RoadPlan p, Color col, RoadView view, Node3D root) { var g = GhostNode(p, col, view, root); if (g == null || Foreign || Game.I?.Party?.On != true) return g; Ghosts.RemoveAll(x => !GodotObject.IsInstanceValid(x.node) || x.node.IsQueuedForDeletion()); Ghosts.Add((g, p, col)); return g; }
+    static Node3D GhostNode(RoadPlan p, Color col, RoadView view, Node3D root)
     {
         if (p.Y == null) return null; if (p.Type.IsSubway) { var g = TunnelView.Ghost(p, col); root.AddChild(g); return g; } var buf = new RoadBuf(); float acc = 0;
         foreach (var c in p.Pieces) { float a = acc; RoadMesher.Sweep(buf, c, p.Type, 0, c.Length, s => p.HeightAt(a + s) + 0.22f, s => p.BridgeAt(a + s), 0, 0, 0); acc += c.Length; }

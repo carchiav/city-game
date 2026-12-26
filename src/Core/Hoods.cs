@@ -20,6 +20,14 @@ public sealed class Hood
     public float OnFoot, Riding, Driving = 1; /* share of people near a stop, slowly */ public float Rides; /// <summary>Cars a home owns, homes without one, and minutes door to door by transit and by car, for trips both could make.</summary>
     public float CarsAHome = 1.5f, WithoutCar, RideMin, DriveMin; /// <summary>Minutes people from here spend looking for a place to park where they are going.</summary>
     public float SearchMin;
+    /// <summary>All its numbers in one row, or taken over from one, for playing together.</summary>
+    public float[] Numbers(float[] from)
+    {
+        float[][] all = { Pop, Workers, Offered, Filled, Jobless, Vacant, Wage, Income, Supply, Room, Want, Bar, Staffed, JobsW, Need, Seen }; int n = all.Sum(a => a.Length), i = n;
+        if (from == null) { var r = new float[n + 28]; int k = 0; foreach (var a in all) { a.CopyTo(r, k); k += a.Length; } foreach (float x in new[] { TownHomes, TownJobs, People, Jobs, Labour, Employed, Unemployed, Education, Kids, InSchool, Land, Exit, Away, Homes, Trips, Buildings, OnFoot, Riding, Driving, Rides, CarsAHome, WithoutCar, RideMin, DriveMin, SearchMin, Center.X, Center.Y, Span }) r[i++] = x; return r; }
+        if (from.Length != n + 28) return null; int q = 0; foreach (var a in all) { Array.Copy(from, q, a, 0, a.Length); q += a.Length; }
+        TownHomes = from[i++]; TownJobs = from[i++]; People = from[i++]; Jobs = from[i++]; Labour = from[i++]; Employed = from[i++]; Unemployed = from[i++]; Education = from[i++]; Kids = from[i++]; InSchool = from[i++]; Land = from[i++]; Exit = from[i++]; Away = from[i++]; Homes = from[i++]; Trips = from[i++]; Buildings = (int)from[i++]; OnFoot = from[i++]; Riding = from[i++]; Driving = from[i++]; Rides = from[i++]; CarsAHome = from[i++]; WithoutCar = from[i++]; RideMin = from[i++]; DriveMin = from[i++]; SearchMin = from[i++]; Center = new(from[i++], from[i++]); Span = from[i++]; return from;
+    }
     public float JoblessOf(int wealth) => wealth == 1 ? .8f * Jobless[0] + .2f * Jobless[1] : wealth == 2 ? .7f * Jobless[1] + .3f * Jobless[2] : Jobless[2];
     public float IncomeOf(int wealth) => wealth == 1 ? .8f * Income[0] + .2f * Income[1] : wealth == 2 ? .7f * Income[1] + .3f * Income[2] : Income[2];
     /// <summary>What a resident of this class has to spend, against a normal year.</summary>

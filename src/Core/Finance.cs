@@ -64,8 +64,8 @@ public sealed partial class City
     /// <summary>Repairs the worst streets first with the money given.</summary>
     public double Resurface(double budget)
     {
-        double spent = 0; foreach (var e in Net.Edges.Values.Where(e => e.Wear > 0.05f && !e.T.IsPath).OrderByDescending(e => e.Wear)) { double c = e.Length * e.T.RepavePerM * (e.AnyBridge ? 3 : 1) * e.Wear; if (spent + c > budget) continue; spent += c; e.Wear = 0; }
-        if (!Free) Money -= spent; RoadBacklog = Math.Max(0, RoadBacklog - spent); return spent;
+        double spent = 0; bool there = Wishes(Wish.Repave, "", budget); foreach (var e in Net.Edges.Values.Where(e => e.Wear > 0.05f && !e.T.IsPath).OrderByDescending(e => e.Wear)) { double c = e.Length * e.T.RepavePerM * (e.AnyBridge ? 3 : 1) * e.Wear; if (spent + c > budget) continue; spent += c; e.Wear = 0; }
+        if (!Free && !there) Money -= spent; RoadBacklog = Math.Max(0, RoadBacklog - spent); return spent;
     }
 
     // ------------------------------------------------------------ the month

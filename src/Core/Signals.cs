@@ -136,7 +136,7 @@ public sealed partial class City
             }
             float round = chain.Max(c => plan[c.n].cycle), sign = flow >= 0 ? -1 : 1; foreach (var (n, at) in chain) { var q = plan[n]; if (round > q.cycle && (SignalPhase.Splits(n, 0) || SignalPhase.Splits(n, 1))) { Coming(n); q = SignalPhase.Plan(n, _sq, round); } Apply(n, chain.Count > 1 ? round : q.cycle, q.green, q.left0, q.left1, chain.Count > 1 ? Mathf.PosMod(sign * at + first.Id * 7.31f, round) : n.Id * 7.31f % q.cycle); }
         }
-        if (late.Count > 0) SignalsRetimed?.Invoke(late); Warrants();
+        if (late.Count > 0) SignalsRetimed?.Invoke(late); if (!Guest) Warrants();
         void Coming(RoadNode n) { for (int i = 0; i < n.Legs.Length; i++) { var l = n.Legs[i]; _sq[i] = !l.CanArrive ? 0 : Math.Max(Junctions.Flow(l.E, l.Way, h + 0.3f), l.E.Inflow[l.Way]) + l.E.Queue[l.Way] * 2; } }
         void Apply(RoadNode n, float cycle, float green, float l0, float l1, float offset)
         {

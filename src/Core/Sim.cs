@@ -26,7 +26,7 @@ public sealed partial class City
     public const float LongDay = 20;
     /// <summary>The clock on the streets, in hours. Whole days count on, for the days of the week. A new city begins in the morning.</summary>
     public double Clock = 8; public void SetHour(double h) => Clock = Math.Floor(Clock / 24) * 24 + h; /// <summary>One hour later on the streets, past midnight into the next day. The calendar, money and growth stay where they are.</summary>
-    public void DevHour() => Clock += 1;
+    public void DevHour() { if (!Wishes(Wish.Hour)) Clock += 1; }
     /// <summary>The city lives through four rounds of growth, moving and working for every date in the calendar.</summary>
     public const int Beats = 4; int _beat; readonly Queue<Action> _jobs = new(); int DaysNow => DateTime.DaysInMonth(Date.Year, Date.Month);
     /// <summary>Time of day on the streets, 0 to 24.</summary>
@@ -76,7 +76,7 @@ public sealed partial class City
     {
         Clocked("traffic result", PumpTraffic);
         if (ServicesDirty) { Clocked("services", UpdateServices); ServicesDirty = false; }
-        if (Paused) return;
+        if (Guest) { GuestTick(dt); return; } if (Paused) return;
         float days = Math.Min(dt, 0.25f) / MonthSeconds[Math.Clamp(Speed - 1, 0, 2)] * DaysNow; double hours = Math.Min(dt, 0.25f) / MonthSeconds[Math.Clamp(Speed - 1, 0, 2)] * 24.0; Clock += hours / LongDay; Clocked("queues", () => Flowing(hours, hours / LongDay)); Crashes(days / DaysNow * 24); BurnFires(dt); _acc += days * Beats;
         // One piece of work a frame, so a big city never holds a frame up for all of it.
         if (_jobs.Count > 0) { var j = _jobs.Dequeue(); Clocked(j.Method.Name, j); } else if (_acc >= 1) { _acc -= 1; Beat(); }

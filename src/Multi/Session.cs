@@ -1,0 +1,168 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Threading.Tasks;
+using Godot;
+
+namespace CityGame;
+
+/// <summary>
+/// Up to three players in one city. The host has the saved city and runs it; the others get all of it when they join, and from then on what changes (Sync.cs). Everybody sees where the others look,
+/// what they point at, and what they are about to build (SessionView.cs). The menus are in HudParty.cs.
+/// </summary>
+public sealed partial class Session : Node
+{
+    public const int Port = 27520, Most = 3; /// <summary>Tests stay on this computer: then no firewall asks anything.</summary>
+    public static bool Home; public static readonly Color[] Paint = { new(1f, 0.70f, 0.25f), new(0.98f, 0.45f, 0.78f), new(0.35f, 0.92f, 0.72f) };
+    /// <summary>What makes two games fit together: another version may build another city from the same data.</summary>
+    public static string Version => (string)ProjectSettings.GetSetting("application/config/version") + "/" + SaveGame.Format;
+
+    public sealed class Player
+    {
+        public int Seat; public string Name = "Player"; public Link L; /* let in, and has the city */ public bool Wants, In; public uint Ack; public byte Turn; public double Since; public Color C => Paint[Math.Clamp(Seat, 0, Most - 1)];
+        /// <summary>Where the camera is, where it looks, and what the pointer is on; Seen is what is drawn, which follows smoothly.</summary>
+        public Vector3 Cam, SeenCam; public Quaternion Look = Quaternion.Identity, SeenLook = Quaternion.Identity; public Vector3 Focus; public float Fov = 48, Aspect = 1.7f, Dist = 500; public Vector3? Cursor; public Vector3 SeenCursor; public string Doing = ""; public bool Here, Fresh; public byte[] Ghost; public bool GhostNew;
+    }
+    readonly Game _g; public Session(Game g) { _g = g; Name = "Party"; } City C => _g.City; City _c; City.Sync _sync; Action _off;
+    public bool Hosting { get; private set; } public bool Joined { get; private set; } public bool Joining { get; private set; } public bool On => Hosting || Joined; public Player Me { get; private set; } = new(); public readonly List<Player> Others = new(), Knocking = new(); /// <summary>Counts up when somebody comes, goes or knocks.</summary>
+    public int Changes { get; private set; } public string Status { get; private set; } = ""; public int At { get; private set; } public string Address => $"{(Home ? "127.0.0.1" : Finder.Here())}:{At}"; public City.Sync Sync => _sync; public Link Host_ => _host;
+    TcpListener _door; Finder _bell; readonly ConcurrentQueue<Link> _came = new(); Link _host; byte _turn; double _pulse, _here; bool _free; int _asked, _pulses; Task<byte[]> _count, _first; string _last;
+
+    public static string Clean(string s, int most) { s = new string((s ?? "").Where(ch => !char.IsControl(ch)).ToArray()).Trim(); return s.Length > most ? s[..most] : s; }
+    static string Named(string s) { s = Clean(s, 24); return s == "" ? "Player" : s; }
+
+    // ------------------------------------------------------------ opening and leaving
+
+    /// <summary>Opens the city that is played to others. Null when that worked, else why not.</summary>
+    public string Host(int port = Port)
+    {
+        if (Hosting) return null; if (Joined) return "You are a guest in this city"; if (C == null || !_g.Playing) return "Open a city first"; TcpListener l = null; for (int i = 0; i < 10 && l == null; i++) try { l = new TcpListener(Home ? IPAddress.Loopback : IPAddress.Any, port + i) { ExclusiveAddressUse = true }; l.Start(4); At = port + i; } catch (SocketException) { l = null; }
+        if (l == null) return "No free port for the others to connect to"; _door = l; Hosting = true; _g.Hud.DevChanged(); Me = new Player { Seat = 0, Name = Named(Settings.Player) }; string v = Version; try { _bell = new Finder(() => $"CityGame!\n{At}\n{_heads}\n{v}\n{Me.Name}\n{_title}", Home); } catch (SocketException) { /* they can still type the address */ }
+        _ = Answer(l); Adopt(C); Changes++; return null;
+    }
+    volatile int _heads = 1; volatile string _title = "";
+    async Task Answer(TcpListener l) { while (true) try { var t = await l.AcceptTcpClientAsync(); if (_came.Count > 8) { t.Dispose(); continue; } _came.Enqueue(new Link(t)); } catch (ObjectDisposedException) { return; } catch (Exception) { if (_door != l) return; await Task.Delay(200); } }
+    /// <summary>Ends playing together. The host's city goes on, a guest goes back to the title.</summary>
+    public void Stop(bool title = true)
+    {
+        bool guest = Joined; foreach (var p in Others.Concat(Knocking)) { p.L?.Send(Msg.Bye, Array.Empty<byte>()); p.L?.Dispose(); } if (Joined || Joining) { _host?.Send(Msg.Bye, Array.Empty<byte>()); _host?.Dispose(); } _host = null; var door = _door; _door = null; door?.Stop(); _bell?.Dispose(); _bell = null; while (_came.TryDequeue(out var l)) l.Dispose(); Others.Clear(); Knocking.Clear(); Drop(); Hosting = Joined = Joining = false; Status = ""; Changes++; ClearView(); if (guest && title) _g.Title();
+    }
+    void Drop() { _sync?.Stop(); _sync = null; _off?.Invoke(); _off = null; _count = _first = null; if (_c != null) { _c.Shared = false; _c.GuestsCount = false; if (Hosting) _c.TakeSeat(0, 1); } _c = null; }
+    /// <summary>Joins somebody's city: an address, with or without a port.</summary>
+    public async void Join(string at)
+    {
+        if (On || Joining) return; at = at.Trim(); if (at == "") return; Joining = true; _last = at; Status = "Connecting"; Changes++; string host = at; int port = Port; int k = at.LastIndexOf(':'); if (k > 0 && at.IndexOf(':') == k && int.TryParse(at[(k + 1)..], out int q) && q is > 0 and < 65536) { host = at[..k]; port = q; }
+        Link l; try { l = await Link.To(host, port); } catch (Exception) { if (!Joining) return; Joining = false; Status = "Nobody answers at that address. The host has to open their city first, and their firewall has to let the game through"; Changes++; return; }
+        if (!Joining || !IsInstanceValid(this)) { l.Dispose(); return; } l.Trusted = true; _host = l; Me = new Player { Name = Named(Settings.Player) }; var w = new Wire(); w.W.Write("CityGame"); w.W.Write(Version); w.W.Write(Me.Name); l.Send(Msg.Hello, w.Bytes); Status = "Waiting to be let in"; Changes++;
+    }
+    public void Again() { string at = _last; if (at != null) Join(at); }
+    public void Let(Player p, bool yes)
+    {
+        if (!Knocking.Remove(p)) return; Changes++; if (!yes || Others.Count >= Most - 1) { Refuse(p.L, yes ? "The city is full" : $"{Me.Name} did not let you in"); return; }
+        p.Seat = Enumerable.Range(1, Most - 1).First(s => Others.All(o => o.Seat != s)); p.L.Trusted = true; p.Wants = true; Others.Add(p); _heads = Others.Count + 1; Tell(); _g.Hud.Toast($"{p.Name} is joining", 1);
+    }
+    static void Refuse(Link l, string why) { var w = new Wire(); w.W.Write(why); l.Send(Msg.No, w.Bytes); l.Dispose(); }
+    /// <summary>The host sends somebody away.</summary>
+    public void Remove(Player p) { if (Hosting) Gone(p, "The host ended your visit", $"{p.Name} is out"); }
+    void Gone(Player p, string tell, string say) { if (!Others.Remove(p)) return; if (tell != null) Refuse(p.L, tell); else p.L.Dispose(); _heads = Others.Count + 1; Forget(p); Changes++; Tell(); _g.Hud.Toast(say, 0); if (Others.Count == 0) { _sync?.Stop(); _sync = null; if (_c != null) _c.Shared = false; } }
+    /// <summary>Tells everybody who is there.</summary>
+    void Tell() { var w = new Wire(); w.W.Write((byte)(Others.Count + 1)); foreach (var p in Others.Prepend(Me)) { w.W.Write((byte)p.Seat); w.W.Write(p.Name); } foreach (var p in Others) if (p.In) p.L.Send(Msg.Who, w.Bytes); }
+    void ReadWho(byte[] b) { var f = new Wire(b); int n = f.R.ReadByte(); var l = new List<(int seat, string name)>(); for (int i = 0; i < n; i++) l.Add((f.R.ReadByte(), Named(f.R.ReadString()))); foreach (var p in Others.ToArray()) if (!l.Any(x => x.seat == p.Seat && x.name == p.Name)) { Others.Remove(p); Forget(p); if (Joined) _g.Hud.Toast($"{p.Name} has left", 0); } foreach (var (seat, name) in l) if (seat != Me.Seat && Others.All(o => o.Seat != seat)) { Others.Add(new Player { Seat = seat, Name = name }); if (Joined && seat > 0) _g.Hud.Toast($"{name} is here", 1); } Changes++; }
+
+    // ------------------------------------------------------------ the host
+
+    void Adopt(City c)
+    {
+        Drop(); _c = c; if (!Hosting) return; _title = c.Name; void News(News n) { var w = new Wire(); w.W.Write(n.Text); w.W.Write((byte)n.Kind); w.W.Write(n.Where != null); var p = n.Where ?? default; w.X(ref p); All(Msg.News, w.Bytes); } void Counted() { if (!c.GuestsCount && Others.Any(p => p.In)) _count = c.SendTraffic(); } c.Newsflash += News; c.TrafficUpdated += Counted; _off = () => { c.Newsflash -= News; c.TrafficUpdated -= Counted; };
+    }
+    void All(Msg m, byte[] b, Player but = null) { foreach (var p in Others) if (p.In && p != but) p.L.Send(m, b); }
+    byte[] Head(Player p, byte[] body) { var w = new Wire(); w.W.Write(p.Ack); w.W.Write(body); return w.Bytes; }
+    /// <summary>What changed goes to everybody who has the city.</summary>
+    void Spread() { if (_sync == null || !Others.Any(p => p.In)) return; var body = _sync.Pulse(); foreach (var p in Others) if (p.In) p.L.Send(Msg.Diff, Head(p, body)); }
+    void HostStep(double dt)
+    {
+        while (_came.TryDequeue(out var l)) { if (Knocking.Count >= 6) { l.Dispose(); continue; } Knocking.Add(new Player { L = l, Name = "" }); }
+        foreach (var p in Knocking.ToArray()) { p.Since += dt; if (p.L.Dead || p.Name == "" && p.Since > 15) { Knocking.Remove(p); p.L.Dispose(); Changes++; continue; } while (p.L.Next(out var m, out var b)) { if (m == Msg.Bye) { Knocking.Remove(p); p.L.Dispose(); Changes++; break; } if (m == Msg.Hello && p.Name == "") Hello(p, b); } }
+        if (_g.Busy || !_g.Playing || C == null) return; if (C != _c) { Adopt(C); _turn++; foreach (var p in Others) { p.Wants = true; p.In = false; } }
+        // The city goes to whoever waits for it: first the traffic is written down, then everything in one moment.
+        if (Others.Any(p => p.Wants)) { _first ??= C.SendTraffic() ?? Task.FromResult(Array.Empty<byte>()); if (_first.IsCompleted) { var t = _first.IsCompletedSuccessfully ? _first.Result : Array.Empty<byte>(); _first = null; Hand(t); } }
+        if (_count is { IsCompleted: true } done) { _count = null; if (done.IsCompletedSuccessfully) foreach (var p in Others) if (p.In && p.L.Waiting < 24 << 20) p.L.Send(Msg.Traffic, done.Result); }
+        if ((_pulse -= dt) <= 0) { _pulse = 0.25; _title = C.Name; Spread(); }
+        foreach (var p in Others.ToArray())
+        {
+            if (p.L.Dead) { Gone(p, null, $"{p.Name} has left"); continue; } if (p.L.Waiting > 200 << 20 && p.In) { Gone(p, "The connection is too slow", $"{p.Name} could not keep up and is out"); continue; }
+            try { for (int n = 0; n < 60 && p.L.Next(out var m, out var b); n++) if (!Take(p, m, b)) break; } catch (Exception e) { GD.PushWarning($"Playing together: {e}"); Gone(p, "The games did not understand each other", $"{p.Name} is out: the games did not understand each other"); }
+        }
+    }
+    void Hello(Player p, byte[] b)
+    {
+        string v; try { var f = new Wire(b); if (f.R.ReadString() != "CityGame") throw new InvalidDataException(); v = Clean(f.R.ReadString(), 24); p.Name = Named(f.R.ReadString()); } catch (Exception) { Knocking.Remove(p); p.L.Dispose(); return; }
+        string why = v != Version ? $"{Me.Name} plays version {Version.Split('/')[0][2..]} and you play {v.Split('/')[0].PadRight(3)[2..]}. Both need the same one" : Others.Count >= Most - 1 ? "The city is full" : null; if (why != null) { Knocking.Remove(p); Refuse(p.L, why); return; } foreach (var o in Others.Concat(Knocking)) if (o != p && o.Name == p.Name || Me.Name == p.Name) { p.Name = Named(p.Name.Length > 22 ? p.Name[..22] : p.Name) + " 2"; break; } Changes++; Sfx.Play("news");
+    }
+    void Hand(byte[] traffic)
+    {
+        if (_sync == null) { _c.Shared = true; _c.TakeSeat(0, Most); _sync = new City.Sync(_c, false); } else Spread(); var city = SaveGame.Bytes(_c); foreach (var p in Others) if (p.Wants) { p.Wants = false; p.In = true; p.Ack = 0; p.Turn = _turn; var w = new Wire(); w.W.Write(_turn); w.W.Write((byte)p.Seat); w.W.Write(_c.GuestsCount); w.W.Write(Me.Name); w.W.Write(city.Length); w.W.Write(city); w.W.Write(traffic.Length); w.W.Write(traffic); p.L.Send(Msg.City, w.Bytes); } Tell();
+    }
+    bool Take(Player p, Msg m, byte[] b)
+    {
+        if (m == Msg.Bye) { Gone(p, null, $"{p.Name} has left"); return false; } if (m is Msg.Here or Msg.Ghost) { if (b.Length < 200000) { Note(p, m, b); var w = new Wire(); w.W.Write((byte)p.Seat); w.W.Write(b); All(m, w.Bytes, p); } return true; }
+        if (_sync == null || !p.In || b.Length == 0 || b[0] != p.Turn) return true; /* about a city that is not played any more */ b = b[1..]; switch (m)
+        {
+            case Msg.Ready: _sync.TellAll(); break; case Msg.Diff: p.Ack = _sync.FromGuest(b); break;
+            case Msg.Ask: Spread(); if (_sync.Answer(b, out int wrong) is { } fix) { Mended += wrong; p.L.Send(Msg.Fix, Head(p, fix)); } break;
+            case Msg.Wish: { var f = new Wire(b); var w = (City.Wish)f.R.ReadByte(); string s = f.R.ReadString(); double x = f.R.ReadDouble(); if (w == City.Wish.Land) { Land(s); return false; } if (double.IsFinite(x)) _c.Grant(w, s, x); break; }
+        }
+        return true;
+    }
+    /// <summary>How many drawers of a guest's city had to be put right.</summary>
+    public int Mended { get; private set; }
+    /// <summary>A guest buys land: the host's city grows, and everybody gets it anew.</summary>
+    void Land(string s) { var l = new List<(int, int)>(); foreach (var q in s.Split(';')) { var k = q.Split(','); if (k.Length == 2 && int.TryParse(k[0], out int x) && int.TryParse(k[1], out int z) && l.Count < 200) l.Add((x, z)); } var ok = City.Reachable(l, out _); if (ok.Count == 0) return; double cost = _c.LandPrice(ok); if (!_c.Free) { if (_c.Money < cost) return; _c.Money -= cost; } var c = _c; _g.Grow(ok, () => _g.Hud.Toast($"{ok.Count} new square{(ok.Count == 1 ? "" : "s")} of land", 1), () => { if (!c.Free) c.Money += cost; }); }
+
+    // ------------------------------------------------------------ a guest
+
+    void GuestStep(double dt)
+    {
+        if (_host == null) return; if (_g.Busy) return; if (_c != null && (_pulse -= dt) <= 0) { _pulse = 0.25; Mine(); _pulses++; int n = _asked < City.Sync.Parts ? 4 : _pulses % 4 == 0 ? 1 : 0; for (int i = 0; i < n; i++, _asked++) To(Msg.Ask, _sync.Question()); }
+        try { while (_host != null && _host.Next(out var m, out var b)) if (!Hear(m, b)) return; } catch (Exception e) { GD.PushWarning($"Playing together: {e}"); Lost("The games did not understand each other"); return; }
+        if (_host is { Dead: true }) Lost(Joined ? "The connection was lost" : "The host is gone");
+    }
+    void Mine() { if (_sync.Pulse() is { } b) To(Msg.Diff, b); }
+    void To(Msg m, byte[] b) { var w = new Wire(); w.W.Write(_turn); w.W.Write(b); _host.Send(m, w.Bytes); }
+    void Lost(string why) { bool was = Joined; string who = Others.FirstOrDefault(p => p.Seat == 0)?.Name; Stop(false); Status = why; Changes++; if (was) { C.Paused = true; _g.Hud.Ask("You are no longer connected", $"{why}. The city is safe with {who ?? "the host"}.", ("Join again", Again, "people"), ("Back to the title", () => _g.Title(), "home")); } }
+    /// <summary>False when nothing more may be read for now.</summary>
+    bool Hear(Msg m, byte[] b)
+    {
+        switch (m)
+        {
+            case Msg.No: Lost(Clean(new Wire(b).R.ReadString(), 200)); return false; case Msg.Bye: Lost("The host has closed the city"); return false; case Msg.City: Enter(b); return false; case Msg.Who: ReadWho(b); return true;
+            case Msg.Here or Msg.Ghost: { int seat = b[0]; if (Others.Find(p => p.Seat == seat) is { } o) Note(o, m, b[1..]); return true; }
+        }
+        if (_sync == null) return true; switch (m)
+        {
+            case Msg.Diff: case Msg.Fix: Mine(); _sync.FromHost(BitConverter.ToUInt32(b), b[4..]); if (m == Msg.Fix) Mended++; break; case Msg.Traffic: _c.TakeTraffic(b); break;
+            case Msg.News: { var f = new Wire(b); string t = f.R.ReadString(); int kind = f.R.ReadByte(); bool at = f.R.ReadBoolean(); var p = Vector3.Zero; f.X(ref p); _g.Hud.News(new News(t, at ? p : null, kind)); break; }
+        }
+        return true;
+    }
+    void Enter(byte[] b)
+    {
+        var f = new Wire(b); _turn = f.R.ReadByte(); int seat = f.R.ReadByte(); bool own = f.R.ReadBoolean(); string host = Named(f.R.ReadString()); var city = f.R.ReadBytes(f.Count(0, int.MaxValue)); var traffic = f.R.ReadBytes(f.Count(0, int.MaxValue)); Me.Seat = seat; Status = "Opening the city"; Changes++;
+        var was = Joined ? C : null; var o = W.Origin; var (focus, dist, yaw, pitch) = (_g.Rig.Focus, _g.Rig.Dist, _g.Rig.Yaw, _g.Rig.Pitch); Drop(); if (was == null) Others.Clear(); if (Others.All(p => p.Seat != 0)) Others.Add(new Player { Seat = 0, Name = host }); Joined = true; Joining = false;
+        City Make() { var c = SaveGame.FromBytes(city); c.Guest = c.Shared = true; c.GuestsCount = own; c.TakeSeat(seat, Most); if (traffic.Length > 0) c.TakeTraffic(traffic); return c; }
+        _g.Open(Make, true, was == null ? $"Joining {host}" : "Getting the city again", () => { _c = C; _asked = _pulses = 0; _c.Ask = (w, s, x) => { var q = new Wire(); q.W.Write((byte)w); q.W.Write(s ?? ""); q.W.Write(x); To(Msg.Wish, q.Bytes); }; _sync = new City.Sync(_c, true); To(Msg.Ready, Array.Empty<byte>()); Status = ""; Changes++; if (was == null) _g.Hud.Toast($"You are in {_c.Name} with {host}", 1); }, () => Lost("The city could not be opened"),
+            () => { if (was == null || C.Name != was.Name) return; var by = o - W.Origin; _g.Rig.Focus = focus + new Vector3(by.X, 0, by.Y); _g.Rig.Dist = dist; _g.Rig.Yaw = yaw; _g.Rig.Pitch = pitch; _g.Rig.Jump(); });
+    }
+
+    // ------------------------------------------------------------ every frame
+
+    public override void _Process(double delta)
+    {
+        if (Hosting) HostStep(delta); else if (Joined || Joining) GuestStep(delta); if (On && !_g.Busy && C != null) { if (C.Free != _free) { _free = C.Free; if (Joined) _g.Hud.DevChanged(); } if ((_here -= delta) <= 0) { _here = 0.1; Send(); } View((float)delta); }
+    }
+    public override void _ExitTree() { if (On || Joining) Stop(false); }
+}

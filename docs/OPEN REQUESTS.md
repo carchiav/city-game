@@ -1,6 +1,6 @@
 # City Game: open requests
 
-Local patch 4.6.1 was installed on 26 December 2026. It is on GitHub as v4.6.1, with the Windows game.
+Version 5.0 (playing together) was installed on 26 December 2026. It is on GitHub as v5.0, with the Windows game.
 
 ## How this file works
 
@@ -9,9 +9,13 @@ Local patch 4.6.1 was installed on 26 December 2026. It is on GitHub as v4.6.1, 
 - **Whoever fixes** keeps the state in the table right, and moves the entry to `HISTORY.md` in a line or two once it is built, tested and in a version the user can play.
 - States: **open**, **in work**, **in the source** (built and checked, not in the installed game yet), **asked** (needs an answer from the user).
 - Lines in quotes are the user's own words. The user's rule: "THE GOAL IS NOT ZERO ISSUES WITH A SPECIFIC GAME ELEMENT, IT IS JUST TO ADDRESS MY SPECIFIC PROBLEM AND FIX IT WELL."
-- Next free number: 199.
+- Next free number: 202.
 
 ## What is open
+
+- **199. A Mac version with 5.0.** The user: "also can we add a mac release with v5". **Asked.** Needs the Mac export files, which are not on this PC: `Godot_v4.8-stable_mono_export_templates.tpz` (1,130 MB, github.com/godotengine/godot, release 4.8-stable; only `macos.zip` from it is kept) and Microsoft's .NET runtime for Mac from nuget.org (`microsoft.netcore.app.runtime.osx-arm64` and `osx-x64` 10.0.16, 35 and 37 MB). Then a macOS preset in `export_presets.cfg`. It cannot be tested here and is not signed, so macOS warns at the first start.
+- **200. Playing together on real computers.** All tests ran as three games on one PC. Still to try: two PCs in one network, over the internet, a slow connection, and a guest with weak graphics. Harbor Mesa sends each guest up to 0.9 MB a second at the fastest speed, Plus 1.7; at normal speed much less.
+- **201. A plot or two can differ between players.** Where several streets meet, the empty plots there can be cut a little differently on two computers (one plot in Harbor Mesa Plus). Nothing else follows from it.
 
 - **198. Level in 4.6.1.** - Known: it only sees the piece in hand. A piece that ends right before a hill stays level, and the next one may be too close to climb. After a hill it does not come down by itself: PgDn does that. Where two lanes join a highway and get their merge lane, the last 220 m are drawn anew without Level (`City.Refit`), as before.
 - **178, 188, 190, 186.** Check the freeway split, diverging diamond, curb queues at Saucy Badger and Loopy Llama, and horizon zoom by hand in 4.6. Keep the Canyon to West Sunset queue as the comparison.

@@ -50,5 +50,5 @@ public sealed partial class City
     public void PlaceTree(int kind, Vector2 at, float height, float turn) => Trees.Add(new TreeInst { X = at.X, Z = at.Y, Kind = (byte)kind, Height = height, Rot = turn });
     public void PlaceProp(PropKind k, int type, int tint, Vector3 at, float turn) => Props.Add(new Prop { What = k, Type = (byte)type, Tint = (byte)tint, Pos = at, Turn = turn });
     public Prop PropAt(Vector2 p, float r) => Props.Where(q => new Vector2(q.Pos.X, q.Pos.Z).DistanceTo(p) < r).OrderBy(q => new Vector2(q.Pos.X, q.Pos.Z).DistanceSquaredTo(p)).FirstOrDefault();
-    public void FinishAll() { foreach (var b in Buildings.Values) if (b.State == BuildState.Construction) b.Progress = 0.999f; }
+    public void FinishAll() { if (Wishes(Wish.Finish)) return; foreach (var b in Buildings.Values) if (b.State == BuildState.Construction) b.Progress = 0.999f; }
 }

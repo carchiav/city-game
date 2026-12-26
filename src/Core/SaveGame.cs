@@ -22,6 +22,8 @@ public static class SaveGame
     /// when land comes in to the west or the north. Take the copy on the main thread, and make the city from it on any other. The tiles count from the corner of the square as it is now.
     /// </summary>
     public static Func<City> Grow(City c, IEnumerable<(int x, int z)> tiles) { var ms = Pack(c); var more = tiles.ToList(); return () => { ms.Position = 0; using var r = new BinaryReader(ms); return Read(r, Version, more); }; }
+    /// <summary>The whole city in one piece, to hand to a player who joins; and the city from it.</summary>
+    public static byte[] Bytes(City c) => Pack(c).ToArray(); public static City FromBytes(byte[] b) { using var r = new BinaryReader(new MemoryStream(b)); return Read(r, Version); } public static int Format => Version;
     /// <summary>How far everything moves while a city is read into a larger square.</summary>
     internal static Vector2 Move;
 

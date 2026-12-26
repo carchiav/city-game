@@ -76,7 +76,7 @@ public sealed partial class City
 
     public void StartTraffic()
     {
-        if (_traffic != null || _arriving.Count > 0) { _trafficQueued = true; return; }
+        if (HostCounts()) return; if (_traffic != null || _arriving.Count > 0) { _trafficQueued = true; return; }
         if (Net.Edges.Count == 0) return;
         UpdateHoods(); _trafficRoads = RoadsVersion; var s = TakeSnap();
         _traffic = Task.Run(() => { var sw = System.Diagnostics.Stopwatch.StartNew(); var r = Assign(s); r.Millis = sw.Elapsed.TotalMilliseconds; return r; });
@@ -93,7 +93,7 @@ public sealed partial class City
 
     internal void PumpTraffic()
     {
-        if (_arriving.Count > 0) { _arriving.Dequeue()(); return; }
+        if (_arriving.Count > 0) { _arriving.Dequeue()(); return; } if (_sent != null) HostCounts();
         if (_traffic == null || !_traffic.IsCompleted) return;
         var t = _traffic; _traffic = null;
         if (t.IsFaulted) { Counted = true; GD.PushError(t.Exception?.InnerException?.ToString()); return; }

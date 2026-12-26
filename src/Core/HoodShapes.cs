@@ -32,7 +32,7 @@ public sealed partial class City
 
     void UpdateHoods()
     {
-        bool roads = _hoodRoads != RoadsVersion; if (!roads && Day - _shapedAt < 2.9 && Day >= _shapedAt) return; _hoodRoads = RoadsVersion; bool moved = false;
+        if (Guest) return; bool roads = _hoodRoads != RoadsVersion; if (!roads && Day - _shapedAt < 2.9 && Day >= _shapedAt) return; _hoodRoads = RoadsVersion; bool moved = false;
         _along.Clear(); float total = 0; foreach (var b in Buildings.Values) if (b.Edge != null && b.State != BuildState.Abandoned) { var l = _along.GetValueOrDefault(b.Edge.Id); float c = b.State == BuildState.Construction ? b.Capacity * 0.6f : b.Count; l.Act += c; if (b.IsHome) l.Home += c; _along[b.Edge.Id] = l; total += c; }
         foreach (int id in _along.Keys.ToArray()) { var l = _along[id]; l.Home = l.Act > 0 ? l.Home / l.Act : 0; l.Dense = Net.Edges.TryGetValue(id, out var e) ? Math.Min(1, l.Act / Math.Max(20, e.Length) / 2.2f) : 0; _along[id] = l; } HoodWish = Math.Clamp(120 + 6 * MathF.Sqrt(total), 200, 3500);
         if (roads)

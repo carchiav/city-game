@@ -55,7 +55,7 @@ public sealed partial class City
     };
 
     public Letter Current => Desk.Count > 0 ? Desk[0] : null;
-    public void Answer(Letter l, int i) { if (!Desk.Remove(l)) return; if (i < l.Choices.Count) l.Choices[i].act?.Invoke(); DeskChanged?.Invoke(); }
+    public void Answer(Letter l, int i) { if (!Desk.Remove(l)) return; if (!Wishes(Wish.Answer, l.Id, i) && i < l.Choices.Count) l.Choices[i].act?.Invoke(); DeskChanged?.Invoke(); }
     public void Send(string id) { if (Desk.Any(d => d.Id == id)) return; var l = Write(id); if (l == null) return; Desk.Add(l); DeskChanged?.Invoke(); }
     /// <summary>The first letter of a new city.</summary>
     public void OpenBooks() { if (!Free) { ChapterDay = Day; Send("ch0"); } }

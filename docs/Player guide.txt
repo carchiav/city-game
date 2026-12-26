@@ -1,4 +1,26 @@
-CITY GAME, version 4.6.1 (26 December 2026)
+CITY GAME, version 5.0 (26 December 2026)
+
+PLAYING TOGETHER
+Up to three players can build in one city at the same time.
+The host: open the city, then Menu, Play together, Open this city to others.
+The others: Join a city on the title screen. In the same network the city
+shows up by itself. Otherwise type the address the host sees. The host
+then lets each player in.
+You see each other's camera with a see-through cone of what it shows, the
+pointer with the name, and what somebody is about to build, in blue.
+Click a name at the top of the screen to go where that player looks.
+Everybody shares one budget and one clock. Undo only takes back your own work.
+The city is saved on the host's computer. When the host closes it, it is
+closed for everybody.
+All players need the same version of the game.
+Windows may ask the host whether the game may use the network: allow it for
+private networks. Over the internet the host's router has to pass port 27520
+(TCP) on to the host's computer. What is sent is not encrypted, so only do
+that with people you trust. Close the city when you are done.
+The host's computer counts the traffic for everybody. In dev mode the host
+can switch on Guests count traffic: less is sent, but each computer works more.
+
+NEW IN 4.6.1
 
 Level now works on ordinary roads too. Draw across the hill in one pull
 to give the road room to climb. Use PgDn to lower it after the crest.

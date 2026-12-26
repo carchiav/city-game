@@ -700,7 +700,17 @@ public sealed partial class RoadPlanner
 /// <summary>Saved heights for undo.</summary>
 public sealed class HeightPatch
 {
-    readonly List<(int x0, int z0, int w, int h, float[] data)> _parts = new();
+    readonly List<(int x0, int z0, int w, int h, float[] data)> _parts = new(); /* how the ground was right after this step, to tell what others did to it later; parts of one batch were noted at the same moment */ readonly List<(float[] now, int batch)> _now = new(); int _batches;
+    public void Seal(HeightField hf) { if (_now.Count == _parts.Count) return; _batches++; for (int i = _now.Count; i < _parts.Count; i++) { var (x0, z0, w, h, _) = _parts[i]; var d = new float[w * h]; for (int z = 0; z < h; z++) Array.Copy(hf.H, (z0 + z) * W.HN + x0, d, z * w, w); _now.Add((d, _batches)); } }
+    /// <summary>Takes back only the ground that nobody else has changed since.</summary>
+    void RestoreOwn(HeightField hf)
+    {
+        for (int b = _batches; b > 0; b--)
+        {
+            var same = new Dictionary<int, bool[]>(); for (int i = 0; i < _parts.Count; i++) if (_now[i].batch == b) { var (x0, z0, w, h, _) = _parts[i]; var s = same[i] = new bool[w * h]; for (int z = 0; z < h; z++) for (int x = 0; x < w; x++) s[z * w + x] = MathF.Abs(hf.H[(z0 + z) * W.HN + x0 + x] - _now[i].now[z * w + x]) < 0.012f; }
+            for (int i = _parts.Count - 1; i >= 0; i--) if (same.TryGetValue(i, out var s)) { var (x0, z0, w, h, d) = _parts[i]; for (int z = 0; z < h; z++) for (int x = 0; x < w; x++) if (s[z * w + x]) hf.H[(z0 + z) * W.HN + x0 + x] = d[z * w + x]; }
+        }
+    }
     public void Save(HeightField hf, int x0, int z0, int x1, int z1)
     {
         int w = x1 - x0 + 1, h = z1 - z0 + 1; var d = new float[w * h];
@@ -709,7 +719,7 @@ public sealed class HeightPatch
     }
     public void Restore(HeightField hf)
     {
-        for (int i = _parts.Count - 1; i >= 0; i--)
+        if (_batches > 0) { Seal(hf); RestoreOwn(hf); } else for (int i = _parts.Count - 1; i >= 0; i--)
         {
             var (x0, z0, w, h, d) = _parts[i];
             for (int z = 0; z < h; z++) Array.Copy(d, z * w, hf.H, (z0 + z) * W.HN + x0, w);

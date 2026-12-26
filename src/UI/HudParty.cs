@@ -1,0 +1,49 @@
+using System;
+using System.Linq;
+using Godot;
+
+namespace CityGame;
+
+/// <summary>The menus for playing together: opening the city, joining one, who is there, and who knocks.</summary>
+public partial class Hud
+{
+    Session P => _g.Party; HBoxContainer _players; VBoxContainer _knocks, _partyBox; int _partySeen = -1; Finder _finder; string _foundSeen; VBoxContainer _foundBox;
+
+    /// <summary>The names at the top of the screen. A click goes to where that player looks.</summary>
+    void BuildParty()
+    {
+        var v = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore }; AddChild(v); v.SetAnchorsAndOffsetsPreset(LayoutPreset.CenterTop, LayoutPresetMode.Minsize, 12); v.GrowHorizontal = GrowDirection.Both; v.AddThemeConstantOverride("separation", 8); _players = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = MouseFilterEnum.Ignore }; _players.AddThemeConstantOverride("separation", 6); v.AddChild(_players); _knocks = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore }; v.AddChild(_knocks);
+    }
+    void PartyFrame()
+    {
+        if (P == null || _players == null) return; if (_finder != null) ShowFound(); if (_partySeen == P.Changes) return; _partySeen = P.Changes; Wipe(_players); Wipe(_knocks); if (P.On && _g.Playing) foreach (var p in P.Others.Prepend(P.Me)) { var q = p; bool me = p == P.Me; var b = B(me ? $"{p.Name} (you)" : p.Name, () => { if (!me) P.Visit(q); }, null, me ? "You" : "Go to where this player looks"); b.AddThemeColorOverride("font_color", p.C); b.AddThemeColorOverride("font_hover_color", p.C.Lightened(0.3f)); _players.AddChild(b); }
+        foreach (var p in P.Knocking) if (p.Name != "") { var q = p; var box = new PanelContainer(); box.AddChild(Row(L($"{p.Name} wants to join your city", 15), B("Let in", () => P.Let(q, true), "people"), B("No", () => P.Let(q, false), "close"))); _knocks.AddChild(box); } if (_partyBox != null && IsInstanceValid(_partyBox)) FillParty();
+    }
+    void NameRow(VBoxContainer v) { var e = new LineEdit { Text = Settings.Player, MaxLength = 24, PlaceholderText = "Player", CustomMinimumSize = new Vector2(240, 0) }; e.TextChanged += t => { Settings.Player = Session.Clean(t, 24); }; e.FocusExited += () => Settings.Save(_g); var l = L("Your name", 14); l.CustomMinimumSize = new Vector2(110, 0); v.AddChild(Row(l, e)); }
+    Label Say(string t, Color? c = null) { var l = L(t, 14, c ?? Theme_.Dim, false, true); l.CustomMinimumSize = new Vector2(430, 0); return l; }
+
+    public void OpenParty() { if (!_g.Playing) { OpenJoin(); return; } var v = Window("Play together", 460); _partyBox = new VBoxContainer(); _partyBox.AddThemeConstantOverride("separation", 8); v.AddChild(_partyBox); FillParty(); }
+    void FillParty()
+    {
+        Wipe(_partyBox); var v = _partyBox; if (!P.On)
+        {
+            v.AddChild(Say("Up to three players build in one city at the same time. The city stays on this computer, which also does the counting. The others need the same version of the game.")); NameRow(v); v.AddChild(B("Open this city to others", () => { Settings.Save(_g); if (P.Host() is { } why) Toast(why, 3); }, "people")); v.AddChild(B("Join another city", OpenJoin, "home")); v.AddChild(Say("Windows may ask once whether the game may use the network. Allow it for private networks.")); return;
+        }
+        if (P.Hosting) { v.AddChild(Say($"Your city is open. In the same network it shows up by itself under Join a city. Otherwise the others type this address:")); var a = new LineEdit { Text = P.Address, Editable = false, SelectAllOnFocus = true }; v.AddChild(Row(a, B("Copy", () => { DisplayServer.ClipboardSet(P.Address); Toast("Address copied", 0); }))); a.SizeFlagsHorizontal = SizeFlags.ExpandFill; v.AddChild(Say($"Over the internet your router has to pass port {P.At} (TCP) on to this computer, and the others use your public address. What is sent is not encrypted.")); }
+        else v.AddChild(Say("You are a guest. The city is saved on the host's computer. Only the host can turn dev mode on, save it or open another city."));
+        foreach (var p in P.Others.Prepend(P.Me)) { var q = p; var n = L(p == P.Me ? $"{p.Name} (you)" : p.Name, 16, p.C, true); var r = Row(n, L(p.Seat == 0 ? "Host" : p.Wants ? "Getting the city" : "Guest", 13, Theme_.Dim), Stretch()); if (p != P.Me) r.AddChild(B("Go there", () => { CloseWindow(); P.Visit(q); }, "eye")); if (P.Hosting && p != P.Me) r.AddChild(B("Send away", () => P.Remove(q), "close")); v.AddChild(r); }
+        foreach (var p in P.Knocking) if (p.Name != "") { var q = p; v.AddChild(Row(L($"{p.Name} wants to join", 15), Stretch(), B("Let in", () => P.Let(q, true), "people"), B("No", () => P.Let(q, false), "close"))); }
+        var cones = B("Show where the others look", () => { }, "eye", "The see-through cones from their cameras to the ground. Their pointers always show", true); cones.ButtonPressed = P.Cones; cones.Toggled += x => P.Cones = x; v.AddChild(cones); v.AddChild(P.Hosting ? B("Close the city to others", () => P.Stop(), "close") : B("Leave this city", () => { CloseWindow(); P.Stop(); }, "close"));
+    }
+
+    public void OpenJoin()
+    {
+        var v = Window("Join a city", 480); NameRow(v); v.AddChild(L("Open cities in your network", 13, Theme_.Dim)); _foundBox = new VBoxContainer(); v.AddChild(_foundBox); _foundSeen = null; _finder?.Dispose(); try { _finder = new Finder(Session.Home); } catch (System.Net.Sockets.SocketException) { _finder = null; } var e = new LineEdit { PlaceholderText = "Address, for example 192.168.1.20", CustomMinimumSize = new Vector2(330, 0) }; var say = Say(""); var go = B("Join", () => { Settings.Save(_g); P.Join(e.Text); }, "people"); e.TextSubmitted += _ => go.EmitSignal(BaseButton.SignalName.Pressed); v.AddChild(L("Or type the address the host sees under Play together", 13, Theme_.Dim)); v.AddChild(Row(e, go)); v.AddChild(say); var stop = B("Stop waiting", () => P.Stop(false), "close"); v.AddChild(stop); _joinSay = say; _joinStop = stop; v.TreeExiting += () => { _finder?.Dispose(); _finder = null; if (P.Joining) P.Stop(false); }; ShowFound();
+    }
+    Label _joinSay; Button _joinStop; public int FoundCities => _finder?.Found.Count ?? 0; public bool TitleOff => _title == null;
+    void ShowFound()
+    {
+        if (_joinSay != null && IsInstanceValid(_joinSay)) { _joinSay.Text = P.Status; _joinSay.Visible = P.Status != ""; _joinStop.Visible = P.Joining; } if (_foundBox == null || !IsInstanceValid(_foundBox)) return; var l = _finder?.Found ?? new(); string now = string.Join("|", l); if (now == _foundSeen) return; _foundSeen = now; Wipe(_foundBox); if (l.Count == 0) _foundBox.AddChild(L("None yet. The host opens one with Menu, Play together", 14, Theme_.Dim));
+        foreach (var (at, city, who, n, ver) in l) { bool ok = ver == Session.Version && n < Session.Most; var b = B($"{city}\n{who}, {n} of {Session.Most} players{(ver != Session.Version ? ", another version of the game" : n >= Session.Most ? ", full" : "")}", () => { Settings.Save(_g); P.Join(at); }, null, at); b.Alignment = HorizontalAlignment.Left; b.CustomMinimumSize = new Vector2(450, 54); b.Disabled = !ok; _foundBox.AddChild(b); }
+    }
+}

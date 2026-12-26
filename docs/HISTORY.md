@@ -8,6 +8,8 @@ What was done, when and why, newest first. What is still open is in `OPEN REQUES
 
 | When | What |
 |---|---|
+| 26 December | Playing together: the host counts the traffic and sends it; counting on every computer is a switch in dev mode |
+| 26 December | The repository on GitHub is public, and each release has the game file |
 | 25 December | Three notes files: `CLAUDE.md`, `OPEN REQUESTS.md`, `HISTORY.md`. No more handoff files |
 | 25 December | Longer days: growth and money keep their speed, only the time of day slows down |
 | 25 December | Split phasing is for roads with 3 or 4 lanes in each direction |
@@ -22,6 +24,8 @@ What was done, when and why, newest first. What is still open is in `OPEN REQUES
 
 | Version | When | GitHub | What |
 |---|---|---|---|
+| 5.0 | 26 December 2026 | `v5.0` | Playing together, up to three players |
+| 4.6.1 | 26 December 2026 | `v4.6.1` | Level for every road, merge lanes on raised decks |
 | 4.6 | 26 December 2026 | `v4.6` | Traffic loading, freeway junctions, map joins, camera and time controls |
 | 4.5 | 25 December 2026 | `v4.5` | Freeway traffic, demand and zoning, map seams, roads and transit tools |
 | 4.4.1 | 25 December 2026 | `v4.4.1` | Available space on curved off-ramps |
@@ -35,6 +39,15 @@ What was done, when and why, newest first. What is still open is in `OPEN REQUES
 | 1 and 2 | until 23 December | tag `v1` | the first finished game |
 
 The old games with their demo cities are in `_engine/backups/version <n> game`.
+
+## New in 5.0 (26 December): playing together
+
+The user: "one computer with the savegame being the host. max 3 players. everyone can see where eachothers camera is at, their translucent cone of view, and where their cursor is, and the actions they take. [...] all players should see the blue pre-build stuff and then see it get built. no sound for the other players".
+
+- How it works is in `CLAUDE.md` under Playing together. Not lockstep, because the simulation uses several threads and rounding that need not come out the same on two computers.
+- Checked with three games at once on this PC, connected over the network code: joining, previews, roads, zones, undo, buying land, leaving, closing. In Harbor Mesa (200,000 people) and Plus (549,000) people, money, roads, buildings and trips were the same at the end. Getting into the city took 13 and 22 seconds. A guest's computer does hardly any of the city's work (0.5 ms a frame against 2).
+- Found on the way: plots that nearly lie on each other were taken for one (now matched by their middle); neighborhood centers and clinic numbers were worked out by each computer and differed.
+- A guest cannot save, load, turn dev mode on or draw a new map. Buying land opens the city again for everybody.
 
 ## Local patch 4.6.1 (26 December)
 

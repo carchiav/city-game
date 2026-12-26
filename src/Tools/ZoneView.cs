@@ -44,9 +44,13 @@ public partial class ZoneView : Node3D
         mi.Mesh = mesh;
     }
 
+    /// <summary>What this player is about to zone, for the others to see.</summary>
+    public (IReadOnlyCollection<ZoneCell> cells, Color col) Held { get; private set; }
+    /// <summary>What another player is about to zone. It shows even while the zones do not.</summary>
+    public void Lay(MeshInstance3D at, IReadOnlyCollection<ZoneCell> cells, Color col) { if (cells.Count == 0) { at.Mesh = null; return; } var a = cells.First().C; var o = new Vector3(a.X, 0, a.Y); at.Position = o; at.Mesh = Mesh(cells, _ => col, o, 0.46f); }
     public void Preview(IReadOnlyCollection<ZoneCell> cells, Color col)
     {
-        if (cells == null || cells.Count == 0) { _preview.Mesh = null; return; } var a = cells.First().C; var o = new Vector3(a.X, 0, a.Y); _preview.Position = o; _preview.Mesh = Mesh(cells, _ => col, o, 0.42f);
+        Held = (cells?.ToArray(), col); if (cells == null || cells.Count == 0) { _preview.Mesh = null; return; } var a = cells.First().C; var o = new Vector3(a.X, 0, a.Y); _preview.Position = o; _preview.Mesh = Mesh(cells, _ => col, o, 0.42f);
     }
 
     ArrayMesh Mesh(IEnumerable<ZoneCell> cells, Func<ZoneCell, Color> col, Vector3 o, float lift)

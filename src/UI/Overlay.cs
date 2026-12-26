@@ -26,7 +26,8 @@ public partial class Overlay : Control
 {
     public static float MetresPerPixel = 0.3f;
     public Camera3D Cam; public Action<Overlay> Paint;
-    Font _font;
+    Font _font; /// <summary>Notes everything a tool draws, for the other players.</summary>
+    public Sketch Rec;
 
     public override void _Ready() { MouseFilter = MouseFilterEnum.Ignore; SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect); _font = Theme_.Font; }
     public override void _Process(double delta) => QueueRedraw();
@@ -35,7 +36,7 @@ public partial class Overlay : Control
     /// <summary>A label that gives way: it is left out when it would lie on one that was drawn before it.</summary>
     public bool Tag(Vector3 at, string text, Color c, int size = 13)
     {
-        if (string.IsNullOrEmpty(text) || !Project(at, out var s)) return false; var sz = _font.GetStringSize(text, HorizontalAlignment.Left, -1, size); var box = new Rect2(s - new Vector2(sz.X / 2 + 8, sz.Y * 0.5f + 5), sz + new Vector2(16, 8)); foreach (var r in _tags) if (r.Intersects(box)) return false; _tags.Add(box.Grow(2)); Boxes++; Label(at, text, c, Vector2.Zero, size); return true;
+        if (string.IsNullOrEmpty(text)) return false; Rec?.Label(at, text, c, Vector2.Zero, size, true); if (!Project(at, out var s)) return false; var sz = _font.GetStringSize(text, HorizontalAlignment.Left, -1, size); var box = new Rect2(s - new Vector2(sz.X / 2 + 8, sz.Y * 0.5f + 5), sz + new Vector2(16, 8)); foreach (var r in _tags) if (r.Intersects(box)) return false; _tags.Add(box.Grow(2)); Boxes++; var rec = Rec; Rec = null; Label(at, text, c, Vector2.Zero, size); Rec = rec; return true;
     }
     /// <summary>A quiet name without a box, for maps whose colors matter more: it hides nothing but its own letters, and is left out when another one is nearer than this many pixels, or when it is not wholly on the screen (false, so it does not use up a place).</summary>
     public bool Faint(Vector3 at, string text, Color c, int size, float apart)
@@ -49,7 +50,7 @@ public partial class Overlay : Control
 
     public void Line3(Vector3 a, Vector3 b, Color c, float w, bool dashed = false)
     {
-        // Cut the line at the camera plane so long guides stay visible.
+        Rec?.Line(a, b, c, w, dashed); // Cut the line at the camera plane so long guides stay visible.
         var f = -Cam.GlobalBasis.Z; var o = Cam.GlobalPosition; float da = (a - o).Dot(f), db = (b - o).Dot(f); const float near = 1f;
         if (da < near && db < near) return; if (da < near) a = a.Lerp(b, (near - da) / (db - da)); else if (db < near) b = b.Lerp(a, (near - db) / (da - db));
         if (!Project(a, out var p) || !Project(b, out var q)) return;
@@ -58,14 +59,14 @@ public partial class Overlay : Control
 
     public void Poly3(List<Vector3> pts, Color c, float w)
     {
-        var run = new List<Vector2>();
+        Rec?.Poly(pts, c, w, false); var run = new List<Vector2>();
         foreach (var p in pts) { if (Project(p, out var s)) run.Add(s); else { if (run.Count > 1) DrawPolyline(run.ToArray(), c, w, true); run.Clear(); } }
         if (run.Count > 1) DrawPolyline(run.ToArray(), c, w, true);
     }
 
     public void Fill3(IReadOnlyList<Vector3> pts, Color c)
     {
-        var a = new Vector2[pts.Count]; for (int i = 0; i < a.Length; i++) if (!Project(pts[i], out a[i])) return;
+        Rec?.Poly(pts, c, 0, true); var a = new Vector2[pts.Count]; for (int i = 0; i < a.Length; i++) if (!Project(pts[i], out a[i])) return;
         float area = 0; for (int i = 0; i < a.Length; i++) area += a[i].Cross(a[(i + 1) % a.Length]); if (MathF.Abs(area) < 2) return;
         DrawColoredPolygon(a, c);
     }
@@ -76,11 +77,11 @@ public partial class Overlay : Control
     }
 
     /// <summary>A round handle to click, always the same size on screen.</summary>
-    public void Dot(Vector3 at, float r, Color c, Color rim, float w) { if (!Project(at, out var s)) return; DrawCircle(s, r + w, rim, true, -1, true); DrawCircle(s, r, c, true, -1, true); }
+    public void Dot(Vector3 at, float r, Color c, Color rim, float w) { Rec?.Dot(at, r, c, rim, w); if (!Project(at, out var s)) return; DrawCircle(s, r + w, rim, true, -1, true); DrawCircle(s, r, c, true, -1, true); }
 
     public void Label(Vector3 at, string text, Color c, Vector2 offset, int size = 15)
     {
-        if (string.IsNullOrEmpty(text) || !Project(at, out var s)) return; s += offset;
+        if (string.IsNullOrEmpty(text)) return; Rec?.Label(at, text, c, offset, size, false); if (!Project(at, out var s)) return; s += offset;
         var sz = _font.GetStringSize(text, HorizontalAlignment.Left, -1, size); var box = new Rect2(s - new Vector2(offset == Vector2.Zero ? sz.X / 2 + 8 : 8, sz.Y * 0.5f + 5), sz + new Vector2(16, 8));
         DrawStyleBox(Theme_.LabelBox, box); DrawString(_font, new Vector2(box.Position.X + 8, box.Position.Y + 4 + _font.GetAscent(size)), text, HorizontalAlignment.Left, -1, size, c);
     }
