@@ -73,7 +73,8 @@ jobs:
           export CITYGAME="$PWD/out/City Game.app"; chmod +x docs/play.sh; a() { PLAYDIR=/tmp/pa docs/play.sh "$@"; }; b() { PLAYDIR=/tmp/pb docs/play.sh "$@"; }
           { a start "Host"; b start "Guest"; a "open $PWD/report/town.city" 'speed 1' 'host 27710' 'auto on'; b 'join 127.0.0.1:27710'; b 'say hello' 'road Street 5100 3300 5300 3300' 'zone ResLow 5100 3260 5300 3340' 'at 5200 3300' 'wait 2'; a 'at 5200 3300' 'say I see it' 'wait 1'; b 'undo' 'undo' 'leave'; a stop; b stop; } 2>&1 | tee words.txt
           grep -q 'Guest says: hello' words.txt && grep -q 'Host says: I see it' words.txt && [ "$(grep -c '^   road .*51[0-9][0-9],' words.txt)" -ge 2 ]
-      - name: The tests with a window        run: |
+      - name: The tests with a window
+        run: |
           perl -e 'alarm 1500; exec @ARGV' "out/City Game.app/Contents/MacOS/City Game" --headless -- --suite windows --windows 1 --out "$PWD/report-windows" --jobs 1 --slow 2 | tee windows.txt; exit ${PIPESTATUS[0]}
         id: windows
         continue-on-error: true
