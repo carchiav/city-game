@@ -8,6 +8,7 @@ What was done, when and why, newest first. What is still open is in `OPEN REQUES
 
 | When | What |
 |---|---|
+| 26 December | Mac files are not downloaded to this PC ("if i cant test here dont download here?"). The Mac game is built and tested on GitHub's Macs |
 | 26 December | Playing together: the host counts the traffic and sends it; counting on every computer is a switch in dev mode |
 | 26 December | The repository on GitHub is public, and each release has the game file |
 | 25 December | Three notes files: `CLAUDE.md`, `OPEN REQUESTS.md`, `HISTORY.md`. No more handoff files |
@@ -24,6 +25,7 @@ What was done, when and why, newest first. What is still open is in `OPEN REQUES
 
 | Version | When | GitHub | What |
 |---|---|---|---|
+| 5.1 | 26 December 2026 | `v5.1` | Mac, tests inside the game, play by text |
 | 5.0 | 26 December 2026 | `v5.0` | Playing together, up to three players |
 | 4.6.1 | 26 December 2026 | `v4.6.1` | Level for every road, merge lanes on raised decks |
 | 4.6 | 26 December 2026 | `v4.6` | Traffic loading, freeway junctions, map joins, camera and time controls |
@@ -39,6 +41,18 @@ What was done, when and why, newest first. What is still open is in `OPEN REQUES
 | 1 and 2 | until 23 December | tag `v1` | the first finished game |
 
 The old games with their demo cities are in `_engine/backups/version <n> game`.
+
+## New in 5.1 (requests 199 and 201, 26 December): Mac and Windows
+
+The user: "run a holistic and complete test looking for general issues in the game and also in the multiplayer mode. build it for mac and put it on github. build in a test suite that claude on mac can access in the executable", "ensure cross platform mac/windows", "allow the executable to allow claude to control the game efficiently so it doesnt have to control the screen".
+
+- **Mac.** `.github/workflows/mac.yml` builds one app for Apple and Intel processors on GitHub's Mac, signs it without an Apple account (macOS warns at the first start), runs the tests there and puts the zip on the release. Different on a Mac: Cmd in place of Ctrl, characters allowed in file names (one fixed set now, so names work on both), and Godot ignores `XDG_*` there, so a test gets its own folder through `HOME`.
+- **Tests inside the game** (`tests/Suite.cs`): `--suite`, `--list`, `--test`. Each runs as its own process in its own folder.
+- **Play by text** (`tests/Hand.cs`, `tests/HandWords.cs`): also without a window. Uses the player's tools, so prices and refusals are the same. About 0.1 s for an answer.
+- **Talk in a shared city** (`Session.Say`), so far only from the text control; everybody sees it as a message.
+- **Fixed: plots that stayed different (201).** When three players built at the same spots at once, some empty plots stayed cut differently on the guests' screens (30 to 59 squares in Harbor Mesa). Cause: plots depend on the order in which streets were cut, and the repair cut them again by the same rules. Now a square that is still wrong after one repair gets the exact plots of its streets from the host (`Shard.Plots`, `ZoneGrid.Write/Take`). Eight random runs end the same everywhere.
+- **Fixed: clicks after a slow frame.** A click counted where the pointer was when the game got to it, not where it was made (`Game._clicked`, test `ClickSpot`).
+- GitHub's Macs have a weak virtual graphics card: three games with windows at once stand still for seconds there. The same games without windows pass. `continue-on-error` in a workflow shows failed steps as green; the last step says how it went.
 
 ## New in 5.0 (26 December): playing together
 

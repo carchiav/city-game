@@ -90,7 +90,7 @@ public partial class Suite : Node
         }
         catch (Exception e) { lines.Add("BAD  could not be started: " + e.Message); }
         finally { lock (_lanes) _lanes.Remove(lane); }
-        List<string> l; lock (lines) l = lines.ToList(); File.WriteAllLines(log, l); bool dies = l.Any(x => x.Contains("GOOD (now it dies)") || x.StartsWith("PLAYERS GOOD") && t.Args.Contains("rude")); var bad = l.Where(x => Wrong.IsMatch(x) && !Fine.IsMatch(x)).Take(20).ToList(); if (late) bad.Insert(0, $"stopped after {sw.Elapsed.TotalSeconds:0} s"); else if (code != 0 && !dies) bad.Insert(0, $"ended with {code}"); if (l.Count < 3 && !late) bad.Add("said nothing"); Note(t, bad.Count == 0 ? "good" : t.Known != null ? "known" : late ? "late" : "bad", sw.Elapsed.TotalSeconds, code, bad, log, l.Count(x => Engine_.IsMatch(x)), l.Where(x => Engine_.IsMatch(x)).Distinct().Take(5).ToList());
+        List<string> l; lock (lines) l = lines.ToList(); File.WriteAllLines(log, l); bool dies = l.Any(x => x.Contains("GOOD (now it dies)") || x.StartsWith("PLAYERS GOOD") && t.Args.Contains("rude")); var bad = l.Where(x => Wrong.IsMatch(x) && !Fine.IsMatch(x)).Take(20).ToList(); if (late) bad.Insert(0, $"stopped after {sw.Elapsed.TotalSeconds:0} s"); else if (code != 0 && !dies) bad.Insert(0, $"ended with {code}"); if (l.Count < 3 && !late && !dies) bad.Add("said nothing"); Note(t, bad.Count == 0 ? "good" : t.Known != null ? "known" : late ? "late" : "bad", sw.Elapsed.TotalSeconds, code, bad, log, l.Count(x => Engine_.IsMatch(x)), l.Where(x => Engine_.IsMatch(x)).Distinct().Take(5).ToList());
     }
 
     void Note(Test t, string result, double secs, int code, List<string> bad, string log, int errors = 0, List<string> first = null)

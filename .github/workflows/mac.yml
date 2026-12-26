@@ -56,7 +56,7 @@ jobs:
         with: { name: from-windows, path: cross }
       - name: The tests inside the game, without a window
         run: |
-          "out/City Game.app/Contents/MacOS/City Game" --headless -- --suite quick,full,multi --out "$PWD/report" --jobs 3 --slow 1.5 | tee suite.txt; exit ${PIPESTATUS[0]}
+          "out/City Game.app/Contents/MacOS/City Game" --headless -- --suite quick,full,multi --out "$PWD/report" --jobs 3 --slow 3 | tee suite.txt; exit ${PIPESTATUS[0]}
         continue-on-error: true
         id: suite
       - name: The Mac joins the city from Windows

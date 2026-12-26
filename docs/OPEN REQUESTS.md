@@ -1,6 +1,6 @@
 # City Game: open requests
 
-Version 5.0 (playing together) was installed on 26 December 2026. It is on GitHub as v5.0, with the Windows game.
+Version 5.1 (Mac, tests inside the game, play by text) was installed on 26 December 2026. It is on GitHub as v5.1, with the game for Windows and Mac.
 
 ## How this file works
 
@@ -9,13 +9,13 @@ Version 5.0 (playing together) was installed on 26 December 2026. It is on GitHu
 - **Whoever fixes** keeps the state in the table right, and moves the entry to `HISTORY.md` in a line or two once it is built, tested and in a version the user can play.
 - States: **open**, **in work**, **in the source** (built and checked, not in the installed game yet), **asked** (needs an answer from the user).
 - Lines in quotes are the user's own words. The user's rule: "THE GOAL IS NOT ZERO ISSUES WITH A SPECIFIC GAME ELEMENT, IT IS JUST TO ADDRESS MY SPECIFIC PROBLEM AND FIX IT WELL."
-- Next free number: 202.
+- Next free number: 204.
 
 ## What is open
 
-- **199. A Mac version with 5.0.** The user: "also can we add a mac release with v5", and on 26 December about the files for it: "if i cant test here dont download here?" **Open. Do not download the Mac files on this PC.** It has to be built and tried on a Mac, or on one of GitHub's Mac computers (not decided). Nothing is started. Needed there: `Godot_v4.8-stable_mono_export_templates.tpz` (1,130 MB, github.com/godotengine/godot, release 4.8-stable; only `macos.zip` from it is kept) and Microsoft's .NET runtime for Mac from nuget.org (`microsoft.netcore.app.runtime.osx-arm64` and `osx-x64` 10.0.16, 35 and 37 MB). Then a macOS preset in `export_presets.cfg`. It cannot be tested here and is not signed, so macOS warns at the first start.
-- **200. Playing together on real computers.** All tests ran as three games on one PC. Still to try: two PCs in one network, over the internet, a slow connection, and a guest with weak graphics. Harbor Mesa sends each guest up to 0.9 MB a second at the fastest speed, Plus 1.7; at normal speed much less.
-- **201. A plot or two can differ between players.** Where several streets meet, the empty plots there can be cut a little differently on two computers (one plot in Harbor Mesa Plus). Nothing else follows from it.
+- **200. Playing together on real computers.** Host and guest ran as separate games on one PC and on one of GitHub's Macs, and a city and a road went from Windows to Mac and back as files. Still to try: two real computers in one network, Windows with a Mac, over the internet, a guest with weak graphics. **Next, the user's plan:** a Claude on a Mac plays with the one here. Both play by text (`--play folder`, on the Mac `play.sh`), talk with `say` inside the city; the guide is `docs/CLAUDE ON MAC.md`. Harbor Mesa sends each guest up to 0.9 MB a second at the fastest speed, Plus 1.7; at normal speed much less.
+- **202. Found in the wide test of 5.1, the same in 4.6.1, not chased.** Land bends at the borders of newly bought squares (5.4 m between neighboring points, 3.2 elsewhere; far in the south of Harbor Mesa 28.2 against 8.1; `LandTest --city`). 1 to 4 buildings on odd corners can go when a city is saved and opened again (`Together --part mix`). `Play`: a click on a person did not always open their story when several tests ran at once. `Mega` has three complaints (size of neighborhoods, lots rebuilt, swinging trips to work). `TwinMerge --part cars`: one car stood once, not in the next two runs.
+- **203. The export preset names a folder of this PC** (`export_presets.cfg`, the Windows template). It is in the public repository. Harmless, but it shows the Windows user name.
 
 - **198. Level in 4.6.1.** - Known: it only sees the piece in hand. A piece that ends right before a hill stays level, and the next one may be too close to climb. After a hill it does not come down by itself: PgDn does that. Where two lanes join a highway and get their merge lane, the last 220 m are drawn anew without Level (`City.Refit`), as before.
 - **178, 188, 190, 186.** Check the freeway split, diverging diamond, curb queues at Saucy Badger and Loopy Llama, and horizon zoom by hand in 4.6. Keep the Canyon to West Sunset queue as the comparison.

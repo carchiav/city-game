@@ -17,7 +17,7 @@ G="/path/to/City Game.app/Contents/MacOS/City Game"      # put the real path her
 - `--suite quick` no window. `multi` playing together, with three real games connected on this Mac (with `--windows 1` also in windows, with pictures of each screen; that needs a strong Mac). `windows` pictures, menus, clicks. `full` everything. Several at once: `--suite quick,multi`. Single ones by name: `--suite Together,Joins`.
 - With `--headless` the tests that need a window are left out. Add `--windows 1` to run them too: `"$G" --headless -- --suite full --windows 1 --out ~/citygame-test`.
 - `--jobs 3` how many at once (by itself a third of the processor's threads). `--slow 2` twice the time before a test counts as stuck.
-- `Play` moves the mouse pointer itself: nobody should use the Mac meanwhile.
+- `Play` moves the mouse pointer itself: nobody should use the Mac meanwhile. It needs a window at least 800 points high; in a lower one the menus cover the spots it clicks.
 
 ## What you get
 
