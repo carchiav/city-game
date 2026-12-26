@@ -25,8 +25,8 @@ The user's home PC, where they play: Ryzen 9 9950X3D, RTX 5070 Ti, 64 GB; the ga
 - `Final pictures/`: screenshots for the user.
 - `Test report 4.1/`: what the big check of 4.1 found, with what became of it, and the rules for building cities.
 - `Test report 4.2/`: tests and pictures from the short check of 4.2; what they found is in `OPEN REQUESTS.md`. Not in the project: copy the ones you need into `tests/`.
-- `Test report 4.4/` holds the Harbor Mesa Plus measurements, label screenshots, ramp and fire tests, and Windows launch check; `followup/` has the runs made after the release. The installed game is 4.4.1, tagged `v4.4.1`. The previous executable and demo saves are in `_engine/backups/version 4.4 game/`.
-- Player saves live in `%APPDATA%\City Game\saves`. Version 4.4 writes format 12 and reads formats 4 through 12. Format 11 added the clock and 12 added city center boundaries. Use a separate save name for each new demo. The test helper isolates each run under `_engine/lanes`.
+- `Test report 4.4/` holds the Harbor Mesa Plus measurements, label screenshots, ramp and fire tests, and Windows launch check; `followup/` has the runs made after the release. The installed game is 4.5, tagged `v4.5`. Test report 4.5 holds the traffic, demand, zoning and release checks. The previous executable and demo saves are in `_engine/backups/version 4.4.1 game/`.
+- Player saves live in `%APPDATA%\City Game\saves`. Version 4.5 writes format 12 and reads formats 4 through 12. Format 11 added the clock and 12 added city center boundaries. Use a separate save name for each new demo. The test helper isolates each run under `_engine/lanes`.
 - `_engine/`: portable tools, nothing is installed on the PC.
   - `cg.ps1 build | import | run | export -Project <dir> [-Scene res://tests/X.tscn] [-GameArgs '--a','b'] [-Headless] [-Alone] [-TimeoutSec n]`; export also needs `-Out <exe>`. Up to 6 jobs without a window and 3 with one run side by side; `-Alone` for measuring speed.
   - `many.ps1 -Project <dir> -Jobs 'SimTest','w:Street --why 1' [-Logs <dir>]`: several tests at once (`w:` = with a window).

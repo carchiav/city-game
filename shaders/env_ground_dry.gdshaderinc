@@ -56,8 +56,8 @@ void ground_dry(vec3 wp, inout vec3 n, float cavity, float cover, out vec3 albed
 		stones = mix(0.5, g_tex(2.0, p * 0.23, dx * 0.23, dy * 0.23).a, detail);
 	}
 	float pale = mix(a.g * 0.5 + b.r * 0.5, b.r * 0.35 + b.g * 0.30 + c.x * 0.35, smoothstep(500.0, 1800.0, dist));
-	vec3 col = mix(vec3(0.225, 0.158, 0.074), vec3(0.290, 0.224, 0.126), smoothstep(0.35, 0.80, pale));
-	col = mix(col, vec3(0.128, 0.114, 0.054), smoothstep(0.40, 0.72, patchy) * 0.80);
+	vec3 col = mix(vec3(0.205, 0.153, 0.074), vec3(0.268, 0.214, 0.122), smoothstep(0.35, 0.80, pale));
+	col = mix(col, vec3(0.112, 0.114, 0.050), smoothstep(0.34, 0.72, patchy) * 0.85);
 	col *= (0.44 + 1.12 * blade) * (0.72 + 0.56 * clump);
 	// knee-high tufts: half a metre close by, 2 to 4 m patches of older growth from farther away
 	float close_up = 1.0 - smoothstep(60.0, 260.0, dist), tuft = a.b;
@@ -90,7 +90,7 @@ void ground_dry(vec3 wp, inout vec3 n, float cavity, float cover, out vec3 albed
 		float cut = 1.0 - scrub;
 		float big = max(texture(meadow_tex, vec2(p.x * 0.6 - p.y * 0.8, p.x * 0.8 + p.y * 0.6) * 0.0033).b, a.b * 0.94);
 		float m = mix(big, tuft * 0.55 + big * 0.22 + blade * 0.26, close_up);
-		float soft = mix(mix(0.15, 0.22, close_up), 0.5, smoothstep(250.0, 1100.0, dist));
+		float soft = mix(mix(0.26, 0.22, close_up), 0.5, smoothstep(180.0, 900.0, dist));   // soft rims, or the masks show as blots from the air
 		float s = mix(smoothstep(cut - soft, cut + soft, m), scrub, smoothstep(500.0, 1500.0, dist));
 		vec3 leaf = mix(vec3(0.112, 0.113, 0.071), vec3(0.052, 0.061, 0.029), smoothstep(0.35, 0.65, b.r * 0.5 + a.r * 0.3 + north * 0.25));
 		leaf *= (0.60 + 0.70 * smoothstep(cut - 0.05, 1.0, m)) * (0.50 + 1.0 * blade);

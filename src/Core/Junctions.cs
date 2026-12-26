@@ -31,6 +31,22 @@ public static class Junctions
     /// <summary>Vehicles an hour along a road in one direction at this hour. Lorries count double.</summary>
     public static float Flow(RoadEdge e, int way, float hour) => Bustle * (e.Why[way] * At(Out, hour) + e.Why[2 + way] * At(Home, hour) + e.Why[4 + way] * At(Other, hour) + e.Trucks[way] * 2 * At(Lorry, hour));
 
+    /// <summary>For tests only: ramps take in whatever wants to use them, as before 4.5.</summary>
+    public static bool OldExits;
+    /// <summary>Vehicles an hour that get into a ramp where it leaves a freeway: its own lanes, less what is always lost where several lanes feed fewer.</summary>
+    public static float Entry(RoadEdge ramp) => Sat * 0.95f * Math.Max(1, ramp.CarLanes(0));
+    /// <summary>Whether a ramp leaves the freeway that arrives on this arm while the freeway goes on: whoever waits for the ramp then stands in a lane of their own, and the rest drive past. Where a freeway parts into nothing but ramps (Forked), or lights and signs hold it up, the arm is one queue as everywhere else.</summary>
+    public static bool Exits(RoadNode n, int i)
+    {
+        var L = n.Legs; if (OldExits || L.Length < 3 || !L[i].CanArrive || !L[i].E.T.TakesMergeLane || L[i].E.CarLanes(L[i].Way) < 2) return false; if (n.Control != NodeControl.None && !(n.Control == NodeControl.RightOnly && (i == n.MainA || i == n.MainB))) return false;
+        bool ramp = false, on = false; for (int j = 0; j < L.Length; j++) if (j != i && L[j].CanLeave && n.May(i, j)) { if (L[j].E.T.IsRamp) ramp = true; else on = true; } return ramp && on;
+    }
+    /// <summary>Whether this piece of a ramp is the one that leaves a freeway.</summary>
+    public static bool OffFreeway(RoadEdge ramp)
+    {
+        if (!ramp.T.IsRamp) return false; var n = ramp.A; int to = Array.FindIndex(n.Legs, l => l.E == ramp && l.AtStart); if (to < 0) return false; for (int i = 0; i < n.Legs.Length; i++) if (i != to && Exits(n, i) && n.May(i, to)) return true; return false;
+    }
+
     /// <summary>Capacity of each arriving arm, given what arrives on every arm (vehicles an hour).</summary>
     public static void Capacity(RoadNode n, float[] q, float[] cap, bool plan = false)
     {

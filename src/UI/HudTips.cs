@@ -36,7 +36,7 @@ public partial class Hud
     /// <summary>What every number in the panels means and what moves it.</summary>
     static readonly Dictionary<string, string> Meaning = new()
     {
-        ["Residents"] = "People living here now, out of how many fit. A building fills up when its spot is wanted and there is work within reach, and empties when that changes.",
+        ["Zoned for"] = "The zone of the land under this building. It decides what may be built here. If you zone it for something else, this building stays until it is demolished or replaced, and only the new kind comes after it.", ["Residents"] = "People living here now, out of how many fit. A building fills up when its spot is wanted and there is work within reach, and empties when that changes.",
         ["Homes"] = "How many households the lot has room for, and how densely that fills the land.",
         ["Income"] = "What the people here earn. Higher incomes pay more tax, own more cars and expect better land, cleaner air and good schools.",
         ["Trip to work"] = "Average minutes from door to work, one way, however people here travel. Up to about 14 minutes nobody minds, in a big city a few more. At 45 it is one of the main reasons to leave. In a big city, fewer families move in once the average passes 24 minutes.",
@@ -58,7 +58,7 @@ public partial class Hud
         ["Parking places"] = "Places open to everyone. Drivers come from up to about [400m] away, whatever neighborhood they are in.",
         ["In use now"] = "How full it is at this hour.",
         ["Desirability"] = "How much this kind of household or business wants to be exactly here: land, parks, schools, care, safety, clean air, quiet and a short trip, or customers for a shop. New buildings start above 42. Below 26 people give up and leave.",
-        ["Land value"] = "Raised by parks, landmarks, water, views and well-off neighbors. Lowered by pollution, crime, noise, garbage and industry next door. Homes for higher incomes and offices depend on it most.",
+        ["Land value"] = "Raised by parks, landmarks, water, views and well-off neighbors. Lowered by pollution, crime, noise, garbage and industry next door. Homes for higher incomes and offices depend on it most. Warehouses and factories want it low.",
         ["Air pollution"] = "Comes from cars, trucks, industry and power plants, and drifts over a few blocks. It drives people away, hurts their health and drags land value down.",
         ["Noise"] = "Busy roads, highways, loading docks and stadiums. Only the loudest one nearby counts. Shops hardly mind, homes do.",
         ["Crime"] = "Grows with crowding, low pay, people out of work and empty buildings. A police station in reach takes away up to three quarters of it.",

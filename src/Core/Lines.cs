@@ -70,6 +70,20 @@ public sealed partial class City
     /// <summary>The quickest way for a vehicle from one place on a road or track to another. "came" is the direction it arrived in, "arriving" the one it has to get there in; 2 when it is free to choose.</summary>
     List<(RoadEdge e, byte d)> WayFor(TransitKind k, RoadEdge a, float sa, RoadEdge b, float sb, byte came, float turnCost, out float time, byte arriving = 2)
     {
+        // The way only depends on roads and tracks, not on the traffic. Lines are worked out again every few weeks, and in a big city looking for the same ways once more took a fifth of a second.
+        if (FreshWays) return FindWay(k, a, sa, b, sb, came, turnCost, out time, arriving);
+        lock (_ways)
+        {
+            var now = (RoadsVersion, RailVersion); if (_waysFor != now || _ways.Count > 20000) { _ways.Clear(); _waysFor = now; }
+            var key = (k, a, sa, b, sb, came, turnCost, arriving); if (_ways.TryGetValue(key, out var had) && had.a == Marks(had.way, a, b)) { time = had.time; WaysKept++; return had.way == null ? null : new(had.way); }
+            var way = FindWay(k, a, sa, b, sb, came, turnCost, out time, arriving); _ways[key] = (way == null ? null : new(way), time, Marks(way, a, b)); return way;
+        }
+    }
+    readonly Dictionary<(TransitKind, RoadEdge, float, RoadEdge, float, byte, float, byte), (List<(RoadEdge e, byte d)> way, float time, int a)> _ways = new(); (int, int) _waysFor = (-1, -1); /// <summary>For tests: look for every way anew.</summary>
+    public static bool FreshWays; public int WaysKept;
+    static int Marks(List<(RoadEdge e, byte d)> way, RoadEdge a, RoadEdge b) { int h = (int)a.Opt * 31 + (int)b.Opt; if (way != null) foreach (var (e, d) in way) h = h * 31 + (int)e.Opt; return h; }
+    List<(RoadEdge e, byte d)> FindWay(TransitKind k, RoadEdge a, float sa, RoadEdge b, float sb, byte came, float turnCost, out float time, byte arriving = 2)
+    {
         float RideTime(RoadEdge e, byte d, float len, TransitKind kind) => FreeTime(e, len, kind) + e.Id * 0.618034f % 1 * 0.2f; /* a little more or less for every street, or two ways of the same length would take turns */ time = 1e9f; var best = new Dictionary<(RoadEdge, byte), float>(); var from = new Dictionary<(RoadEdge, byte), (RoadEdge, byte)>(); var q = new PriorityQueue<(RoadEdge e, byte d), float>(); (RoadEdge, byte)? end = null; bool direct = false;
         for (byte d = 0; d < 2; d++)
         {

@@ -51,8 +51,16 @@ public sealed class ZoneTool : ITool
         // Open ground: in line with the nearest road, or square to the view when there is none.
         var near = _c.Net.Nearest(p, 260, out float s); _u = near != null ? near.C.Dir(s) : Curve2.Unit(-MathF.Round(Yaw() / (MathF.PI / 4)) * MathF.PI / 4); _w = Curve2.RightOf(_u); _o = near != null ? near.C.At(s) + _w * near.T.Half : p;
     }
+    /// <summary>What zoning these plots would do, for the label at the pointer: the count and price first, then anything the player should know before letting go. Nothing here changes the city.</summary>
+    public static List<(string text, bool warn)> Tell(City c, IReadOnlyList<ZoneCell> hit, Zone z)
+    {
+        string Plots(int k) => $"{k:N0} plot{(k == 1 ? "" : "s")}"; var l = new List<(string, bool)>(); var change = hit.Where(x => x.Zone != z).ToList(); int outside = City.HighRise(z) ? change.RemoveAll(x => !c.TownAllowed(x.C)) : 0, n = change.Count; string name = z == Zone.None ? "" : Hud.ZoneInfo.FirstOrDefault(i => i.z == z).name ?? "";
+        double cost = z == Zone.None ? 0 : (double)n * City.ZoneCost[(int)z]; if (n == 0) l.Add((outside > 0 ? "Only inside the circle of a city center" : z == Zone.None ? "Nothing to clear here" : $"Already {name}", outside > 0)); else l.Add((z == Zone.None ? $"Clear {Plots(n)}" : $"{name}    {Plots(n)}    {City.Usd(cost)}", false));
+        if (n == 0) return l; if (c.CenterHere(z, change[0].C) is { } heart) l.Add((heart, false)); if (cost > c.Purse) l.Add(($"{City.Usd(cost - c.Purse)} more than you have", true)); if (outside > 0) l.Add(($"{Plots(outside)} outside a city center stay as they are", true));
+        int other = z == Zone.None ? 0 : change.Count(x => x.Zone != Zone.None), stand = change.Where(x => x.B != null).Select(x => x.B).Distinct().Count(); if (other > 0) l.Add(($"{Plots(other)} change from another zone", true)); if (stand > 0) l.Add(($"{stand:N0} building{(stand == 1 ? " stays" : "s stay")} until demolished or outgrown", false)); return l;
+    }
     bool Free(ZoneCell c) => c.B?.Civic == null;
-    void Paint() { int n = _c.PaintZone(_hit, Use); if (n > 0) Sfx.Play("zone"); else if (n < 0) { _toast(n == -2 ? "High-rises can only be zoned inside the circle of a city center" : "Not enough money", 2); Sfx.Play("deny"); } }
+    void Paint() { var z = Use; int n = _c.PaintZone(_hit, z); if (n > 0) { Sfx.Play("zone"); _c.WatchZone(_hit, z, (Hud.ZoneInfo.FirstOrDefault(i => i.z == z).name ?? "").ToLowerInvariant()); } else if (n < 0) { _toast(n == -2 ? "High-rises can only be zoned inside the circle of a city center" : "Not enough money", 2); Sfx.Play("deny"); } }
     public void Click(Vector2 p, bool pressed)
     {
         if (pressed) { _down = true; if (Brush == ZoneBrush.Box) Align(p); _a = Brush == ZoneBrush.Box ? p : null; Hover(p, false); if (Brush != ZoneBrush.Box) Paint(); }
@@ -61,7 +69,7 @@ public sealed class ZoneTool : ITool
     public void DrawOverlay(Overlay o)
     {
         if (City.HighRise(Zone)) CenterTool.Circles(o, _c, -1); if (_hit.Count == 0) return; var z = Use; int n = _hit.Count(c => c.Zone != z); if (n == 0 && !_down) return; float y = Math.Max(_c.Hf.Sample(_p.X, _p.Y), 0) + 1;
-        o.Label(new Vector3(_p.X, y, _p.Y), z == Zone.None ? $"Clear {n} plot{(n == 1 ? "" : "s")}" : $"{n} plot{(n == 1 ? "" : "s")}    {City.Usd(n * City.ZoneCost[(int)z])}", Colors.White, new Vector2(18, -26));
+        int row = 0; foreach (var (text, warn) in Tell(_c, _hit, z)) o.Label(new Vector3(_p.X, y, _p.Y), text, warn ? new Color(1, 0.72f, 0.42f) : Colors.White, new Vector2(18, -26 - 29 * row++), row == 1 ? 15 : 13);
         if (_a != null && _x1 > _x0) { Vector3 V(Vector2 q) => new(q.X, Math.Max(_c.Hf.Sample(q.X, q.Y), 0) + 0.6f, q.Y); var k = new[] { At(_x0, _y0), At(_x1, _y0), At(_x1, _y1), At(_x0, _y1) }; for (int i = 0; i < 4; i++) { var s = k[i]; var t = k[(i + 1) % 4]; var l = new List<Vector3>(); for (int q = 0; q <= 8; q++) l.Add(V(s.Lerp(t, q / 8f))); o.Poly3(l, new Color(1, 1, 1, 0.8f), 1.6f); } }
     }
 }
@@ -123,7 +131,7 @@ public sealed class CivicTool : ITool
     public void DrawOverlay(Overlay o)
     {
         if (_pl == null) return; bool ok = _pl.Error == null; var col = ok ? new Color(0.45f, 0.80f, 1f) : new Color(1f, 0.42f, 0.34f); var l = _pl.Quad.Append(_pl.Quad[0]).Select(q => new Vector3(q.X, Math.Max(_pl.Y, _c.Hf.Sample(q.X, q.Y)) + 0.4f, q.Y)).ToList(); o.Poly3(l, col, 2);
-        if (Def.Stop == RoadKind.Subway && _c.PlatformOf(_pl) is { } deep) Below(o, _pl, deep.c, deep.y, col); var c = (_pl.Quad[0] + _pl.Quad[2]) / 2; var at = new Vector3(c.X, _pl.Y + 0.5f, c.Y); if (Def.Radius > 0 && (Def.Police + Def.Fire + Def.Health + Def.School + Def.High + Def.College + Def.Culture + Def.Park > 0 || Def.Air > 0 || Def.Look == Look.BusDepot)) o.Ring(at, Def.Radius, new Color(col, 0.55f), 1.5f); if (Def.Stop is { } track) { var k = City.KindOf(track); o.Ring(at, City.CircleOf(k), new Color(col, 0.7f), 1.8f); if (ok) o.Label(at + Vector3.Up * 6, $"Who lives inside the circle can walk here: up to {LineTool.Foot(k)}", new Color(0.7f, 0.9f, 1f), new Vector2(18, -4), 13); }
+        if (Def.Stop == RoadKind.Subway && _c.PlatformOf(_pl) is { } deep) Below(o, _pl, deep.c, deep.y, col); var c = (_pl.Quad[0] + _pl.Quad[2]) / 2; var at = new Vector3(c.X, _pl.Y + 0.5f, c.Y); if (Def.Radius > 0 && (Def.Police + Def.Fire + Def.Health + Def.School + Def.High + Def.College + Def.Culture + Def.Park > 0 || Def.Air > 0 || Def.Look == Look.BusDepot)) o.Ring(at, Def.Radius, new Color(col, 0.55f), 1.5f); if (Def.Stop is { } track) { var k = City.KindOf(track); o.Ring(at, City.CircleOf(k), new Color(col, 0.7f), 1.8f); if (ok) { o.Label(at + Vector3.Up * 6, LineTool.InReach(_c, c, k), new Color(0.6f, 1f, 0.7f), new Vector2(18, -4), 13); o.Label(at + Vector3.Up * 6, $"Who lives inside the circle can walk here: up to {LineTool.Foot(k)}", new Color(0.7f, 0.9f, 1f), new Vector2(18, 18), 13); } }
         o.Label(at + Vector3.Up * 6, ok ? $"{Def.Name}    {City.Usd(_pl.Cost)}" + (_pl.Lost > 0 ? $"    buys out {_pl.Lost}" : "") : _pl.Error, ok ? Colors.White : new Color(1, 0.6f, 0.5f), new Vector2(18, -26));
     }
     /// <summary>The platform under a subway station that is not built yet, and the way down to it.</summary>
@@ -260,6 +268,6 @@ public sealed class MoveTool : ITool
     {
         if (_b == null) { if (_over != null && _ok) o.Label(new Vector3(_p.X, Math.Max(_c.Hf.Sample(_p.X, _p.Y), 0) + 1, _p.Y), $"{People.PlaceName(_c, _over)}    move for {(_over.Civic != null ? City.Usd(_c.PriceOf(_over.Civic) * City.MoveShare) : _c.Free ? "free" : City.Usd(_c.Worth(_over) * 0.6 * City.MoveShare))}", Colors.White, new Vector2(18, -26)); return; }
         var was = new Vector3(_b.Center.X, _b.Y + 1, _b.Center.Y); o.Line3(was, new Vector3(_p.X, Math.Max(_c.Hf.Sample(_p.X, _p.Y), 0) + 1, _p.Y), new Color(1, 1, 1, 0.5f), 1.5f, true); if (_pl == null) return; bool ok = _pl.Error == null; var col = ok ? new Color(0.45f, 0.80f, 1f) : new Color(1f, 0.42f, 0.34f); o.Poly3(_pl.Quad.Append(_pl.Quad[0]).Select(q => new Vector3(q.X, Math.Max(_pl.Y, _c.Hf.Sample(q.X, q.Y)) + 0.4f, q.Y)).ToList(), col, 2);
-        if (_b.Civic.Stop == RoadKind.Subway && _c.PlatformOf(_pl) is { } deep) CivicTool.Below(o, _pl, deep.c, deep.y, col); var c = (_pl.Quad[0] + _pl.Quad[2]) / 2; var at = new Vector3(c.X, _pl.Y + 0.5f, c.Y); if (_b.Civic.Radius > 0 && _b.Civic.Group is "Safety" or "Health" or "Education" or "Parks") o.Ring(at, _b.Civic.Radius, new Color(col, 0.55f), 1.5f); o.Label(at + Vector3.Up * 6, ok ? $"{_b.Name ?? _b.Civic.Name}    {City.Usd(_pl.Cost)}" + (_pl.Lost > 0 ? $"    buys out {_pl.Lost}" : "") : _pl.Error, ok ? Colors.White : new Color(1, 0.6f, 0.5f), new Vector2(18, -26));
+        if (_b.Civic.Stop == RoadKind.Subway && _c.PlatformOf(_pl) is { } deep) CivicTool.Below(o, _pl, deep.c, deep.y, col); var c = (_pl.Quad[0] + _pl.Quad[2]) / 2; var at = new Vector3(c.X, _pl.Y + 0.5f, c.Y); if (_b.Civic.Radius > 0 && _b.Civic.Group is "Safety" or "Health" or "Education" or "Parks") o.Ring(at, _b.Civic.Radius, new Color(col, 0.55f), 1.5f); if (_b.Civic.Stop is { } track) o.Label(at + Vector3.Up * 6, LineTool.InReach(_c, c, City.KindOf(track)), new Color(0.6f, 1f, 0.7f), new Vector2(18, -4), 13); o.Label(at + Vector3.Up * 6, ok ? $"{_b.Name ?? _b.Civic.Name}    {City.Usd(_pl.Cost)}" + (_pl.Lost > 0 ? $"    buys out {_pl.Lost}" : "") : _pl.Error, ok ? Colors.White : new Color(1, 0.6f, 0.5f), new Vector2(18, -26));
     }
 }

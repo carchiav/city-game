@@ -22,6 +22,7 @@ What was done, when and why, newest first. What is still open is in `OPEN REQUES
 
 | Version | When | GitHub | What |
 |---|---|---|---|
+| 4.5 | 25 December 2026 | `v4.5` | Freeway traffic, demand and zoning, map seams, roads and transit tools |
 | 4.4.1 | 25 December 2026 | `v4.4.1` | Available space on curved off-ramps |
 | 4.4 | 25 December 2026 | `089793ac` | Lane planning, ramp queues, freeway zoom and colors, neighborhood labels and fire response |
 | 4.3 | 25 December 2026 | `dd9d3b75` | City centers, longer days, grass and ramp merges |
@@ -33,6 +34,19 @@ What was done, when and why, newest first. What is still open is in `OPEN REQUES
 | 1 and 2 | until 23 December | tag `v1` | the first finished game |
 
 The old games with their demo cities are in `_engine/backups/version <n> game`.
+
+## New in 4.5 (25 December)
+
+Windows export passed the town check. The previous game and demo saves are in `_engine/backups/version 4.4.1 game`. New Harbor Mesa and Plus copies changed zoning on 1,126 and 515 empty plots respectively. Both reopened with buildings, roads, rail, parks, services, money and taxes intact. Plus used the 7:50 PM autosave. Original saves remain available.
+
+| Request | Change and evidence |
+| --- | --- |
+| 181 | Exit demand above lane capacity queues back onto the approach. RampDemand passed the controls and the Highway 97 test. The cause of the downstream 60 vehicles/hour restriction is still open. |
+| 182 | Joined traffic bands at road seams and removed false queue slivers. MapJoins passed on the rendered map. |
+| 183 | High and Ultra preload traffic ahead of the camera. In the close moving view, sudden appearances fell from three to zero. Density was 110% of the statistical target in both runs. |
+| 184 | Builders retry when a candidate lot cannot fit a building. Empty plots explain local demand, land value and other constraints. GrandIndustry and ZoneSilent passed. On Grand Road the latest sample had land value 100 against a local light manufacturing threshold near 46. |
+
+ExitLine found no queue cutting in the tested jam. LargeDemand passed both cities after removing an experimental land-value reduction. The release also updates mid-density buildings, ground shading, road grading, stop selection and zoning feedback. The test logs are under `Test report 4.5/` locally.
 
 ## New in 4.4.1 (25 December)
 

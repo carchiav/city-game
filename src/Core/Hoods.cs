@@ -60,7 +60,23 @@ public sealed partial class City
         }
         foreach (var h in Hoods) { if (h.People > 0) { h.Education /= h.People; h.Land /= h.People; } else h.Education = Education; h.Labour = h.Workers[0] + h.Workers[1] + h.Workers[2]; if (h.Name == null && h.People + h.Jobs > 60) h.Name = NameHood(h); }
         // Zoned plots still free, by what could be built on them.
-        RefreshFree(); for (int z = 1; z < (int)Zone.Count; z++) foreach (var c in _free[z]) { var h = c.St.E.Hood; if (h == null || c.B != null && c.B.State != BuildState.Abandoned) continue; foreach (var d in Lots.ByZone[z]) h.Room[(int)d]++; }
+        RefreshFree(); for (int z = 1; z < (int)Zone.Count; z++)
+        {
+            var kinds = Lots.ByZone[z]; if (kinds.Length == 0) continue; var least = _leastLots[z] ??= kinds.Select(d => LeastLots((Zone)z, d)).ToArray(); Strip st = null;
+            foreach (var c in _free[z]) { var h = c.St.E.Hood; if (h == null || c.B != null && c.B.State != BuildState.Abandoned) continue; if (c.St != st) { st = c.St; FreeDepths(st, (Zone)z); } for (int k = 0; k < kinds.Length; k++) if (!RealRoom || HasRoom(c.Col, st.Cols, least[k])) h.Room[(int)kinds[k]]++; }
+        }
+    }
+    /// <summary>
+    /// A gap of a plot or two between finished lots is no room for a workshop. An old, big city has thousands of them; counted as free plots they drew most of what the city wanted to places where nothing can stand,
+    /// and the neighborhoods that do have such buildings and real room looked full. Only plots where the smallest lot of a kind fits count. For tests: off counts every empty plot, as up to 4.4.
+    /// </summary>
+    public static bool RealRoom = true; static readonly (int w, int d)[][][] _leastLots = new (int, int)[(int)Zone.Count][][]; int[] _freeDepth = new int[64];
+    static (int w, int d)[] LeastLots(Zone z, Dev d) { var l = Sizes(z, d).Select(x => (x.w0, x.d0)); if (Dense(z)) l = l.Concat(TallKinds(z, d).Select(k => { var (w0, _, d0, _) = Lots.SizeWish(k.look, k.s0); return (w0, d0); })); return l.Distinct().ToArray(); }
+    /// <summary>For each plot along a street, how far back the ground of this zone is free.</summary>
+    void FreeDepths(Strip st, Zone z) { if (_freeDepth.Length < st.Cols) _freeDepth = new int[st.Cols * 2]; for (int c = 0; c < st.Cols; c++) { int r = 0; while (r < Strip.Rows && st.At(c, r) is { } x && x.Zone == z && (x.B == null || x.B.State == BuildState.Abandoned)) r++; _freeDepth[c] = r; } }
+    bool HasRoom(int col, int cols, (int w, int d)[] least)
+    {
+        foreach (var (w, d) in least) { if (_freeDepth[col] < d) continue; int run = 1; for (int c = col - 1; c >= 0 && run < w && _freeDepth[c] >= d; c--) run++; for (int c = col + 1; c < cols && run < w && _freeDepth[c] >= d; c++) run++; if (run >= w) return true; } return false;
     }
     // ------------------------------------------------------------ the labour market between neighborhoods
 

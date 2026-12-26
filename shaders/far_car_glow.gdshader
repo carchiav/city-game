@@ -6,7 +6,7 @@ global uniform float night;
 varying flat vec3 v_c;
 
 void vertex() {
-	vec3 p, d; bool on = far_car(MODEL_MATRIX, INSTANCE_CUSTOM, p, d) && night > 0.15; bool head = VERTEX.z > 0.0;
+	vec3 p, d; bool on = far_car(MODEL_MATRIX, INSTANCE_CUSTOM, COLOR.a, p, d) && night > 0.15; bool head = VERTEX.z > 0.0;
 	p += d * VERTEX.z * INSTANCE_CUSTOM.w * 0.5 + vec3(0.0, 0.8, 0.0); vec3 to = CAMERA_POSITION_WORLD - p; float dist = length(to); to /= dist;
 	float px = dist * 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y), face = dot(d, to) * VERTEX.z, s = max(head ? 1.1 : 0.8, px * (head ? 2.1 : 1.7));
 	float k = mix(0.16, 1.0, smoothstep(-0.25, 0.7, face)) * smoothstep(0.15, 0.5, night); if (face < -0.35) k *= 0.3; bool brake = INSTANCE_CUSTOM.y >= 0.0;

@@ -6,14 +6,32 @@ using Godot;
 namespace CityGame;
 
 /// <summary>How a road stands at its two ends: vehicles waiting, how full that arm of the junction is, vehicles an hour getting in, what the routes wanted there when that was worked out, and vehicles an hour the junction lets out.</summary>
-public sealed class Jam { public readonly float[] Queue = new float[2], Fill = new float[2], Inflow = new float[2], Meant = new float[2], Out = new float[2]; }
+public sealed class Jam
+{
+    public readonly float[] Queue = new float[2], Fill = new float[2], Inflow = new float[2], Meant = new float[2], Out = new float[2];
+    /// <summary>The part of Queue that stands in the exit lane for a ramp, here or further ahead; and vehicles in such a line that found no room on the freeway at all. The latter shut the road like a full one.</summary>
+    public readonly float[] Side = new float[2], Over = new float[2]; /// <summary>Vehicles an hour that the end of this road could let out when it was last looked at, however many came; 0 before that.</summary>
+    public readonly float[] Can = new float[2]; /// <summary>Whether that is all its lanes can bring, so that no queue can begin here however busy it is.</summary>
+    public bool Runs(int w, int lanes) => Can[w] >= 0.9f * Junctions.Sat * Math.Max(1, lanes);
+    /// <summary>Vehicles waiting at the end of a freeway for each ramp that leaves there, by arm of the junction; null where none does. Where they stand is in Laid: their lane reaches back over as many pieces of the freeway as it needs.</summary>
+    internal readonly float[][] Line = new float[2][]; internal readonly List<(Jam on, int way, float n, float over)>[] Laid = new List<(Jam, int, float, float)>[2];
+    /// <summary>Takes the line for the ramps off the roads it stands on, to be laid out again.</summary>
+    internal void Lift(int w) { if (Laid[w] is not { Count: > 0 } l) return; foreach (var (on, way, n, over) in l) { on.Side[way] = Math.Max(0, on.Side[way] - n); on.Queue[way] = Math.Max(0, on.Queue[way] - n); on.Over[way] = Math.Max(0, on.Over[way] - over); } l.Clear(); }
+    /// <summary>No ramp leaves here any more: whoever waited for it goes on with the others.</summary>
+    internal void Rejoin(int w) { if (Line[w] == null) return; Lift(w); foreach (float x in Line[w]) Queue[w] += x; Line[w] = null; }
+    /// <summary>After roads changed: nothing is laid out until the next look at each junction, so no line stays behind on a road it no longer reaches.</summary>
+    internal void Unlay() { for (int w = 0; w < 2; w++) { Queue[w] = Math.Max(0, Queue[w] - Side[w]); Side[w] = Over[w] = 0; Laid[w]?.Clear(); } }
+    internal void Empty() { for (int w = 0; w < 2; w++) { Queue[w] = Side[w] = Over[w] = Can[w] = 0; Line[w] = null; Laid[w]?.Clear(); } }
+    /// <summary>Vehicles waiting for a ramp that leaves at the end of this road, wherever they stand.</summary>
+    public float Waiting(int w) { float s = 0; if (Line[w] != null) foreach (float x in Line[w]) s += x; return s; }
+}
 
 /// <summary>The city through the day: rush hours, queues that grow and reach back, green times that follow them, and cars that need a place to stand.</summary>
 public sealed partial class City
 {
     // ------------------------------------------------------------ queues, hour by hour
 
-    RoadNode[] _flowNodes = Array.Empty<RoadNode>(); int _flowFor = -1, _flowAt, _planAt; double _flowOwed, _planOwed; readonly float[] _q = new float[16], _cap = new float[16], _out = new float[16], _dem = new float[16], _sh = new float[256]; int _flowDay = -1;
+    RoadNode[] _flowNodes = Array.Empty<RoadNode>(); int _flowFor = -1, _flowAt, _planAt; double _flowOwed, _planOwed; readonly float[] _q = new float[16], _cap = new float[16], _out = new float[16], _dem = new float[16], _sh = new float[256], _mv = new float[256]; int _flowDay = -1;
     /// <summary>Clock hours between two looks at the same junction.</summary>
     const float FlowStep = 0.2f, /* the same on the streets, where an hour lasts so long that a change has to show within seconds */ FlowNow = FlowStep / LongDay; /* how held up a road is, evened out over about an hour: with steps this long a full street empties and fills by turns, and one bad moment is no bad day */ const float ShutStep = 0.25f;
 
@@ -23,7 +41,7 @@ public sealed partial class City
     /// </summary>
     void Flowing(double hours, double clock, bool whole = false)
     {
-        if (_flowFor != RoadsVersion) { _flowFor = RoadsVersion; _flowNodes = Net.Nodes.Values.Where(n => n.Legs.Length > 0).ToArray(); _flowAt = _planAt = 0; } int all = _flowNodes.Length; if (all == 0) return;
+        if (_flowFor != RoadsVersion) { _flowFor = RoadsVersion; _flowNodes = Net.Nodes.Values.Where(n => n.Legs.Length > 0).ToArray(); _flowAt = _planAt = 0; foreach (var e in Net.Edges.Values) { e.Now.Unlay(); e.Plan.Unlay(); } } int all = _flowNodes.Length; if (all == 0) return;
         void Run(double by, float step, float at, bool plan, ref double owed, ref int next) { owed += by / step * all; int todo = (int)Math.Min(owed, all * 6.0); owed -= todo; for (int k = 0; k < todo; k++) { Pass(_flowNodes[next], at, step, plan); if (++next == all) next = 0; } }
         float h = PlanHour; Run(clock, whole ? FlowStep : FlowNow, Hour, false, ref _flowOwed, ref _flowAt); Run(hours, FlowStep, h, true, ref _planOwed, ref _planAt);
         // In the quiet of the night: remember how badly each road was held up yesterday. Drivers plan around it.
@@ -37,38 +55,97 @@ public sealed partial class City
     /// <summary>Vehicles that fit on a road in one direction, nose to tail, in counted vehicles.</summary>
     static float Storage(RoadEdge e, int w) => Math.Max(4, e.Length - (w == 0 ? e.CutB : e.CutA)) * Math.Max(1, e.T.Lanes(w)) / (Junctions.Room * Junctions.Real);
 
+    /// <summary>Whether the lane beside the freeway is there for the ramp: then a short line for it takes no room from the others.</summary>
+    static float Own(RoadEdge e, int w) => e.Merge(w) ? 1 : 0; static float OneLane(RoadEdge e, int w) => Storage(e, w) / Math.Max(1, e.T.Lanes(w));
+    /// <summary>Vehicles that fit beside the line for a ramp.</summary>
+    static float Beside(Jam x, RoadEdge e, int w) { float lane = OneLane(e, w); return Math.Max(lane, Storage(e, w) - Math.Max(0, x.Side[w] - lane * Own(e, w))); }
+    /// <summary>How full a road is with vehicles that stand in everybody's way. A line in the exit lane is not among them as long as it fits there.</summary>
+    static float Full(Jam x, RoadEdge e, int w) => (x.Queue[w] - x.Side[w] + x.Over[w]) / Beside(x, e, w);
+
+    /// <summary>Vehicles an hour that find room on a ramp: what its end lets out, and what still fits on it. Ramps are short, so a jam there would otherwise open and shut them by turns and lose whoever came in between.</summary>
+    static float Takes(Jam x, RoadEdge ramp, float dt) => x.Can[0] <= 0 ? 1e9f : x.Can[0] + Math.Max(0, Storage(ramp, 0) - x.Queue[0]) / dt;
+
     /// <summary>How busy a road is at this hour: 1 is as much as it can take. The worse of the traffic on it and the junction it runs into.</summary>
     public float Busy(RoadEdge e) { float h = Hour, v = 0; for (int w = 0; w < 2; w++) { int l = e.T.Lanes(w); if (l == 0) continue; v = Math.Max(v, Math.Max(e.Fill[w], Junctions.Flow(e, w, h) / (Junctions.Sat * Math.Max(1, e.CarLanes(w)) * (e.T.Fast ? 1 : 0.9f)))); } return v; }
     /// <summary>
     /// How busy a road looks in the traffic views. Freeways stay green while cars still keep their distance, up to about 0.68 of what they can take, and are yellow from there until 0.85, where red begins as on
     /// every other road. Streets and ramps look as they are. For colors only: nothing in the equations reads this.
     /// </summary>
-    public static float Looks(RoadEdge e, float busy) => !e.T.TakesMergeLane || busy >= 0.85f ? busy : busy > 0.68f ? 0.55f + (busy - 0.68f) * (0.30f / 0.17f) : 0.55f * (busy / 0.68f) * (busy / 0.68f);
+    public static float Looks(RoadEdge e, float busy) => e.T.IsRamp ? OnRamp(e, busy) : !e.T.TakesMergeLane || busy >= 0.85f ? busy : busy > 0.68f ? 0.55f + (busy - 0.68f) * (0.30f / 0.17f) : 0.55f * (busy / 0.68f) * (busy / 0.68f);
+    /// <summary>
+    /// How busy a ramp is, from the vehicles that really get onto it: those still waiting for it stand on the road before it, and count there. A ramp whose lane is full but moves, with nobody
+    /// standing and nothing at its end that holds anyone up, is as busy as can be without being slow, so it stays below red. A queue on it, or an end that lets out less than the lane brings, shows as it is.
+    /// </summary>
+    static float OnRamp(RoadEdge e, float busy)
+    {
+        var x = e.Now; if (Junctions.OldExits || x.Meant[0] <= 0.5f) return busy; int lanes = Math.Max(1, e.CarLanes(0)); float real = Math.Max(x.Fill[0], x.Inflow[0] / (Junctions.Sat * lanes)); bool stands = x.Queue[0] * Junctions.Real * Junctions.Room / lanes >= 26; /* metres, as on the map */ return x.Runs(0, lanes) && !stands ? Math.Min(real, 0.8f) : real;
+    }
     /// <summary>Fills the streets with the queues of this hour at once, after a city is opened: the last four hours in a moment.</summary>
-    public void WarmUp() { Flowing(0, 0); _flowOwed = 0; foreach (var e in Net.Edges.Values) e.Queue[0] = e.Queue[1] = 0; for (float t = -4 + FlowStep; t < 0.01f; t += FlowStep) foreach (var n in _flowNodes) Pass(n, Mathf.PosMod(Hour + t, 24), FlowStep, false); }
+    public void WarmUp() { Flowing(0, 0); _flowOwed = 0; foreach (var e in Net.Edges.Values) e.Now.Empty(); for (float t = -4 + FlowStep; t < 0.01f; t += FlowStep) foreach (var n in _flowNodes) Pass(n, Mathf.PosMod(Hour + t, 24), FlowStep, false); }
 
     void Pass(RoadNode n, float h, float dt, bool plan)
     {
         var L = n.Legs; int k = L.Length; if (k > 16) return; Jam On(RoadEdge e) => plan ? e.Plan : e.Now;
-        if (k == 1 || n.Outside) { foreach (var l in L) { var x = On(l.E); if (l.CanLeave) { int o = l.AtStart ? 0 : 1; x.Inflow[o] = x.Meant[o] = Junctions.Flow(l.E, o, h); } if (l.CanArrive) { x.Queue[l.Way] = 0; x.Fill[l.Way] = x.Inflow[l.Way] / (Junctions.Sat * Math.Max(1, l.E.CarLanes(l.Way))); } } return; }
-        for (int i = 0; i < k; i++) { bool a = L[i].CanArrive; var e = L[i].E; int w = L[i].Way; _dem[i] = a ? Junctions.Flow(e, w, h) : 0; /* the hour changes everywhere at once; only what a jam holds back, or lets go, travels from junction to junction */ var x = On(e); _q[i] = !a ? 0 : x.Meant[w] > 0.5f ? _dem[i] * Math.Min(4, x.Inflow[w] / x.Meant[w]) : _dem[i]; }
+        if (k == 1 || n.Outside) { foreach (var l in L) { var x = On(l.E); if (l.CanLeave) { int o = l.AtStart ? 0 : 1; x.Inflow[o] = x.Meant[o] = Junctions.Flow(l.E, o, h); } if (l.CanArrive) { x.Queue[l.Way] = 0; x.Can[l.Way] = Junctions.Sat * Math.Max(1, l.E.CarLanes(l.Way)); x.Fill[l.Way] = x.Inflow[l.Way] / (Junctions.Sat * Math.Max(1, l.E.CarLanes(l.Way))); } } return; }
+        for (int i = 0; i < k; i++) { bool a = L[i].CanArrive; var e = L[i].E; int w = L[i].Way; _dem[i] = a ? Junctions.Flow(e, w, h) : 0; /* the hour changes everywhere at once; only what a jam holds back, or lets go, travels from junction to junction */ var x = On(e); _q[i] = !a ? 0 : x.Meant[w] > 0.5f ? _dem[i] * Math.Min(4, x.Inflow[w] / x.Meant[w]) : _dem[i]; if (a && e.T.IsRamp && !Junctions.OldExits && x.Meant[w] > 0.5f) _q[i] = Math.Min(_q[i], Math.Max(x.Inflow[w], Junctions.Entry(e))); /* a full lane brings no more because more people want to use it */ }
         // Who goes where, from the routes; the split of what leaves when no route is known yet.
         bool known = n.Turn.Length == k * k; for (int i = 0; i < k; i++) { float s = 0; for (int j = 0; j < k; j++) { float t = i == j || !L[j].CanLeave || !n.May(i, j) ? 0 : known && k > 2 ? n.Turn[i * k + j] : 0; _sh[i * k + j] = t; s += t; } if (s <= 0.01f) { s = 0; for (int j = 0; j < k; j++) if (i != j && L[j].CanLeave && n.May(i, j)) { float t = 1 + Junctions.Flow(L[j].E, L[j].AtStart ? 0 : 1, h); _sh[i * k + j] = t; s += t; } } for (int j = 0; j < k && s > 0; j++) _sh[i * k + j] /= s; }
         Junctions.Capacity(n, _q, _cap, plan); float worst = 0;
         for (int i = 0; i < k; i++)
         {
-            _out[i] = 0; if (!L[i].CanArrive) continue; var e = L[i].E; int w = L[i].Way; var me = On(e);
+            _out[i] = 0; for (int j = 0; j < k; j++) _mv[i * k + j] = 0; if (!L[i].CanArrive) continue; var e = L[i].E; int w = L[i].Way; var me = On(e);
             // A full road ahead lets nobody in: that is how a jam climbs back from junction to junction.
-            float shut = 0, most = 0; int ahead = 0; for (int j = 0; j < k; j++) if (_sh[i * k + j] > 0) { var o = L[j].E; int ow = L[j].AtStart ? 0 : 1; float x = _sh[i * k + j] * Mathf.SmoothStep(0.75f, 1f, On(o).Queue[ow] / Storage(o, ow)); shut += x; if (x > most) { most = x; ahead = o.Id; } }
-            float cap = _cap[i] * (1 - 0.92f * shut) * GateShare(e), here = me.Queue[w] + _q[i] * dt, go = Math.Min(here, cap * dt); _out[i] = me.Out[w] = go / dt; me.Queue[w] = Math.Min(here - go, Storage(e, w) * 1.02f); if (plan) { e.Shut[w] += (shut - e.Shut[w]) * ShutStep; if (ahead != 0 && (e.Shut[w] > e.Held[w] || e.Ahead[w] == 0 && shut > 0.1f)) e.Ahead[w] = ahead; e.Held[w] = Math.Max(e.Held[w], e.Shut[w]); }
-            float full = (_q[i] + me.Queue[w] / 0.5f) / Math.Max(30, cap); me.Fill[w] += (Math.Min(full, 2.5f) - me.Fill[w]) * 0.5f; if (_q[i] > 8 || me.Queue[w] > 1) worst = Math.Max(worst, me.Fill[w]);
+            float shut = 0, most = 0; int ahead = 0; for (int j = 0; j < k; j++) if (_sh[i * k + j] > 0) { var o = L[j].E; int ow = L[j].AtStart ? 0 : 1; float x = _sh[i * k + j] * Mathf.SmoothStep(0.75f, 1f, Full(On(o), o, ow)); shut += x; if (x > most) { most = x; ahead = o.Id; } }
+            float cap = _cap[i] * (1 - 0.92f * shut) * GateShare(e), full;
+            if (k == 2 && e.T.IsRamp && L[1 - i].CanLeave && L[1 - i].E.T.IsRamp && !Junctions.OldExits) cap = Math.Min(_cap[i] * GateShare(e), Takes(On(L[1 - i].E), L[1 - i].E, dt)); /* the next piece of the same ramp */
+            if (Junctions.Exits(n, i)) full = Exiting(n, i, h, dt, plan);
+            else
+            {
+                if (me.Line[w] != null) me.Rejoin(w); float side = me.Side[w], here = me.Queue[w] - side + _q[i] * dt, go = Math.Min(here, cap * dt); _out[i] = me.Out[w] = go / dt; here = Math.Min(here - go, Beside(me, e, w) * 1.02f); me.Queue[w] = here + side; full = (_q[i] + here / 0.5f) / Math.Max(30, cap); for (int j = 0; j < k; j++) _mv[i * k + j] = _out[i] * _sh[i * k + j];
+            }
+            me.Can[w] = cap; if (plan) { e.Shut[w] += (shut - e.Shut[w]) * ShutStep; if (ahead != 0 && (e.Shut[w] > e.Held[w] || e.Ahead[w] == 0 && shut > 0.1f)) e.Ahead[w] = ahead; e.Held[w] = Math.Max(e.Held[w], e.Shut[w]); }
+            me.Fill[w] += (Math.Min(full, 2.5f) - me.Fill[w]) * 0.5f; if (_q[i] > 8 || me.Queue[w] > 1) worst = Math.Max(worst, me.Fill[w]);
         }
         if (plan) n.PlanFactor = worst; else n.Factor = worst;
         for (int j = 0; j < k; j++)
         {
-            if (!L[j].CanLeave) continue; int w = L[j].AtStart ? 0 : 1; float want = Junctions.Flow(L[j].E, w, h), through = 0, came = 0; for (int i = 0; i < k; i++) { through += _dem[i] * _sh[i * k + j]; came += _out[i] * _sh[i * k + j]; }
+            if (!L[j].CanLeave) continue; int w = L[j].AtStart ? 0 : 1; float want = Junctions.Flow(L[j].E, w, h), through = 0, came = 0; for (int i = 0; i < k; i++) { through += _dem[i] * _sh[i * k + j]; came += _mv[i * k + j]; }
             // What starts on this road itself, plus whatever really got through the junction. The others have arrived: their trip ends before the next junction.
             var to = On(L[j].E); to.Inflow[w] = Math.Max(0, want - through) + came * (through > want ? want / through : 1); to.Meant[w] = want;
+        }
+    }
+
+    /// <summary>
+    /// A freeway that a ramp leaves. The ramp takes no more than its lanes and whatever stands on it allow; who does not get in waits for it on the freeway, in the exit lane, and the others
+    /// drive past in the lanes that are left. A jam further down the ramp so holds up those who want to go there, and nobody else until their line has filled the freeway. Returns how full the arm is.
+    /// </summary>
+    float Exiting(RoadNode n, int i, float h, float dt, bool plan)
+    {
+        var L = n.Legs; int k = L.Length, w = L[i].Way, lanes = Math.Max(1, L[i].E.CarLanes(w)); var e = L[i].E; Jam On(RoadEdge x) => plan ? x.Plan : x.Now; var me = On(e);
+        if (me.Line[w] is { } was && was.Length != k) me.Rejoin(w); var line = me.Line[w] ??= new float[k]; me.Lift(w); bool Ramp(int j) => j != i && L[j].CanLeave && L[j].E.T.IsRamp;
+        float total = _cap[i] * GateShare(e), rest = 0, held = 0, gone = 0, wants = 0, lets = 0, sum = 0; int wide = 0, on = -1;
+        for (int j = 0; j < k; j++)
+        {
+            float sh = _sh[i * k + j]; if (!Ramp(j)) { if (line[j] > 0) { me.Queue[w] += line[j]; line[j] = 0; } if (j != i && L[j].CanLeave && n.May(i, j)) { if (on < 0) on = j; var x = L[j].E; int xw = L[j].AtStart ? 0 : 1; rest += sh; if (sh > 0) held += sh * Mathf.SmoothStep(0.75f, 1f, Full(On(x), x, xw)); } continue; }
+            var o = L[j].E; float all = 0, mine = _dem[i] * sh; for (int a = 0; a < k; a++) all += _dem[a] * _sh[a * k + j]; float d = _q[i] * sh, room = Math.Min(total, Math.Min(Junctions.Entry(o) * (o.Crash > 0 ? 0.45f : 1), Takes(On(o), o, dt))) * (all > mine && mine > 0 ? mine / all : 1);
+            float have = line[j] + d * dt, go = Math.Min(have, room * dt); line[j] = have - go; _mv[i * k + j] = go / dt; gone += go / dt; wants += d + line[j] / 0.5f; if (sh > 0 || have > 0) lets += room; sum += line[j]; if (line[j] > 0.05f) wide++;
+        }
+        // The others have what the ramp leaves of the junction, and no more than the lanes nobody stands in.
+        float taken = Math.Clamp(sum / OneLane(e, w) - Own(e, w), 0, Math.Min(wide, lanes - 1)), cap = Math.Max(30, Math.Min(total - gone, total * (1 - taken / lanes))) * (1 - 0.92f * (rest > 0.001f ? held / rest : 0)), side = me.Side[w], q = _q[i] * rest, here = me.Queue[w] - side + q * dt, by = Math.Min(here, cap * dt);
+        for (int j = 0; j < k; j++) if (!Ramp(j)) _mv[i * k + j] = by / dt * (rest > 0.001f ? _sh[i * k + j] / rest : j == on ? 1 : 0); _out[i] = me.Out[w] = gone + by / dt;
+        LineUp(me, e, w, h, plan, sum, Math.Max(1, wide)); here = Math.Min(here - by, Beside(me, e, w) * 1.02f); me.Queue[w] = here + me.Side[w];
+        // Nobody waits for the ramp: the arm is as full as it always was. Otherwise it is what its drivers find on average, those who stand and those who pass.
+        float full = (_q[i] + here / 0.5f) / Math.Max(30, total * (1 - 0.92f * held)); if (sum <= 0.05f) return full; float pass = q + here / 0.5f; return Math.Max(full, (wants * Math.Min(2.5f, wants / Math.Max(30, lets)) + pass * Math.Min(2.5f, pass / Math.Max(30, cap))) / Math.Max(1, wants + pass));
+    }
+    /// <summary>Stands the line for a ramp in the outer lane, from the ramp back along the freeway for as far as it reaches. Beyond the edge of the map it is out of sight; where the freeway begins inside the city, the rest shuts its last piece.</summary>
+    void LineUp(Jam me, RoadEdge e, int w, float h, bool plan, float sum, int wide)
+    {
+        if (sum <= 0) return; var l = me.Laid[w] ??= new(); var at = e; int way = w; Stack<(RoadEdge e, int way)> more = null; /* where freeways join, the other ones that bring cars: the line goes on there when the busiest has no room left, and shuts a road only when none has */ Jam end = null; int endWay = 0; for (int piece = 0; ; piece++)
+        {
+            var x = plan ? at.Plan : at.Now; float own = Own(at, way), put = Math.Min(sum, Math.Max(0, OneLane(at, way) * (own + Math.Min(wide - own, at.T.Lanes(way) - 1)) - x.Side[way])); x.Side[way] += put; x.Queue[way] += put; sum -= put; l.Add((x, way, put, 0)); if (sum <= 0.001f) return;
+            var n = way == 0 ? at.A : at.B; if (n.Outside || n.Legs.Length < 2) return; int to = -1, from = -1; float most = -1; for (int j = 0; j < n.Legs.Length; j++) if (n.Legs[j].E == at && n.Legs[j].AtStart == (way == 0)) to = j;
+            if (to >= 0 && piece < 60 && n.Control is NodeControl.None or NodeControl.RightOnly) for (int j = 0; j < n.Legs.Length; j++) { var g = n.Legs[j]; if (j == to || !g.CanArrive || !g.E.T.TakesMergeLane || g.E.CarLanes(g.Way) < 2 || g.E == e && g.Way == w || !n.May(j, to)) continue; float f = Junctions.Flow(g.E, g.Way, h); int other = j; if (f > most) { most = f; other = from; from = j; } if (other >= 0) (more ??= new()).Push((n.Legs[other].E, n.Legs[other].Way)); }
+            if (from < 0) { if (end == null) { end = x; endWay = way; } if (more is { Count: > 0 }) { (at, way) = more.Pop(); continue; } end.Over[endWay] += sum; l.Add((end, endWay, 0, sum)); return; } at = n.Legs[from].E; way = n.Legs[from].Way;
         }
     }
 

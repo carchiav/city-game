@@ -32,7 +32,7 @@ public sealed class LineTool : ITool
     /// <summary>Where in the order a new stop costs the least detour.</summary>
     int Slot(Vector2 p) { var s = Line.Stops; int best = s.Count; float bd = Line.Loop ? s[^1].P.DistanceTo(p) + p.DistanceTo(s[0].P) - s[^1].P.DistanceTo(s[0].P) : s[^1].P.DistanceTo(p); if (!Line.Loop && s[0].P.DistanceTo(p) < bd) { bd = s[0].P.DistanceTo(p); best = 0; } for (int i = 1; i < s.Count; i++) { float d = s[i - 1].P.DistanceTo(p) + p.DistanceTo(s[i].P) - s[i - 1].P.DistanceTo(s[i].P); if (d < bd) { bd = d; best = i; } } return best; }
     /// <summary>People and jobs that no stop of any kind reaches on foot, in squares of 160 m, and who lives and works within reach of the line in hand.</summary>
-    readonly List<(Vector2 p, float n)> _left = new(); (int v, double t) _leftFor = (-1, -9); int _homes, _jobs, _more; string _countFor = "";
+    readonly List<(Vector2 p, float n)> _left = new(); (int v, double t) _leftFor = (-1, -9); int _homes, _jobs, _moreHomes, _moreJobs; string _countFor = "";
     void Count()
     {
         if (_leftFor.v != _c.LinesVersion || Math.Abs(_c.Day - _leftFor.t) > 2)
@@ -41,9 +41,17 @@ public sealed class LineTool : ITool
             foreach (var b in _c.Buildings.Values) { float n = b.Count; if (n < 1 || Array.Exists(stops, s => s.P.DistanceSquaredTo(b.Center) < s.r * s.r)) continue; var k = ((int)(b.Center.X / 160), (int)(b.Center.Y / 160)); var (sum, m) = at.GetValueOrDefault(k); at[k] = (sum + b.Center * n, m + n); }
             foreach (var (s, n) in at.Values.OrderByDescending(v => v.n).Where(v => v.n > 25).Take(24)) _left.Add((s / n, n));
         }
-        string key = $"{_c.LinesVersion}|{Line?.Id}|{Line?.Stops.Count}|{(_spot == null || _over >= 0 ? default : _spot.P)}"; if (key == _countFor) return; _countFor = key; _homes = _jobs = _more = 0; float r = City.CircleOf(Kind); r *= r; var own = Line?.Stops.Select(s => s.P).ToArray() ?? Array.Empty<Vector2>(); Vector2? next = _spot != null && _over < 0 ? _spot.P : null;
-        foreach (var b in _c.Buildings.Values) { int n = b.Count; if (n < 1) continue; if (Array.Exists(own, p => p.DistanceSquaredTo(b.Center) < r)) { if (b.IsHome) _homes += n; else _jobs += n; } else if (next is { } q && q.DistanceSquaredTo(b.Center) < r) _more += n; }
+        string key = $"{_c.LinesVersion}|{Line?.Id}|{Line?.Stops.Count}|{(_spot == null || _over >= 0 ? default : _spot.P)}"; if (key == _countFor) return; _countFor = key; _homes = _jobs = _moreHomes = _moreJobs = 0; float r = City.CircleOf(Kind); r *= r; var own = Line?.Stops.Select(s => s.P).ToArray() ?? Array.Empty<Vector2>(); Vector2? next = _spot != null && _over < 0 ? _spot.P : null;
+        foreach (var b in _c.Buildings.Values) { int n = b.Count; if (n < 1) continue; if (Array.Exists(own, p => p.DistanceSquaredTo(b.Center) < r)) { if (b.IsHome) _homes += n; else _jobs += n; } else if (next is { } q && q.DistanceSquaredTo(b.Center) < r) { if (b.IsHome) _moreHomes += n; else _moreJobs += n; } }
     }
+    static (Vector2 p, TransitKind k, double day, int people, int jobs) _within;
+    /// <summary>Who lives and who works inside the circle of a stop or station at this spot, counted anew when it moves.</summary>
+    public static (int people, int jobs) Within(City c, Vector2 p, TransitKind k)
+    {
+        if (_within.p == p && _within.k == k && _within.day == c.Day) return (_within.people, _within.jobs); float r = City.CircleOf(k); r *= r; int people = 0, jobs = 0; foreach (var b in c.Buildings.Values) if (b.Count > 0 && b.Center.DistanceSquaredTo(p) < r) { if (b.IsHome) people += b.Count; else jobs += b.Count; } _within = (p, k, c.Day, people, jobs); return (people, jobs);
+    }
+    /// <summary>The same in words, homes and jobs apart.</summary>
+    public static string InReach(City c, Vector2 p, TransitKind k) { var (people, jobs) = Within(c, p, k); return people + jobs == 0 ? "Nobody lives or works within reach" : $"In reach:  {people:N0} {(people == 1 ? "person" : "people")} at home    {jobs:N0} {(jobs == 1 ? "job" : "jobs")}"; }
     /// <summary>How far people walk to this kind of stop, in words.</summary>
     public static string Foot(TransitKind k) => $"{Units.Len(City.ReachOf(k))} to {(k switch { TransitKind.Train => "a train", TransitKind.Subway => "the subway", TransitKind.Streetcar => "a streetcar", _ => "a bus" })}, about {City.ReachOf(k) / City.OnFoot / 60:0} min";
     /// <summary>The round reach of a stop, laid on the ground.</summary>
@@ -53,7 +61,7 @@ public sealed class LineTool : ITool
     {
         if (Kind == TransitKind.Streetcar) RoadTool.Flow(o, _c);
         Count(); foreach (var (p, n) in _left) o.Ring(new Vector3(p.X, Math.Max(_c.Hf.Sample(p.X, p.Y), 0) + 2, p.Y), Math.Clamp(MathF.Sqrt(n) * 2.6f, 18, 95), new Color(1f, 0.60f, 0.20f, 0.95f), 4); if (Line != null) foreach (var s in Line.Stops) Reach(o, s.At, new Color(1, 1, 1, 0.28f));
-        if (!_ui && _spot != null && _over < 0) { Reach(o, _spot.P, new Color(0.45f, 0.8f, 1f, 0.7f)); o.Label(new Vector3(_spot.P.X, _spot.Y + 3, _spot.P.Y), _more > 0 ? $"+{_more:N0} people and jobs in reach" : "Reaches nobody new", _more > 0 ? new Color(0.6f, 1f, 0.7f) : new Color(1, 0.8f, 0.7f), new Vector2(18, 16), 13); o.Label(new Vector3(_spot.P.X, _spot.Y + 3, _spot.P.Y), $"Who lives inside the blue circle can walk here: up to {Foot(Kind)}", new Color(0.7f, 0.9f, 1f), new Vector2(18, 38), 13); }
+        if (!_ui && _spot != null && _over < 0) { Reach(o, _spot.P, new Color(0.45f, 0.8f, 1f, 0.7f)); o.Label(new Vector3(_spot.P.X, _spot.Y + 3, _spot.P.Y), _moreHomes + _moreJobs > 0 ? $"+{_moreHomes:N0} {(_moreHomes == 1 ? "person" : "people")} at home    +{_moreJobs:N0} {(_moreJobs == 1 ? "job" : "jobs")}" : "Reaches nobody new", _moreHomes + _moreJobs > 0 ? new Color(0.6f, 1f, 0.7f) : new Color(1, 0.8f, 0.7f), new Vector2(18, 16), 13); o.Label(new Vector3(_spot.P.X, _spot.Y + 3, _spot.P.Y), $"Who lives inside the blue circle can walk here: up to {Foot(Kind)}", new Color(0.7f, 0.9f, 1f), new Vector2(18, 38), 13); }
         Vector3 V(LineStop s, float up = 2) => new(s.At.X, s.AtY + up, s.At.Y); var col = RailRenderer.LineColor(Line?.Paint ?? 0).Lightened(0.15f); if (Line != null)
         {
             for (int i = 0; i < Line.Stops.Count; i++) { var s = Line.Stops[i]; if (i == _drag && _pulled) continue; bool hot = i == _over; o.Ring(V(s), hot ? 13 : 10, s.Lost ? new Color(1, 0.4f, 0.3f) : hot ? Colors.White : col, 4); o.Label(V(s, 7), $"{i + 1}{(hot ? _drawing ? i == 0 && Line.Stops.Count > 2 ? "  close the loop" : "" : "  click to take out, pull to move" : "")}", Colors.White, new Vector2(0, -8), 13); }

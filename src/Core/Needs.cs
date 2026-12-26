@@ -82,9 +82,9 @@ public sealed partial class City
         why = null; if (h == null || Boost) return 8; float cap = 8.99f; string w = null; void Cap(float c, string s) { if (c < cap) { cap = c; w = s; } } if (h.Need[(int)NeedKind.Parking] > 0.2f) Cap(8.4f - 5f * h.Need[(int)NeedKind.Parking], "there is nowhere left to park"); if (h.Need[(int)NeedKind.Transit] > 0.3f) Cap(7.6f - 2.6f * h.Need[(int)NeedKind.Transit], "nothing but cars gets people here"); if (h.Need[(int)NeedKind.Fire] > 0.45f) Cap(7.2f - 3.4f * h.Need[(int)NeedKind.Fire], "no fire crew can reach it"); if (h.Need[(int)NeedKind.Traffic] > 0.45f) Cap(7.4f - 2.8f * h.Need[(int)NeedKind.Traffic], "its streets are jammed"); int c = Math.Clamp((int)cap, 3, 8); if (c < 8) why = w; return c;
     }
     /// <summary>What the needs of a neighborhood take off the appeal of a spot in it.</summary>
-    static float Drawback(Dev d, RoadEdge e)
+    static float Drawback(Dev d, float lack, float fire, float dark)
     {
-        if (e?.Hood is not { } h) return 0; float lack = ParkLack(e), fire = h.Need[(int)NeedKind.Fire], dark = h.Need[(int)NeedKind.Garbage]; return d <= Dev.R3 ? 0.10f * lack + 0.05f * fire + 0.04f * dark : d <= Dev.CO3 ? 0.26f * lack + 0.08f * fire + 0.04f * dark : 0.10f * lack + 0.10f * fire;
+        return d <= Dev.R3 ? 0.10f * lack + 0.05f * fire + 0.04f * dark : d <= Dev.CO3 ? 0.26f * lack + 0.08f * fire + 0.04f * dark : 0.10f * lack + 0.10f * fire;
     }
 
     /// <summary>What a need means here, in numbers, what it does and what helps.</summary>

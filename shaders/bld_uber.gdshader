@@ -192,9 +192,9 @@ float line(float d, float half_w, float px) { return clamp((half_w - abs(d)) / p
 // Flat roofs and paved yards are large and lie open to the sky: what rain, dust, tires and repairs leave on them. p on the map, q along the walls of the lot, own a random number per building, px metres in one pixel.
 vec3 roof_wear(vec3 alb, vec2 p, vec2 q, float own, float px) {
 	float a = gc_noise(p * 0.083 + own * 50.0), b = px < 1.5 ? mix(gc_noise(vec2(p.x * 0.6 - p.y * 0.8, p.x * 0.8 + p.y * 0.6) * 0.37), 0.5, smoothstep(0.5, 1.5, px)) : 0.5, n = a * 0.62 + b * 0.38;
-	// Some are painted white, most have gone gray or dusty, a few are tar. Whole parts of town were roofed in the same years.
-	float kin = fract(own * 7.0 + 0.3) * 0.6 + gc_noise(p * 0.0023 + 11.0) * 0.8 - 0.2;
-	alb *= kin < 0.30 ? vec3(0.47, 0.46, 0.46) : kin < 0.50 ? vec3(0.80, 0.73, 0.64) : kin < 0.74 ? vec3(0.69, 0.69, 0.70) : vec3(0.98, 0.97, 0.95);
+	// Some are painted white, most have gone gray or dusty, a few are tar.
+	float kin = fract(own * 7.0 + 0.3); // one color for a whole roof: with the place in it a wide roof would change halfway across
+	alb *= kin < 0.24 ? vec3(0.42, 0.42, 0.44) : kin < 0.36 ? vec3(0.78, 0.55, 0.43) : kin < 0.50 ? vec3(0.86, 0.75, 0.60) : kin < 0.62 ? vec3(0.60, 0.68, 0.62) : kin < 0.74 ? vec3(0.66, 0.68, 0.72) : vec3(1.08, 1.07, 1.04);
 	alb *= mix(vec3(0.74, 0.72, 0.69), vec3(1.10), smoothstep(0.22, 0.74, n));
 	// where water stands it leaves a dark floor and a rim of dirt
 	float pond = n + 0.10 * b, floor_ = smoothstep(0.60, 0.66, pond); alb *= mix(vec3(1.0), vec3(0.83, 0.82, 0.80), floor_ * 0.8) * (1.0 - 0.20 * smoothstep(0.045, 0.0, abs(pond - 0.615)));
@@ -294,6 +294,11 @@ void fragment() {
 	if (kind == K_FACADE && !frame_look) {
 		int si = int(v_mat.y + 0.5) * 4;
 		vec4 A = styles[si], S1 = styles[si + 1], S2 = styles[si + 2], S3 = styles[si + 3];
+		if (si >= 184) { // Fac.GlassDeep and GlassWarm, only on the glass towers of a Main downtown: each tower has a coating of its own
+			float coat = fract(v_misc.x * 31.0 + 0.09);
+			if (si == 184) S2.rgb = coat < 0.30 ? S2.rgb : coat < 0.52 ? vec3(0.070, 0.300, 0.285) : coat < 0.74 ? vec3(0.360, 0.430, 0.475) : coat < 0.88 ? vec3(0.040, 0.110, 0.230) : vec3(0.300, 0.215, 0.150);
+			else S2.rgb = coat < 0.45 ? S2.rgb : coat < 0.75 ? vec3(0.480, 0.240, 0.130) : vec3(0.420, 0.400, 0.340);
+		}
 		int fl = int(S3.z + 0.5);
 		vec2 g = v_uv.zw, cs = v_mat.zw;
 		vec2 fw = max(fwidth(g), vec2(0.0005));
@@ -309,6 +314,8 @@ void fragment() {
 		float blur = smoothstep(0.3, 0.9, max(fw.x, fw.y)); // several windows per pixel: use averages
 		vec2 r0 = A.xz * cs, r1 = A.yw * cs, sz = r1 - r0;
 		float wx = pulse(g.x, fw.x, A.x, A.y), wy = pulse(g.y, fw.y, A.z, A.w), win = wx * wy;
+		// paint and stone: neighbors of the same design rarely share the same tone
+		float tone = fract(v_misc.x * 23.0 + 0.17); alb *= tone < 0.22 ? vec3(1.10, 1.08, 1.05) : tone < 0.40 ? vec3(1.06, 0.97, 0.84) : tone < 0.56 ? vec3(1.04, 0.88, 0.80) : tone < 0.72 ? vec3(0.86, 0.91, 0.97) : tone < 0.84 ? vec3(0.80, 0.78, 0.77) : vec3(1.0);
 		vec3 wall = alb;
 		if ((fl & 128) != 0) { // segmental arch with a ring of stone
 			float ax = (f.x - 0.5 * (A.x + A.y)) / (0.5 * (A.y - A.x)), in_arch = step(abs(ax), 1.0);
@@ -542,6 +549,12 @@ void fragment() {
 	}
 
 	emit += alb * warm * v_glow * v_glow * night * alive * 3.2;
+	// The tops of the glass towers in a Main downtown are lit at night, each in a color of its own; some stay dark.
+	if (night > 0.0 && kind == K_FACADE && int(v_mat.y + 0.5) >= 46) {
+		float crown = fract(v_misc.x * 43.0 + 0.31), up = smoothstep(v_misc.y - 15.0, v_misc.y - 4.0, y) * step(40.0, v_misc.y);
+		vec3 lamp = crown < 0.28 ? vec3(0.95, 0.90, 0.80) : crown < 0.46 ? vec3(0.25, 0.60, 1.00) : crown < 0.60 ? vec3(0.20, 0.95, 0.80) : crown < 0.72 ? vec3(1.00, 0.55, 0.20) : crown < 0.80 ? vec3(0.75, 0.35, 1.00) : vec3(0.0);
+		emit += lamp * up * night * alive * 0.42;
+	}
 	alb *= mix(1.0, ao, 0.55);
 
 	// selection tint

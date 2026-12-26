@@ -81,7 +81,8 @@ public sealed class RoadPlanner
 
     /// <summary>Roads that are about to go, and so are never in the way.</summary>
     public HashSet<RoadEdge> Ignore; bool Counts(RoadEdge e) => Ignore == null || !Ignore.Contains(e);
-    public RoadPlan Plan(List<Curve2> pieces, RoadType type, float elevStart, float elevEnd, Vector2? from = null, Vector2? to = null, float[] exact = null)
+    /// <param name="even">One even line between these two heights, whatever the land under it does: a level freeway.</param>
+    public RoadPlan Plan(List<Curve2> pieces, RoadType type, float elevStart, float elevEnd, Vector2? from = null, Vector2? to = null, float[] exact = null, (float a, float b)? even = null)
     {
         var plan = new RoadPlan { Type = type, From = from, To = to, Pieces = new List<Curve2>(pieces), Exact = exact != null };
         plan.Pieces.RemoveAll(p => p.Length < 0.05f);
@@ -95,15 +96,17 @@ public sealed class RoadPlanner
             if (p.IsArc && p.R < Math.Max(type.Half + 3.9f, type.MinRadius)) plan.Error ??= "Curve is too tight";
             for (int i = 0, n = Math.Max(1, (int)(p.Length / 32)); i <= n; i++) { var q = p.At(p.Length * i / n); if (!W.Inside(q.X, q.Y, -1)) { plan.Error ??= "Outside your land"; break; } }
         }
-        float[] ground; if (exact != null) ExactProfile(plan, exact, out ground); else if (type.IsSubway) TunnelProfile(plan, out ground); else RawProfile(plan, elevStart, elevEnd, out ground);
+        float[] ground; if (even is { } line) ExactProfile(plan, new[] { line.a, line.b }, out ground); else if (exact != null) ExactProfile(plan, exact, out ground); else if (type.IsSubway) TunnelProfile(plan, out ground); else RawProfile(plan, elevStart, elevEnd, out ground);
         FindCrossings(plan); if (Other != null) MeetOther(plan); if (type.IsRail) Switches(plan);
-        if (exact != null) FitExact(plan, ground);
+        if (exact != null || even != null) FitExact(plan, ground);
         else
         {
             // Junctions are level all across. Where the way up between two of them gets too steep for that, half as much has to do.
             var raw = (float[])plan.Y.Clone(); _level = 1; FitProfile(plan, ground); if (plan.Error == null && Steepest(plan) > type.MaxGrade * 1.03f) { plan.Y = raw; plan.Earth = 0; _level = 0.5f; FitProfile(plan, ground); }
             if (!type.IsSubway) foreach (var c in plan.Cross) if (c.Over && MathF.Abs(plan.HeightAt(c.S) - c.E.HeightAt(c.ES)) < ClearHeight - 0.3f) plan.Error ??= $"Too little room between this and {c.E.Name ?? "the other road"}. Begin the climb further away";
         }
+        // A level road does not climb by itself where something is in its way.
+        if (even != null) { for (int i = 0; i < plan.Y.Length; i++) if (ground[i] < W.Water - 0.4f && plan.Y[i] < W.Water + 4.2f) plan.Error ??= "Too low over water. Raise it with PgUp"; foreach (var c in plan.Cross) if (c.Over && MathF.Abs(plan.HeightAt(c.S) - c.E.HeightAt(c.ES)) < ClearHeight - 0.3f) plan.Error ??= $"Too little room between this and {c.E.Name ?? "the other road"}. Raise or lower it"; }
         if (OnTop(plan)) plan.Error = "There is a road here already"; CheckOverlap(plan);
         var (blocked, lost) = BuildingTest(plan);
         plan.Demolished = lost;
@@ -222,7 +225,7 @@ public sealed class RoadPlanner
         // Streets of a town stand on filled ground over a dip, so there can be houses along them. Only over water or another road they are bridges.
         float High(float s) => plan.Type.Zonable && !plan.Cross.Any(c => c.Over && MathF.Abs(c.S - s) < 60) ? 9 : 3.4f;
         for (int i = 0; i < n; i++) plan.Bridge[i] = y[i] - ground[i] > High(i * ds) || ground[i] < W.Water - 0.4f; for (int i = 1; i < n - 1; i++) if (plan.Bridge[i - 1] && plan.Bridge[i + 1]) plan.Bridge[i] = true;
-        for (int i = 0; i < n; i++) { float dig = Math.Max(ground[i], W.Water) - y[i]; if (dig > 22) plan.Error ??= "The land is too steep here"; if (!plan.Bridge[i]) plan.Earth += ds * Math.Max(0, MathF.Abs(dig) - 1.5f); }
+        for (int i = 0; i < n; i++) { float dig = Math.Max(ground[i], W.Water) - y[i]; if (dig > 22) plan.Error ??= plan.Exact ? "The land is too steep here" : "The cut would be too deep. Raise the road or go around the hill"; if (!plan.Bridge[i]) plan.Earth += ds * Math.Max(0, MathF.Abs(dig) - 1.5f); }
     }
     float[] _lb, _ub;
 
@@ -440,10 +443,11 @@ public sealed class RoadPlanner
     /// <summary>What the junction at this end takes from a road that is there already. Of a highway only where a street crosses it, not where ramps come and go.</summary>
     static float Needs(RoadNode n, RoadEdge e) => e.T.Fast && !n.Legs.Any(l => Level(e.T, l.E.T)) ? 0 : RoadNetwork.Takes(n, e);
     /// <summary>Metres of the planned road that the junction here takes, 0 where it only carries on another road, or where a ramp or two highways are involved.</summary>
+    public static bool OldEnds;
     static float TakenBy(RoadPlan plan, in RoadPlan.Crossing c)
     {
         plan.At(c.S, out var d); if (c.Node == null) return !Level(plan.Type, c.E.T) ? 0 : RoadNetwork.Takes(plan.Type, c.E.T, d.Dot(c.E.C.Dir(c.ES)));
-        float most = 0; foreach (var e in c.Node.Edges) { if (e.T.IsRamp || e.T.Fast && plan.Type.Fast) return 0; if (e.T.IsPath) continue; float cos = d.Dot(e.A == c.Node ? e.C.Dir(0) : e.C.Dir(e.Length)); if (MathF.Abs(cos) < 0.94f) most = Math.Max(most, RoadNetwork.Takes(plan.Type, e.T, cos)); } return most;
+        if (!OldEnds && c.Node.Edges.Count == 1 && c.Node.Edges[0] is { T.IsPath: false } only && (c.S < 1 ? -1 : 1) * d.Dot(only.A == c.Node ? only.C.Dir(0) : -only.C.Dir(only.Length)) > 0.75f) return 0; /* a road that carries on from the end of another bends there, and that is no junction */ float most = 0; foreach (var e in c.Node.Edges) { if (e.T.IsRamp || e.T.Fast && plan.Type.Fast) return 0; if (e.T.IsPath) continue; float cos = d.Dot(e.A == c.Node ? e.C.Dir(0) : e.C.Dir(e.Length)); if (MathF.Abs(cos) < 0.94f) most = Math.Max(most, RoadNetwork.Takes(plan.Type, e.T, cos)); } return most;
     }
 
     /// <summary>Tracks may only join along each other, or cross.</summary>

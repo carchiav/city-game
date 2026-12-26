@@ -68,13 +68,13 @@ public readonly struct Spot
     public readonly Vector2 At; public readonly float Turn; public readonly float H, Sx, Sy; /// <summary>How far the land strays from an even slope.</summary>
     public readonly float Rough; readonly float _c, _s; readonly float[,] _land; readonly Vector2 _half; const int Fine = 32;
     /// <param name="flow">Streets of a town go up and down with the land, ironed smooth enough to drive on. Highways and their ramps lie on one even slope.</param>
-    public Spot(HeightField hf, Vector2 at, float turn, Vector2 half, bool flow = false)
+    public Spot(HeightField hf, Vector2 at, float turn, Vector2 half, bool flow = false, bool bend = false)
     {
         _land = null; _half = half + new Vector2(24, 24);
         At = at; Turn = turn; _c = MathF.Cos(turn); _s = MathF.Sin(turn); H = Sx = Sy = Rough = 0; const int N = 5; float sum = 0, sx = 0, sy = 0, xx = 0, yy = 0; var h = new float[2 * N + 1, 2 * N + 1];
         for (int i = -N; i <= N; i++) for (int j = -N; j <= N; j++) { var l = new Vector2(half.X * i / N, half.Y * j / N); var p = Out(l); float y = Math.Max(hf.Sample(p.X, p.Y), W.Water + 1.2f); h[i + N, j + N] = y; sum += y; sx += y * l.X; sy += y * l.Y; xx += l.X * l.X; yy += l.Y * l.Y; }
         H = sum / ((2 * N + 1) * (2 * N + 1)); Sx = sx / Math.Max(xx, 1); Sy = sy / Math.Max(yy, 1); float g = MathF.Sqrt(Sx * Sx + Sy * Sy); if (g > 0.035f) { Sx *= 0.035f / g; Sy *= 0.035f / g; }
-        if (flow) _land = Iron(hf);
+        if (flow) _land = Iron(hf); else if (bend) _land = Bend(hf);
         for (int i = -N; i <= N; i++) for (int j = -N; j <= N; j++) Rough = Math.Max(Rough, MathF.Abs(h[i + N, j + N] - Height(new Vector2(half.X * i / N, half.Y * j / N))));
     }
     public Vector2 Dir(Vector2 l) => new(l.X * _c - l.Y * _s, l.X * _s + l.Y * _c); public Vector2 Out(Vector2 l) => At + Dir(l);
@@ -83,6 +83,21 @@ public readonly struct Spot
     {
         if (_land == null) return H + Sx * l.X + Sy * l.Y; float x = Math.Clamp((l.X / _half.X + 1) / 2 * Fine, 0, Fine - 0.001f), y = Math.Clamp((l.Y / _half.Y + 1) / 2 * Fine, 0, Fine - 0.001f); int i = (int)x, j = (int)y; return Mathf.Lerp(Mathf.Lerp(_land[i, j], _land[i + 1, j], x - i), Mathf.Lerp(_land[i, j + 1], _land[i + 1, j + 1], x - i), y - j);
     }
+    /// <summary>How much steeper an interchange may get to follow the land. Everything at one place moves up or down together, so bridges keep their room.</summary>
+    public const float Give = 0.022f; public static bool Stiff;
+    /// <summary>The even slope of an interchange, plus the wide waves of the land around it: then less has to be dug away or filled up.</summary>
+    float[,] Bend(HeightField hf)
+    {
+        var me = this; const int M = Fine + 1; var h = new float[M, M]; float dx = _half.X * 2 / Fine, dy = _half.Y * 2 / Fine; Vector2 L(int i, int j) => new(-me._half.X + i * dx, -me._half.Y + j * dy); float Flat(Vector2 l) => me.H + me.Sx * l.X + me.Sy * l.Y;
+        for (int i = 0; i < M; i++) for (int j = 0; j < M; j++) { var l = L(i, j); var p = Out(l); h[i, j] = Math.Max(hf.Sample(p.X, p.Y), W.Water + 1.2f) - Flat(l); }
+        float steep = 0; for (int k = 0; k < 70; k++)
+        {
+            steep = 0; for (int i = 0; i < M; i++) for (int j = 0; j < M; j++) { float a = i > 0 ? (h[i, j] - h[i - 1, j]) / dx : 0, b = j > 0 ? (h[i, j] - h[i, j - 1]) / dy : 0; steep = Math.Max(steep, MathF.Sqrt(a * a + b * b)); } if (k > 24 && steep < Give) break;
+            var o = new float[M, M]; for (int i = 0; i < M; i++) for (int j = 0; j < M; j++) { float A(int a, int b) => h[Math.Clamp(a, 0, M - 1), Math.Clamp(b, 0, M - 1)]; o[i, j] = (A(i, j) * 2 + A(i - 1, j) + A(i + 1, j) + A(i, j - 1) + A(i, j + 1)) / 6; } h = o;
+        }
+        float much = steep > Give ? Give / steep : 1; for (int i = 0; i < M; i++) for (int j = 0; j < M; j++) { float d = h[i, j] * much; h[i, j] = (d < 0 ? d * 0.35f : d) + Flat(L(i, j)); } /* rather a little higher than dug into the land */ return h;
+    }
+
     /// <summary>The land under the layout, evened out until nothing on it is steeper than a comfortable street.</summary>
     float[,] Iron(HeightField hf)
     {
@@ -126,7 +141,7 @@ public sealed partial class City
     RoadPlan PlanRoad(Layout.Road r, in Spot s)
     {
         var c = s.OutC(r.C); var h = new float[Math.Max(r.H.Length, (int)(r.C.Length / 12) + 2)]; for (int i = 0; i < h.Length; i++) { float u = i / (float)(h.Length - 1), f = u * (r.H.Length - 1); int k = Math.Min((int)f, r.H.Length - 2); h[i] = Mathf.Lerp(r.H[k], r.H[k + 1], f - k) + s.Height(r.C.At(r.C.Length * u)); }
-        float own = 0; for (int i = 1; i < r.H.Length; i++) own = Math.Max(own, MathF.Abs(r.H[i] - r.H[i - 1]) * (r.H.Length - 1) / r.C.Length); Planner.Steep = Math.Min(own * 1.15f + 0.02f, 0.26f); var a = s.Out(r.A); var b = s.Out(r.B); return Planner.Plan(new() { c }, RoadType.Of(r.Kind), 0, 0, a.DistanceTo(c.A) > 0.3f ? a : null, b.DistanceTo(c.B) > 0.3f ? b : null, h);
+        float own = 0; for (int i = 1; i < r.H.Length; i++) own = Math.Max(own, MathF.Abs(r.H[i] - r.H[i - 1]) * (r.H.Length - 1) / r.C.Length); Planner.Steep = Math.Min(own * 1.15f + 0.02f + (CityGame.Spot.Stiff ? 0 : CityGame.Spot.Give), 0.26f); var a = s.Out(r.A); var b = s.Out(r.B); return Planner.Plan(new() { c }, RoadType.Of(r.Kind), 0, 0, a.DistanceTo(c.A) > 0.3f ? a : null, b.DistanceTo(c.B) > 0.3f ? b : null, h);
     }
     /// <summary>Highways first, then the bigger roads, and ramps when what they join is there.</summary>
     static IEnumerable<Layout.Road> InOrder(Layout l) => l.Roads.OrderBy(r => { var t = RoadType.Of(r.Kind); return t.Kind == RoadKind.Ramp ? 3 : t.Fast ? 0 : t.IsPath ? 2 : 1; }).ThenByDescending(r => RoadType.Of(r.Kind).Rank).ThenByDescending(r => r.C.Length);
@@ -135,7 +150,7 @@ public sealed partial class City
 
     public Stamping PlanLayout(Layout l, Vector2 at, float turn)
     {
-        var o = new Stamping { At = new Spot(Hf, at, turn, l.Half, l.Flows) }; bool round = Planner.RoundCorners; Planner.RoundCorners = false;
+        var o = new Stamping { At = new Spot(Hf, at, turn, l.Half, l.Flows, !l.Flows && !CityGame.Spot.Stiff) }; bool round = Planner.RoundCorners; Planner.RoundCorners = false;
         try { foreach (var r in InOrder(l)) { if (Lies(o.At, r)) continue; var p = PlanRoad(r, o.At); o.Plans.Add((r, p)); if (!p.Ok) o.Error ??= p.Error; o.Cost += p.Cost + (MergeCost(r.MergeA + r.MergeB)); o.Lost += p.Demolished; } } finally { Planner.RoundCorners = round; }
         foreach (var (_, z) in l.Zones) o.Cost += ZoneCost[(int)z]; foreach (var b in l.Lots) o.Cost += b.Service ? CivicDef.Of(b.Look) is { } d ? PriceOf(d) : 0 : PlaceCost(b.Look, b.Stage, b.Wealth, b.Seed, o.At.Out(b.P), b.W, b.D);
         if (o.Plans.Count == 0) o.Error ??= "These roads lie there already"; if (Purse < o.Cost) o.Error ??= "Not enough money"; return o;

@@ -58,7 +58,7 @@ public partial class SkyRig : Node3D
             Sky = new Sky { SkyMaterial = _skyMat, RadianceSize = Sky.RadianceSizeEnum.Size128, ProcessMode = Sky.ProcessModeEnum.Incremental },
             AmbientLightSource = Godot.Environment.AmbientSource.Sky, AmbientLightSkyContribution = 1,
             ReflectedLightSource = Godot.Environment.ReflectionSource.Sky,
-            TonemapMode = Godot.Environment.ToneMapper.Agx, TonemapAgxContrast = 1.32f,
+            TonemapMode = Godot.Environment.ToneMapper.Agx, TonemapAgxContrast = 1.42f,
             FogEnabled = true, FogMode = Godot.Environment.FogModeEnum.Exponential, FogSkyAffect = 0, FogAerialPerspective = 0,
             GlowEnabled = true, GlowIntensity = 0.55f, GlowBloom = 0.0f, GlowHdrThreshold = 1.25f, GlowBlendMode = Godot.Environment.GlowBlendModeEnum.Additive,
             AdjustmentEnabled = true, AdjustmentSaturation = 1.08f, AdjustmentContrast = 1.04f,
@@ -132,15 +132,15 @@ public partial class SkyRig : Node3D
         return new Vector3(MathF.Cos(e) * MathF.Sin(azimuth), MathF.Sin(e), MathF.Cos(e) * MathF.Cos(azimuth));
     }
 
-    float _high; float Vivid => Mathf.Lerp(1.08f + 0.16f * _high, 0.82f, Gfx.Night);
+    float _high; float Vivid => Mathf.Lerp(1.22f + 0.16f * _high, 0.82f, Gfx.Night);
     public override void _Process(double delta)
     {
         EnvShared.Tick(this, delta);
         _sinceRefresh += (float)delta;
         // seen from high up there is less thick air in between
-        if (GetViewport().GetCamera3D() is { } cam) Env.FogDensity = Mathf.Lerp(Dry ? 0.00007f : 0.00005f, 0.000020f, EnvNoise.Smooth(150, 2400, cam.GlobalPosition.Y));
+        if (GetViewport().GetCamera3D() is { } cam) Env.FogDensity = Mathf.Lerp(Dry ? 0.000050f : 0.000040f, 0.000012f, EnvNoise.Smooth(150, 2400, cam.GlobalPosition.Y));
         // From high up a whole block is a few pixels, and their colours mix to gray: bring them out again.
-        float high = GetViewport().GetCamera3D() is { } eye ? MathF.Round(EnvNoise.Smooth(350, 2600, eye.GlobalPosition.Y) * (1 - _dataView) * 50) / 50 : 0; if (high != _high) { _high = high; Env.AdjustmentSaturation = Vivid; Env.AdjustmentContrast = 1.04f + 0.08f * high; }
+        float high = GetViewport().GetCamera3D() is { } eye ? MathF.Round(EnvNoise.Smooth(350, 2600, eye.GlobalPosition.Y) * (1 - _dataView) * 50) / 50 : 0; if (high != _high) { _high = high; Env.AdjustmentSaturation = Vivid; Env.AdjustmentContrast = 1.06f + 0.10f * high; }
         if (MathF.Abs(_time - _shownTime) > (Hold ? 0.004f : 0.0002f) || Clouds != _shownCover || EnvShared.Climate != _shownClimate) Apply();
         if (_refreshPending && (_quick || _sinceRefresh > 0.6f))
         {
@@ -162,8 +162,8 @@ public partial class SkyRig : Node3D
         if (Dry) // a stronger, warmer sun, a deeper blue overhead and pale sea haze along the horizon
         {
             float day = EnvNoise.Smooth(4, 26, elev);
-            sun *= new Color(1, 1, 1).Lerp(new Color(1.13f, 1.06f, 0.94f), day); zenith *= new Color(1, 1, 1).Lerp(new Color(0.86f, 0.96f, 1.03f), day);
-            horizon *= new Color(1, 1, 1).Lerp(new Color(1.24f, 1.10f, 1.00f), day);
+            sun *= new Color(1, 1, 1).Lerp(new Color(1.20f, 1.12f, 0.99f), day); zenith *= new Color(1, 1, 1).Lerp(new Color(0.86f, 0.96f, 1.03f), day);
+            horizon *= new Color(1, 1, 1).Lerp(new Color(1.12f, 1.05f, 1.02f), day); ambient *= 1 - 0.10f * day; // clear air: a little less light in the shade, so walls and roofs stand out from each other
         }
 
         // east (+x) in the morning, south (+z) at noon, west in the evening; the moon stands high in the south-east

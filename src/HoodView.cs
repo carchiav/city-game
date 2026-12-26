@@ -18,7 +18,7 @@ public partial class Game
     };
     public void SelectHood(Hood h, NeedKind? need = null, bool go = false)
     {
-        Life?.Select(null); SelB = null; SelE = null; SelT = null; Blds?.Highlight(null); SelH = h; _selHoodId = h?.Id ?? 0; SelNeed = need; _tintFor = -1; if (h != null && go) { Rig.Follow = null; Life.Following = false; Rig.GoTo(new Vector3(h.Center.X, Math.Max(City.Hf.Sample(h.Center.X, h.Center.Y), 0), h.Center.Y), Math.Clamp(h.Span * 1.15f + 250, 420, 1900)); } PushRoads(); SelectionChanged?.Invoke();
+        Life?.Select(null); SelB = null; SelE = null; SelT = null; SelC = null; Blds?.Highlight(null); SelH = h; _selHoodId = h?.Id ?? 0; SelNeed = need; _tintFor = -1; if (h != null && go) { Rig.Follow = null; Life.Following = false; Rig.GoTo(new Vector3(h.Center.X, Math.Max(City.Hf.Sample(h.Center.X, h.Center.Y), 0), h.Center.Y), Math.Clamp(h.Span * 1.15f + 250, 420, 1900)); } PushRoads(); SelectionChanged?.Invoke();
     }
     void DropHood() { if (SelH == null) return; SelH = null; SelNeed = null; _tintFor = -1; }
 

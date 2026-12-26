@@ -445,13 +445,13 @@ sealed partial class Lot
 
     void WalkUp()
     {
-        int floors = BuildingFactory.Floors(S.Look, S.Stage), v = Var; const float fh = 3.1f, y0 = 0.62f; float zF = hd - 2.4f, zB = MathF.Max(zF - Math.Clamp(D * 0.5f, 11f, 15f), -hd + 1f); Base(Lawn, 0x86827A); int yard = S.Stage >= 6 ? 2 : v % 3 == 0 ? 1 : 0; MakeLane(zB, yard);
+        int v = Var; bool low = S.Stage <= 2; /* Middle density: two or three floors */ int floors = low && v % 4 == 1 ? 2 : BuildingFactory.Floors(S.Look, S.Stage); const float fh = 3.1f, y0 = 0.62f; float zF = hd - 2.4f, zB = MathF.Max(zF - Math.Clamp(D * 0.5f, 11f, 15f), -hd + 1f); Base(Lawn, 0x86827A); int yard = S.Stage >= 6 ? 2 : v % 3 == 0 ? 1 : 0; MakeLane(zB, yard);
         bool apart = v % 2 == 0; var at = Divide(W, v); int m = at.Length - 1; var body = PickFront(v switch { 1 => Idiom.Stucco, 3 => Idiom.Panel, 5 => Idiom.Chicago, _ => Idiom.Frame });
         for (int i = 0; i < m; i++)
         {
             float x0 = -hw + W * at[i], x1 = -hw + W * at[i + 1]; bool middle = !apart && m >= 3 && i % 2 == 1; var f = apart ? PickFront((Idiom)((v * 2 + i * 3) % 7)) : body; if (!apart && i % 2 == 1) (f.Wall, f.Crown) = f.Id == Idiom.Panel ? (f.Crown, f.Wall) : (f.Wall.Mul(0.9f), f.Crown);
-            int fl = Math.Max(2, floors + (apart ? StepUp[(v + i * 2) % 7] : middle ? 1 : i % 2 == 1 ? -1 : 0)), n = Math.Max(1, (int)MathF.Round((x1 - x0) / f.Bay)); float b = (x1 - x0) / n, z = zF - (middle ? 1.5f : 0);
-            var c = new Cut { Left = true, Right = true, Plinth = true, Low = 1, Well = x1 - x0 > 9.5f ? 1.4f : 0, Extra = ExtraFor(f.Id, v + i), Top = TopFor(f.Id, v / 2 + i), Roof = (v + i * 2) % 5, Rear = S.Wealth > 1 };
+            int fl = Math.Clamp(floors + (apart ? StepUp[(v + i * 2) % 7] : middle ? 1 : i % 2 == 1 ? -1 : 0), 2, low ? 3 : 99), n = Math.Max(1, (int)MathF.Round((x1 - x0) / f.Bay)); float b = (x1 - x0) / n, z = zF - (middle ? 1.5f : 0);
+            var c = new Cut { Left = true, Right = true, Plinth = true, Low = 1, Well = x1 - x0 > 9.5f ? 1.4f : 0, Extra = ExtraFor(f.Id, v + i), Top = TopFor(f.Id, v / 2 + i), Roof = (v + i * 2) % 5, Rear = S.Wealth > 1 }; if (low && c.Top == Topper.Attic) c.Top = Topper.Flat;
             int door = n / 2; if (c.Extra == Extra.Loggia && n >= 2) { c.Notch = n / 2; c.NotchN = 1; c.NotchD = 1.6f; } else if (c.Extra == Extra.Loggia) c.Extra = Extra.Balconies;
             Slice(f, x0, x1, zB, z, y0, fh, fl, c); float dx = x0 + (door + 0.5f) * b; bool main = apart || m == 1 || (m >= 3 ? middle : i == 0);
             if (main) { Push(dx, 0, c.NotchN > 0 ? z - c.NotchD : z); Entry(y0, (v + i) % 3, f); Pop(); }
@@ -515,11 +515,11 @@ sealed partial class Lot
         bool ell = v % 4 == 2, comb = W > 44 && v % 2 == 1; var id = v switch { 0 => Idiom.Tenement, 1 => Idiom.Stucco, 2 => Idiom.Chicago, 3 => Idiom.Panel, 4 => Idiom.Deco, 5 => Idiom.Frame, 6 => Idiom.Loft, _ => Idiom.Stucco }; var f = PickFront(id); var lod = To; float xi = hw - wing;
         Extra ex = id switch { Idiom.Tenement or Idiom.Deco or Idiom.Chicago => Extra.Bays, Idiom.Stucco => v == 1 ? Extra.Rails : Extra.Balconies, Idiom.Panel => Extra.Boxes, _ => Extra.Balconies };
         // centre block across the back, then the wings that reach the street
-        float mid0 = -xi, mid1 = ell ? hw : xi; var cc = new Cut { Left = true, Right = true, Plinth = true, Low = 1, Extra = ex, Top = v % 3 == 1 ? Topper.Attic : Topper.Flat, Roof = 1 + v % 3, Rear = true }; Slice(f, mid0, mid1, zB, ci, y0, fh, floors + (v % 2 == 0 ? 1 : 0), cc);
+        float mid0 = -xi, mid1 = ell ? hw : xi; var cc = new Cut { Left = true, Right = true, Plinth = true, Low = 1, Extra = ex, Top = v % 3 == 1 && S.Stage > 2 ? Topper.Attic : Topper.Flat, Roof = 1 + v % 3, Rear = true }; Slice(f, mid0, mid1, zB, ci, y0, fh, floors + (v % 2 == 0 && S.Stage > 2 ? 1 : 0), cc);
         for (int k = 0; k < (ell ? 1 : comb ? 3 : 2); k++)
         {
             float x0 = k == 0 ? -hw : k == 1 ? xi : -wing * 0.42f, x1 = k == 0 ? -xi : k == 1 ? hw : wing * 0.42f; var g = f; if (k == 2) g.Wall = f.Wall.Mul(0.92f); int fl = Math.Max(2, floors + (k == 2 ? -1 : (k + v) % 2 == 0 ? 0 : -1));
-            var c = new Cut { Left = k == 0, Right = k == 1, Plinth = true, Low = 1, Extra = ex == Extra.Balconies ? Extra.Bays : ex, Top = (k + v) % 3 == 2 && id != Idiom.Stucco ? Topper.Attic : Topper.Flat, Roof = (v + k * 3) % 5 }; if (id == Idiom.Stucco && v == 7) c.Top = k == 0 ? Topper.Flat : Topper.Pitched; Slice(g, x0, x1, k == 2 ? ci - 0.5f : zB, zF, y0, fh, fl, c); FrontYard(x0, x1, zF, x0 - 5, v % 3, f);
+            var c = new Cut { Left = k == 0, Right = k == 1, Plinth = true, Low = 1, Extra = ex == Extra.Balconies ? Extra.Bays : ex, Top = (k + v) % 3 == 2 && id != Idiom.Stucco && S.Stage > 2 ? Topper.Attic : Topper.Flat, Roof = (v + k * 3) % 5 }; if (id == Idiom.Stucco && v == 7) c.Top = k == 0 ? Topper.Flat : Topper.Pitched; Slice(g, x0, x1, k == 2 ? ci - 0.5f : zB, zF, y0, fh, fl, c); FrontYard(x0, x1, zF, x0 - 5, v % 3, f);
             // tower at the inner front corner of the first wing
             if (k == 0 && v % 2 == 0 && id != Idiom.Loft) { float r = 2.1f; Turret(x1 - r * 0.7f, zF - r * 0.65f, r, y0, y0 + (fl + 1) * fh, fh, f, M(Tex.SeamRoof, R.Pick<uint>(0x5E7A70, 0x4E565C, 0x6A5A4A))); }
         }

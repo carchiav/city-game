@@ -125,7 +125,7 @@ sealed partial class Lot
 
     void RowHouse()
     {
-        int n = Math.Max(1, (int)MathF.Round(W / 8f)), floors = Math.Clamp(BuildingFactory.Floors(S.Look, S.Stage) + StepUp[(Var * 2 + 1) % 7], 2, 4), v = Var; const float fh = 3.05f;
+        int n = Math.Max(1, (int)MathF.Round(W / 8f)), floors = Math.Clamp(BuildingFactory.Floors(S.Look, S.Stage) + StepUp[(Var * 2 + 1) % 7], 2, S.Stage < 4 ? 3 : 4), v = Var; const float fh = 3.05f;
         var kind = v switch { 0 or 6 => Terrace.Brownstone, 1 or 5 => Terrace.Georgian, 2 or 7 => Terrace.Painted, 3 => Terrace.Mansard, _ => Terrace.Modern }; bool drive = kind == Terrace.Modern && D > 30; // room for a car in front of the garage
         float uw = W / n, fs = drive ? 5.6f : Math.Min(2.6f + (D > 26 ? 0.8f : 0), D * 0.14f), zF = hd - fs, bd = Math.Clamp(D * 0.42f, 9f, 12f), zB = zF - bd;
         Base(Lawn, 0x86827A); uint rowBrick = R.Pick(Bricks); var roof = M(Tex.Shingle, R.Pick(Shingles)); float y0 = kind switch { Terrace.Brownstone => 1.15f, Terrace.Modern => 0.12f, _ => 0.55f }, ye = y0 + floors * fh;

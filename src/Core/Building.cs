@@ -179,7 +179,7 @@ public static class Lots
 
     public static (int min, int max) Stages(Zone z) => z switch
     {
-        Zone.ResLow or Zone.ComLow or Zone.OffLow => (1, 3), Zone.ResMed or Zone.ComMed or Zone.OffMed => (2, 5), Zone.IndAgri => (1, 2), Zone.IndMed => (1, 4), Zone.IndHigh => (2, 7), Zone.ResTower or Zone.ComTower => (5, 8), _ => (3, 8)
+        Zone.ResLow or Zone.ComLow or Zone.OffLow => (1, 3), Zone.ResMed => (2, 3), Zone.ComMed or Zone.OffMed => (2, 5), Zone.IndAgri => (1, 2), Zone.IndMed => (1, 4), Zone.IndHigh => (2, 7), Zone.ResTower or Zone.ComTower => (5, 8), _ => (3, 8)
     };
     public static bool IsHomeDev(Dev d) => d <= Dev.R3;
     /// <summary>Whether this look still suits the trade or class that moves in; null when either way is fine.</summary>
@@ -195,10 +195,9 @@ public static class Lots
     public static Look PickLook(Zone z, Dev d, int stage, Random rng, bool core = false) => z switch
     {
         Zone.ResLow => d == Dev.R3 ? rng.Next(12) == 0 ? Look.CottageCourt : Look.Mansion : rng.Next(14) switch { 0 or 1 => Look.Duplex, 2 => Look.CottageCourt, 3 when stage >= 2 => Look.GardenApartment, _ => d == Dev.R1 ? Look.CottageLow : Look.House },
-        Zone.ResMed => stage <= 2 ? Pick(rng, Look.Duplex, Look.RowHouse, Look.RowHouse, Look.Triplex, Look.CottageCourt)
-            : stage == 3 ? Pick(rng, Look.Triplex, Look.Fourplex, Look.Fourplex, Look.RowHouse, Look.RowHouse, Look.CottageCourt, Look.LiveWork, Look.WalkUp)
-            : stage == 4 ? Pick(rng, Look.CourtyardApartment, Look.CourtyardApartment, Look.WalkUp, Look.WalkUp, Look.Fourplex, Look.LiveWork, Look.RowHouse)
-            : Pick(rng, Look.CourtyardApartment, Look.CourtyardApartment, Look.WalkUp, Look.WalkUp, Look.ApartmentSlab),
+        // Walk-ups along the sidewalk and cottage courts, two or three floors and never more. Now and then something smaller in between.
+        Zone.ResMed => stage <= 2 ? Pick(rng, Look.CottageCourt, Look.CottageCourt, Look.CottageCourt, Look.CottageCourt, Look.WalkUp, Look.WalkUp, Look.WalkUp, Look.WalkUp, Look.WalkUp, Look.Triplex, Look.Fourplex, Look.RowHouse)
+            : Pick(rng, Look.WalkUp, Look.WalkUp, Look.WalkUp, Look.WalkUp, Look.WalkUp, Look.CottageCourt, Look.CottageCourt, Look.CottageCourt, Look.CottageCourt, Look.CourtyardApartment, Look.Fourplex, Look.Triplex),
         Zone.ResHigh => stage <= 3 ? Look.WalkUp : core && (stage >= 6 || stage == 5 && rng.Next(3) == 0) ? Look.ApartmentMid : Look.ApartmentSlab,
         // What opens here follows who lives around: cheap and quick, everyday, or the finer sort.
         Zone.ComLow => d == Dev.CO2 ? (stage <= 2 ? Pick(rng, Look.OfficeSmall, Look.OfficeSmall, Look.OfficeSmall, Look.BankBranch, Look.MedicalPlaza) : Pick(rng, Look.OfficeSmall, Look.OfficePark, Look.OfficePark, Look.MedicalPlaza, Look.BankBranch))
@@ -222,7 +221,11 @@ public static class Lots
     };
 
     /// <summary>Cottage courts keep wide lawns among houses however well they do, and stand close together in denser parts.</summary>
-    public static int StageFor(Look l, Zone z, int stage) => l != Look.CottageCourt ? stage : z == Zone.ResLow ? Math.Min(stage, 2) : Math.Max(stage, 3);
+    public static int StageFor(Look l, Zone z, int stage) => Low(l, z) ? Math.Min(stage, 2) : l != Look.CottageCourt ? stage : z == Zone.ResLow ? Math.Min(stage, 2) : Math.Max(stage, 3);
+    /// <summary>Flats of Middle density: three floors at most (stage 2). Higher stages are for Apartments, and for what older cities already have.</summary>
+    public static bool Low(Look l, Zone z) => z == Zone.ResMed && l is Look.WalkUp or Look.CourtyardApartment;
+    /// <summary>A taller block that an older city already has in Middle density. It stays as tall as it is.</summary>
+    public static bool Stands(Look l, Zone z, int stage0) => z == Zone.ResMed && stage0 > 2 && l is Look.WalkUp or Look.CourtyardApartment or Look.ApartmentSlab;
 
     /// <summary>Homes on a lot. Detached and attached types have a fixed number; flats follow homes per acre for their height.</summary>
     public static int HomesOf(Look look, int stage, float area, int wealth)

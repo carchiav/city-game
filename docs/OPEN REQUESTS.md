@@ -1,6 +1,6 @@
 # City Game: open requests
 
-Version 4.4.1 (tag `v4.4.1`) was installed on 25 December 2026. See `HISTORY.md` for #174 to #179. Entries marked "shipped in 4.3" stay here only for the caveats they still list.
+Version 4.5 (tag `v4.5`) was installed on 25 December 2026. See `HISTORY.md` for #174 to #179 and #182 to #184. Entries marked "shipped in 4.3" stay here only for the caveats they still list.
 
 ## How this file works
 
@@ -9,9 +9,11 @@ Version 4.4.1 (tag `v4.4.1`) was installed on 25 December 2026. See `HISTORY.md`
 - **Whoever fixes** keeps the state in the table right, and moves the entry to `HISTORY.md` in a line or two once it is built, tested and in a version the user can play.
 - States: **open**, **in work**, **in the source** (built and checked, not in the installed game yet), **asked** (needs an answer from the user).
 - Lines in quotes are the user's own words. The user's rule: "THE GOAL IS NOT ZERO ISSUES WITH A SPECIFIC GAME ELEMENT, IT IS JUST TO ADDRESS MY SPECIFIC PROBLEM AND FIX IT WELL."
-- Next free number: 181.
+- Next free number: 185.
 
 ## What is open
+
+- **181. Highway 97 toward 63, Harbor Mesa Plus** — Partial in 4.5. Exit demand now backs up on 97 and the unqueued first ramp segment changed from dark red to yellow. Check the 60 vehicles/hour discharge on pieces 2 and 3. Trace the downstream exit and how LineUp shares overflow beyond HighwayNarrow #35336 before changing the physical model. Preserve real downstream jams. See Test report 4.5/verify97.log and RampDemand --city file --hour 17.
 
 - **180. Roundabout spacing and overlap under heavy traffic** — Open. In 4.4, Street flagged 0.56 overlapping pairs at speed 1. A repeat passed overlap but flagged 3.3 s between exits at triple speed. Rows measured 2.6 s on the small circle and also failed on the previous source. Compare street-window.log, final-street.log and baseline-rows.log. Do not tune a test threshold to hide this.
   Follow-up on 25 December, logs only, no code changed. `Street --only roundabout --why 1` passed (`Test report 4.4/followup`): 0.09 pairs at speed 1, 0.10 at speed 3, exits 2.6 s apart. What the logs show:

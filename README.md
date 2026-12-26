@@ -2,7 +2,7 @@
 
 A single-player 3D city builder for Windows. You zone land, build roads and run transit; demand, traffic and money come from equations. The cars and people on screen illustrate the results.
 
-**4.4.1** improves off-ramp queuing around bends. The [Windows download](https://github.com/carchiav/city-game/releases/tag/v4.4.1) includes the executable and player instructions. Extract both files and open `CityGame.exe`. Existing 4.4 saves work unchanged.
+**4.5** loads detailed freeway traffic farther ahead, improves exit queues and explains why zoned plots stay empty. The [Windows download](https://github.com/carchiav/city-game/releases/tag/v4.5) includes the executable and player instructions. Extract both files and open `CityGame.exe`. Existing 4.4 saves remain compatible.
 
 ## Setup
 

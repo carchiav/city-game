@@ -1,4 +1,14 @@
-CITY GAME, version 4.4.1 (25 December 2026)
+CITY GAME, version 4.5 (25 December 2026)
+
+On High and Ultra, freeway traffic loads farther ahead as you move.
+Drivers aim to join the exit queue earlier. A queue can extend back
+onto the freeway even if other lanes are moving normally.
+
+For a zoned lot that stays empty, leave the zoning tool and select
+the lot. The panel explains local barriers and suggests what to try.
+Industry demand is citywide. For light manufacturing or warehouses,
+look for cheaper land with good highway access on the Land value map.
+High tech also needs enough local demand.
 
 Off-ramps now count available space around bends. Cars can follow a queue
 onto the ramp while there is room to stop safely.
@@ -7,8 +17,7 @@ Drivers plan turns earlier and look farther down off-ramps for queues.
 Freeways stay green longer and fill sooner when zooming in on High or Ultra.
 Zoomed-out neighborhood maps show fewer labels. Fire crews can move on
 to a nearby fire if their original building burns down.
-Harbor Mesa 4.4 and Harbor Mesa Plus 4.4 are separate saves.
-The patch uses the same save format and cities as 4.4.
+The 4.5 build uses the same save format as 4.4.
 
 START
 Double-click CityGame.exe. Nothing else needs to be installed.

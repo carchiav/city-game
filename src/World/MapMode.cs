@@ -33,12 +33,12 @@ public sealed partial class MapMode : Node3D
     /// <summary>Colours the streets by how busy they are right now.</summary>
     public bool Traffic { get => _traffic; set { _traffic = value; _bTraffic?.SetPressedNoSignal(value); if (_on) Overlays(); } }
     /// <summary>Shows the transit lines in their colours, with every stop.</summary>
-    public bool Transit { get => _transit; set { _transit = value; _bTransit?.SetPressedNoSignal(value); if (_on) Overlays(); } }
+    public bool Transit { get => _transit; set { _transit = value; _bTransit?.SetPressedNoSignal(value); if (!value) DropStop(); if (_on) Overlays(); } }
     bool _jams; /* the traffic data map means the same thing here */ void Overlays() { bool jams = _traffic || _g.View == DataView.Traffic; if (jams != _jams) _tick = 0; _jams = jams; _roads.Traffic = jams; _roads.Transit = _transit; if (_names.Stops != _transit) { _names.Stops = _transit; _names.Stale(); } }
     /// <summary>Squares of buildings that are still being made, for tests.</summary>
     internal int Waiting => _blds?.Waiting ?? 0;
     /// <summary>Another city is about to open.</summary>
-    public void Close() { if (_on) Leave(); if (_for == null) return; _for.Hf.Changed -= OnLand; _for = null; _roads?.Free(); _roads = null; _blds?.Free(); _blds = null; _names.Clear(); _landOld = true; }
+    public void Close() { DropStop(); if (_on) Leave(); if (_for == null) return; _for.Hf.Changed -= OnLand; _for = null; _roads?.Free(); _roads = null; _blds?.Free(); _blds = null; _names.Clear(); _landOld = true; }
 
     /// <summary>Holds the last picture on screen and lets it fade.</summary>
     void Veil() { if (DisplayServer.GetName() == "headless") return; using var img = GetViewport().GetTexture().GetImage(); _veil.Texture = ImageTexture.CreateFromImage(img); _veil.Visible = true; _veil.Modulate = Colors.White; _left = Fade; }
@@ -51,7 +51,7 @@ public sealed partial class MapMode : Node3D
     }
     void Leave()
     {
-        _on = false; foreach (var x in _hidden) if (IsInstanceValid(x)) { x.Visible = true; if (x is TreeView) x.SetProcess(true); } _hidden.Clear(); RenderingServer.GlobalShaderParameterSet("map_view", 0f); _g.Rig.Cam.Environment = null; Ground().SetMap(false); _g.Blds.Muted = false; _blds.Clear(); _roads.Visible = false; _names.Visible = false; _strip.Visible = false; _g.Sky.Sun.ShadowEnabled = true; GraphicsSettings.Apply(Gfx.Preset, GetViewport(), _g.Sky);
+        DropStop(); _on = false; foreach (var x in _hidden) if (IsInstanceValid(x)) { x.Visible = true; if (x is TreeView) x.SetProcess(true); } _hidden.Clear(); RenderingServer.GlobalShaderParameterSet("map_view", 0f); _g.Rig.Cam.Environment = null; Ground().SetMap(false); _g.Blds.Muted = false; _blds.Clear(); _roads.Visible = false; _names.Visible = false; _strip.Visible = false; _g.Sky.Sun.ShadowEnabled = true; GraphicsSettings.Apply(Gfx.Preset, GetViewport(), _g.Sky);
     }
     TerrainView Ground() => _g.GetNode("World").GetChildren().OfType<TerrainView>().First();
     void OnLand(Rect2I r) => _landOld = true;
@@ -63,8 +63,51 @@ public sealed partial class MapMode : Node3D
         if (_left > 0) { _left -= Math.Min((float)delta, 1 / 30f); float t = Math.Clamp(_left / Fade, 0, 1); _veil.Modulate = new Color(1, 1, 1, t * t * (3 - 2 * t)); if (_left <= 0) { _veil.Visible = false; _veil.Texture = null; } }
         if (!_on || _g.City == null || _g.Busy) return; if (_jams != (_traffic || _g.View == DataView.Traffic)) Overlays(); _low = Mathf.MoveToward(_low, _jams || _transit ? 0.22f : 1, (float)delta * 3); Follow(); Sharp(); _blds.Step(delta, _g.Blds.Lit);
         if (_jams && (_tick -= delta) <= 0) { _tick = 1; _roads.PushTraffic(); }
-        if ((_check -= delta) <= 0) { _check = 0.4; _roads.Refresh(); }
+        if ((_check -= delta) <= 0) { _check = 0.4; _roads.Refresh(); if (_stop != null) ShowStop(); } PutCard();
         if (_landOld && _making == null) { _landOld = false; _making = Land(_g.City); } else if (_making is { IsCompleted: true } m) { _making = null; Take(m.Result); }
+    }
+
+    // ------------------------------------------------------------ a stop on the transit map
+
+    Vector2? _stop; PanelContainer _card; VBoxContainer _rows; Vector3 _pin; string _said = "";
+    /// <summary>What the card of the chosen stop says, for tests.</summary>
+    internal string Said => _said;
+    /// <summary>The stops that share one symbol on the map: all within 30 m that a line really serves.</summary>
+    List<Stop> Halt(Vector2 p) => _g.City.Stops.Where(s => s.Line >= 0 && s.Line < _g.City.Lines.Count && s.P.DistanceSquaredTo(p) < 30 * 30).ToList();
+    static Vector3 Where(Stop s) => new(s.P.X, s.Track.HeightAt(s.S) + 0.5f, s.P.Y);
+
+    /// <summary>A click on the transit map: a stop near the pointer is chosen, its riders are shown and its lines get thicker. False when there is none.</summary>
+    public bool PickStop(Vector2 at)
+    {
+        if (!_on || !_transit || _g.City == null) return false; var cam = _g.Rig.Cam; Stop best = null; float near = 18;
+        foreach (var s in _g.City.Stops) { if (s.Line < 0 || s.Line >= _g.City.Lines.Count) continue; var w = Where(s); if (cam.IsPositionBehind(w)) continue; float d = cam.UnprojectPosition(w).DistanceTo(at); if (d < near) { near = d; best = s; } }
+        if (best == null) { DropStop(); return false; } _stop = best.P; _pin = Where(best); ShowStop(); PutCard(); return true;
+    }
+    void DropStop() { _stop = null; _said = ""; if (_card != null) _card.Visible = false; _roads?.Thick(new()); }
+
+    void ShowStop()
+    {
+        var all = Halt(_stop.Value); if (all.Count == 0) { DropStop(); return; } var lines = all.Select(s => s.Line).ToHashSet(); _roads.Thick(lines);
+        if (_card == null) { _card = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore }; _rows = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore }; _card.AddChild(_rows); _g.Hud.AddChild(_card); _g.Hud.MoveChild(_card, 0); }
+        float on = all.Sum(s => s.On), off = all.Sum(s => s.Off); string title = all.Select(s => s.B?.Name ?? s.Name).FirstOrDefault(n => !string.IsNullOrEmpty(n)) ?? "Stop"; var text = new List<(string t, Color? dot)> { (title, null), ($"{on + off:N0} riders a day", null), ($"{on:N0} get on, {off:N0} get off", null) };
+        foreach (int i in lines.OrderBy(i => i)) { var l = _g.City.Lines[i]; text.Add(($"{l.Name}: {l.Riders:N0} riders a day", RailRenderer.LineColor(l.Paint))); }
+        string said = string.Join("\n", text.Select(x => x.t)); if (said != _said || !_card.Visible)
+        {
+            _said = said; foreach (var x in _rows.GetChildren()) { _rows.RemoveChild(x); x.QueueFree(); }
+            for (int i = 0; i < text.Count; i++) { var row = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore }; if (text[i].dot is { } c) row.AddChild(new ColorRect { Color = c, CustomMinimumSize = new Vector2(14, 6), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, MouseFilter = Control.MouseFilterEnum.Ignore }); var t = new Label { Text = text[i].t, MouseFilter = Control.MouseFilterEnum.Ignore }; t.AddThemeFontSizeOverride("font_size", i < 2 ? 16 : 13); if (i == 2) t.Modulate = new Color(1, 1, 1, 0.75f); row.AddChild(t); _rows.AddChild(row); }
+            _card.ResetSize();
+        }
+        _card.Visible = true;
+    }
+    /// <summary>The card stays beside its stop while the map moves.</summary>
+    void PutCard()
+    {
+        if (_stop == null || _card is not { Visible: true }) return; var cam = _g.Rig.Cam; bool seen = !cam.IsPositionBehind(_pin); _card.Modulate = new Color(1, 1, 1, seen ? 1 : 0); if (!seen) return; var p = _names.GetGlobalTransformWithCanvas().AffineInverse() * cam.UnprojectPosition(_pin); var room = _names.Size; _card.Position = new Vector2(p.X + 18 + _card.Size.X > room.X ? p.X - 18 - _card.Size.X : p.X + 18, Math.Clamp(p.Y - _card.Size.Y / 2, 8, Math.Max(8, room.Y - _card.Size.Y - 8)));
+    }
+    /// <summary>Comes before the game's own clicks: a stop hides the street under it.</summary>
+    public override void _UnhandledInput(InputEvent ev)
+    {
+        if (_on && _transit && _g.Tool == null && !_g.Busy && ev is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } mb && PickStop(mb.Position)) { Sfx.Play("click"); _g.Select(null, null); GetViewport().SetInputAsHandled(); }
     }
 
     static float Smooth(float a, float b, float x) { x = Math.Clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); }
@@ -119,7 +162,7 @@ public sealed partial class MapMode : Node3D
     {
         _strip = new PanelContainer { Visible = false }; _g.Hud.AddChild(_strip); _strip.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomLeft, Control.LayoutPresetMode.Minsize, 14); _strip.GrowVertical = Control.GrowDirection.Begin; var row = new HBoxContainer(); row.AddThemeConstantOverride("separation", 6); _strip.AddChild(row);
         Button B(string icon, string text, string tip, bool toggle, Action a) { var b = new Button { Text = text == "" ? "" : "      " + text, TooltipText = tip, ToggleMode = toggle, FocusMode = Control.FocusModeEnum.None, CustomMinimumSize = new Vector2(36, 36) }; b.AddChild(new Icon(icon, 18) { AnchorTop = 0.5f, AnchorBottom = 0.5f, OffsetTop = -9, OffsetBottom = 9, OffsetLeft = 9, OffsetRight = 27 }); b.Pressed += () => { Sfx.Play("click"); a(); }; row.AddChild(b); return b; }
-        _bTraffic = B("road", "Traffic", "How busy the streets are right now", true, () => Traffic = !Traffic); _bTransit = B("train", "Transit", "Lines and stops in their colors", true, () => Transit = !Transit);
+        _bTraffic = B("road", "Traffic", "How busy the streets are right now", true, () => Traffic = !Traffic); _bTransit = B("train", "Transit", "Lines and stops in their colors. Click a stop to see its riders", true, () => Transit = !Transit); B("ruler", "Measure", "Measure a distance: click from point to point", false, () => _g.Hud.Measure());
         B("save", "", "Save map as picture, at twice the size of the screen", false, async () => { string p = await SavePicture(); _g.Hud.Toast(p != null ? "Map saved as a picture" : "The picture could not be saved", p != null ? 0 : 3); }); B("close", "", "Back to the living city (M)", false, () => On = false);
     }
 

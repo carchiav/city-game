@@ -54,7 +54,7 @@ public sealed class LandTool : ITool
         Border(o, new Color(0.45f, 0.95f, 0.60f, 0.95f), 3); var on = new Color(0.30f, 0.62f, 1f); foreach (var t in _down && !_off ? _drag : Picked.ToList()) if (!(_down && _off && _drag.Contains(t))) Square(o, t.x, t.z, new Color(on, 0.26f), on, 2.6f);
         foreach (var n in Cut) o.Ring(new Vector3(n.P.X, n.Y + 6, n.P.Y), Math.Max(40, Overlay.MetresPerPixel * 9), new Color(1f, 0.45f, 0.30f), 3);
         Vector3 Mid(int x, int z) { float px = (x + 0.5f) * W.Tile, pz = (z + 0.5f) * W.Tile; return new Vector3(px, Y(px, pz), pz); }
-        if (_down) { int n = _drag.Count; o.Label(Mid(_at.x, _at.z), _off ? $"Let go of {n}" : n == 0 ? "Too far from your land" : $"{n} square{(n == 1 ? "" : "s")}    {City.Usd(_dragPrice)}", Colors.White, Vector2.Zero); }
+        if (_down) { int n = _drag.Count; o.Label(Mid(_at.x, _at.z), _off ? $"Let go of {n}" : n == 0 ? _far ? $"No: your land can be {W.Most} squares long at most" : W.Owned(_at.x, _at.z) ? "Yours already" : "New land has to touch yours along a side" : $"{n} square{(n == 1 ? "" : "s")}    {City.Usd(_dragPrice)}", Colors.White, Vector2.Zero); }
         else if (!W.Owned(_at.x, _at.z)) { bool ok = City.Reachable(Picked.Append(_at), out _).Contains(_at); if (ok) { Square(o, _at.x, _at.z, new Color(1, 1, 1, 0.10f), new Color(1, 1, 1, 0.9f), 2); o.Label(Mid(_at.x, _at.z), City.Usd(_c.LandPrice(new[] { _at })), Colors.White, Vector2.Zero); } }
     }
     /// <summary>The line around the land that is the city's.</summary>
