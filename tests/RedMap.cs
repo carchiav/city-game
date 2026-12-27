@@ -15,7 +15,7 @@ public partial class RedMap : Node3D
     Game _g; City _c; int _bad; float _hour; SignalAwaiter Frame() => ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); static float Num(string k, string d) => float.Parse(ShotRig.Arg(k, d), System.Globalization.CultureInfo.InvariantCulture);
     public override async void _Ready() { try { await All(); } catch (Exception e) { _bad++; GD.Print("BAD  stopped: " + e); } GD.Print(_bad > 0 ? $"{_bad} OF {_seen} RED ROADS WITHOUT ENOUGH CARS" : Inconclusive ? "BAD  INCONCLUSIVE: no red road with a queue was looked at" : $"RED ROADS HAVE CARS ({_seen} looked at, {_thin} left out)"); GetTree().Quit(); }
     /// <summary>The same sum as MapRoads.PushTraffic and the shader: from 0.85 a road is red, from 1.11 dark red.</summary>
-    float Red(RoadEdge e, int w) => Math.Max(e.Fill[w], Junctions.Flow(e, w, _c.Hour) / (Junctions.Sat * Math.Max(1, e.CarLanes(w)) * (e.T.Fast ? 1 : 0.9f)));
+    float Red(RoadEdge e, int w) => _c.Busy(e, w);
     async Task All()
     {
         string file = ShotRig.Arg("city"); Game.TestCity = () => SaveGame.Load(file); _g = new Game(); AddChild(_g); while (_g.Life == null || _g.Busy) await Frame(); _c = _g.City; while (_c.Current is { } m) _c.Answer(m, 0); Gfx.Set((GfxPreset)(int)Num("preset", "3")); Life.Ask = true;

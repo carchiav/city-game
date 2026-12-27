@@ -77,14 +77,16 @@ public partial class FarCars : Node3D
     /// <summary>Where the driving cars of one lane are at this moment, along the road in the direction they drive, and their paint (255: a truck). The same sum as in Fill and far_car.gdshaderinc: Life puts its cars there, so that nobody jumps when they take over.</summary>
     public static void Spots(RoadEdge e, int w, int ln, float hour, System.Collections.Generic.List<(float s, byte paint)> into)
     {
-        into.Clear(); int lanes = e.CarLanes(w); if (ln < 0 || ln >= lanes || e.Length < 8) return; var (moving, _, _) = Life.OnRoad(e, w, hour); float len = e.Length, trucks = e.Trucks[w] / (e.Cars[w] + e.Trucks[w] + 0.01f); uint seed = Seed(e, w, ln); float share = _city == null ? 1 : _city.Creep(e, w), per = (share < 1 ? moving + Life.OnRoad(e, w, hour).wait : moving) / lanes; int most = share < 1 ? Places(len, per) : int.MaxValue, a = Math.Min(most, (int)(per + Part(seed + 1))); var run = _run.TryGetValue(e.Id * 2 + w, out var got) ? got : (v: Pace(e), off: 0f);
+        into.Clear(); int lanes = e.CarLanes(w); if (ln < 0 || ln >= lanes || e.Length < 8) return; var (moving, wait, _) = Life.OnRoad(e, w, hour); wait -= Life.InLine(e, w); float len = e.Length, trucks = e.Trucks[w] / (e.Cars[w] + e.Trucks[w] + 0.01f); uint seed = Seed(e, w, ln); float share = _city == null ? 1 : _city.Creep(e, w), per = (share < 1 ? moving + wait : moving) * Share(e, w, ln, lanes); int most = share < 1 ? Places(len, per) : int.MaxValue, a = Math.Min(most, (int)(per + Part(seed + 1))); var run = _run.TryGetValue(e.Id * 2 + w, out var got) ? got : (v: Pace(e), off: 0f);
         if (_paintNo == null) { _paintNo = new byte[1000]; byte no = 0; var last = VehicleRenderer.PaintOf(0); for (int i = 0; i < 1000; i++) { var c = VehicleRenderer.PaintOf((i + 0.5f) / 1000); if (c != last) { no++; last = c; } _paintNo[i] = no; } } // PaintOf goes through the paints in order
-        for (int i = 0; i < a; i++) { uint r = Mix(seed + 7919u * (uint)(i + 3)); bool truck = Part(r + 5) < trucks; float u = (share < 1 ? Slot(seed, i, most) : Phase(seed, r, i, a)) + run.off; u -= MathF.Floor(u); u += Clock * run.v / len; float s = (u - MathF.Floor(u)) * len; if (s < len - (truck ? 11 : 4.7f)) into.Add((s, truck ? (byte)255 : _paintNo[Math.Min(999, (int)(Part(r) * 1000))])); }
+        for (int i = 0; i < a; i++) { uint r = Mix(seed + 7919u * (uint)(i + 3)); bool truck = Part(r + 5) < trucks; float u = (share < 1 ? Slot(seed, i, most) : Phase(seed, r, i, a)) + run.off; u -= MathF.Floor(u); u += Clock * run.v / len; float s = (u - MathF.Floor(u)) * len; if (s < len - Math.Max(truck ? 11 : 4.7f, (int)(Life.LineIn(e, w, ln) + Part(seed + 2)) * Junctions.Room)) into.Add((s, truck ? (byte)255 : _paintNo[Math.Min(999, (int)(Part(r) * 1000))])); }
     }
 
     /// <summary>For tests: the roads that have cars in the list that is drawn now.</summary>
     public System.Collections.Generic.HashSet<int> Roads() => new(_has); readonly System.Collections.Generic.HashSet<int> _has = new(), _next = new();
     void Fill(RoadEdge e) { int was = _n; Fill1(e); if (Note && _n > was) _next.Add(e.Id); }
+    /// <summary>The part of the driving cars that keeps to this lane: all lanes the same, but few or none where the line for an exit stands.</summary>
+    static float Share(RoadEdge e, int w, int ln, int lanes) { if (Life.InLine(e, w) < 0.5f) return 1f / lanes; float all = 0; for (int i = 0; i < lanes; i++) all += Life.Free(e, w, i); return all < 0.2f ? 1f / lanes : Life.Free(e, w, ln) / all; }
     public static bool Note; /// <summary>For tests: this many metres instead of the circle Life says, to see the distant cars close up.</summary>
     public static float Near = -1;
     void Fill1(RoadEdge e)
@@ -92,11 +94,11 @@ public partial class FarCars : Node3D
         if (e.Length < 8 || !_c.Net.Edges.ContainsKey(e.Id)) return; float len = e.Length, h = _c.Hour; var y = new Vector4(e.HeightAt(0), e.HeightAt(len / 3), e.HeightAt(len * 2 / 3), e.HeightAt(len)); float bend = e.C.IsArc ? e.C.Sweep / len : 0;
         for (int w = 0; w < (e.T.OneWay ? 1 : 2); w++)
         {
-            int lanes = e.CarLanes(w); if (lanes == 0) continue; var (moving, wait, light) = Life.OnRoad(e, w, h); float share = _c.Creep(e, w); if (share < 1) { moving += wait; wait = 0; } wait += Math.Min(light, len * lanes / Junctions.Room * 0.3f); float trucks = e.Trucks[w] / (e.Cars[w] + e.Trucks[w] + 0.01f), v = Pace(e) * share, shift = Shift(e.Id * 2 + w, Pace(e), v, len);
+            int lanes = e.CarLanes(w); if (lanes == 0) continue; var (moving, wait, light) = Life.OnRoad(e, w, h); float line = Life.InLine(e, w); wait = Math.Max(0, wait - line); float share = _c.Creep(e, w); if (share < 1) { moving += wait; wait = 0; } wait += Math.Min(light, len * lanes / Junctions.Room * 0.3f); float trucks = e.Trucks[w] / (e.Cars[w] + e.Trucks[w] + 0.01f), v = Pace(e) * share, shift = Shift(e.Id * 2 + w, Pace(e), v, len);
             var p = w == 0 ? e.C.A : e.C.B; var d = w == 0 ? e.C.Dir(0) : -e.C.Dir(len); float dir = MathF.Atan2(d.Y, d.X), k = w == 0 ? bend : -bend; var hy = w == 0 ? y : new Vector4(y.W, y.Z, y.Y, y.X);
-            for (int ln = 0; ln < lanes; ln++)
+            for (int ln = 0; ln < lanes || line > 0.5f && ln == lanes && ln == Life.ExitLane(e, w) /* the exit lane beside the freeway */; ln++)
             {
-                uint seed = Seed(e, w, ln); float go = moving / lanes, stand = Math.Min(wait / lanes, (len - 12) / Junctions.Room), off = Part(seed); int most = share < 1 ? Places(len, go) : int.MaxValue, a = Math.Min(most, (int)(go + Part(seed + 1))), b = (int)(Math.Max(0, stand) + Part(seed + 2)); float side = Lanes.Offset(e, w, ln, 1e4f);
+                uint seed = Seed(e, w, ln); float go = ln < lanes ? moving * Share(e, w, ln, lanes) : 0, stand = Math.Min((ln < lanes ? wait / lanes : 0) + Life.LineIn(e, w, ln), (len - 12) / Junctions.Room), off = Part(seed); int most = share < 1 ? Places(len, go) : int.MaxValue, a = Math.Min(most, (int)(go + Part(seed + 1))), b = (int)(Math.Max(0, stand) + Part(seed + 2)); float side = Lanes.Offset(e, w, ln, 1e4f);
                 for (int i = 0; i < a + b; i++)
                 {
                     if (_n >= _most) { if (_full > 1e8f) _full = e.C.At(len / 2).DistanceTo(_from); return; } uint r = Mix(seed + 7919u * (uint)(i + 3)); bool truck = Part(r + 5) < trucks; var c = truck ? new Color(0.68f, 0.68f, 0.67f) : VehicleRenderer.PaintOf(Part(r)); int o = _n++ * Size; var f = _buf;

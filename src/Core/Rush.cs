@@ -66,7 +66,13 @@ public sealed partial class City
     static float Takes(Jam x, RoadEdge ramp, float dt) => x.Can[0] <= 0 ? 1e9f : x.Can[0] + Math.Max(0, Storage(ramp, 0) - x.Queue[0]) / dt;
 
     /// <summary>How busy a road is at this hour: 1 is as much as it can take. The worse of the traffic on it and the junction it runs into.</summary>
-    public float Busy(RoadEdge e) { float h = Hour, v = 0; for (int w = 0; w < 2; w++) { int l = e.T.Lanes(w); if (l == 0) continue; v = Math.Max(v, Math.Max(e.Fill[w], Junctions.Flow(e, w, h) / (Junctions.Sat * Math.Max(1, e.CarLanes(w)) * (e.T.Fast ? 1 : 0.9f)))); } return v; }
+    public float Busy(RoadEdge e) { float v = 0; for (int w = 0; w < 2; w++) if (e.T.Lanes(w) > 0) v = Math.Max(v, Busy(e, w)); return v; }
+    /// <summary>For tests: everybody who would like to use a road counts on it, as up to 6.1.2, also those a jam further back keeps away.</summary>
+    public static bool OldWish;
+    /// <summary>The same for one direction. What counts are the vehicles that really get here, as in the streets: whoever still stands in a jam further back makes that road red and not this one. A road with a queue of its own stays as busy as people find it.</summary>
+    public float Busy(RoadEdge e, int w) => Math.Max(e.Fill[w], Reaches(e, w) / (Junctions.Sat * Math.Max(1, e.CarLanes(w)) * (e.T.Fast ? 1 : 0.9f)));
+    /// <summary>Vehicles an hour that get here now. As many as want to, unless a jam before this road holds some of them back.</summary>
+    public float Reaches(RoadEdge e, int w) { float want = Junctions.Flow(e, w, Hour); var x = e.Now; return OldWish || x.Meant[w] <= 0.5f || (x.Queue[w] - x.Side[w]) * Junctions.Real * Junctions.Room / Math.Max(1, e.CarLanes(w)) >= 26 /* metres, as on the map */ ? want : want * Math.Min(1, x.Inflow[w] / x.Meant[w]); }
     /// <summary>
     /// How busy a road looks in the traffic views. Freeways stay green while cars still keep their distance, up to about 0.68 of what they can take, and are yellow from there until 0.85, where red begins as on
     /// every other road. Streets and ramps look as they are. For colors only: nothing in the equations reads this.

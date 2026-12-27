@@ -344,3 +344,11 @@ From the notes of 24 and 25 December 2026. Most old ones were not checked again.
 | Undo | Undoing a road across town and a roundabout leaves 1 or 2 plots different (`ToolTest`) |
 | Traffic | A road shows cars a day and cars this hour on two different scales; only explained in the tips. Some ramps in Harbor Mesa stay overloaded, for example (4918,7535) and (4770,234) |
 | Speed | 0.85 s at the very first road click, up to 0.78 s while demolishing several towers in a row |
+
+## Traffic on the map and in the streets (227 to 230, 27 December 2026; in the source, not in a version yet)
+- **227. Red on the map, empty road** (Highway 8 between Highway 63 and Magnolia Boulevard, Harbor Mesa Plus, 17:00). Two causes: the color counted everybody who wants to use a road, also those a jam further back keeps away (2,374 an hour want it, 1,261 get there); and nobody was put on a freeway when a road up to six pieces further on was full ("jam ahead"), so it had 0 of its 13 cars. Now `City.Busy(e, w)` and `Reaches` (`Rush.cs`) count who gets there, for the map, the traffic view, waves; `Life.Bare` fills such a freeway. Red freeway with hardly a car: 3.4 km before, 0.2 km now (at 8:00 10.1 and 0.2). See also 154 and 169.
+- **228. One red lane on the map, all lanes slow in the streets**: the line for an exit was spread over the whole freeway. Now it stands in the lane of the exit, near and far (`Life/ExitLine.cs`, `FarCars.cs`, `Creep1`), and the others drive past. On Highway 97: 47 cars in the exit lane for the 49 the equations have there, the lanes beside it went from 5 to 9 m/s and more.
+- **229. A full merge lane that stands for ever**: nobody let anybody in below 4 m/s. Now drivers take turns, one each (`Life.LetMerge`, `Drive.cs`). Test `MergeJam`: before 0 of 8 got in within three minutes, now 8 of 8, the longest wait 15 s, the freeway loses 5 to 10 percent.
+- **230. Look over the traffic lights** (asked by the user): does a busy boulevard with little cross traffic get more green and more cars an hour than a junction with the same traffic from all sides, do green waves work, in the equations and up close.
+- To compare with before: `City.OldWish`, `Life.OldLines`, `Life.OldMerge`. Test `MapStreets` (`--city file --edge id,id --hour 17 --out folder`).
+- **Release 6.1.2** is still under way (Mac build on GitHub), without the points above.

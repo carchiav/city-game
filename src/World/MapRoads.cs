@@ -65,13 +65,13 @@ public sealed partial class MapRoads : Node3D
     /// <summary>How busy every road is right now, each direction for itself, and how far its queue reaches back.</summary>
     public void PushTraffic()
     {
-        float h = _c.Hour; foreach (var e in _c.Net.Edges.Values)
+        foreach (var e in _c.Net.Edges.Values)
         {
             int k = e.Slot * 4; if (k < 0 || k + 3 >= _state.Length) continue;
             for (int w = 0; w < 2; w++)
             {
                 int lanes = e.T.Lanes(w); if (lanes == 0) { _state[k + w] = 0; if (!e.T.OneWay) _state[k + 2 + w] = 0; continue; }
-                float busy = Math.Max(e.Fill[w], Junctions.Flow(e, w, h) / (Junctions.Sat * Math.Max(1, e.CarLanes(w)) * (e.T.Fast ? 1 : 0.9f))), each = Junctions.Real * Junctions.Room / Math.Max(1, e.Length), side = e.Now.Side[w] * each, queue = Math.Max(0, e.Queue[w] - e.Now.Side[w]) * each / Math.Max(1, lanes); /* who waits for a ramp stands in the exit lane alone, one behind the other: that line is as long as it is, not a third of it */
+                float busy = _c.Busy(e, w), each = Junctions.Real * Junctions.Room / Math.Max(1, e.Length), side = e.Now.Side[w] * each, queue = Math.Max(0, e.Queue[w] - e.Now.Side[w]) * each / Math.Max(1, lanes); /* who waits for a ramp stands in the exit lane alone, one behind the other: that line is as long as it is, not a third of it */
                 _state[k + w] = (byte)(Math.Clamp(City.Looks(e, busy) / 2, 0, 1) * 255); byte Long(float q) => (byte)(q * e.Length < 26 ? 0 : Math.Clamp(q, 0, 1) * 255); _state[k + 2 + w] = Long(e.T.OneWay ? queue : Math.Max(queue, side)); if (e.T.OneWay) _state[k + 3] = Long(side); /* a one-way road has no other direction: its place says how far the line in the exit lane reaches */
             }
         }

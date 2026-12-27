@@ -61,7 +61,7 @@ public sealed partial class City
     static float Stands(RoadEdge e, int w, float wait) => wait / Math.Max(1, (e.Length - 6) * e.T.Lanes(w) / Junctions.Room * 0.9f);
     float Creep1(RoadEdge e, int w)
     {
-        var n = w == 0 ? e.B : e.A; if (n.Outside || n.Control != NodeControl.None) return 1; var (go, wait, _) = Life.OnRoad(e, w, Hour); if (wait < 0.5f) return 1;
+        var n = w == 0 ? e.B : e.A; if (n.Outside || n.Control != NodeControl.None) return 1; var (go, wait, _) = Life.OnRoad(e, w, Hour); wait -= Life.InLine(e, w); /* who waits for an exit stands in its lane, and the others drive past */ if (wait < 0.5f) return 1;
         var d = w == 0 ? e.C.Dir(e.Length) : -e.C.Dir(0); RoadEdge best = null; int bw = 0; float most = 0.5f; foreach (var x in n.Edges) { if (x == e || !x.T.TakesMergeLane) continue; int xw = x.A == n ? 0 : 1; if (xw == 1 && x.T.OneWay) continue; float k = d.Dot(xw == 0 ? x.C.Dir(0) : -x.C.Dir(x.Length)); if (k > most) { most = k; best = x; bw = xw; } }
         if (best == null || best.T.Lanes(bw) < e.T.Lanes(w)) return 1; return Math.Clamp(go / (go + wait), Mathf.Lerp(0.12f, 0.04f, Mathf.SmoothStep(0.4f, 0.8f, Stands(e, w, wait))), 1); /* a full piece hardly moves at all: about walking speed */
     }
@@ -81,7 +81,7 @@ public sealed partial class City
         foreach (var (e, w) in all) if (!led.Contains(e.Id * 2 + w)) Walk(e, w); foreach (var (e, w) in all) Walk(e, w);
     }
     /// <summary>How ready this road is for waves: 0 while there is room to spare, 1 when it carries all it can. One driver who brakes a little is enough then, and everybody behind brakes a little more.</summary>
-    public float Wavy(RoadEdge e, int w) { if (!e.T.Fast || e.T.Kind == RoadKind.Ramp) return 0; float load = Junctions.Flow(e, w, Hour) / (Junctions.Sat * Math.Max(1, e.CarLanes(w))); return Mathf.SmoothStep(0.55f, 0.95f, load); }
+    public float Wavy(RoadEdge e, int w) { if (!e.T.Fast || e.T.Kind == RoadKind.Ramp) return 0; float load = Reaches(e, w) / (Junctions.Sat * Math.Max(1, e.CarLanes(w))); return Mathf.SmoothStep(0.55f, 0.95f, load); }
     /// <summary>The share of their speed people drive at here because of a wave: 1 between the waves. It follows from the place and the time alone, so a wave is there before anybody looks, and still there, further back, when they look again.</summary>
     public float WaveAt(RoadEdge e, int w, float s, double time)
     {
