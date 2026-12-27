@@ -9,7 +9,7 @@ Version 6.1.2 (more than three players, a chat that scrolls, colors that come ba
 - **Whoever fixes** keeps the state in the table right, and moves the entry to `HISTORY.md` in a line or two once it is built, tested and in a version the user can play.
 - States: **open**, **in work**, **in the source** (built and checked, not in the installed game yet), **asked** (needs an answer from the user).
 - Lines in quotes are the user's own words. The user's rule: "THE GOAL IS NOT ZERO ISSUES WITH A SPECIFIC GAME ELEMENT, IT IS JUST TO ADDRESS MY SPECIFIC PROBLEM AND FIX IT WELL."
-- Next free number: 231.
+- Next free number: 240.
 
 ## What is open
 
@@ -345,3 +345,32 @@ From the notes of 24 and 25 December 2026. Most old ones were not checked again.
 - **229. A full merge lane that stands for ever**: nobody let anybody in below 4 m/s. Now drivers take turns, one each (`Life.LetMerge`, `Drive.cs`). Test `MergeJam`: before 0 of 8 got in within three minutes, now 8 of 8, the longest wait 15 s, the freeway loses 5 to 10 percent.
 - **230. Traffic lights: green for whoever needs it, green waves, and routes that know about both** (asked by the user). Looked over with the new test `Lights`. Good already: with little cross traffic a main road gets more of the green and 1.3 to 1.6 times as many cars through an hour as with the same traffic from all sides, in the equations and with driven cars alike (1.33 and 1.33 on a Boulevard, 1.52 and 1.57 on an Avenue). Changed (`Core/GreenWaves.cs`): waves are timed for the speed cars really drive and weigh both directions, the busier one more; in Harbor Mesa cars wait 13 s for green on average instead of 16 (17 without any waves). All lights of a road keep exactly the same round (up to 5 s of difference were let pass, and the wave was gone after a few minutes). And the routes know now how long the red is and whether a wave brings people there: up to 6.1.2 every light cost them nine seconds. The average light still costs about that much (`0.6f * red`). Two directions that take turns (roads with 3 or 4 lanes each way) can have a wave only one way; the other one waits about as long as without waves. Switch for tests: `City.OldWaves`. People crossing: as before (6 runs, 21 cars that come too close against 25).
 - To compare with before: `City.OldWish`, `Life.OldLines`, `Life.OldMerge`. Test `MapStreets` (`--city file --edge id,id --hour 17 --out folder`).
+
+## Wanted for 6.1.3 (231 to 239, 27 December 2026)
+
+**Where 6.1.3 stands (27 December, 3 pm; handed to another chat).** A first build of 6.1.3 (commit 6b2f9b59) is on GitHub as a pre-release: not signed, offered to nobody. It is held back until 231 to 239 are in; then everything is built again and that pre-release and its tag are replaced. What it fixed is 227 to 230 above. The table of states:
+
+| # | State |
+|---|---|
+| 231 | open. Counted and designed, no code yet |
+| 232 | in the source. `CurveJam` good at 12:00 and 17:00, no pictures looked at, regressions not run |
+| 233 to 236 | open, no code yet |
+| 237 | watched: nobody touches or waits at 9 onramps in both cities; 9 cars braked harder than 7 m/s2. Test `Onramps`. Not looked into why |
+| 238 | in the source, but never seen at work: no car turned back in the test |
+| 239 | open. The game the user plays is 6.1.2; the first 6.1.3 build already lets cars in from a crawling freeway (`Life.LetMerge`, test `MergeJam`), so look there first at what is left |
+
+Plan for 231: show the icon only where the jam is, once for each bottleneck, in the neighborhood that holds the spot (or the nearest). Neighborhoods that are only slowed get a line in their panel (trips take 2.0 times as long, most lost on X). What slow trips cost a neighborhood stays as it is. `Needs.cs`, `HoodView.cs`, `Press.cs`, `HudHelp.cs`, `HudTips.cs`; test `Crush` expects the need in a jammed town. `JamCount --city file` counts icons and what they blame.
+
+How 232 works (`Drive.cs`): a bend with nothing else meeting it is no turn, lanes are kept (`JustBends`); nobody goes around a tight one beside a long truck (`TruckBeside`). 238: `WideTurnBack`, and `AnyWay` for who finds no other arm. `Life.OldBends` is the old way for tests.
+
+Where to look: 233 `MapMode.cs` (`PickStop`, `Halt`, `ShowStop`; a station is hit only within 18 pixels of the platform, which lies 12 m down, and its own symbol is drawn elsewhere, `MapLabels.Halts` skips it). 234 `City.cs` `FreeCorners` leaves service buildings alone, and the check for placing them (near `RoadMesher.BendArc`) counts the asphalt, not the sidewalk. 235 `Life.Pace`, `MonthSeconds`, `City.Speed` (clamped to 3 in `Sim.cs`, `Sync.cs`, `Life.cs`, `Game.cs`), buttons in `Hud.cs`, tips, help, player guide. 236 `Hud.cs`, "Vehicles this hour"; `Junctions.Hourly`, `Junctions.Most`, `HudTips.cs`.
+
+- **231. "Jammed streets" shows dozens of times** ("does this really count as jammed streets?"). Harbor Mesa: 62 icons, caused by 12 roads; only 5 of the 62 neighborhoods hold the bad spot. One 61 m piece of Orchard Avenue (11284) lights up 28. Plus: 95 icons, 5 at the spot. The warning looks at trips from a neighborhood, not at its streets. Counted 27 December.
+- **232. Large cars and lane changes in tight curves and before short pieces.** Harbor Mesa, Mission Street 10814 bends into Lincoln Boulevard 11446 (35 m) before the light at (5085,7200), near 662 Mission Street: a truck stands across the curve, the lanes in front of it are empty. Test `CurveJam`.
+- **233. Numbers for subway stations** in the Transit view of the web map, as for other stops.
+- **234. The lot at 533 College Drive** (Old Mill gas power plant) sticks out over the sidewalk and into the curve.
+- **235. A 4x speed**, about twice as fast as 3x. Look at Harbor Mesa Plus: does the computer keep up?
+- **236. The road panel says how much a road can take.** The user's thought: vehicles this hour over what flows freely (1,250/2,000), but more than the limit never gets through, so a jam would only look full. Promised: that pair, the color (green, yellow, red, maroon) from how much slower cars are than on an empty road, and a line like "2.5x as long as when empty, 40 cars waiting".
+- **237. Onramps**: "pretty good but iron it out please if you find any issue". Watch them in both Harbor Mesas at rush hour: cars that touch, stand too long, are not let in.
+- **238. No U-turn from the second lane.** Seen by the user: Paul Doyle turns around at a light from lane two, across the car beside them. Only from the lane beside the median (or the turn lane, where there is one).
+- **239. Nobody stays stuck at the end of a merge lane.** "there should never be these cars stuck here because in real life they always merge before the end and if not the[y] force in". The picture shows four cars in a row in the last metres of a lane that ends beside a three-lane freeway, with the lane next to them half empty. They should merge before the end, and force their way in where nobody lets them.

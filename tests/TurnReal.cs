@@ -16,7 +16,7 @@ public partial class TurnReal : Node3D
     public override async void _Ready() { try { await All(); } catch (Exception e) { _bad++; GD.Print("BAD  stopped: " + e); } GD.Print(_bad == 0 ? "TURNS DONE" : $"{_bad} PROBLEMS"); GetTree().Quit(); }
     async Task All()
     {
-        string file = ShotRig.Arg("city"); Life.OldLanes = ShotRig.Arg("old", "0") == "1"; Game.TestCity = () => SaveGame.Load(file); _g = new Game(); AddChild(_g); while (_g.Life == null || _g.Busy) await Frame(); _c = _g.City; while (_c.Current is { } m) _c.Answer(m, 0); _c.Paused = false; _g.HoldHour = float.Parse(ShotRig.Arg("hour", "17")); _c.Speed = 1;
+        string file = ShotRig.Arg("city"); Life.OldLanes = ShotRig.Arg("old", "0") == "1"; Life.OldBends = ShotRig.Arg("back", "") == "old"; Game.TestCity = () => SaveGame.Load(file); _g = new Game(); AddChild(_g); while (_g.Life == null || _g.Busy) await Frame(); _c = _g.City; while (_c.Current is { } m) _c.Answer(m, 0); _c.Paused = false; _g.HoldHour = float.Parse(ShotRig.Arg("hour", "17")); _c.Speed = 1;
         for (int i = 0; i < 2000 && !_c.Counted; i++) await Frame(); if (ShotRig.Arg("part", "exits") == "exits") await Exits(); else await Turns();
     }
     int N(string a, string or) => int.Parse(ShotRig.Arg(a, or));
@@ -44,7 +44,7 @@ public partial class TurnReal : Node3D
     }
     async Task Turns()
     {
-        int bad = 0, late = 0, turns = 0, shifts = 0; float waits = 0; var all = _c.Net.Nodes.Values.Where(n => n.Shape == JunctionShape.Junction && n.Legs.Length > 2 && n.Legs.Any(l => l.CanArrive && !l.E.T.Fast && l.E.T.Lanes(l.Way) > 1) && !n.Legs.Any(l => Junctions.Ring(l.E))).OrderByDescending(n => n.Legs.Sum(l => l.E.TotalCars)).ToList(); GD.Print($"{all.Count} junctions with more than one lane");
+        int backs = 0, wideBacks = 0, bad = 0, late = 0, turns = 0, shifts = 0; float waits = 0; var all = _c.Net.Nodes.Values.Where(n => n.Shape == JunctionShape.Junction && n.Legs.Length > 2 && n.Legs.Any(l => l.CanArrive && !l.E.T.Fast && l.E.T.Lanes(l.Way) > 1) && !n.Legs.Any(l => Junctions.Ring(l.E))).OrderByDescending(n => n.Legs.Sum(l => l.E.TotalCars)).ToList(); GD.Print($"{all.Count} junctions with more than one lane");
         foreach (var n in all.Skip(N("first", "0")).Take(N("spots", "4")))
         {
             var was = new Dictionary<Car, (bool crossing, int lane, int edge)>(); int w0 = bad, t0 = turns; var where = new Dictionary<string, int>(); await Look(n, dt =>
@@ -52,7 +52,7 @@ public partial class TurnReal : Node3D
                 foreach (var v in _g.Life.Cars)
                 {
                     if (v.Gone || v.Line != null || v.Fire != null || v.Off || v.Loop != null || !_c.Net.Edges.TryGetValue(v.Edge, out var e) || e.T.Fast || Junctions.Ring(e) || e.T.IsRamp || e.T.Lanes(v.Way) + (Lanes.Pocket(e, v.Way) ? 1 : 0) < 2) { was.Remove(v); continue; } var end = v.Way == 0 ? e.B : e.A; if (end.Legs.Length < 3) { was.Remove(v); continue; }
-                    if (was.TryGetValue(v, out var b) && b.edge == v.Edge)
+                    if (was.TryGetValue(v, out var b0) && b0.edge == v.Edge && v.Crossing && !b0.crossing && v.From >= 0 && v.From == v.To) { backs++; if (v.Lane != (Lanes.Pocket(e, v.Way) ? -1 : 0)) wideBacks++; } if (was.TryGetValue(v, out var b) && b.edge == v.Edge)
                     {
                         if (v.Crossing && !b.crossing && MathF.Abs(v.Turn) > 0.6f && v.Turn > -3) { turns++; int first = Lanes.Pocket(e, v.Way) ? -1 : 0, lane = v.Lane; bool wrong = end.Linked(v.From) ? (LaneRules.LanesTo(end, v.From, v.To) >> (lane + 1) & 1) == 0 : v.Turn > 0 ? lane < e.CarLanes(v.Way) - 1 : lane > 0 || lane != first && v.Want == first; if (wrong) { bad++; string k = $"{e.T.Kind} {(v.Turn > 0 ? "right" : "left")} from {lane} of {e.T.Lanes(v.Way)}{(first < 0 ? "+turn lane" : "")}, {(e.Length < 60 ? "short" : "long")} block"; where[k] = where.GetValueOrDefault(k) + 1; } }
                         if (v.Crossing && !b.crossing && v.Lane < 0 && MathF.Abs(v.Turn) <= 0.6f && !end.Linked(v.From)) { bad++; string k = $"{e.T.Kind} straight on from the turn lane"; where[k] = where.GetValueOrDefault(k) + 1; }
@@ -63,6 +63,6 @@ public partial class TurnReal : Node3D
             });
             GD.Print($"   ({n.P.X:0},{n.P.Y:0}) {turns - t0} turns, {bad - w0} from a wrong lane: {string.Join("; ", where.OrderByDescending(x => x.Value).Take(4).Select(x => $"{x.Value} x {x.Key}"))}");
         }
-        GD.Print($"TOTAL {turns} turns, {bad} from a wrong lane ({100f * bad /Math.Max(1, turns):0.0}%); {shifts} lane changes, {late} in the last 6 m; {waits:0} car seconds standing in a wrong lane; {_g.Life.Cars.Count} cars, gave up {_g.Life.Rerouted}");
+        GD.Print($"{(wideBacks > 0 ? "BAD " : "ok  ")} {backs} turned back, {wideBacks} of them not from the lane beside the median"); if (wideBacks > 0) _bad++; GD.Print($"TOTAL {turns} turns, {bad} from a wrong lane ({100f * bad /Math.Max(1, turns):0.0}%); {shifts} lane changes, {late} in the last 6 m; {waits:0} car seconds standing in a wrong lane; {_g.Life.Cars.Count} cars, gave up {_g.Life.Rerouted}");
     }
 }

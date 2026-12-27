@@ -1,0 +1,21 @@
+using System; using System.Collections.Generic; using System.Linq; using System.Threading.Tasks; using Godot;
+namespace CityGame;
+public partial class JamCount : Node3D
+{
+    Game _g; City _c; SignalAwaiter Frame() => ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+    public override async void _Ready() { try { await All(); } catch (Exception e) { GD.Print("BAD  stopped: " + e); } GetTree().Quit(); }
+    async Task All()
+    {
+        string file = ShotRig.Arg("city"); Game.TestCity = () => SaveGame.Load(file); _g = new Game(); AddChild(_g); while (_g.Life == null || _g.Busy) await Frame(); _c = _g.City; while (_c.Current is { } m) _c.Answer(m, 0); _c.Paused = false; _c.Speed = 1; for (int i = 0; i < 4000 && !_c.Counted; i++) await Frame(); 
+        double t = 0; while (t < 6) { await Frame(); while (_c.Current is { } m) _c.Answer(m, 0); t += Math.Min(0.1, GetProcessDeltaTime()); }
+        var hs = _c.Hoods.Where(h => h.People + h.Jobs >= 20).ToList(); GD.Print($"{_c.Name}: {hs.Count} neighborhoods, {_c.Population:N0} people, hour {_c.Hour:0.0}");
+        foreach (var g in hs.SelectMany(h => _c.NeedsShown(h)).GroupBy(k => k).OrderByDescending(g => g.Count())) GD.Print($"   icon {City.NeedName[(int)g.Key]}: {g.Count()}");
+        var f = hs.Select(h => (h, f: _c.FactsOf(h))).ToList(); var late = f.Select(x => 1 + x.f.Late).OrderBy(x => x).ToList(); GD.Print($"   trips take, times as long as on empty roads: least {late[0]:0.0}, a quarter under {late[late.Count / 4]:0.0}, half {late[late.Count / 2]:0.0}, three quarters {late[late.Count * 3 / 4]:0.0}, most {late[^1]:0.0}");
+        var jam = f.Where(x => _c.NeedsShown(x.h).Contains(NeedKind.Traffic)).ToList(); GD.Print($"   of {jam.Count} jammed ones the worst road lies in the neighborhood itself in {jam.Count(x => x.f.WorstJam?.Hood == x.h)}; {jam.Select(x => x.f.WorstJam?.Id).Distinct().Count()} different roads, {jam.Select(x => x.f.WorstJam?.Name).Distinct().Count()} names");
+        foreach (var g in jam.Where(x => x.f.WorstJam != null).GroupBy(x => x.f.WorstJam).OrderByDescending(g => g.Count()).Take(14)) { var e = g.Key; GD.Print($"      {g.Count()} blame {e.Name} ({e.T.Kind} {e.Id}, {e.Length:0} m) fill {e.Plan.Fill[0]:0.00}/{e.Plan.Fill[1]:0.00} time {e.Time[0] / e.FreeTime:0.0}/{e.Time[1] / e.FreeTime:0.0} of empty, queue {e.Queue[0]:0}/{e.Queue[1]:0}, ends {e.A.Control}/{e.B.Control}"); }
+        foreach (var g in jam.Where(x => x.f.WorstJam != null).GroupBy(x => x.f.WorstJam).OrderByDescending(g => g.Count()).Take(7)) { var e = g.Key; int w = e.Time[0] >= e.Time[1] ? 0 : 1; var end = w == 0 ? e.B : e.A; GD.Print($"      # {e.Name} {e.Id}/{w}: {e.Time[w]:0} s for {e.Length:0} m, free {e.FreeTime:0} s; blocked {e.Blocked[w]:0.00}, fill {e.Fill[w]:0.00} plan {e.Plan.Fill[w]:0.00}; am {Junctions.Flow(e, w, 8):0} pm {Junctions.Flow(e, w, 17):0} cars an hour"); foreach (var q in end.Legs) if (q.E != e) { int k = q.E.A == end ? 0 : 1; GD.Print($"        # goes on {q.E.Name} {q.E.Id}/{k} {q.E.Length:0} m: {q.E.Time[k]:0} s, blocked {q.E.Blocked[k]:0.00}, fill {q.E.Fill[k]:0.00}, queue {q.E.Queue[k]:0}, lanes {q.E.CarLanes(k)}"); } }
+        // Own streets: how many cars here drive on streets over what they can take.
+        foreach (var k in new[] { 0.75f, 0.85f, 1f, 1.1f }) { int n = 0; foreach (var h in hs) { float all = 0, over = 0; foreach (var e in h.Edges) if (!e.T.IsPath) for (int w = 0; w < (e.T.OneWay ? 1 : 2); w++) { float c = e.Cars[w] * e.Length; all += c; if (Math.Max(e.Plan.Fill[w], e.Blocked[w] * 1.4f) > k) over += c; } if (all > 0 && over / all > 0.15f) n++; } GD.Print($"   more than 15 % of the driving in a neighborhood is on streets over {k:0.00} full: {n} neighborhoods"); }
+        var all2 = _c.Net.Edges.Values.Where(e => !e.T.IsPath && e.Length > 20).ToList(); foreach (var k in new[] { 1f, 1.15f, 1.3f, 1.5f }) GD.Print($"   roads over {k:0.00} full: {all2.Count(e => Math.Max(e.Plan.Fill[0], e.Plan.Fill[1]) > k)} of {all2.Count}, named {all2.Where(e => Math.Max(e.Plan.Fill[0], e.Plan.Fill[1]) > k).Select(e => e.Name).Distinct().Count()}");
+    }
+}
