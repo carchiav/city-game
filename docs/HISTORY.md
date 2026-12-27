@@ -27,6 +27,8 @@ What was done, when and why, newest first. What is still open is in `OPEN REQUES
 
 | Version | When | GitHub | What |
 |---|---|---|---|
+| 6.0.1 | 27 December 2026 | `v6.0.1` | Faster joining, selections of other players, clearer room menus |
+| 6 | 27 December 2026 | `v6.0` | Rooms, updates from inside the game, chat, Linux |
 | 5.1 | 26 December 2026 | `v5.1` | Mac, tests inside the game, play by text |
 | 5.0 | 26 December 2026 | `v5.0` | Playing together, up to three players |
 | 4.6.1 | 26 December 2026 | `v4.6.1` | Level for every road, merge lanes on raised decks |
@@ -43,6 +45,15 @@ What was done, when and why, newest first. What is still open is in `OPEN REQUES
 | 1 and 2 | until 23 December | tag `v1` | the first finished game |
 
 The old games with their demo cities are in `_engine/backups/version <n> game`.
+
+## New in 6.0.1 (requests 207, 208, 209 and 211, 27 December): joining, selections
+
+- **The wait after "Let in" (211).** "LAG BETWEEN WHEN FRIEND IS LET INTO GAME AND WHEN THEY ARE ACTUALLY LET IN ON THEIR END". Harbor Mesa Plus through the user's server, both games on this PC, one run each: 67 s in 6, 35 s now. The city was one message of 70 MB, packed on one thread, and nothing was read before all of it was there. Now pieces of a megabyte (`Parcel.cs`, `Msg.Piece`), packed side by side, like bytes beside each other (57 MB, nothing lost), read while the rest is coming. The traffic tables a guest never uses are sent as zeros (`SaveGame.Lean`). Both sides see how far it is. New traffic counts wait until the guest is in. About a third of the bytes is the traffic.
+- **What the others have selected (208).** "i will see building or road highlighted the player color when they select it". `Picks.cs`: buildings, roads, tracks, empty plots, neighborhoods; outline, label and glow; sent with the camera. People and cars are left out, every computer draws its own.
+- **"from the open internet the multiplayer doesnt work" (209).** Server and port were fine: two games of version 6 met through them in 14 s. The room was private, so not in the public list, and the menu offered the home address (192.168...) beside it. The menus now say what works where, and a home address that nobody answers explains itself. A second copy of the server program says that one is running already and stops; before it ended in an "Unhandled exception" every 10 seconds.
+- **Vehicles a day and this hour (207).** "how is there 1300 cars this hour but only 1800 in a day". The day showed trips as the routes count them, the hour all traffic, 7.2 times as much. Both go through `Junctions.Daily` and `Junctions.Hourly` now. Only the panels changed.
+- `play.sh` never started the game on a Mac since version 6 (the change for Linux left the path of the program empty), so the step "by text" failed there; two real games in one city are tested by `Players` as well, and those were good. Mended in the source and in `docs/`, the game itself is not touched.
+- Seen in testing, not new: who lives where differs in the last digit between host and guest for some buildings and is put right within seconds (the same with the old way of sending). Two windows at once on the invisible desktop of `quiet.ps1`: one of them stood still.
 
 ## New in 6 (requests 204, 205 and 206, 27 December): rooms, updates, Linux
 
