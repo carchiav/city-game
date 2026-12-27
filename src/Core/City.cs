@@ -59,8 +59,10 @@ public sealed partial class City
     {
         b.Cellar = Centers.Count > 0 && NearCenter(b.Center); b.Core = MainDowntown(b.Center); if (b.Id == 0) b.Id = Fresh(_nextBuilding); _nextBuilding = Math.Max(_nextBuilding, b.Id + 1);
         Buildings[b.Id] = b; Hash(b.Box, i => _bhash[i].Add(b));
+        b.Cells.RemoveAll(c => { if (c.B == b && Poly.Contains(b.Ground, c.C)) return false; if (c.B == b) c.B = null; return true; }); // the ground may have changed since it took these
         foreach (var c in Zones.CellsIn(b.Box))
             if (Poly.Contains(b.Ground, c.C)) { c.B?.Cells.Remove(c); c.B = b; if (!b.Cells.Contains(c)) b.Cells.Add(c); }
+        if (b.Edge == null && !_opening) ByPlots(b);
         BuildingAdded?.Invoke(b);
     }
 
@@ -81,7 +83,15 @@ public sealed partial class City
     {
         foreach (var b in BuildingsIn(rect.Grow(30))) Attach(b);
     }
-    void Attach(Building b)
+    /// <summary>The street a building is on. One that stands further back than any rule allows still belongs to the street its plots were cut along: that is where it grew.</summary>
+    void Attach(Building b) { AttachNear(b); if (b.Edge == null) ByPlots(b); }
+    bool _opening;
+    void ByPlots(Building b)
+    {
+        var e = b.Cells.Where(c => c.St.E.T.Zonable && Fronts(b.Civic, c.St.E) && Net.Edges.GetValueOrDefault(c.St.E.Id) == c.St.E).GroupBy(c => c.St.E).OrderByDescending(g => g.Count()).ThenBy(g => g.Key.Id).FirstOrDefault()?.Key; if (e == null) return;
+        var f = b.FrontMid; b.Edge = e; b.EdgeS = e.C.Closest(f, out _); b.EdgeSide = (f - e.C.At(b.EdgeS)).Dot(e.C.Right(b.EdgeS)) >= 0 ? 1 : -1;
+    }
+    void AttachNear(Building b)
     {
         var f = b.FrontMid;
         b.Edge = Net.Nearest(f, 22f, out float s, e => Fronts(b.Civic, e) && !e.BridgeAt(e.C.Closest(f, out _)) && FacesRoad(b, e, f, 6.5f)) ?? Net.Nearest(f, 34f, out s, e => Fronts(b.Civic, e) && !e.BridgeAt(e.C.Closest(f, out _)) && FacesRoad(b, e, f, 6.5f));
@@ -564,10 +574,22 @@ public sealed partial class City
     }
     void Spend(UndoStep u, double cost) { u.Cost += Math.Max(cost, 0.01); if (!Free) { Money -= cost; u.Paid += cost; } }
 
+    /// <summary>Whether another player has placed something since where this step would bring a road, a track or a building back.</summary>
+    bool Occupied(UndoStep u)
+    {
+        bool Placed(Building b) => (b.Civic != null || b.Fixed) && !u.Removed.Any(r => r.Id == b.Id) && !u.Added.Any(r => r.Id == b.Id);
+        foreach (var r in u.Removed) if (BuildingsIn(r.Box).Any(b => Placed(b) && Poly.Penetration(b.Ground, r.Ground) > 0.4f)) return true;
+        foreach (var (_, was, now) in u.RoadParts.Concat(u.TrackParts).SelectMany(p => p.Edges))
+        {
+            if (was == null || now != null && now.Fits(was) || was.Kind >= RoadType.All.Length) continue; var t = RoadType.All[was.Kind]; if (t.IsSubway || t.IsPath) continue; float w = Math.Max(0, t.Half - 1.4f);
+            foreach (var b in BuildingsIn(was.C.Bounds(t.Half)).Where(Placed)) for (float s = 0; s <= was.C.Length; s += 3) if (Poly.Contains(b.Ground, was.C.At(s), -0.3f) || Poly.Contains(b.Ground, was.C.Offset(s, w), -0.3f) || Poly.Contains(b.Ground, was.C.Offset(s, -w), -0.3f)) return true;
+        }
+        return false;
+    }
     public string Undo()
     {
         EndGroup(); if (_undo.Count == 0) return null; SealUndo();
-        var u = _undo[^1]; _undo.RemoveAt(_undo.Count - 1); bool roads = u.Roads != null || u.RoadParts.Count > 0; if (u.RoadParts.Count > 0 && !Net.Untouched(u.RoadParts[^1]) || u.TrackParts.Count > 0 && !Rail.Untouched(u.TrackParts[^1])) return "changed";
+        var u = _undo[^1]; _undo.RemoveAt(_undo.Count - 1); bool roads = u.Roads != null || u.RoadParts.Count > 0; if (u.RoadParts.Count > 0 && !Net.Untouched(u.RoadParts[^1]) || u.TrackParts.Count > 0 && !Rail.Untouched(u.TrackParts[^1]) || Shared && Occupied(u)) return "changed";
         foreach (var b in u.Added) if (Buildings.TryGetValue(b.Id, out var now)) Unregister(now);
         // Anything that grew on the restored ground since then has to go.
         if (roads || u.Removed.Count > 0)
@@ -577,7 +599,7 @@ public sealed partial class City
         if (u.Island is { } isle) Trees.RemoveWhere(new Rect2(isle.p, Vector2.Zero).Grow(isle.r), t => new Vector2(t.X, t.Z).DistanceTo(isle.p) < isle.r);
         foreach (var t in u.Trees) Trees.Add(t); if (u.Centers != null) { Centers.Clear(); Centers.AddRange(u.Centers); Dig(); Wake(); }
         // Taking a road back again also takes what has been built along it since.
-        if (roads) foreach (var b in BuildingsIn(u.Area.Grow(40)).ToList()) if (b.Edge != null && Net.Edges.GetValueOrDefault(b.Edge.Id) != b.Edge) { Attach(b); if (b.Edge == null && !b.Fixed) Unregister(b); }
+        if (roads) foreach (var b in BuildingsIn(u.Area.Grow(40)).ToList()) { if (b.Civic == null && !b.Fixed && RoadThrough(b.Ground, b.Y, true)) { Unregister(b); continue; } /* it grew where the road comes back */ if (b.Edge == null || Net.Edges.GetValueOrDefault(b.Edge.Id) != b.Edge) { Attach(b); if (b.Edge == null && b.Civic == null && !b.Fixed) Unregister(b); } }
         foreach (var b in u.Removed) { if (Buildings.TryGetValue(b.Id, out var other)) Unregister(other); b.Cells.Clear(); Attach(b); Register(b); }
         // Oldest last, so the first record of a plot wins.
         for (int i = u.Zoned.Count - 1; i >= 0; i--) { var (c, z) = u.Zoned[i]; var cell = Zones.CellAt(c); if (cell != null && cell.B?.Civic == null && (!u.Sealed || cell.Zone == u.ZonedNow.GetValueOrDefault(c))) cell.Zone = z; }

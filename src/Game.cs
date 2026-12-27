@@ -124,7 +124,7 @@ public partial class Game : Node3D
     public override void _Process(double delta)
     {
         float dt = (float)delta; FrameMs = Mathf.Lerp(FrameMs, dt * 1000, 0.05f); if (City == null || Busy || Life == null) return;
-        Rig.Locked = !Playing || Hud.Typing; if (!Playing) { Rig.Yaw += dt * 0.02f; }
+        GraphicsSettings.Watch(dt); Rig.Locked = !Playing || Hud.Typing; if (!Playing) { Rig.Yaw += dt * 0.02f; }
         if (Life.Following) Rig.Follow = Life.WhereNow is { } at ? at + Vector3.Up * 1.1f : null; if (Rig.Follow == null) Life.Following = false; Rig.Step(dt);
         if (HoldHour is { } hold) Hour = hold; else Hour = DayCycle || !Playing ? Playing ? City.Hour : 10 : 11; Sky.TimeOfDay = View != DataView.None || Map.On /* MAP */ ? 11 : Hour; Sky.SetFocus(Rig.ShownFocus, Rig.Shown);
         if (!City.Paused) { SignalPhase.Time += Math.Min(dt, 0.1f) * Life.Pace[Math.Clamp(City.Speed - 1, 0, 2)]; RenderingServer.GlobalShaderParameterSet("signal_time", SignalPhase.Time); }
@@ -260,11 +260,11 @@ public partial class Game : Node3D
 
     bool OnKey(InputEventKey k)
     {
-        if (k.CtrlPressed || Mac && k.MetaPressed) { if (k.Keycode == Key.Z && !k.Echo) { Undo(); return true; } if (k.Keycode == Key.S && !k.Echo) { SaveNow(City.Name); return true; } return false; }
+        if (Hud.Typing && k.Keycode != Key.Escape) return false; if (k.CtrlPressed || Mac && k.MetaPressed) { if (k.Keycode == Key.Z && !k.Echo) { Undo(); return true; } if (k.Keycode == Key.S && !k.Echo) { SaveNow(City.Name); return true; } return false; }
         if (Hud.LetterOpen && k.Keycode != Key.Escape) return false; if (Tool != null && Tool.Key(k.Keycode)) { Hud.RefreshTool(); return true; } if (k.Echo) return false;
         switch (k.Keycode)
         {
-            case Key.Escape: Back(true); return true; case Key.Space: City.Paused = !City.Paused; return true; case Key.Key1: case Key.Key2: case Key.Key3: City.Paused = false; City.Speed = (int)(k.Keycode - Key.Key0); return true;
+            case Key.Enter: case Key.KpEnter: return Hud.OpenChat(); case Key.Escape: Back(true); return true; case Key.Space: City.Paused = !City.Paused; return true; case Key.Key1: case Key.Key2: case Key.Key3: City.Paused = false; City.Speed = (int)(k.Keycode - Key.Key0); return true;
             case Key.B: SetTool(Tool == DozeT ? null : DozeT); return true; case Key.R: Hud.OpenGroup("Roads"); return true; case Key.Z: Hud.OpenGroup("Zones"); return true; case Key.P: Hud.OpenGroup("Parks"); return true; case Key.U: Hud.OpenGroup("Utilities"); return true; case Key.G: Hud.OpenGroup("Buildings"); return true; case Key.L: Hud.OpenLayouts(); return true; case Key.K: Hud.OpenGroup("Land"); return true; case Key.C: Hud.OpenGroup("Services"); return true; case Key.T: Hud.OpenGroup("Transit"); return true; case Key.F: ToggleFollow(); return true; case Key.H: Hud.Visible = !Hud.Visible; return true; case Key.Quoteleft: Hud.ShowIcons = !Hud.ShowIcons; Hud.Toast(Hud.ShowIcons ? "Neighborhood bubbles are back" : "Neighborhood bubbles are hidden. Press ` to show them again", 0); return true;
             case Key.F5: SaveNow(City.Name); return true; case Key.F12: Shot(); return true; case Key.F10: ToggleDev(); return true; case Key.F9: Hud.ToggleDevPanel(); return true; case Key.V: SetTool(Tool == MoveT ? null : MoveT); return true; case Key.N: ToggleUnder(); return true; case Key.M: Map.On = !Map.On; return true; // MAP
         }
@@ -363,11 +363,12 @@ public static class Settings
     /// <summary>How many people the city remembers for good. 0 follows the graphics preset and the memory in this computer.</summary>
     public static int People; public static int PeopleAuto => (int)((Gfx.Preset switch { GfxPreset.Low => 60, GfxPreset.Medium => 200, GfxPreset.High => 500, _ => 1500 }) * (OS.GetMemoryInfo()["physical"].AsInt64() switch { > 0 and < 9000000000L => 0.5f, > 45000000000L => 4, > 28000000000L => 2, _ => 1 }));
     /// <summary>Cards that can carry Ultra: the upper end of recent generations.</summary>
-    static bool Strong => System.Text.RegularExpressions.Regex.IsMatch(RenderingServer.GetVideoAdapterName(), @"RTX (4070 Ti|4080|4090|50[789]0)|RX (7900|90[78]0)"); public static int PeopleLimit => People > 0 ? People : PeopleAuto;
+    static bool Strong => System.Text.RegularExpressions.Regex.IsMatch(RenderingServer.GetVideoAdapterName(), @"RTX (4070 Ti|4080|4090|50[789]0)|RX (7900|90[78]0)"); /// <summary>Built-in graphics that start on Low; Apple's chips and the big ones of Intel and AMD manage Medium.</summary>
+    static bool Weak => !System.Text.RegularExpressions.Regex.IsMatch(RenderingServer.GetVideoAdapterName(), @"Apple M|Arc|Radeon\D* [6-8][5-9]0M"); public static int PeopleLimit => People > 0 ? People : PeopleAuto;
     public static void Load()
     {
         var f = new ConfigFile(); bool has = f.Load(File) == Error.Ok; bool small = RenderingServer.GetVideoAdapterType() != RenderingDevice.DeviceType.DiscreteGpu;
-        Gfx.Preset = has ? (GfxPreset)(int)f.GetValue("video", "preset", 1) : small ? GfxPreset.Medium : Strong ? GfxPreset.Ultra : GfxPreset.High; Gfx.Scale = (float)f.GetValue("video", "scale", 0f); Sfx.Volume = (float)f.GetValue("sound", "volume", 0.6f); UiScale = (float)f.GetValue("ui", "scale", 1f); People = (int)f.GetValue("city", "people", 0); Units.Metric = (bool)f.GetValue("ui", "metric", false); Player = Session.Clean((string)f.GetValue("party", "name", ""), 24);
+        Gfx.Preset = has ? (GfxPreset)(int)f.GetValue("video", "preset", 1) : small ? Weak ? GfxPreset.Low : GfxPreset.Medium : Strong ? GfxPreset.Ultra : GfxPreset.High; Gfx.Scale = (float)f.GetValue("video", "scale", 0f); Sfx.Volume = (float)f.GetValue("sound", "volume", 0.6f); UiScale = (float)f.GetValue("ui", "scale", 1f); People = (int)f.GetValue("city", "people", 0); Units.Metric = (bool)f.GetValue("ui", "metric", false); Player = Session.Clean((string)f.GetValue("party", "name", ""), 24);
     }
     public static void Save(Game g) { var f = new ConfigFile(); f.SetValue("video", "preset", (int)Gfx.Preset); f.SetValue("video", "scale", Gfx.Scale); f.SetValue("sound", "volume", Sfx.Volume); f.SetValue("ui", "scale", UiScale); f.SetValue("city", "people", People); f.SetValue("ui", "metric", Units.Metric); f.SetValue("party", "name", Player); f.SetValue("ui", "edge", g.Rig.EdgeScroll); f.SetValue("ui", "daycycle", g.DayCycle); f.Save(File); }
 }

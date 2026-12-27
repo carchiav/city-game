@@ -317,14 +317,14 @@ public sealed partial class City
         ulong[] Sums(int part) { var a = new ulong[Drawers / Parts]; foreach (var k in InPart(part)) { int d = k.Drawer; var b = Read(k); if (b != null) a[d % a.Length] += Of(k, b); } return a; }
         /// <summary>A guest's question to the host: one of 256 parts of the city as it is here. All of them in turn, or a certain one. Ask right after Pulse.</summary>
         public byte[] Question(int part = -1) { if (part < 0) part = _part++ % Parts; var f = new Wire(); f.W.Write((byte)part); foreach (ulong u in Sums(part)) f.W.Write(u); return f.Bytes; }
-        readonly HashSet<int> _off2 = new();
+        readonly Dictionary<int, HashSet<int>> _still = new(); /* for each guest: what one is off with, another may have right */
     /// <summary>The host's answer: every piece in the drawers that do not match, or null when all is well. Call after Pulse.</summary>
-        public byte[] Answer(byte[] question, out int wrong) // the guest notes in Righted what was off
+        public byte[] Answer(byte[] question, out int wrong, int who = 0) // the guest notes in Righted what was off
         {
             var f = new Wire(question); int part = f.R.ReadByte(); wrong = 0; if (part >= Parts) return null; var mine = Sums(part); var bad = new HashSet<int>(); for (int i = 0; i < mine.Length; i++) if (f.R.ReadUInt64() != mine[i]) bad.Add(part * mine.Length + i); if (bad.Count == 0) return null; wrong = bad.Count;
             var l = new List<(ShardKey, byte[])>(); foreach (var k in InPart(part)) if (bad.Contains(k.Drawer) && Read(k) is { } b) l.Add((k, b));
         // Plots that were put right a moment ago and are still off are cut differently over there: then the plots themselves go along.
-        var streets = new HashSet<int>(); foreach (int d in Enumerable.Range(part * mine.Length, mine.Length)) if (!bad.Contains(d)) _off2.Remove(d); else if (!_off2.Add(d)) for (int i = d; i < Squares * Squares; i += Drawers) foreach (var e in _c.Net.EdgesIn(new Rect2(new Vector2(i % Squares, i / Squares) * Square, new Vector2(Square, Square)).Grow(64))) if (streets.Count < 400) streets.Add(e.Id);
+        var streets = new HashSet<int>(); if (!_still.TryGetValue(who, out var still)) _still[who] = still = new(); foreach (int d in Enumerable.Range(part * mine.Length, mine.Length)) if (!bad.Contains(d)) still.Remove(d); else if (!still.Add(d)) for (int i = d; i < Squares * Squares; i += Drawers) foreach (var e in _c.Net.EdgesIn(new Rect2(new Vector2(i % Squares, i / Squares) * Square, new Vector2(Square, Square)).Grow(64))) if (streets.Count < 400) streets.Add(e.Id);
         foreach (int id in streets) { var w = new Wire(); _c.Zones.Write(w.W, id); l.Add((new(Shard.Plots, id), w.Bytes)); }
         return Body(l, bad.ToList());
         }

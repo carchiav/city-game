@@ -191,7 +191,8 @@ public sealed class ZoneGrid
         var zoned = edges.Where(e => e.T.Zonable).OrderBy(e => e.Id).ToArray(); var pairs = new Strip[zoned.Length][]; Each(zoned.Length, i => pairs[i] = new[] { MakeStrip(zoned[i], 1), MakeStrip(zoned[i], -1) });
         for (int i = 0; i < pairs.Length; i++) { foreach (var st in pairs[i]) foreach (var c in st.Cells) if (c != null) cand.Add(c); Strips[zoned[i].Id] = pairs[i]; }
         cand.Sort((a, b) => a.Row != b.Row ? a.Row.CompareTo(b.Row) : a.St.E.Id != b.St.E.Id ? a.St.E.Id.CompareTo(b.St.E.Id) : a.Col.CompareTo(b.Col));
-        var blds = BuildingsIn(area.Grow(60)).ToList();
+        // Every plot along these streets is cut anew, so the buildings along their whole length count, not only those near the edit: the others would lose their ground.
+        var stand = new HashSet<Building>(BuildingsIn(area.Grow(60))); if (stand.Count > 0 || Strips.Count > zoned.Length) foreach (var e in zoned) stand.UnionWith(BuildingsIn(e.C.Bounds(e.T.Half + Strip.Rows * W.Cell + 16))); var blds = stand.OrderBy(b => b.Id).ToList();
 
         // Only the buildings around each plot, so a road across a big city takes no longer per plot than one in a village.
         const float G = 32; var around = new Dictionary<(int, int), List<int>>(); for (int i = 0; i < blds.Count; i++) { var r = blds[i].Box; for (int x = (int)MathF.Floor(r.Position.X / G); x <= (int)MathF.Floor(r.End.X / G); x++) for (int y = (int)MathF.Floor(r.Position.Y / G); y <= (int)MathF.Floor(r.End.Y / G); y++) { if (!around.TryGetValue((x, y), out var l)) around[(x, y)] = l = new(); l.Add(i); } }

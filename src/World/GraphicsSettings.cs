@@ -20,10 +20,21 @@ public static class GraphicsSettings
         return Mathf.Clamp(at900 * Mathf.Pow(ratio, -0.325f), 0.4f, 1f);
     }
 
+    static float _ease = 1; static double _sum, _secs; static int _frames; static bool _timed;
+    /// <summary>For tests: as if the graphics chip were this many times slower.</summary>
+    public static double Slower = 1;
+    /// <summary>On Low, a chip that needs more than 1/30 s for a picture gets fewer pixels, step by step, and gets them back when it has time to spare.</summary>
+    public static void Watch(double dt)
+    {
+        if (!GodotObject.IsInstanceValid(_vp)) return; bool low = Gfx.Preset == GfxPreset.Low && Gfx.Scale <= 0; if (low != _timed) { _timed = low; RenderingServer.ViewportSetMeasureRenderTime(_vp.GetViewportRid(), low); _sum = _secs = _frames = 0; if (!low && _ease < 1) { _ease = 1; FitResolution(); } }
+        if (!low) return; _sum += RenderingServer.ViewportGetMeasuredRenderTimeGpu(_vp.GetViewportRid()) * Slower; _frames++; if ((_secs += dt) < 2 || _frames < 10) return; double ms = _sum / _frames; _sum = _secs = _frames = 0;
+        float was = _ease; if (ms > 33) _ease = Mathf.Max(0.62f, _ease * 0.88f); else if (ms < 20) _ease = Mathf.Min(1, _ease * 1.07f); if (_ease != was) FitResolution();
+    }
+
     static void FitResolution()
     {
         if (!GodotObject.IsInstanceValid(_vp)) return;
-        float scale = RenderScale(Gfx.Preset, _vp.GetVisibleRect().Size);
+        float scale = Gfx.Scale > 0 ? Gfx.Scale : Mathf.Max(0.3f, RenderScale(Gfx.Preset, _vp.GetVisibleRect().Size) * _ease);
         _vp.Scaling3DMode = scale < 1 ? Viewport.Scaling3DModeEnum.Fsr : Viewport.Scaling3DModeEnum.Bilinear;
         _vp.Scaling3DScale = scale;
     }

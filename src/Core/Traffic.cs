@@ -79,7 +79,7 @@ public sealed partial class City
         if (HostCounts()) return; if (_traffic != null || _arriving.Count > 0) { _trafficQueued = true; return; }
         if (Net.Edges.Count == 0) return;
         UpdateHoods(); _trafficRoads = RoadsVersion; var s = TakeSnap();
-        _traffic = Task.Run(() => { var sw = System.Diagnostics.Stopwatch.StartNew(); var r = Assign(s); r.Millis = sw.Elapsed.TotalMilliseconds; return r; });
+        _traffic = Task.Run(() => { var sw = System.Diagnostics.Stopwatch.StartNew(); var r = Assign(s); AsSent(r); r.Millis = sw.Elapsed.TotalMilliseconds; return r; });
     }
 
     /// <summary>All sampled trips that use a road.</summary>

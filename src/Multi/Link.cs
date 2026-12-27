@@ -36,9 +36,9 @@ public sealed class Link : IDisposable
             var head = new byte[6]; while (!_dead)
             {
                 if (!_out.TryTake(out var x, 2000)) { if (_out.IsCompleted) break; x = (Msg.Ping, Array.Empty<byte>()); } var p = x.b; head[5] = 0; if (p.Length > 200 && Wire.Pack(p, x.m is not (Msg.City or Msg.Traffic)) is { } z && z.Length < p.Length) { p = z; head[5] = 1; }
-                BitConverter.TryWriteBytes(head, p.Length); head[4] = (byte)x.m; s.Write(head); s.Write(p); Interlocked.Add(ref _sent, p.Length + 6); Interlocked.Add(ref _waiting, -x.b.Length);
+                BitConverter.TryWriteBytes(head, p.Length); head[4] = (byte)x.m; s.Write(head); for (int at = 0; at < p.Length && !_dead; at += 65536) s.Write(p, at, Math.Min(65536, p.Length - at)); /* in pieces: the time limit is for each */ Interlocked.Add(ref _sent, p.Length + 6); Interlocked.Add(ref _waiting, -x.b.Length);
             }
-            if (_out.IsCompleted) _tcp.Client.Shutdown(SocketShutdown.Send);
+            if (_out.IsCompleted && !_dead) _tcp.Client?.Shutdown(SocketShutdown.Send);
         }
         catch (Exception e) { End(e.Message); }
     }
@@ -48,7 +48,7 @@ public sealed class Link : IDisposable
         {
             var head = new byte[6]; while (!_dead)
             {
-                s.ReadExactly(head); int n = BitConverter.ToInt32(head); if (n < 0 || n > (Trusted ? Most : Short)) throw new InvalidDataException("a message that is too long"); var b = new byte[n]; s.ReadExactly(b); Interlocked.Add(ref _got, n + 6); var m = (Msg)head[4]; if (m == Msg.Ping) continue; if (!Trusted && ++_strange > 4) throw new InvalidDataException("too many messages");
+                if (s.ReadAtLeast(head, 6, false) < 6) { End(""); return; } /* the other one has hung up */ int n = BitConverter.ToInt32(head); if (n < 0 || n > (Trusted ? Most : Short)) throw new InvalidDataException("a message that is too long"); var b = new byte[n]; s.ReadExactly(b); Interlocked.Add(ref _got, n + 6); var m = (Msg)head[4]; if (m == Msg.Ping) continue; if (!Trusted && ++_strange > 4) throw new InvalidDataException("too many messages");
                 _in.Enqueue((m, head[5] == 1 ? Wire.Open(b, 0, Trusted ? MostOpen : Short * 4) : b));
             }
         }

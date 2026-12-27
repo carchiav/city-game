@@ -108,8 +108,8 @@ public sealed partial class Session : Node
         if (_sync == null) { _c.Shared = true; _c.TakeSeat(0, Most); _sync = new City.Sync(_c, false); } else Spread(); var city = SaveGame.Bytes(_c); foreach (var p in Others) if (p.Wants) { p.Wants = false; p.In = true; p.Ack = 0; p.Turn = _turn; var w = new Wire(); w.W.Write(_turn); w.W.Write((byte)p.Seat); w.W.Write(_c.GuestsCount); w.W.Write(Me.Name); w.W.Write(city.Length); w.W.Write(city); w.W.Write(traffic.Length); w.W.Write(traffic); p.L.Send(Msg.City, w.Bytes); } Tell();
     }
     /// <summary>A line of text to everybody in the city, so players (and programs that play) can agree on things.</summary>
-    public void Say(string text) { text = Clean(text, 300); if (text == "" || !On) return; Hear(Me.Name, text); var w = new Wire(); w.W.Write(Me.Name); w.W.Write(text); if (Hosting) All(Msg.Say, w.Bytes); else _host?.Send(Msg.Say, w.Bytes); }
-    public readonly List<(string who, string text)> Said = new(); void Hear(string who, string text) { if (Said.Count < 5000) Said.Add((who, text)); if (who != Me.Name) _g.Hud.Toast($"{who}: {text}", 1); }
+    public void Say(string text) { text = Clean(text, 3000); while (text.Length > 300) { int cut = text.LastIndexOf(' ', 299); if (cut < 150) cut = 299; Say(text[..cut]); text = text[cut..].Trim(); } if (text == "" || !On) return; Hear(Me.Name, text); var w = new Wire(); w.W.Write(Me.Name); w.W.Write(text); if (Hosting) All(Msg.Say, w.Bytes); else _host?.Send(Msg.Say, w.Bytes); }
+    public readonly List<(string who, string text)> Said = new(); void Hear(string who, string text) { if (Said.Count < 5000) Said.Add((who, text)); } // Hud.ChatFrame shows it
     bool Take(Player p, Msg m, byte[] b)
     {
         if (m == Msg.Say) { if (!p.In || b.Length > 2000) return true; var f = new Wire(b); f.R.ReadString(); string t = Clean(f.R.ReadString(), 300); if (t == "") return true; Hear(p.Name, t); var w = new Wire(); w.W.Write(p.Name); w.W.Write(t); All(Msg.Say, w.Bytes, p); return true; }
@@ -117,7 +117,7 @@ public sealed partial class Session : Node
         if (_sync == null || !p.In || b.Length == 0 || b[0] != p.Turn) return true; /* about a city that is not played any more */ b = b[1..]; switch (m)
         {
             case Msg.Ready: _sync.TellAll(); break; case Msg.Diff: p.Ack = _sync.FromGuest(b); break;
-            case Msg.Ask: Spread(); if (_sync.Answer(b, out int wrong) is { } fix) { Mended += wrong; p.L.Send(Msg.Fix, Head(p, fix)); } break;
+            case Msg.Ask: Spread(); if (_sync.Answer(b, out int wrong, p.Seat) is { } fix) { Mended += wrong; p.L.Send(Msg.Fix, Head(p, fix)); } break;
             case Msg.Wish: { var f = new Wire(b); var w = (City.Wish)f.R.ReadByte(); string s = f.R.ReadString(); double x = f.R.ReadDouble(); if (w == City.Wish.Land) { Land(s); return false; } if (double.IsFinite(x)) _c.Grant(w, s, x); break; }
         }
         return true;
@@ -166,7 +166,7 @@ public sealed partial class Session : Node
 
     public override void _Process(double delta)
     {
-        if (Hosting) HostStep(delta); else if (Joined || Joining) GuestStep(delta); if (On && !_g.Busy && C != null) { if (C.Free != _free) { _free = C.Free; if (Joined) _g.Hud.DevChanged(); } if ((_here -= delta) <= 0) { _here = 0.1; Send(); } View((float)delta); }
+        if (Hosting) HostStep(delta); else if (Joined || Joining) GuestStep(delta); if (On && !_g.Busy && C != null) { if (C.Free != _free) { _free = C.Free; if (Joined) _g.Hud.DevChanged(); } if ((_here -= delta) <= 0) { _here = 0.05; Send(); } View((float)delta); }
     }
     public override void _ExitTree() { if (On || Joining) Stop(false); }
 }

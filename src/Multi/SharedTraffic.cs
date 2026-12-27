@@ -35,6 +35,8 @@ public sealed partial class City
         t.Why ??= new float[6][]; for (int i = 0; i < 6; i++) f.Many(ref t.Why[i]); bool pass = t.Pass != null; f.X(ref pass); if (pass) { t.Pass ??= new float[2][]; f.Many(ref t.Pass[0]); f.Many(ref t.Pass[1]); } f.X(ref t.Passing); f.X(ref t.JoblessAvg); f.X(ref t.AvgCommuteMin); f.X(ref t.WalkShare); f.X(ref t.BusShare); f.X(ref t.CarShare); f.X(ref t.RailShare); f.X(ref t.OnBus); f.X(ref t.Millis);
         var k = f.Reads ? null : t.HoodAt.Keys.ToArray(); var v = f.Reads ? null : t.HoodAt.Values.ToArray(); f.Many(ref k); f.Many(ref v); if (f.Reads) for (int i = 0; i < k.Length; i++) t.HoodAt[k[i]] = v[i];
     }
+    /// <summary>Rounds a count the way it travels (one part in 65,000), so that the host sees the very numbers the others get.</summary>
+    static void AsSent(TrafficResult t) { var f = new Wire(); Numbers(f, t); Numbers(new Wire(f.Bytes), t); foreach (var x in t.Trips) { x.Weight = Wire.Rounded(x.Weight); x.Meters = Wire.Rounded(x.Meters); x.Seconds = Wire.Rounded(x.Seconds); } }
     static byte[] WriteTraffic(TrafficResult t, int[] na, int[] nb)
     {
         var f = new Wire(); Numbers(f, t); f.Many(ref na); f.Many(ref nb); var fans = Fans(t, na, nb); var at = new Dictionary<int, int>(t.EdgeId.Length); for (int i = 0; i < t.EdgeId.Length; i++) at[t.EdgeId[i]] = i; var trips = t.Trips; int n = trips.Count; f.W.Write(n);
