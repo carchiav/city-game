@@ -29,6 +29,7 @@ What was done, when and why, newest first. What is still open is in `OPEN REQUES
 
 | Version | When | GitHub | What |
 |---|---|---|---|
+| 6.1.2 | 27 December 2026 | `v6.1.2` | The room server sets how many play in one city (up to eight), chat history, colors that come back, clearer joining |
 | 6.1.1 | 27 December 2026 | `v6.1.1` | Watch along with a friend, clear words when versions differ, builder fees in the balance, statistics up to today |
 | 6.1 | 27 December 2026 | `v6.1` | New How to play, password for the room server, updates straight from GitHub, a room server that renews itself |
 | 6.0.1 | 27 December 2026 | `v6.0.1` | Faster joining, selections of other players, clearer room menus |
@@ -49,6 +50,18 @@ What was done, when and why, newest first. What is still open is in `OPEN REQUES
 | 1 and 2 | until 23 December | tag `v1` | the first finished game |
 
 The old games with their demo cities are in `_engine/backups/version <n> game`.
+
+## New in 6.1.2 (requests 221 to 226, 27 December): more than three players, a chat that scrolls
+
+The user's server is set to four players ("set the max players to 4 for the server"): the program writes a 4 into `players.txt` when that file is missing (`RoomServer.Start`). `RoomServer.Usual` stays 3, for cities without a server and for games that hear no number.
+
+- **221. Labels on top of each other:** "No water" lay on the name of a friend's selection. Labels over the city now step aside (`Overlay.Apart`): warnings of buildings, what others selected, their cameras and pointers. Test: `Players --part picks`.
+- **222. Play together asks "Who can join?"** Only at home, Friends with a code, Everybody on the server ("clearer choice"). The way without the server password is three short steps: open the port, open the city, send the address ("it basically just has to say your computer works as the host and you have to open a port"). Pictures: `Players --part menu`.
+- **223. After a lost connection it is clear what Join again does** ("it seems like it just lets you keep playing the city"): it did knock at the host again, but nothing on the screen said so. The window now says that you are out and see only a copy, and stays open with every step ("Waiting for Alex to let you in", or why it failed). While out (`Session.Adrift`) the clock of the copy stands still, no tool opens, and "Not connected" is at the top of the screen. Test: `Players --part again --guests 1`.
+- **224. The eye of a player is in the same bubble as the name**, in that player's color; while watching, the bubble has a border and the eye is blue (`Hud.Bubble`). Test: `Players --part picks` (real clicks, three players).
+- **225. The number of players in one city is set on the server** ("a variable set on the server"): first line of `players.txt` beside `password.txt`, 2 to 8, counts within seconds, also for open rooms. Without the server three, as before. Games up to 6.1.1 stay at three. On the way two faults of playing together were found and fixed: when two players built far apart at the same moment, everybody who only looked on had wrong plots for some minutes (649 squares in the test); and a guest sent taxes, lines and the pause of others back as if they were their own, which could undo a newer change. Tests: `RoomTest --part limit`, `Together --part watch --guests 3`, `Together --part build --guests 7`, `Players --part many`. Not tried: more than three real computers, and the upload of a host with many guests.
+- **226. The chat can be scrolled**: Enter, a click on Chat or the mouse wheel over the messages shows everything said since the city was opened to others (the last 300). Whoever reads further up stays there while others write, with "2 new messages below". Messages of somebody who left are white (the user is fine with that); whoever comes back under the same name gets the old color again, and so do the old messages ("if they rejoin they get the same color"; `Session.SeatFor`). Somebody who leaves a full city can come straight back: the host tells the server at once. Test: `Players --part many`. Not tried: coming back while the host still counts the old line as connected; the name gets a "2" then and loses it when the old line is gone before the host clicks Let in.
+- Harbor Mesa Plus was renewed from the user's own autosave of 6.1.1, because they had played on in it. `Renew` took out one bus line (28 Courthouse, 109 riders a day; its limit is 110). The room server fetched the zips in under three minutes and renewed itself at 14:00:13, nobody touched it; it allows four players. Played over the real server afterwards: host, guest with the password in after 11 s, a stranger refused.
 
 ## New in 6.1.1 (requests 219 and 220, 27 December): watching a friend, versions that differ
 
