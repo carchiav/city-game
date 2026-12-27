@@ -1,4 +1,4 @@
-CITY GAME, version 6.1
+CITY GAME, version 6.1 (27 December 2026)
 
 NEW IN VERSION 6.1
 How to play is new: steps for a first town that tick themselves off, what your
