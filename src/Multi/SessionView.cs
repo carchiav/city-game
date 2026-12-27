@@ -121,8 +121,8 @@ public sealed partial class Session
         if (!On) return; foreach (var p in Others)
         {
             if (!p.Here || !_shown.TryGetValue(p.Seat, out var s)) continue; if (s.Sketch is { Length: > 0 } q) try { Sketch.Draw(q, o, Trying(p)); } catch (Exception) { s.Sketch = null; }
-            if (s.Foot.Count > 2 && Cones && p != Watched && Clear(s.Wide) is > 0.02f and var seen) o.Poly3(s.Foot.Append(s.Foot[0]).ToList(), new Color(p.C, 0.55f * seen), 1.5f); float away = _g.Rig.Cam.GlobalPosition.DistanceTo(p.SeenCam); if (away > 20 && !_g.Map.On) o.Label(p.SeenCam + Vector3.Up * Math.Clamp(away * 0.035f, 1.2f, 160) * 0.95f, p.Name, p.C, Vector2.Zero, 13);
-            if (p.Cursor == null) continue; var at = p.SeenCursor + Vector3.Up * 0.3f; o.Dot(at, 5, p.C, new Color(0.05f, 0.07f, 0.09f, 0.9f), 2); o.Label(at, p.Doing == "" ? p.Name : $"{p.Name}  {char.ToLower(p.Doing[0])}{p.Doing[1..]}", p.C, new Vector2(16, 14), 13);
+            if (s.Foot.Count > 2 && Cones && p != Watched && Clear(s.Wide) is > 0.02f and var seen) o.Poly3(s.Foot.Append(s.Foot[0]).ToList(), new Color(p.C, 0.55f * seen), 1.5f); float away = _g.Rig.Cam.GlobalPosition.DistanceTo(p.SeenCam); if (away > 20 && !_g.Map.On) o.Apart(p.SeenCam + Vector3.Up * Math.Clamp(away * 0.035f, 1.2f, 160) * 0.95f, p.Name, p.C, Vector2.Zero, 13);
+            if (p.Cursor == null) continue; var at = p.SeenCursor + Vector3.Up * 0.3f; o.Dot(at, 5, p.C, new Color(0.05f, 0.07f, 0.09f, 0.9f), 2); o.Apart(at, p.Doing == "" ? p.Name : $"{p.Name}  {char.ToLower(p.Doing[0])}{p.Doing[1..]}", p.C, new Vector2(16, 14), 13);
         }
     }
     /// <summary>For tests: how many see-through roads of another player are on screen.</summary>

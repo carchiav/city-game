@@ -351,7 +351,7 @@ public partial class Game : Node3D
         // One tag for a cluster, with how many it stands for, so they never pile up.
         float reach = Math.Min(900, Rig.Shown * 1.6f); var at = new Vector2(Rig.ShownFocus.X, Rig.ShownFocus.Z); var tags = new List<(Vector2 s, Vector3 p, string t, int n)>();
         foreach (var b in City.BuildingsIn(new Rect2(at, Vector2.Zero).Grow(reach))) { if (b.State == BuildState.Construction) continue; string t = City.BlazeAt(b) != null ? "On fire" : b.State == BuildState.Abandoned ? "Abandoned" : !b.Powered ? "No power" : !b.Watered && b.Spec.Stage > 1 ? "No water" : null; if (t == null) continue; var p = new Vector3(b.Center.X, b.Y + BuildingFactory.HeightFor(b.Look, b.Spec.Stage) + 2, b.Center.Y); if (Rig.Cam.IsPositionBehind(p)) continue; var s = Rig.Cam.UnprojectPosition(p); int k = tags.FindIndex(x => x.t == t && MathF.Abs(x.s.X - s.X) < 150 && MathF.Abs(x.s.Y - s.Y) < 70); if (k >= 0) { var x = tags[k]; tags[k] = (x.s, x.p, x.t, x.n + 1); } else if (tags.Count < 40) tags.Add((s, p, t, 1)); }
-        foreach (var (_, p, t, n) in tags) o.Label(p, n > 1 ? $"{t}  {n}" : t, t is "Abandoned" or "On fire" ? new Color(1, 0.6f, 0.5f) : new Color(1, 0.85f, 0.4f), Vector2.Zero, 12);
+        foreach (var (_, p, t, n) in tags) o.Apart(p, n > 1 ? $"{t}  {n}" : t, t is "Abandoned" or "On fire" ? new Color(1, 0.6f, 0.5f) : new Color(1, 0.85f, 0.4f), Vector2.Zero, 12);
     }
 }
 

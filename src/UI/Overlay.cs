@@ -38,6 +38,15 @@ public partial class Overlay : Control
     {
         if (string.IsNullOrEmpty(text)) return false; Rec?.Label(at, text, c, Vector2.Zero, size, true); if (!Project(at, out var s)) return false; var sz = _font.GetStringSize(text, HorizontalAlignment.Left, -1, size); var box = new Rect2(s - new Vector2(sz.X / 2 + 8, sz.Y * 0.5f + 5), sz + new Vector2(16, 8)); foreach (var r in _tags) if (r.Intersects(box)) return false; _tags.Add(box.Grow(2)); Boxes++; var rec = Rec; Rec = null; Label(at, text, c, Vector2.Zero, size); Rec = rec; return true;
     }
+    /// <summary>A label that steps aside: when it would lie on an earlier one it goes right below it, so that both can be read.</summary>
+    public void Apart(Vector3 at, string text, Color c, Vector2 offset, int size = 13)
+    {
+        if (string.IsNullOrEmpty(text) || !Project(at, out var s)) return; s += offset; var box = BoxOf(s, text, offset, size); for (int i = 0; i < 12; i++) { int hit = _tags.FindIndex(r => r.Intersects(box)); if (hit < 0) break; box.Position = new Vector2(box.Position.X, _tags[hit].End.Y + 1); } _tags.Add(box.Grow(2)); Boxes++; Write(box, text, c, size);
+    }
+    Rect2 BoxOf(Vector2 s, string text, Vector2 offset, int size) { var sz = _font.GetStringSize(text, HorizontalAlignment.Left, -1, size); return new Rect2(s - new Vector2(offset == Vector2.Zero ? sz.X / 2 + 8 : 8, sz.Y * 0.5f + 5), sz + new Vector2(16, 8)); }
+    void Write(Rect2 box, string text, Color c, int size) { DrawStyleBox(Theme_.LabelBox, box); DrawString(_font, new Vector2(box.Position.X + 8, box.Position.Y + 4 + _font.GetAscent(size)), text, HorizontalAlignment.Left, -1, size, c); }
+    /// <summary>The boxes of all labels that make room for each other, as last drawn, for tests.</summary>
+    public IReadOnlyList<Rect2> Taken => _tags;
     /// <summary>A quiet name without a box, for maps whose colors matter more: it hides nothing but its own letters, and is left out when another one is nearer than this many pixels, or when it is not wholly on the screen (false, so it does not use up a place).</summary>
     public bool Faint(Vector3 at, string text, Color c, int size, float apart)
     {

@@ -47,7 +47,7 @@ public partial class Game
             else { var h = City.HoodById(k.id); foreach (var l in Lines(h)) Round(l, 3); at = Spot(h) + Vector3.Up * 14; }
             // Two labels close together on the screen: the later one goes above the earlier one.
             var cam = Rig.Cam; if (cam.IsPositionBehind(at)) continue; var up = cam.GlobalBasis.Y; float px = 2 * MathF.Tan(cam.Fov * MathF.PI / 360) * (at - cam.GlobalPosition).Dot(-cam.GlobalBasis.Z) / Math.Max(1, GetViewport().GetVisibleRect().Size.Y); for (int i = 0; i < _said.Count; i++) { var d = cam.UnprojectPosition(at) - cam.UnprojectPosition(_said[i]); if (MathF.Abs(d.X) < 210 && MathF.Abs(d.Y) < 25) { at += up * px * (26 + d.Y); i = -1; if (_tries++ > 20) break; } } _said.Add(at);
-            o.Label(at, $"{string.Join(", ", g.Select(p => p.Name))}: {what}", col, Vector2.Zero, 13);
+            o.Apart(at, $"{string.Join(", ", g.Select(p => p.Name))}: {what}", col, Vector2.Zero, 13);
         }
     }
 }

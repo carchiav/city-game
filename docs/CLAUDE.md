@@ -85,6 +85,7 @@ Everything is equations on zones and roads; people and cars on screen are drawn 
 - New building types: `Look` in Contracts.cs, a drawing in `Buildings/Lot*.cs`, sizes in `BuildingFactory` and `Lots`, words in `People.Words`, map tint in `MapMode.UseOf` and `MapLabels.Kind`.
 - Lanes joined by hand (`Core/LaneLinks.cs`, `RoadNode.Links`): an arriving road without links is automatic, one with links does exactly what they say. `RoadNode.May` respects them, `MayCross` does not (streetcars). In `Traffic.cs` such a junction has two extra points per road, and `Snap.From/To` can be joined by arcs without a road (`ArcEdge` -1).
 - One-way streetcar track: `RoadEdge.Rails(way)`; strokes that set a direction are in `RoadTool` (`Stroke`, `Finish`). Neighborhood names: `HoodNames.cs`.
+- Labels over the city that can meet others go through `Overlay.Apart`, which moves them below one that is there already; `Label` draws where it is told.
 - News: `Core/Press.cs` picks the stories, `UI/HudNews.cs` draws the page. Report something with `Print`.
 - Layouts (`Core/Layout.cs`, `Tools/LayoutTool.cs`): copied streets with zones and buildings, heights kept relative to the land under them. Placing buildings (`Core/DevMode.cs`, `AssetTool`) works with normal money too; `Building.Fixed` means placed by hand.
 - Subway tunnels (`RoadKind.Subway`) lie about 12 m down, touch nothing on the surface, and are drawn by `Rail/TunnelView.cs` only with the track, line or station tool or in the Transit view. `TransitKind` and `RoadKind` are saved as numbers: never change their order.

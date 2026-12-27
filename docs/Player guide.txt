@@ -52,15 +52,15 @@ CLAUDE ON MAC.md tells Claude on a Mac how to use this.
 
 PLAYING TOGETHER
 Up to three players can build in one city at the same time.
-The host: open the city, then Menu, Play together, Open this city to others.
-The others: Join a city on the title screen. In the same network the city
-shows up by itself. Otherwise type the address the host sees, which works
-only at home. The host then lets each player in.
-With friends elsewhere: Menu, Play together, Public room or Private room.
+The host: open the city, then Menu, Play together, and choose who can join.
+- Only at home: your home network. Needs no server and no password.
+- Friends with a code: friends anywhere. You get a code to send them.
+- Everybody on the server: friends anywhere. Your city is in the server's list.
+The others: Join a city on the title screen. A city at home shows up there by
+itself. The host then clicks Let in.
 The server asks for its password once and the game remembers it.
-A public room is in the list under Join a city, for everybody with the game.
-For a private one, give your friends the code: it is not in the list. The host
-then clicks Let in. Nobody has to change a router.
+Without the server: one of you is the host and opens port 27520 (TCP) on their
+router, once. Don't have the server password? shows how, in three steps.
 You see each other's camera with a see-through cone of what it shows, the
 pointer with the name, and what somebody is about to build, in blue.
 What a player has selected is outlined in that player's color.
@@ -71,8 +71,7 @@ The city is saved on the host's computer. When the host closes it, it is
 closed for everybody.
 All players need the same version of the game.
 Windows may ask the host whether the game may use the network: allow it for
-private networks. Without a room, the host's router has to pass port 27520 (TCP)
-on to the host's computer: How to play, Playing with friends, Show me how. What is sent is not encrypted, with or without a room,
+private networks. What is sent is not encrypted,
 so play with people you trust. Close the city when you are done.
 The host's computer counts the traffic for everybody. In dev mode the host
 can switch on Guests count traffic: less is sent, but each computer works more.
