@@ -1,16 +1,21 @@
 # City Game
 
-A single-player 3D city builder for Windows. You zone land, build roads and run transit; demand, traffic and money come from equations. The cars and people on screen illustrate the results.
+A 3D city builder for Windows, Mac and Linux, alone or with up to two friends in one city. You zone land, build roads and run transit; demand, traffic and money come from equations. The cars and people on screen illustrate the results.
 
-**4.6** improves freeway queues, traffic loading during fast camera moves, lane markings and map coverage at intersections. Use the junction tool to edit freeway paths. The [Windows download](https://github.com/carchiav/city-game/releases/tag/v4.6) includes the executable and player instructions. Extract both files and open `CityGame.exe`. Existing 4.5 saves remain compatible.
+**Version 6** adds rooms on a server (play with friends anywhere, nobody opens a port at home), updates from inside the game, chat, and a version for Linux. The [releases](https://github.com/carchiav/city-game/releases) hold one zip for each system with the player instructions, and Harbor Mesa as a city to try things in. Older saves still open. Everybody in a shared city needs the same version.
 
+| System | Start |
+|---|---|
+| Windows | `CityGame.exe` |
+| Mac (Apple and Intel) | right-click City Game, Open; it is not signed by Apple |
+| Linux (64 bits, Vulkan) | `CityGame.x86_64` |
 ## Setup
 
 You need:
 
 - Godot 4.8 **.NET** edition (the standard edition cannot run C#)
 - .NET 10 SDK
-- For exporting: the Godot 4.8 .NET export templates
+- For exporting: the Godot 4.8 .NET export templates. GitHub builds the Mac and Linux games (`.github/workflows/mac.yml`)
 
 From the repository root, with `godot` standing for your Godot console executable:
 
@@ -37,15 +42,17 @@ godot --path . res://tests/Street.tscn -- --only roundabout --why 1
 - **Read the log.** `BAD` or `PROBLEMS` means a failed check, even when the exit code is 0.
 - **Protect your saves.** Run directly like this, a test uses the game's normal user folder, `%APPDATA%\City Game`. Back up your saves first. The maintainer's helper scripts give each run its own folder; they are not in this repository.
 - `Street` and `LabelTest` need a window. Measure speed with only one game running.
-- Tests that take `--city <file>` need a saved city. Saves are not in this repository.
+- Tests that take `--city <file>` need a saved city. Saves are not in this repository; Harbor Mesa is on the release.
+- The finished game carries most tests too: `CityGame.exe --headless -- --suite quick --out <folder>`. They never touch the player's folder.
 
-Good first checks: `SimTest` (six years of growth), `HoodTest` (neighborhoods), `LineTest` (transit), `Joins` (road connections), `Street` (cars up close). Some tests have known complaints; the full list of tests and complaints is in `docs/CLAUDE.md`.
+Good first checks: `SimTest` (six years of growth), `HoodTest` (neighborhoods), `LineTest` (transit), `Joins` (road connections), `Street` (cars up close), `Together` (three players in one city), `RoomTest` (rooms and updates). Some tests have known complaints; the full list of tests and complaints is in `docs/CLAUDE.md`.
 
 ## Layout
 
 | Folder | Contents |
 |---|---|
-| `src/` | Game code: `Core` is the simulation, `Life` the cars and people |
+| `src/` | Game code: `Core` is the simulation, `Life` the cars and people, `Multi` playing together |
+| `server/` | The room server, a small program of its own |
 | `tests/` | Test scenes |
 | `assets/`, `shaders/` | Textures and shaders |
 | `docs/` | Copies of the project notes |
@@ -53,6 +60,9 @@ Good first checks: `SimTest` (six years of growth), `HoodTest` (neighborhoods), 
 ## Notes
 
 - [How the game is built](docs/CLAUDE.md)
+- [The room server: setting it up](server/README.md)
+- [Player guide](<docs/Player guide.txt>)
+- [For Claude on a Mac](<docs/CLAUDE ON MAC.md>)
 - [Open requests and known faults](<docs/OPEN REQUESTS.md>)
 - [History](docs/HISTORY.md)
 

@@ -1,6 +1,6 @@
 # City Game: history
 
-What was done, when and why, newest first. What is still open is in `OPEN REQUESTS.md`, how to work here in `CLAUDE.md`. Last changed: 26 December 2026.
+What was done, when and why, newest first. What is still open is in `OPEN REQUESTS.md`, how to work here in `CLAUDE.md`. Last changed: 27 December 2026.
 
 **How this file works:** when an entry of `OPEN REQUESTS.md` is in a version the user can play, it moves here: one row in the table of requests, and under its version a line or two with the cause and the change, so that nobody makes the same mistake again. Nothing is deleted here. Older texts in full are in `_engine/backups/notes`.
 
@@ -8,6 +8,8 @@ What was done, when and why, newest first. What is still open is in `OPEN REQUES
 
 | When | What |
 |---|---|
+| 27 December | Older Harbor Mesas go from the player's saves when version 6 comes ("delete all prev versions of harbor mesa before v6"); copies stay in `_engine/backups`. The smaller Harbor Mesa lies on the release as a test city |
+| 27 December | The repository is private; friends get the game and its updates from the user's own server |
 | 26 December | Mac files are not downloaded to this PC ("if i cant test here dont download here?"). The Mac game is built and tested on GitHub's Macs |
 | 26 December | Playing together: the host counts the traffic and sends it; counting on every computer is a switch in dev mode |
 | 26 December | The repository on GitHub is public, and each release has the game file |
@@ -41,6 +43,24 @@ What was done, when and why, newest first. What is still open is in `OPEN REQUES
 | 1 and 2 | until 23 December | tag `v1` | the first finished game |
 
 The old games with their demo cities are in `_engine/backups/version <n> game`.
+
+## New in 6 (requests 204, 205 and 206, 27 December): rooms, updates, Linux
+
+- **Rooms (205).** "a room joining type system where my server hosts rooms that can be set to priv or public and any exe copy of the game can see and join rooms", "the server computer is a different machine". A small program of its own (`server/`) joins two outgoing connections, so nobody opens a port at home. A host picks a public or private room and gets a code; the code stays the same when the server or the line breaks off. The city runs on the host's PC as before.
+- **Updates (206).** "could my server always pull the latest exe from the github repository and offer it as a built in update in the game". The server fetches the newest release with a key of its own; the title screen shows a button. The game takes only files named in a note that was signed on the user's PC.
+- **Linux.** "can you build mac, windows, and linux versions and call it version 6". Built and tested on GitHub like the Mac (`mac.yml`, job `linux`), a single program with 64 bits for Intel and AMD.
+- **Bugs that only a whole update showed.** Every part had passed its test, but the real thing never swapped the game on Windows: the engine writes paths with `/`, which `move` takes for an option. The helper also gave up when a file was held for a moment. Now the path is turned around, the helper tries for half a minute, and `RoomTest` uses paths as the engine writes them. `update6` in the notes of that day: an exported game that calls itself 5.9 updates itself to the new one; on GitHub `try-update.sh` does the same on Linux and Mac. **Do this for every version that touches `Updates.cs`.**
+- A server's ordinary address is tried before IPv6, or a half-broken IPv6 line makes everybody wait.
+- **204. Second round of playing together (27 December 2026).** Shipped in 6.
+  - **Plots.** A guest counted more plots as built on than the host. Cause: `ZoneGrid.Rebuild` cut whole streets anew but only looked at the buildings near the edit, so the others lost their ground; this happened in a city played alone too. A building without a street now belongs to the street its plots were cut along (`City.ByPlots`).
+  - **Squares that stayed different with two guests.** The host kept one list for everybody of what was still wrong after a repair (`Sync.Answer`), so a guest with the right square wiped the mark of the one with the wrong one, who then never got the exact plots. One list for each guest now (`_still`). Shows in `Together --part mix --seed 2`.
+  - **Traffic counts** of a guest are taken as they were sent (`AsSent`), no rounding. **Undo** is refused where another player has placed something since, and takes away homes that grew along a street that goes.
+  - **Other players' complaints** ("too steep" and so on) are no longer shown, only what they build.
+  - **Chat**: `UI/HudChat.cs`, Enter or the Chat button beside the names; bottom left, at most 40% of the screen high, goes away after 15 seconds. Long messages come in pieces instead of being cut.
+  - **Cameras** of others move evenly (20 positions a second, drawn from one to the next). **Cones** fade the farther out a player looks: full up to 350 m, gone from 1,800 m (`SessionView.Clear`).
+  - **Slow connections**: big messages go out in 64 KB pieces, so a slow upload does not look like a dead line. A guest who leaves no longer makes the host log network errors.
+  - **Low graphics**: built-in graphics chips start on Low (`Game.Weak`; Apple M, Arc and the bigger Radeon chips on Medium). On Low a chip that needs more than 1/30 s for a picture gets fewer pixels, step by step, down to 62% of the usual, and gets them back (`GraphicsSettings.Watch`). Measured on this PC's RTX 5070 Ti in Harbor Mesa Plus: Low 0.8 ms a picture on the chip, 2 GB of video memory; Ultra 8 to 9 ms. Pretending a chip 70 times slower: 36 ms at the lowest step. **Never tried on a real weak chip.**
+  - Seen by the Mac, not done: a name can slide under the top bar when that player is far up.
 
 ## New in 5.1 (requests 199 and 201, 26 December): Mac and Windows
 

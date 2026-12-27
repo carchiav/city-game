@@ -12,7 +12,7 @@ The city itself runs on the host's computer. The server stores no cities, no cha
 
 - One open port: **27540 TCP**, passed on by the router to this computer and allowed in its firewall.
 - A name or address that players can reach. A name is better: it can stay the same when the home address changes. Everybody who has the game can find this address in it.
-- About 700 MB on the disk for the files of the newest version. Little memory, hardly any processor time.
+- About 1.5 GB on the disk for the files of the newest version (Windows, Mac and Linux) and the ones before while it changes. Little memory, hardly any processor time.
 - Upload: a big city sends each guest up to about 1 MB a second, and all of it passes through here.
 - Nothing to install: the program is one file.
 
