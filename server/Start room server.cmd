@@ -6,8 +6,18 @@ set REPO=
 
 cd /d "%~dp0"
 if not "%REPO%"=="" set REPO=--repo %REPO%
+if "%~1"=="hidden" goto hidden
 :again
 "%~dp0CityRooms.exe" --port %PORT% --files "%~dp0files" %REPO%
 echo The room server has stopped. It starts again in 10 seconds. Close this window to end it.
 "%SystemRoot%\System32\ping.exe" -n 11 127.0.0.1 >nul
 goto again
+
+rem Started by Windows itself: no window, what it says goes into log\log.txt
+:hidden
+if not exist "%~dp0log" mkdir "%~dp0log"
+if exist "%~dp0log\log.txt" move /y "%~dp0log\log.txt" "%~dp0log\log before.txt" >nul
+:on
+"%~dp0CityRooms.exe" --port %PORT% --files "%~dp0files" %REPO% >>"%~dp0log\log.txt" 2>&1
+"%SystemRoot%\System32\ping.exe" -n 31 127.0.0.1 >nul
+goto on

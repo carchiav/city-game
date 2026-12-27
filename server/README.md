@@ -33,7 +33,7 @@ It says what it does, line by line: rooms that open and close (no names), new ve
 
 Let it start with the computer, under a user account without special rights:
 
-- **Windows**: Task Scheduler, "At startup", "Run whether user is logged on or not", restart if it fails. Allow the program in Windows Firewall for TCP 27540.
+- **Windows**: put your port into `Start room server.cmd`, then double-click `Start with Windows.cmd` once and say yes when Windows asks. It sets up a task called "City rooms" (starts with Windows, without a window, before anybody signs in, under the account "Local Service") and opens the port in the firewall for this program only. What the server says is then in `log\log.txt`. Double-click it again after changing the port or the repository, or to take it out. Before you replace `CityRooms.exe`, end the task "City rooms" in Task Scheduler.
 - **Linux**: a systemd service with `Restart=always`, `DynamicUser=yes`, `StateDirectory=cityrooms` and `--files /var/lib/cityrooms`.
 - **macOS**: a LaunchDaemon with `KeepAlive`. macOS asks once whether the program may take connections.
 
@@ -44,7 +44,7 @@ The router needs no change then: the VPN takes visitors in at its own address an
 1. Reserve a port with the VPN provider, **TCP**. Players use this port from outside. Let it lead to the same number on this computer (often: leave "local port" empty). Any number is fine; it only has to stay the same from now on, because it is built into the game.
 2. If the provider offers a fixed name for your connection, use it. An address in numbers belongs to the VPN server and changes with it.
 3. Put the port into `Start room server.cmd` (right-click, Edit) and start it.
-4. Windows Firewall: allow the program for this port, **also in public networks**. Windows usually counts a VPN as one. In PowerShell as administrator, with your port and folder:
+4. If it says `room server on port ...`, close that window and double-click `Start with Windows.cmd`. It also opens the port in Windows Firewall, in public networks too: Windows usually counts a VPN as one. By hand it would be, in PowerShell as administrator, with your port and folder:
 
        New-NetFirewallRule -DisplayName "City rooms" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 12345 -Program "C:\City rooms\CityRooms.exe" -Profile Any
 
@@ -52,14 +52,14 @@ The router needs no change then: the VPN takes visitors in at its own address an
 
 Good to know:
 
-- While the VPN is down nobody gets in. Set it to connect at start and by itself after a break. The room server needs no new start, and rooms come back with the same code.
+- While the VPN is down nobody gets in. Set it to connect at start and by itself after a break. That includes a restart of the computer: a VPN program with a window usually starts only when somebody signs in. The room server needs no new start, and rooms come back with the same code.
 - All data goes through the VPN twice, in and out, so its speed counts for upload **and** download.
 - Behind some VPNs all visitors seem to come from one address. The log says so when it turns somebody away for that reason; then add `--one-address` to the line in the start file.
 ## The key for GitHub
 
 The repository is private, so the server needs a key that may read it. The owner of the repository makes it: GitHub, Settings, Developer settings, Fine-grained tokens. Only this one repository, only **Contents: Read-only**, with an end date.
 
-It goes into the environment variable `CITY_GITHUB_KEY` of the service (on Linux in a file only root can read, with `EnvironmentFile=`). If the variable is not there, the program asks the GitHub program (`gh`) in case that is signed in. The key never goes into the game, the source, a log or a chat.
+It goes into the environment variable `CITY_GITHUB_KEY` of the service. On Windows: "Edit the system environment variables", Environment Variables, New under **System variables** (not the ones of a user), then restart the computer; every program on that computer can read it there, which is why it may only read this one repository. On Linux: a file only root can read, with `EnvironmentFile=`. If the variable is not there, the program asks the GitHub program (`gh`) in case that is signed in. The key never goes into the game, the source, a log or a chat.
 
 ## Why updates are safe
 
