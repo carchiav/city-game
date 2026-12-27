@@ -24,7 +24,7 @@ The password never travels over the line: the server sends a random word, and th
 
 ## How many players in one city
 
-Write the number into the first line of `players.txt` beside the program: 2 to 8, the host counted. The program makes that file with a 3 in it when it is missing. A new number counts within seconds, for open rooms too, and the server needs no new start. A lower one sends nobody away; it only lets nobody else in.
+Write the number into the first line of `players.txt` beside the program: 2 to 8, the host counted. The program makes that file with a 4 in it when it is missing. A new number counts within seconds, for open rooms too, and the server needs no new start. A lower one sends nobody away; it only lets nobody else in.
 
 Every guest needs another line from the host through this server: with 8 players in a big city that can be 7 MB a second, up from the host and both in and out here. Games of version 6.1.1 and older stay at three players, whatever the number. Without this server, at home or over a port of the host, it is always three.
 

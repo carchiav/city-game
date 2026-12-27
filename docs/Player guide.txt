@@ -1,4 +1,13 @@
-CITY GAME, version 6.1.1 (27 December 2026)
+CITY GAME, version 6.1.2 (27 December 2026)
+
+NEW IN VERSION 6.1.2
+More than three players: whoever runs the room server sets how many, up to eight.
+The chat scrolls: Enter or the mouse wheel shows everything said so far.
+Who comes back keeps their color, and so do their old messages.
+Play together asks who can join, with three clear choices.
+After a lost connection you read that you are out, and how to get back in.
+A player's name and eye are in one bubble. Labels no longer lie on each other.
+Fixed: wrong zones for a while when others built at the same moment.
 
 NEW IN VERSION 6.1.1
 Watch a friend: the eye beside a name at the top shows what they see, live, until

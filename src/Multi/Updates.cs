@@ -21,15 +21,15 @@ public static class Updates
     public static UpdateNote Found { get; private set; } static bool _asked; /// <summary>Whether GitHub or the room server said anything the last time.</summary>
     public static bool Answered { get; private set; }
     /// <summary>What the player gets to read once after an update, and any time from the title screen. Written anew for every version; RoomTest complains when it was forgotten.</summary>
-    public const string NewsFor = "6.1.1"; public static readonly string[] News =
+    public const string NewsFor = "6.1.2"; public static readonly string[] News =
     {
-        "Watch a friend: the eye beside a name at the top shows you what they see, live, until you move the view.",
-        "The game calls you when a friend knocks or writes while you are in another program.",
-        "The balance at the top also shows the one-time fees that builders paid, so the money adds up.",
-        "The graph in Statistics runs up to today.",
-        "When two players have different versions, both read who has to update.",
-        "The game remembers your choice for day and night and for moving at the screen edge.",
-        "This window, and a button that looks for updates."
+        "More than three players in one city: whoever runs the room server sets how many, up to eight.",
+        "The chat scrolls: press Enter, or turn the mouse wheel over it, to see everything said so far.",
+        "Players who come back keep their color, and so do their old messages.",
+        "Play together asks who can join, with three clear choices.",
+        "After a lost connection you read that you are out, and how to get back in.",
+        "A player's name and eye are in one bubble, and labels over the city no longer lie on each other.",
+        "Fixed: wrong zones for a while when others built at the same moment, and taxes that jumped back."
     };
     /// <summary>The first start with this version on a computer that had an older one.</summary>
     public static bool JustUpdated => Built && Settings.Seen != Mine;

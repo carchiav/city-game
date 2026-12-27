@@ -65,9 +65,9 @@ byte[] First(out bool closed) { closed = false; if (!File.Exists(words)) return 
 /// <summary>The number in players.txt. While the file can't be read or holds no number, the one before counts. Without a file it is made, so that whoever runs the server finds it.</summary>
 int HowMany()
 {
-    string file = Path.Combine(Path.GetDirectoryName(words), "players.txt"); int was = players == 0 ? RoomServer.Usual : players; try
+    string file = Path.Combine(Path.GetDirectoryName(words), "players.txt"); int was = players == 0 ? RoomServer.Start : players; try
     {
-        if (!File.Exists(file)) { File.WriteAllText(file, $"{RoomServer.Usual}\r\n\r\nHow many players one city may have on this server, the host included: 2 to {RoomServer.Top}. Change the number in the first line and save. It counts within seconds.\r\n"); return RoomServer.Usual; }
+        if (!File.Exists(file)) { File.WriteAllText(file, $"{RoomServer.Start}\r\n\r\nHow many players one city may have on this server, the host included: 2 to {RoomServer.Top}. Change the number in the first line and save. It counts within seconds.\r\n"); return RoomServer.Start; }
         if (!int.TryParse((File.ReadLines(file).FirstOrDefault() ?? "").Trim(), out int n)) return was; n = Math.Clamp(n, 2, RoomServer.Top); if (players != 0 && n != was) Log($"up to {n} players in one city from now on"); return n;
     }
     catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return was; }

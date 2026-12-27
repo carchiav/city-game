@@ -31,7 +31,7 @@ public sealed class RoomServer : IDisposable
 {
     public const string Hello = "CityRooms2", Old = "CityRooms1"; public const int Port = 27540; const string Letters = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; const int Buffer = 65536;
     /// <summary>How many players one city may have on this server: whoever runs it decides (players.txt). Asked for when a room opens and every few seconds after, so a change counts for open rooms too. The game can't do more than Top.</summary>
-    public Func<int> Players = () => Usual; public const int Usual = 3, Top = 8; int Allowed() => Math.Clamp(Players(), 2, Top); public TimeSpan Beats = TimeSpan.FromSeconds(10);
+    public Func<int> Players = () => Usual; public const int Usual = 3 /* what games know that hear no number */, Start = 4 /* what players.txt begins with */, Top = 8; int Allowed() => Math.Clamp(Players(), 2, Top); public TimeSpan Beats = TimeSpan.FromSeconds(10);
     /// <summary>What the password gives (SecretOf). Null: everybody may open rooms and join.</summary>
     public readonly byte[] Secret;
     /// <summary>The password in the form that both sides work with. Slow on purpose, so that trying out many takes long. Capital letters and spaces around it do not matter.</summary>
