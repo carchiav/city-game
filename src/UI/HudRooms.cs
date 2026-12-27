@@ -39,9 +39,11 @@ public partial class Hud
     // ------------------------------------------------------------ new versions
 
     async void OfferUpdate(VBoxContainer v) { Updates.Tidy(); if (!await Updates.Look() || !IsInstanceValid(this) || !IsInstanceValid(v) || v != _title) return; var b = B($"Update to version {Updates.Found.Version}", OpenUpdate, "star"); b.CustomMinimumSize = new Vector2(280, 46); b.AddThemeColorOverride("font_color", Theme_.Good); v.AddChild(b); v.MoveChild(b, 2); }
+    /// <summary>The button and the line that says how it goes, for tests.</summary>
+    public (Button go, Label say) Updating { get; private set; }
     public void OpenUpdate()
     {
-        var n = Updates.Found; if (n == null) return; var f = n.Files[Game.Mac ? "Mac" : "Windows"]; string target = Updates.Target; var v = Window($"Version {n.Version}", 460); v.AddChild(Say($"You have {Updates.Mine}. The download is {f.Size / 1e6:0} MB. The game then closes, puts the new version in place and starts again. Your cities stay as they are.")); var say = Say(""); var bar = new ProgressBar { CustomMinimumSize = new Vector2(430, 22), Visible = false, MaxValue = 1, Step = 0.001 }; v.AddChild(bar); v.AddChild(say); var stop = new CancellationTokenSource(); v.TreeExiting += () => stop.Cancel(); Button go = null; go = B("Update now", Start, "star"); v.AddChild(go);
+        var n = Updates.Found; if (n == null) return; var f = n.Files[Updates.System_]; string target = Updates.Target; var v = Window($"Version {n.Version}", 460); v.AddChild(Say($"You have {Updates.Mine}. The download is {f.Size / 1e6:0} MB. The game then closes, puts the new version in place and starts again. Your cities stay as they are.")); var say = Say(""); var bar = new ProgressBar { CustomMinimumSize = new Vector2(430, 22), Visible = false, MaxValue = 1, Step = 0.001 }; v.AddChild(bar); v.AddChild(say); var stop = new CancellationTokenSource(); v.TreeExiting += () => stop.Cancel(); Button go = null; go = B("Update now", Start, "star"); v.AddChild(go); Updating = (go, say);
         async void Start()
         {
             if (Updates.Obstacle(target, f.Size * 4) is { } no) { say.Text = no; return; } go.Disabled = true; bar.Visible = true; double share = 0; say.Text = "Downloading"; string server = Rooms.Server, dir = Updates.Folder; var job = Task.Run(async () => { string zip = await Updates.Fetch(server, f, dir, x => Volatile.Write(ref share, x), stop.Token); Volatile.Write(ref share, 1); string fresh = Updates.Unpack(zip, target); File.Delete(zip); return fresh; });

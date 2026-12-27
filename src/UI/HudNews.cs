@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
@@ -10,8 +10,8 @@ public sealed partial class Hud
 {
     static readonly Color Paper = new(0.945f, 0.925f, 0.875f), PaperInk = new(0.10f, 0.095f, 0.085f), PaperDim = new(0.40f, 0.375f, 0.33f), PaperLine = new(0.10f, 0.095f, 0.085f, 0.55f);
     static Font _serif, _serifBold, _mast; static Shader _print;
-    static Font Serif(bool bold) => bold ? _serifBold ??= new SystemFont { FontNames = new[] { "Georgia", "Cambria", "Times New Roman", "Noto Serif" }, FontWeight = 700 } : _serif ??= new SystemFont { FontNames = new[] { "Georgia", "Cambria", "Times New Roman", "Noto Serif" } };
-    static Font Mast => _mast ??= new SystemFont { FontNames = new[] { "Old English Text MT", "Palatino Linotype", "Georgia", "Noto Serif" }, FontWeight = 700 };
+    static Font Serif(bool bold) => bold ? _serifBold ??= new SystemFont { FontNames = new[] { "Georgia", "Cambria", "Times New Roman", "Noto Serif", "Liberation Serif", "DejaVu Serif" }, FontWeight = 700 } : _serif ??= new SystemFont { FontNames = new[] { "Georgia", "Cambria", "Times New Roman", "Noto Serif", "Liberation Serif", "DejaVu Serif" } };
+    static Font Mast => _mast ??= new SystemFont { FontNames = new[] { "Old English Text MT", "Palatino Linotype", "Georgia", "Noto Serif", "Liberation Serif", "DejaVu Serif" }, FontWeight = 700 };
     static Color KindInk(int k) => k == 3 ? new Color(0.70f, 0.13f, 0.09f) : k == 2 ? new Color(0.60f, 0.36f, 0.02f) : k == 1 ? new Color(0.10f, 0.42f, 0.20f) : PaperDim;
 
     static Label Ink(string t, int size, Color c, Font f, bool wrap = true) { var l = L(t, size, c, false, wrap); l.AddThemeFontOverride("font", f); return l; }

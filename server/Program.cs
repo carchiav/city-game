@@ -34,7 +34,7 @@ if (args.Contains("--key") || args.Contains("--sign"))
     if (!OperatingSystem.IsWindows()) { Console.Error.WriteLine("The signing key lives on the Windows PC that makes the releases"); return 1; }
     string name = Arg("name", KeyName); bool there = CngKey.Exists(name); if (!there && !args.Contains("--key")) { Console.Error.WriteLine("There is no signing key here"); return 1; }
     using var cng = there ? CngKey.Open(name) : CngKey.Create(CngAlgorithm.ECDsaP256, name, new CngKeyCreationParameters { ExportPolicy = CngExportPolicies.None }); using var ec = new ECDsaCng(cng); if (args.Contains("--key")) { Console.WriteLine(Convert.ToBase64String(ec.ExportSubjectPublicKeyInfo())); return 0; }
-    var files = args.Where(a => a.StartsWith("Windows=") || a.StartsWith("Mac=")).Select(a => { var p = a.Split('=', 2); var q = p[1].Split(','); return (p[0], new UpdateNote.Item(q[0], long.Parse(q[1]), q[2].Replace("sha256:", ""))); }).ToList();
+    var files = args.Where(a => a.StartsWith("Windows=") || a.StartsWith("Mac=") || a.StartsWith("Linux=")).Select(a => { var p = a.Split('=', 2); var q = p[1].Split(','); return (p[0], new UpdateNote.Item(q[0], long.Parse(q[1]), q[2].Replace("sha256:", ""))); }).ToList();
     var note = UpdateNote.Sign(UpdateNote.Text(Arg("sign"), files), ec); if (UpdateNote.Read(note, Convert.ToBase64String(ec.ExportSubjectPublicKeyInfo())) is not { } ok || ok.Files.Count != files.Count || files.Count == 0) { Console.Error.WriteLine("The note does not read back"); return 1; } File.WriteAllBytes(Arg("out", "update.txt"), note); Console.WriteLine($"signed: version {ok.Version}, {string.Join(", ", ok.Files.Keys)}"); return 0;
 }
 

@@ -15,13 +15,14 @@ namespace CityGame;
 public static class Updates
 {
     public static string Mine => Shown(Session.Version.Split('/')[0]); static string Shown(string v) => v.StartsWith("0.") ? v[2..] : v; // the project calls 5.1 0.5.1
-    static string System_ => Game.Mac ? "Mac" : "Windows"; static bool Built => !OS.HasFeature("editor");
+    public static string System_ => Game.Mac ? "Mac" : Game.Linux ? "Linux" : "Windows"; /// <summary>What the game is called in the zip, on a Mac the app is looked for instead.</summary>
+    public static string Program => Game.Linux ? "CityGame.x86_64" : "CityGame.exe"; static bool Built => !OS.HasFeature("editor");
     /// <summary>The newest version when it is newer than this one and there is a file for this computer, else null.</summary>
     public static UpdateNote Found { get; private set; } static bool _asked;
     /// <summary>Asks once each time the game runs; true when there is something new. Never complains: without a server there is just nothing to offer.</summary>
     public static async Task<bool> Look(bool again = false) { if (Found != null) return true; if (_asked && !again || !Built && Rooms.Use == null || Rooms.Server == "") return false; _asked = true; try { var n = await Rooms.Newest(Rooms.Server); if (n != null && n.Files.ContainsKey(System_) && UpdateNote.Newer(n.Version, Mine)) Found = n; } catch (Rooms.Says) { } return Found != null; }
 
-    /// <summary>What is replaced: the exe on Windows, the app on a Mac.</summary>
+    /// <summary>What is replaced: the program on Windows and Linux, the app on a Mac.</summary>
     public static string Target { get { string exe = OS.GetExecutablePath(); if (!Game.Mac) return exe; int at = exe.IndexOf(".app/", StringComparison.Ordinal); return at < 0 ? exe : exe[..(at + 4)]; } }
     /// <summary>Why it cannot be replaced where it lies, or null.</summary>
     public static string Obstacle(string target, long need)
@@ -57,7 +58,7 @@ public static class Updates
     {
         string fresh = target + ".new"; Remove(fresh); if (!target.EndsWith(".app"))
         {
-            using var z = ZipFile.OpenRead(zip); var e = z.Entries.FirstOrDefault(e => e.FullName == "CityGame.exe") ?? throw new Rooms.Says("The game is not in the file that came"); e.ExtractToFile(fresh); var read = z.GetEntry("Read me.txt"); string me = Path.Combine(Path.GetDirectoryName(target), "Read me.txt"); if (read != null && File.Exists(me)) try { read.ExtractToFile(me, true); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { } return fresh;
+            using var z = ZipFile.OpenRead(zip); var e = z.Entries.FirstOrDefault(e => e.FullName == Program) ?? throw new Rooms.Says("The game is not in the file that came"); e.ExtractToFile(fresh); if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(fresh, File.GetUnixFileMode(fresh) | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute); var read = z.GetEntry("Read me.txt"); string me = Path.Combine(Path.GetDirectoryName(target), "Read me.txt"); if (read != null && File.Exists(me)) try { read.ExtractToFile(me, true); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { } return fresh;
         }
         string dir = target + ".unpacked"; Remove(dir); var psi = new ProcessStartInfo("/usr/bin/ditto") { UseShellExecute = false }; foreach (string a in new[] { "-x", "-k", zip, dir }) psi.ArgumentList.Add(a); using (var p = Process.Start(psi)) p.WaitForExit(); // keeps rights and signature, a plain unzip does not
         string app = Directory.Exists(dir) ? Directory.GetDirectories(dir, "*.app", SearchOption.AllDirectories).OrderBy(x => x.Length).FirstOrDefault() : null; if (app == null) { Remove(dir); throw new Rooms.Says("The game is not in the file that came"); } Directory.Move(app, fresh); Remove(dir); return fresh;
@@ -67,14 +68,14 @@ public static class Updates
     /// <summary>Starts a little helper that waits until this game has ended, swaps the two and starts the new one. If the swap fails, the old one comes back.</summary>
     public static void Swap(string target, string fresh, int pid, bool start = true)
     {
-        string dir = Path.Combine(Path.GetTempPath(), "City Game update"); Directory.CreateDirectory(dir); ProcessStartInfo psi; if (!Game.Mac)
+        string dir = Path.Combine(Path.GetTempPath(), "City Game update"); Directory.CreateDirectory(dir); ProcessStartInfo psi; if (!Game.Mac && !Game.Linux)
         {
             string f = Path.Combine(dir, "swap.cmd"); File.WriteAllText(f, string.Join("\r\n", "@echo off", "set P=\"%SystemRoot%\\System32\\ping.exe\" -n 2 127.0.0.1", "set /a N=0", ":wait", /* nobody can write to a program that runs */ "2>nul (call ) >>\"%CG_EXE%\" && goto free", "set /a N+=1", "%P% >nul", "if %N% lss 90 goto wait", "exit /b 1", ":free", "move /y \"%CG_EXE%\" \"%CG_EXE%.old\" >nul 2>nul", "if exist \"%CG_EXE%\" goto go", "move /y \"%CG_NEW%\" \"%CG_EXE%\" >nul 2>nul", "if not exist \"%CG_EXE%\" move /y \"%CG_EXE%.old\" \"%CG_EXE%\" >nul", ":go", "if \"%CG_GO%\"==\"1\" start \"\" \"%CG_EXE%\"", ""));
             psi = new ProcessStartInfo("cmd.exe") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = dir, Arguments = $"/s /c \"\"{f}\"\"" }; // the whole path: some computers do not start a script by its name alone
         }
         else
         {
-            string f = Path.Combine(dir, "swap.sh"); File.WriteAllText(f, "n=0; while kill -0 \"$CG_PID\" 2>/dev/null; do sleep 0.3; n=$((n+1)); [ $n -gt 400 ] && exit 1; done\nrm -rf \"$CG_EXE.old\"; mv \"$CG_EXE\" \"$CG_EXE.old\" || exit 1\nmv \"$CG_NEW\" \"$CG_EXE\" || mv \"$CG_EXE.old\" \"$CG_EXE\"\n[ \"$CG_GO\" = 1 ] && open \"$CG_EXE\"\n");
+            string f = Path.Combine(dir, "swap.sh"); File.WriteAllText(f, "n=0; while kill -0 \"$CG_PID\" 2>/dev/null; do sleep 0.3; n=$((n+1)); [ $n -gt 400 ] && exit 1; done\nrm -rf \"$CG_EXE.old\"; mv \"$CG_EXE\" \"$CG_EXE.old\" || exit 1\nmv \"$CG_NEW\" \"$CG_EXE\" || mv \"$CG_EXE.old\" \"$CG_EXE\"\n[ \"$CG_GO\" = 1 ] || exit 0\ncase \"$CG_EXE\" in *.app) open \"$CG_EXE\";; *) cd \"$(dirname \"$CG_EXE\")\"; nohup \"$CG_EXE\" >/dev/null 2>&1 & ;; esac\n");
             psi = new ProcessStartInfo("/bin/sh") { UseShellExecute = false, WorkingDirectory = dir }; psi.ArgumentList.Add(f);
         }
         psi.Environment["CG_PID"] = pid.ToString(); psi.Environment["CG_EXE"] = target; psi.Environment["CG_NEW"] = fresh; psi.Environment["CG_GO"] = start ? "1" : "0"; Process.Start(psi);

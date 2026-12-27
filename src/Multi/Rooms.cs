@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
@@ -26,11 +27,22 @@ public static class Rooms
     public static string Pretty(string code) => code is { Length: 6 } ? code[..3] + "-" + code[3..] : code;
     static string Safe(string s) => Session.Clean(s, 60);
 
+    /// <summary>The ordinary address first: where the newer kind (IPv6) is only half there, nobody should have to wait for it.</summary>
+    static async Task<TcpClient> Dial(string host, int port)
+    {
+        try
+        {
+            using var c = new CancellationTokenSource(9000); var all = System.Net.IPAddress.TryParse(host, out var one) ? new[] { one } : await System.Net.Dns.GetHostAddressesAsync(host, c.Token);
+            foreach (var a in all.OrderBy(x => x.AddressFamily == AddressFamily.InterNetworkV6).Take(4)) { var t = new TcpClient(a.AddressFamily) { NoDelay = true }; try { using var each = CancellationTokenSource.CreateLinkedTokenSource(c.Token); each.CancelAfter(4000); await t.ConnectAsync(a, port, each.Token); return t; } catch (Exception e) when (e is SocketException or OperationCanceledException) { t.Dispose(); } }
+        }
+        catch (Exception e) when (e is SocketException or OperationCanceledException or ArgumentException) { }
+        throw new Says("The room server does not answer");
+    }
     /// <summary>Calls the server and says one line.</summary>
     public static async Task<(TcpClient t, NetworkStream s)> Call(string server, string line)
     {
         string host = server.Trim(); int port = RoomServer.Port, k = host.LastIndexOf(':'); if (k > 0 && host.IndexOf(':') == k && int.TryParse(host[(k + 1)..], out int q) && q is > 0 and < 65536) (host, port) = (host[..k], q); if (host == "") throw new Says("No room server is set");
-        var t = new TcpClient { NoDelay = true }; try { using var c = new CancellationTokenSource(8000); await t.ConnectAsync(host, port, c.Token); var s = t.GetStream(); await s.WriteAsync(Encoding.UTF8.GetBytes(RoomServer.Hello + "\t" + line + "\n"), c.Token); return (t, s); }
+        var t = await Dial(host, port); try { using var c = new CancellationTokenSource(8000); var s = t.GetStream(); await s.WriteAsync(Encoding.UTF8.GetBytes(RoomServer.Hello + "\t" + line + "\n"), c.Token); return (t, s); }
         catch (Exception e) { t.Dispose(); if (e is Says) throw; throw new Says("The room server does not answer"); }
     }
     public static async Task<string[]> Hear(NetworkStream s, int wait = 8000, int most = 8000)

@@ -7,8 +7,8 @@ public static class Theme_
 {
     public static readonly Color Ink = new(0.055f, 0.072f, 0.095f, 0.90f), Raised = new(0.13f, 0.16f, 0.20f, 0.95f), Line = new(1, 1, 1, 0.08f), Text = new(0.93f, 0.95f, 0.97f), Dim = new(0.66f, 0.71f, 0.76f), Accent = new(0.36f, 0.72f, 1f), Good = new(0.42f, 0.83f, 0.50f), Warn = new(1f, 0.76f, 0.30f), Bad = new(1f, 0.42f, 0.36f);
     static Font _font, _bold; static StyleBoxFlat _label; static Theme _theme;
-    public static Font Font => _font ??= new SystemFont { FontNames = new[] { "Segoe UI Variable Text", "Segoe UI", "Noto Sans", "Arial" }, Antialiasing = TextServer.FontAntialiasing.Gray };
-    public static Font Bold => _bold ??= new SystemFont { FontNames = new[] { "Segoe UI Variable Text", "Segoe UI", "Noto Sans", "Arial" }, FontWeight = 640, Antialiasing = TextServer.FontAntialiasing.Gray };
+    public static Font Font => _font ??= new SystemFont { FontNames = new[] { "Segoe UI Variable Text", "Segoe UI", "Noto Sans", "Arial", "Ubuntu", "Cantarell", "Liberation Sans", "DejaVu Sans" }, Antialiasing = TextServer.FontAntialiasing.Gray };
+    public static Font Bold => _bold ??= new SystemFont { FontNames = new[] { "Segoe UI Variable Text", "Segoe UI", "Noto Sans", "Arial", "Ubuntu", "Cantarell", "Liberation Sans", "DejaVu Sans" }, FontWeight = 640, Antialiasing = TextServer.FontAntialiasing.Gray };
 
     public static StyleBoxFlat Box(Color c, int radius = 8, int padX = 12, int padY = 8, Color? border = null)
     {

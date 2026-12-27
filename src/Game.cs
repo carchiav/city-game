@@ -22,7 +22,7 @@ public partial class Game : Node3D
     public static Func<City> TestCity; public static Vector2? TestMouse; /// <summary>Playing together (Multi/Session.cs). Stage holds what belongs to this city, Drawn what the tool in hand drew last.</summary>
     public Session Party; public Node3D Stage => _world; public Sketch Drawn { get; private set; } public Vector3? Pointer => _hasHover && !OverUi ? new Vector3(_hover.X, _aim ?? Math.Max(0, City.Hf.Sample(Math.Clamp(_hover.X, 0, W.Size), Math.Clamp(_hover.Y, 0, W.Size))), _hover.Y) : null;
     bool Visiting => City?.Guest == true; /// <summary>On a Mac the Command key does what Ctrl does elsewhere, and Ctrl with a click is a right-click.</summary>
-    public static readonly bool Mac = OS.GetName() == "macOS";
+    public static readonly bool Mac = OS.GetName() == "macOS", Linux = OS.GetName() is "Linux" or "FreeBSD" or "BSD";
 
     public override void _Ready()
     {
