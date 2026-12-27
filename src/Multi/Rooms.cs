@@ -95,7 +95,7 @@ public sealed class RoomLine : IDisposable
             try { await Task.Delay(wait * 1000, _off.Token); } catch (OperationCanceledException) { return; } wait = Math.Min(30, wait * 2);
         }
     }
-    async Task Tell(NetworkStream s, CancellationToken c) { try { while (true) { await s.WriteAsync(Encoding.UTF8.GetBytes($"STATE\t{_players}\t{_city}\n"), c); await Task.Delay(3000, c); } } catch (Exception) { } }
+    async Task Tell(NetworkStream s, CancellationToken c) { try { while (true) { await s.WriteAsync(Encoding.UTF8.GetBytes($"STATE\t{_players}\t{_city}\n"), c); int told = _players; /* somebody who leaves makes room at once, so they can come straight back */ for (int i = 0; i < 20 && _players == told; i++) await Task.Delay(150, c); } } catch (Exception) { } }
     async Task Take(string token) { if (Interlocked.Increment(ref _taking) <= 6) try { var l = await Rooms.Take(_server, token); if (_off.IsCancellationRequested) l.Dispose(); else _guest(l); } catch (Exception) { } Interlocked.Decrement(ref _taking); }
     public void Dispose() => _off.Cancel();
 }

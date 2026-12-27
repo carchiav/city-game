@@ -36,7 +36,7 @@ public sealed partial class Session : Node
 
     public sealed class Player
     {
-        public int Seat; public string Name = "Player"; public Link L; /* let in, and has the city */ public bool Wants, In; /* the city is open on the other screen */ public bool Set; /* traffic was counted meanwhile */ public bool Missed; public long Size; public uint Ack; public byte Turn; public double Since; public Color C => Paint[Math.Clamp(Seat, 0, Top - 1)];
+        public int Seat; public string Name = "Player", Wish; /* the name before it became "... 2" */ public Link L; /* let in, and has the city */ public bool Wants, In; /* the city is open on the other screen */ public bool Set; /* traffic was counted meanwhile */ public bool Missed; public long Size; public uint Ack; public byte Turn; public double Since; public Color C => Paint[Math.Clamp(Seat, 0, Top - 1)];
         /// <summary>Where the camera is, where it looks, and what the pointer is on; Seen is what is drawn, which follows smoothly.</summary>
         public Vector3 Cam, SeenCam; public Quaternion Look = Quaternion.Identity, SeenLook = Quaternion.Identity; public Vector3 Focus; public float Fov = 48, Aspect = 1.7f, Dist = 500, SeenDist = 500; public Vector3? Cursor; public Vector3 SeenCursor; public string Doing = ""; public bool Here, Fresh; public byte[] Ghost; public bool GhostNew; /// <summary>What this player has selected, see Game.Picked.</summary>
         public (byte kind, int id, Vector2 at) Pick;
@@ -89,11 +89,18 @@ public sealed partial class Session : Node
     public void Let(Player p, bool yes)
     {
         if (!Knocking.Remove(p)) return; Changes++; if (!yes || Others.Count >= Most - 1) { Refuse(p.L, yes ? "The city is full" : $"{Me.Name} did not let you in"); return; }
-        p.Seat = Enumerable.Range(1, Top - 1).First(s => Others.All(o => o.Seat != s)); p.L.Trusted = true; p.Wants = true; Others.Add(p); _heads = Others.Count + 1; Tell(); _g.Hud.Toast($"{p.Name} is joining", 1);
+        if (p.Wish != null && Me.Name != p.Wish && !Others.Concat(Knocking).Any(o => o != p && o.Name == p.Wish)) p.Name = p.Wish; /* their old line was still open when they knocked */ p.Seat = SeatFor(p.Name); p.L.Trusted = true; p.Wants = true; Others.Add(p); _heads = Others.Count + 1; Tell(); _g.Hud.Toast($"{p.Name} is joining", 1);
     }
     static void Refuse(Link l, string why) { var w = new Wire(); w.W.Write(why); l.Send(Msg.No, w.Bytes); l.Dispose(); }
     /// <summary>The host sends somebody away.</summary>
     public void Remove(Player p) { if (Hosting) Gone(p, "The host ended your visit", $"{p.Name} is out"); }
+    /// <summary>Who had which seat, and with it which color. Whoever comes back gets it again; the seat of somebody who left goes to another only when no other is free.</summary>
+    readonly Dictionary<string, int> _seats = new();
+    int SeatFor(string name)
+    {
+        var free = Enumerable.Range(1, Top - 1).Where(s => Others.All(o => o.Seat != s)).ToList(); int seat = _seats.TryGetValue(name, out int had) && free.Contains(had) ? had : free.Where(s => !_seats.ContainsValue(s)).Append(free[0]).First();
+        foreach (var o in _seats.Where(x => x.Value == seat).Select(x => x.Key).ToArray()) _seats.Remove(o); _seats[name] = seat; return seat;
+    }
     void Gone(Player p, string tell, string say) { if (!Others.Remove(p)) return; if (tell != null) Refuse(p.L, tell); else p.L.Dispose(); _heads = Others.Count + 1; Forget(p); Changes++; Tell(); _g.Hud.Toast(say, 0); if (Others.Count == 0) { _sync?.Stop(); _sync = null; if (_c != null) _c.Shared = false; } }
     /// <summary>Tells everybody who is there.</summary>
     void Tell() { var w = new Wire(); w.W.Write((byte)(Others.Count + 1)); foreach (var p in Others.Prepend(Me)) { w.W.Write((byte)p.Seat); w.W.Write(p.Name); } foreach (var p in Others) if (p.In) p.L.Send(Msg.Who, w.Bytes); }
@@ -127,7 +134,7 @@ public sealed partial class Session : Node
     void Hello(Player p, byte[] b)
     {
         string v; try { var f = new Wire(b); if (f.R.ReadString() != "CityGame") throw new InvalidDataException(); v = Clean(f.R.ReadString(), 24); p.Name = Named(f.R.ReadString()); } catch (Exception) { Knocking.Remove(p); p.L.Dispose(); return; }
-        if (v != Version) _g.Hud.Toast($"{p.Name} could not join. {Differ(Version, v, p.Name)}", 3); string why = v != Version ? Differ(v, Version, Me.Name) : Others.Count >= Most - 1 ? "The city is full" : null; if (why != null) { Knocking.Remove(p); Refuse(p.L, why); return; } foreach (var o in Others.Concat(Knocking)) if (o != p && o.Name == p.Name || Me.Name == p.Name) { p.Name = Named(p.Name.Length > 22 ? p.Name[..22] : p.Name) + " 2"; break; } Changes++; Sfx.Play("news"); Call();
+        if (v != Version) _g.Hud.Toast($"{p.Name} could not join. {Differ(Version, v, p.Name)}", 3); string why = v != Version ? Differ(v, Version, Me.Name) : Others.Count >= Most - 1 ? "The city is full" : null; if (why != null) { Knocking.Remove(p); Refuse(p.L, why); return; } foreach (var o in Others.Concat(Knocking)) if (o != p && o.Name == p.Name || Me.Name == p.Name) { p.Wish = p.Name; p.Name = Named(p.Name.Length > 22 ? p.Name[..22] : p.Name) + " 2"; break; } Changes++; Sfx.Play("news"); Call();
     }
     /// <summary>For tests: send the tables too that a guest has no use for.</summary>
     public static bool FullTables;
