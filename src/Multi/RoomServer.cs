@@ -29,7 +29,12 @@ public sealed class RoomServer : IDisposable
 {
     public const string Hello = "CityRooms1"; public const int Port = 27540; const string Letters = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; const int Buffer = 65536;
     /// <summary>What one visitor and all of them together may do.</summary>
-    public int MostLines = 600, MostFrom = 32, MostRooms = 200, MostRoomsFrom = 5, MostAMinute = 120, MostWrong = 12, MostLoads = 8; public TimeSpan Quiet = TimeSpan.FromSeconds(40), Pick = TimeSpan.FromSeconds(15);
+    public int MostLines = 600, MostFrom = 32, MostRooms = 200, MostRoomsFrom = 5, MostAMinute = 120, MostWrong = 12, MostLoads = 8; /// <summary>Behind some VPNs everybody seems to come from one address: then the limits for one visitor are those for all, or a few players would lock out the rest.</summary>
+    public void OneAddress() { MostFrom = MostLines; MostRoomsFrom = MostRooms; MostAMinute = 1500; MostWrong = 60; }
+    readonly HashSet<string> _seen = new(); /* only counted, never shown */ long _told = -600000; /// <summary>From how many different addresses visitors have come since the start.</summary>
+    public int Addresses { get { lock (_seen) return _seen.Count; } }
+    void Refused(string what) { long now = Environment.TickCount64; if (now - Interlocked.Read(ref _told) < 600000) return; Interlocked.Exchange(ref _told, now); _log($"turned somebody away: {what}. Visitors so far came from {Addresses} address{(Addresses == 1 ? ": if a VPN makes them all look like one, start the server with --one-address" : "es")}"); }
+    public TimeSpan Quiet = TimeSpan.FromSeconds(40), Pick = TimeSpan.FromSeconds(15);
 
     sealed class Room { public string Code, City, Who, Version, From; public bool Public; public int Players = 1, Most = 3, Waiting; public NetworkStream S; public readonly SemaphoreSlim Pen = new(1, 1); public CancellationTokenSource Off = new(); }
     sealed class Guest { public string Code; public readonly TaskCompletionSource<NetworkStream> Came = new(TaskCreationOptions.RunContinuationsAsynchronously); public readonly TaskCompletionSource Done = new(TaskCreationOptions.RunContinuationsAsynchronously); }
@@ -62,7 +67,7 @@ public sealed class RoomServer : IDisposable
     async Task Serve(TcpClient t)
     {
         string from; try { from = Who(t); } catch { t.Dispose(); return; }
-        if (Interlocked.Increment(ref _lines) > MostLines || !With(from, v => { v.Lines++; return v.Lines <= MostFrom && ++v.Calls <= MostAMinute; })) { Leave(); return; }
+        if (Interlocked.Increment(ref _lines) > MostLines || !With(from, v => { v.Lines++; return v.Lines <= MostFrom && ++v.Calls <= MostAMinute; })) { Refused("too many connections from one address"); Leave(); return; } lock (_seen) if (_seen.Count < 10000) _seen.Add(from);
         try
         {
             t.NoDelay = true; var s = t.GetStream(); string line; using (var c = Until(TimeSpan.FromSeconds(10))) line = await ReadLine(s, 600, c.Token); var p = (line ?? "").Split('\t'); if (p.Length < 2 || p[0] != Hello) return;
@@ -92,11 +97,11 @@ public sealed class RoomServer : IDisposable
     {
         if (p[3].Length is < 20 or > 100) { await Write(s, "NO\tThe key is too short"); return; }
         var r = new Room { Public = p[2] == "public", Code = CodeOf(p[3]), City = Clean(p[4], 40), Who = Clean(p[5], 24), Version = Clean(p[6], 24), Most = int.TryParse(p[7], out int most) ? Math.Clamp(most, 2, 8) : 3, S = s, From = from }; if (r.City == "") r.City = "A city"; if (r.Who == "") r.Who = "Player";
-        if (_rooms.Count >= MostRooms || !With(from, v => { if (v.Rooms >= MostRoomsFrom) return false; v.Rooms++; return true; })) { await Write(s, "NO\tThe server has no room left"); return; }
+        if (_rooms.Count >= MostRooms || !With(from, v => { if (v.Rooms >= MostRoomsFrom) return false; v.Rooms++; return true; })) { Refused("too many rooms"); await Write(s, "NO\tThe server has no room left"); return; }
         try
         {
             _rooms.AddOrUpdate(r.Code, r, (_, old) => { old.Off.Cancel(); return r; }); // the same key: the host is back before the server noticed that it was gone
-            await Tell(r, "OPENED\t" + r.Code); _log($"{(r.Public ? "public" : "private")} room opened, {_rooms.Count} in all"); _ = Beat(r);
+            await Tell(r, "OPENED\t" + r.Code); _log($"{(r.Public ? "public" : "private")} room opened, {_rooms.Count} in all; visitors from {Addresses} address{(Addresses == 1 ? "" : "es")} so far"); _ = Beat(r);
             while (true) { string l; using (var c = CancellationTokenSource.CreateLinkedTokenSource(_off.Token, r.Off.Token)) { c.CancelAfter(Quiet); l = await ReadLine(s, 400, c.Token); } if (l == null) break; var q = l.Split('\t'); if (q[0] == "STATE" && q.Length >= 3) { if (int.TryParse(q[1], out int n)) r.Players = Math.Clamp(n, 1, 8); if (Clean(q[2], 40) is { Length: > 0 } city) r.City = city; } }
         }
         finally { r.Off.Cancel(); _rooms.TryRemove(new KeyValuePair<string, Room>(r.Code, r)); With(from, v => v.Rooms--); _log($"room closed, {_rooms.Count} left"); }
@@ -107,7 +112,7 @@ public sealed class RoomServer : IDisposable
     async Task Join(TcpClient t, NetworkStream s, string code, string from)
     {
         async Task No(string why) { await Write(s, "NO\t" + why); await Hush(t, s); }
-        if (With(from, v => v.Wrong >= MostWrong)) { await No("Too many wrong codes. Wait a minute"); return; }
+        if (With(from, v => v.Wrong >= MostWrong)) { Refused("too many wrong codes from one address"); await No("Too many wrong codes. Wait a minute"); return; }
         if (Code(code) is not { } k || !_rooms.TryGetValue(k, out var r)) { With(from, v => ++v.Wrong); await No("There is no room with this code. It may be closed"); return; }
         if (r.Players >= r.Most) { await No("The city is full"); return; } if (Interlocked.Increment(ref r.Waiting) > 6) { Interlocked.Decrement(ref r.Waiting); await No("Too many are waiting at this city. Try again in a moment"); return; }
         string token = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)); var g = new Guest { Code = k }; _guests[token] = g; NetworkStream host = null;

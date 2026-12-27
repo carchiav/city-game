@@ -13,7 +13,8 @@ using System.Threading.Tasks;
 using CityGame;
 
 // The room server for City Game (src/Multi/RoomServer.cs), and the part that keeps the newest version of the game at hand.
-//   CityRooms [--port 27540] [--files folder] [--repo owner/name] [--every minutes]
+//   CityRooms [--port 27540] [--files folder] [--repo owner/name] [--every minutes] [--one-address]
+//   CityRooms --try address:port          from any computer: does the server answer there?
 // The key for a private repository comes from the environment (CITY_GITHUB_KEY) or from the GitHub program (gh) if that is signed in. It is never written down or logged.
 // On the PC that makes the releases:
 //   CityRooms --key                       makes the key for signing once, inside Windows, and prints its public half
@@ -21,6 +22,13 @@ using CityGame;
 
 string Arg(string k, string or = "") { int i = Array.IndexOf(args, "--" + k); return i >= 0 && i + 1 < args.Length ? args[i + 1] : or; }
 const string KeyName = "CityGame updates";
+if (args.Contains("--try"))
+{
+    string at = Arg("try"); int c = at.LastIndexOf(':'); string host = c > 0 ? at[..c] : at; int p = c > 0 && int.TryParse(at[(c + 1)..], out int q) ? q : RoomServer.Port; using var t = new System.Net.Sockets.TcpClient(); using var wait = new CancellationTokenSource(10000);
+    try { await t.ConnectAsync(host, p, wait.Token); } catch (Exception e) when (e is System.Net.Sockets.SocketException or OperationCanceledException or ArgumentException) { Console.WriteLine($"NOTHING ANSWERS at {host} port {p}. Is the server running, does the VPN pass this port on to it, and does its firewall let the program through?"); return 1; }
+    try { var s = t.GetStream(); await s.WriteAsync(Encoding.UTF8.GetBytes(RoomServer.Hello + "\tLIST\n"), wait.Token); int rooms = 0; while (true) { string l = await RoomServer.ReadLine(s, 8000, wait.Token); if (l == null) break; if (l.StartsWith("ROOM\t")) { rooms++; continue; } if (l == "END") { Console.WriteLine($"IT WORKS: the room server answers at {host} port {p}, {rooms} public rooms"); return 0; } break; } } catch (Exception e) when (e is IOException or OperationCanceledException or InvalidDataException) { }
+    Console.WriteLine($"SOMETHING ELSE answers at {host} port {p}, not the room server. Does the port lead to the right one?"); return 1;
+}
 if (args.Contains("--key") || args.Contains("--sign"))
 {
     if (!OperatingSystem.IsWindows()) { Console.Error.WriteLine("The signing key lives on the Windows PC that makes the releases"); return 1; }
@@ -33,7 +41,7 @@ if (args.Contains("--key") || args.Contains("--sign"))
 void Log(string s) => Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {s}");
 int port = int.Parse(Arg("port", RoomServer.Port.ToString())); string folder = Path.GetFullPath(Arg("files", Path.Combine(AppContext.BaseDirectory, "files"))), repo = Arg("repo"); Directory.CreateDirectory(folder); using var off = new CancellationTokenSource(); Console.CancelKeyPress += (_, e) => { e.Cancel = true; off.Cancel(); }; AppDomain.CurrentDomain.ProcessExit += (_, _) => off.Cancel();
 RoomServer server; try { server = new RoomServer(port, args.Contains("--home"), Log); } catch (System.Net.Sockets.SocketException e) { Log($"port {port} cannot be used: {e.Message}"); return 1; }
-Log($"room server on port {server.At}, files in {folder}"); if (Arg("check") != "") UpdateNote.Key = Arg("check"); /* for tests: another key; what the games accept does not change */ if (UpdateNote.Key == "") Log("this build has no key for checking updates: it offers none"); var shelf = new Shelf(folder, repo, Arg("github", "https://api.github.com"), Log); server.Newest = shelf.Kept(); if (server.Newest != null) Log("offering version " + shelf.Version);
+if (args.Contains("--one-address")) server.OneAddress(); Log($"room server on port {server.At}, files in {folder}"); if (Arg("check") != "") UpdateNote.Key = Arg("check"); /* for tests: another key; what the games accept does not change */ if (UpdateNote.Key == "") Log("this build has no key for checking updates: it offers none"); var shelf = new Shelf(folder, repo, Arg("github", "https://api.github.com"), Log); server.Newest = shelf.Kept(); if (server.Newest != null) Log("offering version " + shelf.Version);
 try
 {
     double every = double.Parse(Arg("every", "10"), System.Globalization.CultureInfo.InvariantCulture); if (repo == "") Log("no --repo: rooms only, no updates");

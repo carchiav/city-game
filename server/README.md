@@ -26,6 +26,8 @@ The city itself runs on the host's computer. The server stores no cities, no cha
 | `--files folder` | where the files of the newest version lie; a folder for nothing else |
 | `--repo owner/name` | where the releases are. Without it: rooms only, no updates |
 | `--every 10` | minutes between two looks for a new version |
+| `--one-address` | behind a VPN that makes all visitors look like one |
+| `--try address:port` | from any computer: does the server answer there? |
 
 It says what it does, line by line: rooms that open and close (no names), new versions, trouble with GitHub.
 
@@ -35,6 +37,24 @@ Let it start with the computer, under a user account without special rights:
 - **Linux**: a systemd service with `Restart=always`, `DynamicUser=yes`, `StateDirectory=cityrooms` and `--files /var/lib/cityrooms`.
 - **macOS**: a LaunchDaemon with `KeepAlive`. macOS asks once whether the program may take connections.
 
+## Windows behind a VPN that forwards a port
+
+The router needs no change then: the VPN takes visitors in at its own address and passes them on.
+
+1. Reserve a port with the VPN provider, **TCP**. Players use this port from outside. Let it lead to the same number on this computer (often: leave "local port" empty). Any number is fine; it only has to stay the same from now on, because it is built into the game.
+2. If the provider offers a fixed name for your connection, use it. An address in numbers belongs to the VPN server and changes with it.
+3. Put the port into `Start room server.cmd` (right-click, Edit) and start it.
+4. Windows Firewall: allow the program for this port, **also in public networks**. Windows usually counts a VPN as one. In PowerShell as administrator, with your port and folder:
+
+       New-NetFirewallRule -DisplayName "City rooms" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 12345 -Program "C:\City rooms\CityRooms.exe" -Profile Any
+
+5. From another computer: `CityRooms --try name:12345`. It says IT WORKS, NOTHING ANSWERS or SOMETHING ELSE answers.
+
+Good to know:
+
+- While the VPN is down nobody gets in. Set it to connect at start and by itself after a break. The room server needs no new start, and rooms come back with the same code.
+- All data goes through the VPN twice, in and out, so its speed counts for upload **and** download.
+- Behind some VPNs all visitors seem to come from one address. The log says so when it turns somebody away for that reason; then add `--one-address` to the line in the start file.
 ## The key for GitHub
 
 The repository is private, so the server needs a key that may read it. The owner of the repository makes it: GitHub, Settings, Developer settings, Fine-grained tokens. Only this one repository, only **Contents: Read-only**, with an end date.
@@ -55,7 +75,7 @@ Limits, so that one visitor can't take everything: 200 rooms, 5 rooms and 32 con
 
 ## For a Claude on this computer
 
-> Set up the City Game room server on this computer. Read `server/README.md` first and keep to it. I give you the program file. Put it into a folder of its own, run it as a service under an account without special rights, on TCP port 27540, starting with the computer and again after a crash. Open that port in this computer's firewall only for this program. Don't change my router, and don't make or type the GitHub key: tell me where it goes and I put it in myself. Never print the key. At the end show me the first lines of its log, and tell me what is left for me to do.
+> Set up the City Game room server on this computer. Read `server/README.md` first and keep to it. I give you the program file. Put it into a folder of its own, run it as a service under an account without special rights, on the TCP port I tell you, starting with the computer and again after a crash. Open that port in this computer's firewall only for this program, in all network profiles, since visitors come through a VPN. Don't change my router or my VPN settings, and don't make or type the GitHub key: tell me where it goes and I put it in myself. Never print the key. At the end show me the first lines of its log, and tell me what is left for me to do.
 
 ## Building it
 
