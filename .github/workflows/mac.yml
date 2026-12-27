@@ -89,7 +89,7 @@ jobs:
         run: |
           mkdir pack; cp -R "out/City Game.app" pack/; cp "docs/Player guide.txt" "pack/Read me.txt"; cp "docs/CLAUDE ON MAC.md" docs/play.sh pack/; chmod +x pack/play.sh; v="${TAG#v}"; v="${v:-trial}"; echo "V=$v" >> "$GITHUB_ENV"; ditto -c -k --sequesterRsrc pack "City-Game-$v-Mac.zip"; ls -la *.zip; shasum -a 256 *.zip
       - name: Put it on the release
-        if: ${{ inputs.tag != '' && inputs.publish && steps.suite.outcome == 'success' && steps.cross.outcome == 'success' }}
+        if: ${{ inputs.tag != '' && inputs.publish && !inputs.passed && steps.suite.outcome == 'success' && steps.cross.outcome == 'success' }}
         run: gh release upload "$TAG" City-Game-*-Mac.zip --repo "$GITHUB_REPOSITORY" --clobber
       - name: A whole update, from an older game to this one
         id: update
