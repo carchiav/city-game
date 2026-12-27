@@ -21,15 +21,13 @@ public static class Updates
     public static UpdateNote Found { get; private set; } static bool _asked; /// <summary>Whether GitHub or the room server said anything the last time.</summary>
     public static bool Answered { get; private set; }
     /// <summary>What the player gets to read once after an update, and any time from the title screen. Written anew for every version; RoomTest complains when it was forgotten.</summary>
-    public const string NewsFor = "6.1.2"; public static readonly string[] News =
+    public const string NewsFor = "6.1.3"; public static readonly string[] News =
     {
-        "More than three players in one city: whoever runs the room server sets how many, up to eight.",
-        "The chat scrolls: press Enter, or turn the mouse wheel over it, to see everything said so far.",
-        "Players who come back keep their color, and so do their old messages.",
-        "Play together asks who can join, with three clear choices.",
-        "After a lost connection you read that you are out, and how to get back in.",
-        "A player's name and eye are in one bubble, and labels over the city no longer lie on each other.",
-        "Fixed: wrong zones for a while when others built at the same moment, and taxes that jumped back."
+        "Red on the map means cars in the streets: roads are colored by who gets there, not by who would like to.",
+        "The line for an exit stands in the exit lane, and the other lanes drive past it.",
+        "Full merge lanes empty again: drivers let each other in, one at a time.",
+        "Green waves work both ways and fit the speed people drive. Less waiting for green.",
+        "Drivers know which lights take long and which streets have a green wave, and choose their way by it."
     };
     /// <summary>The first start with this version on a computer that had an older one.</summary>
     public static bool JustUpdated => Built && Settings.Seen != Mine;

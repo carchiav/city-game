@@ -1,4 +1,11 @@
-CITY GAME, version 6.1.2 (27 December 2026)
+CITY GAME, version 6.1.3 (27 December 2026)
+
+NEW IN VERSION 6.1.3
+Red on the map means cars in the streets: roads are colored by who gets there.
+The line for an exit stands in the exit lane, and the other lanes drive past it.
+Full merge lanes empty again: drivers let each other in, one at a time.
+Green waves work both ways and fit the speed people drive. Less waiting for green.
+Drivers know which lights take long and which streets have a green wave.
 
 NEW IN VERSION 6.1.2
 More than three players: whoever runs the room server sets how many, up to eight.
