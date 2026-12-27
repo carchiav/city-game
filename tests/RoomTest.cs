@@ -1,0 +1,83 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using Godot;
+
+namespace CityGame;
+
+/// <summary>The room server and updates from inside the game, all on this computer: rooms, codes, data through a room, visitors who behave badly, a server that is started anew, files that break off or are not the right ones, and the swap of an old game for a new one.</summary>
+public partial class RoomTest : Node
+{
+    int _bad; void Check(string what, bool ok, string more = "") { if (!ok) _bad++; Console.WriteLine($"{(ok ? "ok  " : "BAD ")} {what}   {more}"); }
+    static async Task<bool> Until(Func<bool> f, double secs = 6) { var t = Stopwatch.StartNew(); while (t.Elapsed.TotalSeconds < secs) { if (f()) return true; await Task.Delay(20); } return f(); }
+    static async Task<string> Fails(Func<Task> f) { try { await f(); return null; } catch (Rooms.Says e) { return e.Message; } catch (Exception e) { return "?? " + e.GetType().Name + " " + e.Message; } }
+    public override void _Ready() { bool mac = Game.Mac; string part = ShotRig.Arg("part"); Task.Run(async () => { try { if (part is "" or "rooms") { await Room(); await Rude(); } if (part is "" or "updates") { await Update(); await Swap(mac); } } catch (Exception e) { Check("stopped", false, e.ToString()); } Console.WriteLine(_bad == 0 ? "ROOMS GOOD" : $"{_bad} PROBLEMS"); Callable.From(() => GetTree().Quit(_bad == 0 ? 0 : 1)).CallDeferred(); }); }
+
+    async Task Room()
+    {
+        var sv = new RoomServer(0, true); string at = $"127.0.0.1:{sv.At}"; var came = new List<Link>(); void Guest(Link l) { lock (came) came.Add(l); }
+        using var pub = new RoomLine(at, true, "Harbor\tMesa", "Ann", "0.5.2/12", 3, Guest); using var priv = new RoomLine(at, false, "Secret", "Bob", "0.5.2/12", 3, Guest); Check("two rooms open", await Until(() => pub.Up && priv.Up), $"{pub.Trouble} {priv.Trouble}"); pub.Set(2, "Harbor Mesa");
+        var l = await Rooms.List(at); Check("only the public one is in the list", l.Count == 1 && l[0].Code == pub.Code && l[0].Who == "Ann", string.Join(", ", l)); await Task.Delay(3300); l = await Rooms.List(at); Check("the list follows the city", l.Count == 1 && l[0].Players == 2 && l[0].City == "Harbor Mesa", string.Join(", ", l));
+        Check("codes as people type them", RoomServer.Code(Rooms.Pretty(priv.Code).ToLowerInvariant()) == priv.Code && RoomServer.Code("192.168.1.20") == null && RoomServer.Code("ABC-DE1") == null, Rooms.Pretty(priv.Code));
+        string no = await Fails(() => Rooms.Join(at, "ZZZZZZ")); Check("a wrong code", no?.StartsWith("There is no room") == true, no);
+        // as much as a big city and its traffic, both ways at once
+        var a = await Rooms.Join(at, priv.Code.ToLowerInvariant()); a.Trusted = true; Check("the host gets the guest", await Until(() => { lock (came) return came.Count == 1; })); var h = came[0]; h.Trusted = true; var r = new Random(4); byte[] Some(int n) { var b = new byte[n]; r.NextBytes(b); return b; } var up = Some(30 << 20); var down = Some(60 << 20); var sw = Stopwatch.StartNew(); a.Send(Msg.Say, Encoding.UTF8.GetBytes("first")); a.Send(Msg.City, up); h.Send(Msg.City, down); h.Send(Msg.Say, Encoding.UTF8.GetBytes("last"));
+        async Task<List<(Msg, byte[])>> Get(Link k, int n) { var q = new List<(Msg, byte[])>(); await Until(() => { while (k.Next(out var m, out var b)) q.Add((m, b)); return q.Count >= n || k.Dead; }, 30); return q; }
+        var one = await Get(h, 2); var two = await Get(a, 2); Check("90 MB go through whole and in order", one.Count == 2 && Encoding.UTF8.GetString(one[0].Item2) == "first" && one[1].Item2.AsSpan().SequenceEqual(up) && two.Count == 2 && two[0].Item2.AsSpan().SequenceEqual(down) && Encoding.UTF8.GetString(two[1].Item2) == "last", $"{90 / sw.Elapsed.TotalSeconds:0} MB/s");
+        await Task.Delay(500); a.Send(Msg.Bye, Array.Empty<byte>()); a.Dispose(); var bye = await Get(h, 1); Check("the last word arrives before the line closes", bye.Count == 1 && bye[0].Item1 == Msg.Bye); Check("the host hears that the guest has gone", await Until(() => h.Dead, 8)); h.Dispose(); Check("nothing is left over", await Until(() => sv.Lines == 2, 8), $"{sv.Lines} lines, two rooms");
+        // the server goes and comes back
+        int port = sv.At; string code = pub.Code; sv.Dispose(); Check("the host reads that the server is gone", await Until(() => !pub.Up && !priv.Up, 8), pub.Trouble); no = await Fails(() => Rooms.List(at)); Check("so does whoever looks for a city", no == "The room server does not answer", no);
+        RoomServer again = null; await Until(() => { try { again = new RoomServer(port, true); return true; } catch (SocketException) { return false; } }); Check("the rooms come back with the same code", await Until(() => pub.Up && priv.Up, 12) && (await Rooms.List(at)).FirstOrDefault()?.Code == code);
+        pub.Set(3, "Harbor Mesa"); await Task.Delay(3300); no = await Fails(() => Rooms.Join(at, code)); Check("a full city", no == "The city is full", no); pub.Dispose(); Check("a closed room leaves the list", await Until(() => again.Rooms == 1)); again.Dispose();
+    }
+
+    async Task Rude()
+    {
+        var sv = new RoomServer(0, true) { MostFrom = 12, Pick = TimeSpan.FromSeconds(2), MostAMinute = 400 }; string at = $"127.0.0.1:{sv.At}"; var r = new Random(9);
+        async Task<int> Raw(byte[] b) { using var t = new TcpClient(); await t.ConnectAsync("127.0.0.1", sv.At); var s = t.GetStream(); s.ReadTimeout = 4000; var q = new byte[4000]; int n = 0, k; try { await s.WriteAsync(b); t.Client.Shutdown(SocketShutdown.Send); using var c = new CancellationTokenSource(4000); while ((k = await s.ReadAsync(q, c.Token)) > 0) n += k; } catch (IOException) { } catch (OperationCanceledException) { return -1; } return n; }
+        var junk = new byte[3000]; r.NextBytes(junk); Check("junk gets no answer", await Raw(junk) == 0); Check("a line without end", await Raw(Encoding.UTF8.GetBytes(new string('x', 5000))) == 0); Check("a web browser", await Raw(Encoding.UTF8.GetBytes("GET / HTTP/1.1\r\nHost: x\r\n\r\n")) == 0); foreach (string s in new[] { "GET\t../../secret\t0", "GET\t/etc/passwd\t0", "TAKE\tABC", "OPEN\tpublic\tshort\ta\tb\tc\t3", "NEWEST", "OPEN", "JOIN", "GET\tx" }) { int n = await Raw(Encoding.UTF8.GetBytes(RoomServer.Hello + "\t" + s + "\n")); Check($"answers {s.Replace('\t', ' ')} with a refusal or nothing", n is >= 0 and < 100, $"{n} bytes"); }
+        // a host that never picks up
+        var (t0, s0) = await Rooms.Call(at, "OPEN\tprivate\tabcdefghijabcdefghijabcdef\tDeaf\tNobody\t1\t3"); var o = await Rooms.Hear(s0); string no = await Fails(() => Rooms.Join(at, o[1])); Check("a host that does not answer", no == "The host does not answer", no); no = null; for (int i = 0; i < 14; i++) no = await Fails(() => Rooms.Join(at, "ZZZZZ" + "ABCDEFGHJKMNPQ"[i])); Check("nobody can try out codes", no?.StartsWith("Too many wrong") == true, no); t0.Dispose();
+        var many = new List<TcpClient>(); for (int i = 0; i < 30; i++) { var t = new TcpClient(); await t.ConnectAsync("127.0.0.1", sv.At); many.Add(t); } await Task.Delay(300); Check("one visitor can't take all lines", sv.Lines <= 12, $"{sv.Lines} of 30"); foreach (var t in many) t.Dispose(); Check("and they are free again after", await Until(() => sv.Lines == 0), $"{sv.Lines}"); Check("the server still works", (await Rooms.List(at)).Count == 0); sv.Dispose();
+    }
+
+    async Task Update()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "city rooms " + System.Environment.ProcessId); Directory.CreateDirectory(dir); try
+        {
+            foreach (var (a, b, yes) in new[] { ("5.2", "5.1", true), ("5.10", "5.9", true), ("5.2.1", "5.2", true), ("5.2", "5.2.0", false), ("5.1", "5.2", false), ("6", "5.9", true) }) Check($"{a} {(yes ? "is" : "is not")} newer than {b}", UpdateNote.Newer(a, b) == yes);
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256); using var other = ECDsa.Create(ECCurve.NamedCurves.nistP256); string pub = Convert.ToBase64String(key.ExportSubjectPublicKeyInfo()); string zip = Path.Combine(dir, "City-Game-9.9-Windows.zip"); var body = new byte[20 << 20]; new Random(3).NextBytes(body); using (var z = ZipFile.Open(zip, ZipArchiveMode.Create)) { foreach (var (n, b) in new[] { ("CityGame.exe", body), ("Read me.txt", Encoding.UTF8.GetBytes("new")), ("../evil.txt", new byte[5]) }) { using var s = z.CreateEntry(n, CompressionLevel.NoCompression).Open(); s.Write(b); } }
+            var item = new UpdateNote.Item("City-Game-9.9-Windows.zip", new FileInfo(zip).Length, UpdateNote.ShaOf(zip)); string text = UpdateNote.Text("9.9", new[] { ("Windows", item), ("Mac", item) }); var note = UpdateNote.Sign(text, key); Check("a signed note is read", UpdateNote.Read(note, pub) is { Version: "9.9" } q && q.Files["Windows"] == item); var bad = (byte[])note.Clone(); bad[30] ^= 1; Check("a changed note is not", UpdateNote.Read(bad, pub) == null); Check("nor one signed by somebody else", UpdateNote.Read(UpdateNote.Sign(text, other), pub) == null); Check("nor one with a path in it", UpdateNote.Read(UpdateNote.Sign(UpdateNote.Text("9.9", new[] { ("Windows", item with { Name = "..\\x.zip" }) }), key), pub) == null); Check("nor one without a key", UpdateNote.Read(note, "") == null);
+            string was = UpdateNote.Key; UpdateNote.Key = pub; try
+            {
+                var sv = new RoomServer(0, true); string at = $"127.0.0.1:{sv.At}"; Check("nothing to offer", await Rooms.Newest(at) == null); sv.Newest = new(note, new() { [item.Name] = zip }); var n = await Rooms.Newest(at); Check("the new version is offered", n?.Version == "9.9"); sv.Newest = new(bad, new() { [item.Name] = zip }); Check("a changed offer is ignored", await Rooms.Newest(at) == null); sv.Newest = new(note, new() { [item.Name] = zip });
+                string to = Path.Combine(dir, "to"); Directory.CreateDirectory(to); string part = Path.Combine(to, item.Sha[..16] + ".part"); File.WriteAllBytes(part, File.ReadAllBytes(zip)[..(7 << 20)]); double first = -1; string got = await Updates.Fetch(at, item, to, x => { if (first < 0) first = x; }, default); Check("a broken-off download goes on where it was", first > 0.3 && UpdateNote.ShaOf(got) == item.Sha, $"began at {first:P0}");
+                string wrong = Path.Combine(dir, "wrong.zip"); var w = File.ReadAllBytes(zip); w[5 << 20] ^= 1; File.WriteAllBytes(wrong, w); sv.Newest = new(note, new() { [item.Name] = wrong }); string no = await Fails(() => Updates.Fetch(at, item, to, null, default)); Check("a file with one wrong bit is thrown away", no?.StartsWith("The file that came is not") == true && Directory.GetFiles(to, "*").Length == 0, no); sv.Dispose();
+                string exe = Path.Combine(dir, "CityGame.exe"); File.WriteAllText(exe, "old"); File.WriteAllText(Path.Combine(dir, "Read me.txt"), "old"); if (!Game.Mac) { string fresh = Updates.Unpack(zip, exe); Check("unpacked beside the old one", new FileInfo(fresh).Length == body.Length && File.ReadAllText(exe) == "old" && File.ReadAllText(Path.Combine(dir, "Read me.txt")) == "new" && !File.Exists(Path.Combine(dir, "..", "evil.txt"))); } Check("the disk is asked first", Updates.Obstacle(exe, long.MaxValue / 2)?.Contains("too little space") == true && Updates.Obstacle(exe, 1000) == null);
+            }
+            finally { UpdateNote.Key = was; }
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    async Task Swap(bool mac)
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "city swap & 100% ü " + System.Environment.ProcessId); Directory.CreateDirectory(dir); try
+        {
+            // a program that stands for the running game: the swap has to wait for it
+            string exe = Path.Combine(dir, mac ? "City Game.app" : "CityGame.exe"), fresh = exe + ".new"; void Make(string p, string s) { if (mac) { Directory.CreateDirectory(p); File.WriteAllText(Path.Combine(p, "x"), s); } else File.WriteAllText(p, s); } string Is(string p) => mac ? File.Exists(Path.Combine(p, "x")) ? File.ReadAllText(Path.Combine(p, "x")) : null : File.Exists(p) ? File.ReadAllText(p) : null; Make(exe, "old"); Make(fresh, "new");
+            var psi = mac ? new ProcessStartInfo("/bin/sleep", "3") : new ProcessStartInfo("ping", "-n 4 127.0.0.1") { CreateNoWindow = true, RedirectStandardOutput = true }; psi.UseShellExecute = false; using var run = Process.Start(psi); var held = mac ? null : new FileStream(exe, FileMode.Open, System.IO.FileAccess.Read, FileShare.Read | FileShare.Delete); /* Windows holds a program that runs in the same way */ Updates.Swap(exe, fresh, run.Id, false); await Task.Delay(1500); Check("waits while the game runs", Is(exe) == "old" && !run.HasExited); await run.WaitForExitAsync(); held?.Dispose(); Check("then the new one is in place", await Until(() => Is(exe) == "new" && Is(fresh) == null, 10), $"{Is(exe)}"); Check("the old one is kept until the new one runs", Is(exe + ".old") == "old");
+            Updates.Swap(exe, fresh, run.Id, false); await Task.Delay(4000); Check("without a new one the game stays", Is(exe) == "new", $"{Is(exe)}");
+        }
+        finally { await Task.Delay(500); Directory.Delete(dir, true); }
+    }
+}

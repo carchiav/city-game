@@ -1,0 +1,85 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Threading;
+using System.Threading.Tasks;
+using Godot;
+
+namespace CityGame;
+
+/// <summary>New versions from inside the game: the title screen asks the room server, and on the player's click the file is fetched, checked against the signed note and put in place of the running game, which then starts again.</summary>
+public static class Updates
+{
+    public static string Mine => Shown(Session.Version.Split('/')[0]); static string Shown(string v) => v.StartsWith("0.") ? v[2..] : v; // the project calls 5.1 0.5.1
+    static string System_ => Game.Mac ? "Mac" : "Windows"; static bool Built => !OS.HasFeature("editor");
+    /// <summary>The newest version when it is newer than this one and there is a file for this computer, else null.</summary>
+    public static UpdateNote Found { get; private set; } static bool _asked;
+    /// <summary>Asks once each time the game runs; true when there is something new. Never complains: without a server there is just nothing to offer.</summary>
+    public static async Task<bool> Look(bool again = false) { if (Found != null) return true; if (_asked && !again || !Built && Rooms.Use == null || Rooms.Server == "") return false; _asked = true; try { var n = await Rooms.Newest(Rooms.Server); if (n != null && n.Files.ContainsKey(System_) && UpdateNote.Newer(n.Version, Mine)) Found = n; } catch (Rooms.Says) { } return Found != null; }
+
+    /// <summary>What is replaced: the exe on Windows, the app on a Mac.</summary>
+    public static string Target { get { string exe = OS.GetExecutablePath(); if (!Game.Mac) return exe; int at = exe.IndexOf(".app/", StringComparison.Ordinal); return at < 0 ? exe : exe[..(at + 4)]; } }
+    /// <summary>Why it cannot be replaced where it lies, or null.</summary>
+    public static string Obstacle(string target, long need)
+    {
+        if (target.Contains("/AppTranslocation/")) return "macOS runs the game from a hidden place. Quit, move City Game to the Applications folder in Finder and start it from there"; string dir = Path.GetDirectoryName(target);
+        try { string t = Path.Combine(dir, ".city game " + System.Environment.ProcessId); File.WriteAllText(t, ""); File.Delete(t); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return $"The game may not change files in {dir}. Move it to a folder of your own first"; }
+        try { long free = new DriveInfo(Path.GetFullPath(dir)).AvailableFreeSpace; if (free < need) return $"There is too little space on the disk: {need / 1e9:0.0} GB are needed, {free / 1e9:0.0} GB are free"; } catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException) { } return null;
+    }
+
+    /// <summary>Fetches the file into a folder, goes on where an earlier try stopped, and checks it. Gives back the path.</summary>
+    public static async Task<string> Fetch(string server, UpdateNote.Item f, string dir, Action<double> at, CancellationToken stop)
+    {
+        Directory.CreateDirectory(dir); string part = Path.Combine(dir, f.Sha[..16] + ".part"), done = Path.Combine(dir, f.Name); foreach (string old in Directory.GetFiles(dir, "*.part")) if (old != part) File.Delete(old); if (File.Exists(done)) File.Delete(done); int tries = 0;
+        while (true)
+        {
+            long have = File.Exists(part) ? new FileInfo(part).Length : 0; if (have > f.Size) { File.Delete(part); have = 0; } if (have == f.Size) break; long was = have;
+            try
+            {
+                var (t, s) = await Rooms.Call(server, $"GET\t{f.Name}\t{have}"); using (t)
+                {
+                    var p = await Rooms.Hear(s); if (p[0] != "SEND") throw new Rooms.Says(p.Length > 1 ? Session.Clean(p[1], 120) : "The room server gave an odd answer"); var b = new byte[1 << 17]; using var file = new FileStream(part, FileMode.Append, System.IO.FileAccess.Write);
+                    while (have < f.Size) { using var c = CancellationTokenSource.CreateLinkedTokenSource(stop); c.CancelAfter(30000); int n = await s.ReadAsync(b.AsMemory(0, (int)Math.Min(b.Length, f.Size - have)), c.Token); if (n == 0) break; await file.WriteAsync(b.AsMemory(0, n), stop); have += n; at?.Invoke((double)have / f.Size); }
+                }
+            }
+            catch (Exception e) when (e is IOException or OperationCanceledException && !stop.IsCancellationRequested) { }
+            stop.ThrowIfCancellationRequested(); if (have == f.Size) break; tries = have > was ? 0 : tries + 1; if (tries >= 4) throw new Rooms.Says("The download keeps breaking off. What is here already is kept: try again later"); await Task.Delay(1500, stop);
+        }
+        string sha = await Task.Run(() => UpdateNote.ShaOf(part), stop); if (sha != f.Sha) { File.Delete(part); throw new Rooms.Says("The file that came is not the right one. Nothing was changed"); } File.Move(part, done); return done;
+    }
+
+    /// <summary>Takes the game out of the zip and lays it beside the one that runs. Only the game and its read-me are taken, whatever else is in there.</summary>
+    public static string Unpack(string zip, string target)
+    {
+        string fresh = target + ".new"; Remove(fresh); if (!target.EndsWith(".app"))
+        {
+            using var z = ZipFile.OpenRead(zip); var e = z.Entries.FirstOrDefault(e => e.FullName == "CityGame.exe") ?? throw new Rooms.Says("The game is not in the file that came"); e.ExtractToFile(fresh); var read = z.GetEntry("Read me.txt"); string me = Path.Combine(Path.GetDirectoryName(target), "Read me.txt"); if (read != null && File.Exists(me)) try { read.ExtractToFile(me, true); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { } return fresh;
+        }
+        string dir = target + ".unpacked"; Remove(dir); var psi = new ProcessStartInfo("/usr/bin/ditto") { UseShellExecute = false }; foreach (string a in new[] { "-x", "-k", zip, dir }) psi.ArgumentList.Add(a); using (var p = Process.Start(psi)) p.WaitForExit(); // keeps rights and signature, a plain unzip does not
+        string app = Directory.Exists(dir) ? Directory.GetDirectories(dir, "*.app", SearchOption.AllDirectories).OrderBy(x => x.Length).FirstOrDefault() : null; if (app == null) { Remove(dir); throw new Rooms.Says("The game is not in the file that came"); } Directory.Move(app, fresh); Remove(dir); return fresh;
+    }
+    static void Remove(string p) { if (File.Exists(p)) File.Delete(p); else if (Directory.Exists(p)) Directory.Delete(p, true); }
+
+    /// <summary>Starts a little helper that waits until this game has ended, swaps the two and starts the new one. If the swap fails, the old one comes back.</summary>
+    public static void Swap(string target, string fresh, int pid, bool start = true)
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "City Game update"); Directory.CreateDirectory(dir); ProcessStartInfo psi; if (!Game.Mac)
+        {
+            string f = Path.Combine(dir, "swap.cmd"); File.WriteAllText(f, string.Join("\r\n", "@echo off", "set P=\"%SystemRoot%\\System32\\ping.exe\" -n 2 127.0.0.1", "set /a N=0", ":wait", /* nobody can write to a program that runs */ "2>nul (call ) >>\"%CG_EXE%\" && goto free", "set /a N+=1", "%P% >nul", "if %N% lss 90 goto wait", "exit /b 1", ":free", "move /y \"%CG_EXE%\" \"%CG_EXE%.old\" >nul 2>nul", "if exist \"%CG_EXE%\" goto go", "move /y \"%CG_NEW%\" \"%CG_EXE%\" >nul 2>nul", "if not exist \"%CG_EXE%\" move /y \"%CG_EXE%.old\" \"%CG_EXE%\" >nul", ":go", "if \"%CG_GO%\"==\"1\" start \"\" \"%CG_EXE%\"", ""));
+            psi = new ProcessStartInfo("cmd.exe") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = dir, Arguments = $"/s /c \"\"{f}\"\"" }; // the whole path: some computers do not start a script by its name alone
+        }
+        else
+        {
+            string f = Path.Combine(dir, "swap.sh"); File.WriteAllText(f, "n=0; while kill -0 \"$CG_PID\" 2>/dev/null; do sleep 0.3; n=$((n+1)); [ $n -gt 400 ] && exit 1; done\nrm -rf \"$CG_EXE.old\"; mv \"$CG_EXE\" \"$CG_EXE.old\" || exit 1\nmv \"$CG_NEW\" \"$CG_EXE\" || mv \"$CG_EXE.old\" \"$CG_EXE\"\n[ \"$CG_GO\" = 1 ] && open \"$CG_EXE\"\n");
+            psi = new ProcessStartInfo("/bin/sh") { UseShellExecute = false, WorkingDirectory = dir }; psi.ArgumentList.Add(f);
+        }
+        psi.Environment["CG_PID"] = pid.ToString(); psi.Environment["CG_EXE"] = target; psi.Environment["CG_NEW"] = fresh; psi.Environment["CG_GO"] = start ? "1" : "0"; Process.Start(psi);
+    }
+    /// <summary>The game before this one goes once the new one has reached its title screen.</summary>
+    public static void Tidy() { if (!Built) return; string t = Target; Task.Run(() => { try { Remove(t + ".old"); Remove(t + ".new"); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }); }
+    public static string Folder => Path.Combine(OS.GetUserDataDir(), "update");
+}

@@ -20,6 +20,9 @@ The host: open the city, then Menu, Play together, Open this city to others.
 The others: Join a city on the title screen. In the same network the city
 shows up by itself. Otherwise type the address the host sees. The host
 then lets each player in.
+With friends elsewhere: Menu, Play together, Public room or Private room.
+A public room is in the list under Join a city, for everybody with the game.
+For a private one, give your friends the code. Nobody has to change a router.
 You see each other's camera with a see-through cone of what it shows, the
 pointer with the name, and what somebody is about to build, in blue.
 Click a name at the top of the screen to go where that player looks.

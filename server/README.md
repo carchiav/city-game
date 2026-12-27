@@ -1,0 +1,62 @@
+# The room server
+
+A small program for a computer that is always on. It does three things for City Game:
+
+1. It lists public rooms and lets people into private ones by their code.
+2. It passes on what the host and the guests send each other. Everybody connects outward to this server, so players change nothing on their routers.
+3. It fetches the newest version of the game from GitHub and offers it on the title screen.
+
+The city itself runs on the host's computer. The server stores no cities, no chat and no list of players, and it tells no player the address of another.
+
+## What it needs
+
+- One open port: **27540 TCP**, passed on by the router to this computer and allowed in its firewall.
+- A name or address that players can reach. A name is better: it can stay the same when the home address changes. Everybody who has the game can find this address in it.
+- About 700 MB on the disk for the files of the newest version. Little memory, hardly any processor time.
+- Upload: a big city sends each guest up to about 1 MB a second, and all of it passes through here.
+- Nothing to install: the program is one file.
+
+## Starting it
+
+    CityRooms --repo OWNER/NAME --files FOLDER
+
+| Option | Meaning |
+|---|---|
+| `--port 27540` | another port; players then type `address:port` |
+| `--files folder` | where the files of the newest version lie; a folder for nothing else |
+| `--repo owner/name` | where the releases are. Without it: rooms only, no updates |
+| `--every 10` | minutes between two looks for a new version |
+
+It says what it does, line by line: rooms that open and close (no names), new versions, trouble with GitHub.
+
+Let it start with the computer, under a user account without special rights:
+
+- **Windows**: Task Scheduler, "At startup", "Run whether user is logged on or not", restart if it fails. Allow the program in Windows Firewall for TCP 27540.
+- **Linux**: a systemd service with `Restart=always`, `DynamicUser=yes`, `StateDirectory=cityrooms` and `--files /var/lib/cityrooms`.
+- **macOS**: a LaunchDaemon with `KeepAlive`. macOS asks once whether the program may take connections.
+
+## The key for GitHub
+
+The repository is private, so the server needs a key that may read it. The owner of the repository makes it: GitHub, Settings, Developer settings, Fine-grained tokens. Only this one repository, only **Contents: Read-only**, with an end date.
+
+It goes into the environment variable `CITY_GITHUB_KEY` of the service (on Linux in a file only root can read, with `EnvironmentFile=`). If the variable is not there, the program asks the GitHub program (`gh`) in case that is signed in. The key never goes into the game, the source, a log or a chat.
+
+## Why updates are safe
+
+Every release has a note, `update.txt`, with the size and SHA-256 of each file, signed on the PC that makes the releases. The game checks the signature and the file before it changes anything. Whoever takes over this server or listens on the way can't hand out another program that way. What players send each other while they play is **not** encrypted.
+
+## Is it working?
+
+1. On this computer it says `room server on port 27540`, and with a release that has a note `offering version ...`.
+2. In the game: Join a city, Room server, type the address. "None right now" means that it answers.
+3. From outside the home network, for example with a laptop on a phone's hotspot: the same. If it only works at home, the port is not passed on, or the provider gives no public address.
+
+Limits, so that one visitor can't take everything: 200 rooms, 5 rooms and 32 connections from one address, 12 wrong codes a minute, 8 downloads at a time (`src/Multi/RoomServer.cs`, at the top).
+
+## For a Claude on this computer
+
+> Set up the City Game room server on this computer. Read `server/README.md` first and keep to it. I give you the program file. Put it into a folder of its own, run it as a service under an account without special rights, on TCP port 27540, starting with the computer and again after a crash. Open that port in this computer's firewall only for this program. Don't change my router, and don't make or type the GitHub key: tell me where it goes and I put it in myself. Never print the key. At the end show me the first lines of its log, and tell me what is left for me to do.
+
+## Building it
+
+`dotnet publish server/CityRooms.csproj -c Release -r win-x64` (or `linux-x64`, `linux-arm64`, `osx-arm64`) gives one file. The test is `RoomTest` in the game's tests.

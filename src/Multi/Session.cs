@@ -44,19 +44,24 @@ public sealed partial class Session : Node
         if (l == null) return "No free port for the others to connect to"; _door = l; Hosting = true; _g.Hud.DevChanged(); Me = new Player { Seat = 0, Name = Named(Settings.Player) }; string v = Version; try { _bell = new Finder(() => $"CityGame!\n{At}\n{_heads}\n{v}\n{Me.Name}\n{_title}", Home); } catch (SocketException) { /* they can still type the address */ }
         _ = Answer(l); Adopt(C); Changes++; return null;
     }
+    RoomLine _room; int _roomSeen; /// <summary>The room on the server this city is open in, if any.</summary>
+    public RoomLine Room => _room;
+    /// <summary>Opens a room on the room server: a public one that everybody sees in the list, or a private one for whoever has the code. Opens the city to others too if it is not yet. Null when that worked, else why not.</summary>
+    public string OpenRoom(bool open) { if (Rooms.Server == "") return "No room server is set"; if (Host() is { } why) return why; CloseRoom(); _room = new RoomLine(Rooms.Server, open, C.Name, Me.Name, Version, Most, l => { if (_came.Count > 8) l.Dispose(); else _came.Enqueue(l); }); _roomSeen = -1; Changes++; return null; }
+    public void CloseRoom() { if (_room == null) return; _room.Dispose(); _room = null; Changes++; }
     volatile int _heads = 1; volatile string _title = "";
     async Task Answer(TcpListener l) { while (true) try { var t = await l.AcceptTcpClientAsync(); if (_came.Count > 8) { t.Dispose(); continue; } _came.Enqueue(new Link(t)); } catch (ObjectDisposedException) { return; } catch (Exception) { if (_door != l) return; await Task.Delay(200); } }
     /// <summary>Ends playing together. The host's city goes on, a guest goes back to the title.</summary>
     public void Stop(bool title = true)
     {
-        bool guest = Joined; foreach (var p in Others.Concat(Knocking)) { p.L?.Send(Msg.Bye, Array.Empty<byte>()); p.L?.Dispose(); } if (Joined || Joining) { _host?.Send(Msg.Bye, Array.Empty<byte>()); _host?.Dispose(); } _host = null; var door = _door; _door = null; door?.Stop(); _bell?.Dispose(); _bell = null; while (_came.TryDequeue(out var l)) l.Dispose(); Others.Clear(); Knocking.Clear(); Drop(); Hosting = Joined = Joining = false; Status = ""; Changes++; ClearView(); if (guest && title) _g.Title();
+        bool guest = Joined; foreach (var p in Others.Concat(Knocking)) { p.L?.Send(Msg.Bye, Array.Empty<byte>()); p.L?.Dispose(); } if (Joined || Joining) { _host?.Send(Msg.Bye, Array.Empty<byte>()); _host?.Dispose(); } _host = null; CloseRoom(); var door = _door; _door = null; door?.Stop(); _bell?.Dispose(); _bell = null; while (_came.TryDequeue(out var l)) l.Dispose(); Others.Clear(); Knocking.Clear(); Drop(); Hosting = Joined = Joining = false; Status = ""; Changes++; ClearView(); if (guest && title) _g.Title();
     }
     void Drop() { _sync?.Stop(); _sync = null; _off?.Invoke(); _off = null; _count = _first = null; if (_c != null) { _c.Shared = false; _c.GuestsCount = false; if (Hosting) _c.TakeSeat(0, 1); } _c = null; }
     /// <summary>Joins somebody's city: an address, with or without a port.</summary>
     public async void Join(string at)
     {
         if (On || Joining) return; at = at.Trim(); if (at == "") return; Joining = true; _last = at; Status = "Connecting"; Changes++; string host = at; int port = Port; int k = at.LastIndexOf(':'); if (k > 0 && at.IndexOf(':') == k && int.TryParse(at[(k + 1)..], out int q) && q is > 0 and < 65536) { host = at[..k]; port = q; }
-        Link l; try { l = await Link.To(host, port); } catch (Exception) { if (!Joining) return; Joining = false; Status = "Nobody answers at that address. The host has to open their city first, and their firewall has to let the game through"; Changes++; return; }
+        Link l; if (RoomServer.Code(at) is { } code && Rooms.Server != "") { Status = "Asking for the room"; try { l = await Rooms.Join(Rooms.Server, code); } catch (Exception e) { if (!Joining) return; Joining = false; Status = e is Rooms.Says ? e.Message : "The room server does not answer"; Changes++; return; } } else try { l = await Link.To(host, port); } catch (Exception) { if (!Joining) return; Joining = false; Status = "Nobody answers at that address. The host has to open their city first, and their firewall has to let the game through"; Changes++; return; }
         if (!Joining || !IsInstanceValid(this)) { l.Dispose(); return; } l.Trusted = true; _host = l; Me = new Player { Name = Named(Settings.Player) }; var w = new Wire(); w.W.Write("CityGame"); w.W.Write(Version); w.W.Write(Me.Name); l.Send(Msg.Hello, w.Bytes); Status = "Waiting to be let in"; Changes++;
     }
     public void Again() { string at = _last; if (at != null) Join(at); }
@@ -91,7 +96,7 @@ public sealed partial class Session : Node
         // The city goes to whoever waits for it: first the traffic is written down, then everything in one moment.
         if (Others.Any(p => p.Wants)) { _first ??= C.SendTraffic() ?? Task.FromResult(Array.Empty<byte>()); if (_first.IsCompleted) { var t = _first.IsCompletedSuccessfully ? _first.Result : Array.Empty<byte>(); _first = null; Hand(t); } }
         if (_count is { IsCompleted: true } done) { _count = null; if (done.IsCompletedSuccessfully) foreach (var p in Others) if (p.In && p.L.Waiting < 24 << 20) p.L.Send(Msg.Traffic, done.Result); }
-        if ((_pulse -= dt) <= 0) { _pulse = 0.25; _title = C.Name; Spread(); }
+        if (_room != null) { _room.Set(_heads, C.Name); if (_room.Changes != _roomSeen) { _roomSeen = _room.Changes; Changes++; } } if ((_pulse -= dt) <= 0) { _pulse = 0.25; _title = C.Name; Spread(); }
         foreach (var p in Others.ToArray())
         {
             if (p.L.Dead) { Gone(p, null, $"{p.Name} has left"); continue; } if (p.L.Waiting > 200 << 20 && p.In) { Gone(p, "The connection is too slow", $"{p.Name} could not keep up and is out"); continue; }

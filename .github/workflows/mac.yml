@@ -13,6 +13,7 @@ env:
   TAG: ${{ inputs.tag }}
   GH_TOKEN: ${{ github.token }}
   GODOT: 4.8-stable
+  ROOMS: ${{ secrets.ROOMS }}
 jobs:
   windows-writes:
     if: ${{ inputs.tag != '' }}
@@ -46,6 +47,7 @@ jobs:
         run: |
           printf '<?xml version="1.0" encoding="utf-8"?>\n<configuration><packageSources><clear /><add key="nuget.org" value="https://api.nuget.org/v3/index.json" /></packageSources></configuration>\n' > nuget.config
           perl -0pi -e 's/(textures\/vram_compression\/import_s3tc_bptc=true)/$1\ntextures\/vram_compression\/import_etc2_astc=true/' project.godot
+          [ -z "$ROOMS" ] || printf '%s\n' "$ROOMS" > rooms.txt   # the address of the room server, a secret of the repository
           dotnet build CityGame.csproj -c Debug -v q 2>&1 | tail -5
           "$GD" --headless --path . --import 2>&1 | tail -15
           mkdir -p out; "$GD" --headless --path . --export-release macOS "$PWD/out/City Game.app" 2>&1 | tee export.txt | tail -25; ls -la out; ls "out/City Game.app/Contents/Resources" | head

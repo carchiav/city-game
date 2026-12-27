@@ -359,7 +359,8 @@ public partial class Game : Node3D
 public static class Settings
 {
     const string File = "user://settings.cfg"; public static float UiScale = 1; /// <summary>What the others call this player.</summary>
-    public static string Player = "";
+    public static string Player = ""; /// <summary>Another room server than the one that came with the game; empty for that one.</summary>
+    public static string Rooms = "";
     /// <summary>How many people the city remembers for good. 0 follows the graphics preset and the memory in this computer.</summary>
     public static int People; public static int PeopleAuto => (int)((Gfx.Preset switch { GfxPreset.Low => 60, GfxPreset.Medium => 200, GfxPreset.High => 500, _ => 1500 }) * (OS.GetMemoryInfo()["physical"].AsInt64() switch { > 0 and < 9000000000L => 0.5f, > 45000000000L => 4, > 28000000000L => 2, _ => 1 }));
     /// <summary>Cards that can carry Ultra: the upper end of recent generations.</summary>
@@ -368,7 +369,7 @@ public static class Settings
     public static void Load()
     {
         var f = new ConfigFile(); bool has = f.Load(File) == Error.Ok; bool small = RenderingServer.GetVideoAdapterType() != RenderingDevice.DeviceType.DiscreteGpu;
-        Gfx.Preset = has ? (GfxPreset)(int)f.GetValue("video", "preset", 1) : small ? Weak ? GfxPreset.Low : GfxPreset.Medium : Strong ? GfxPreset.Ultra : GfxPreset.High; Gfx.Scale = (float)f.GetValue("video", "scale", 0f); Sfx.Volume = (float)f.GetValue("sound", "volume", 0.6f); UiScale = (float)f.GetValue("ui", "scale", 1f); People = (int)f.GetValue("city", "people", 0); Units.Metric = (bool)f.GetValue("ui", "metric", false); Player = Session.Clean((string)f.GetValue("party", "name", ""), 24);
+        Gfx.Preset = has ? (GfxPreset)(int)f.GetValue("video", "preset", 1) : small ? Weak ? GfxPreset.Low : GfxPreset.Medium : Strong ? GfxPreset.Ultra : GfxPreset.High; Gfx.Scale = (float)f.GetValue("video", "scale", 0f); Sfx.Volume = (float)f.GetValue("sound", "volume", 0.6f); UiScale = (float)f.GetValue("ui", "scale", 1f); People = (int)f.GetValue("city", "people", 0); Units.Metric = (bool)f.GetValue("ui", "metric", false); Player = Session.Clean((string)f.GetValue("party", "name", ""), 24); Rooms = Session.Clean((string)f.GetValue("party", "rooms", ""), 200);
     }
-    public static void Save(Game g) { var f = new ConfigFile(); f.SetValue("video", "preset", (int)Gfx.Preset); f.SetValue("video", "scale", Gfx.Scale); f.SetValue("sound", "volume", Sfx.Volume); f.SetValue("ui", "scale", UiScale); f.SetValue("city", "people", People); f.SetValue("ui", "metric", Units.Metric); f.SetValue("party", "name", Player); f.SetValue("ui", "edge", g.Rig.EdgeScroll); f.SetValue("ui", "daycycle", g.DayCycle); f.Save(File); }
+    public static void Save(Game g) { var f = new ConfigFile(); f.SetValue("video", "preset", (int)Gfx.Preset); f.SetValue("video", "scale", Gfx.Scale); f.SetValue("sound", "volume", Sfx.Volume); f.SetValue("ui", "scale", UiScale); f.SetValue("city", "people", People); f.SetValue("ui", "metric", Units.Metric); f.SetValue("party", "name", Player); f.SetValue("party", "rooms", Rooms); f.SetValue("ui", "edge", g.Rig.EdgeScroll); f.SetValue("ui", "daycycle", g.DayCycle); f.Save(File); }
 }

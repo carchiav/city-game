@@ -4,3 +4,5 @@
 bin/
 obj/
 *.tmp
+# the address of the room server is put in when the game is exported
+rooms.txt

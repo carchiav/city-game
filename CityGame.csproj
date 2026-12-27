@@ -12,4 +12,8 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <TieredPGO>true</TieredPGO>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- the room server is a program of its own -->
+    <Compile Remove="server/**" />
+  </ItemGroup>
 </Project>
