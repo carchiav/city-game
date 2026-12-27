@@ -125,4 +125,6 @@ Older ones, mostly for pictures: `AgentsTest`, `BuildingsTest`, `EnvTest`, `Road
 ### Good to know (24 December 2026)
 - Need more time: `Tour` 420 s, `Tour --only fire` 240, `LotDrive` 240, `Trams` over 170. Split `Checks` with `--only`. `Dusk` needs `--out`. `Exits` and `Buses` did not finish on Harbor Mesa Plus.
 - `UndoKeys` clicks for real: run it alone.
+- `Play` complains on GitHub's Mac: its screen is only 656 points high, so some spots it clicks lie under the open menu. The game is not at fault.
+- Signing a release note again (another file, a new checksum): servers fetch it by themselves only when it names more files than before.
 - Complain without a new fault: `LineTest` (parking makes riders), `Checks --only walk` (2), `Loops --road Boulevard`, `Trams`, `Kerb`, `Medians`, `LotDrive` (8 of 12 in), `Long --what centers` ("heights fall", 66 to 37 m), `LaneTest --part rules` on a new save, `Street` "follow each other out of the circle" (changes from run to run) and `Rows` "leaving the circle in a row" (2.6 s, the same before 4.4), both under 180 in `OPEN REQUESTS.md`. Compare with the version before when in doubt.
