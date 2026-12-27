@@ -8,6 +8,7 @@ What was done, when and why, newest first. What is still open is in `OPEN REQUES
 
 | When | What |
 |---|---|
+| 27 December | Dev mode is hidden behind a code that the user chose. It stays version 6.1, no other name |
 | 27 December | The repository is public again. The room server is only for friends, with a password from 6.1 on; versions 6 and 6.0.1 lose the rooms, but keep getting updates |
 | 27 December | Older Harbor Mesas go from the player's saves when version 6 comes ("delete all prev versions of harbor mesa before v6"); copies stay in `_engine/backups`. The smaller Harbor Mesa lies on the release as a test city |
 | 27 December | The repository is private; friends get the game and its updates from the user's own server |
@@ -28,6 +29,7 @@ What was done, when and why, newest first. What is still open is in `OPEN REQUES
 
 | Version | When | GitHub | What |
 |---|---|---|---|
+| 6.1 | 27 December 2026 | `v6.1` | New How to play, password for the room server, updates straight from GitHub, a room server that renews itself |
 | 6.0.1 | 27 December 2026 | `v6.0.1` | Faster joining, selections of other players, clearer room menus |
 | 6 | 27 December 2026 | `v6.0` | Rooms, updates from inside the game, chat, Linux |
 | 5.1 | 26 December 2026 | `v5.1` | Mac, tests inside the game, play by text |
@@ -47,6 +49,16 @@ What was done, when and why, newest first. What is still open is in `OPEN REQUES
 
 The old games with their demo cities are in `_engine/backups/version <n> game`.
 
+## New in 6.1 (requests 210 and 212 to 217, 27 December): server password, updates from GitHub, How to play
+
+- **210. Dev mode buttons did nothing for guests.** Traffic now and both road buttons changed only the guest's own city, and the host's numbers came back over them. Now they ask the host (`City.Ask`, `Wish.Wear`), and the wear goes to everybody at once.
+- **212. Password for the room server.** First line of `password.txt` beside the program. The server sends a random word, the game answers with a proof, so the password never travels. The greeting is `CityRooms2`; with the old one (`CityRooms1`) only NEWEST and GET still work, so 6 and 6.0.1 can update but not open rooms.
+- **213. The way without the password.** `HudHosting.cs`: a guide with this computer's own address, router and port.
+- **214. Updates straight from GitHub** without a key (`Releases.cs`), the room server is the second way.
+- **215. The room server renews itself** from `City-Game-<n>-Server.zip` on the release: only with a signed note, only after the new program ran `--fit` here, and only when no room is open.
+- **216. How to play** is new (`HudHelp.cs`): steps that tick themselves off, what the open city needs now, buttons that open the tool.
+- **217. Dev mode out of sight.** No menu, key or new city offers it until its code is typed at the end of Settings. The source has only three digits of a fingerprint. It is short on purpose: with a full one anybody could try out codes at home, and this source is public. The source being public also means that somebody who builds the game can get around it.
+- Tested: 33 tests in the finished Windows game, the same suite on GitHub's Mac and Linux, both Harbor Mesas renewed and opened again.
 ## New in 6.0.1 (requests 207, 208, 209 and 211, 27 December): joining, selections
 
 - **The wait after "Let in" (211).** "LAG BETWEEN WHEN FRIEND IS LET INTO GAME AND WHEN THEY ARE ACTUALLY LET IN ON THEIR END". Harbor Mesa Plus through the user's server, both games on this PC, one run each: 67 s in 6, 35 s now. The city was one message of 70 MB, packed on one thread, and nothing was read before all of it was there. Now pieces of a megabyte (`Parcel.cs`, `Msg.Piece`), packed side by side, like bytes beside each other (57 MB, nothing lost), read while the rest is coming. The traffic tables a guest never uses are sent as zeros (`SaveGame.Lean`). Both sides see how far it is. New traffic counts wait until the guest is in. About a third of the bytes is the traffic.
