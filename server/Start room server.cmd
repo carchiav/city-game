@@ -9,9 +9,15 @@ if not "%REPO%"=="" set REPO=--repo %REPO%
 if "%~1"=="hidden" goto hidden
 :again
 "%~dp0CityRooms.exe" --port %PORT% --files "%~dp0files" %REPO%
+if errorlevel 3 if not errorlevel 4 goto there
 echo The room server has stopped. It starts again in 10 seconds. Close this window to end it.
 "%SystemRoot%\System32\ping.exe" -n 11 127.0.0.1 >nul
 goto again
+
+:there
+echo You can close this window.
+pause >nul
+exit /b
 
 rem Started by Windows itself: no window, what it says goes into log\log.txt
 :hidden

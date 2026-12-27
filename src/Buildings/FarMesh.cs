@@ -183,16 +183,16 @@ sealed class FarRows
     /// <summary>A free row, or -1 when the block is full.</summary>
     public int Take() { if (_free.Count > 0) return _free.Pop(); if (_next == Most) return -1; if (_next * 4 == _v.Length) Array.Resize(ref _v, _v.Length * 2); return _next++; }
     /// <summary>Only when no mesh on screen mentions the row any more.</summary>
-    public void Give(int row) { State(row, 1, true, false, false, 0); _free.Push(row); }
+    public void Give(int row) { State(row, 1, true, false, 0, 0); _free.Push(row); }
 
     public void Place(int row, Vector3 across, float ground)
     {
         int k = row * 4; _v[k + 1] = BitConverter.SingleToInt32Bits(ground); _v[k + 2] = (int)MathF.Round(across.X * 32767) & 0xffff | (int)MathF.Round(across.Z * 32767) << 16;
     }
-    /// <summary>worn: 0 kept up, 1 a little shabby, 2 abandoned. brand: number of the shop sign, 0 to 1023.</summary>
-    public void State(int row, float built, bool powered, bool hidden, bool lit, int worn, int brand = 0)
+    /// <summary>worn: 0 kept up, 1 a little shabby, 2 abandoned. brand: number of the shop sign, 0 to 1023. lit: 1 selected here, 2 and up by the player in seat 0 and up.</summary>
+    public void State(int row, float built, bool powered, bool hidden, int lit, int worn, int brand = 0)
     {
-        int k = row * 4 + 3, now = (int)(Math.Clamp(built, 0, 1) * 255 + 0.5f) | (powered ? 256 : 0) | (hidden ? 512 : 0) | (lit ? 1024 : 0) | worn << 11; if (_v[k] != 0 && Odd(_v[k])) _odd--; if (Odd(now)) _odd++; _hidden += (now >> 9 & 1) - (_v[k] >> 9 & 1); _v[k] = now; _v[k - 3] = brand;
+        int k = row * 4 + 3, now = (int)(Math.Clamp(built, 0, 1) * 255 + 0.5f) | (powered ? 256 : 0) | (hidden ? 512 : 0) | (lit == 1 ? 1024 : 0) | worn << 11 | (lit > 1 ? lit - 1 << 13 : 0); if (_v[k] != 0 && Odd(_v[k])) _odd--; if (Odd(now)) _odd++; _hidden += (now >> 9 & 1) - (_v[k] >> 9 & 1); _v[k] = now; _v[k - 3] = brand;
     }
     /// <summary>Detailed models stand in for the whole block.</summary>
     public bool AllHidden => _hidden > 0 && _hidden == _next - _free.Count;

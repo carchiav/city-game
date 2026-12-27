@@ -26,7 +26,7 @@ public partial class RoadView : Node3D
     public void Init(RoadNetwork net, HeightField hf)
     {
         _net = net; _hf = hf;
-        _mat = Make("res://shaders/road.gdshader"); GhostMat = Make("res://shaders/road_ghost.gdshader");
+        _mat = Make("res://shaders/road.gdshader"); _mat.SetShaderParameter("players", Session.Lights); GhostMat = Make("res://shaders/road_ghost.gdshader");
         _dataImg = Image.CreateFromData(DataW, DataW, false, Image.Format.Rgba8, _data);
         _dataTex = ImageTexture.CreateFromImage(_dataImg);
         _mat.SetShaderParameter("road_data", _dataTex); GhostMat.SetShaderParameter("road_data", _dataTex); _kerbImg = Image.CreateFromData(KerbW, KerbH, false, Image.Format.R8, _kerb); _kerbTex = ImageTexture.CreateFromImage(_kerbImg); _mat.SetShaderParameter("kerb_data", _kerbTex); _laneImg = Image.CreateFromData(DataW, DataW, false, Image.Format.Rgba8, _lane); _laneTex = ImageTexture.CreateFromImage(_laneImg); _mat.SetShaderParameter("lane_data", _laneTex);

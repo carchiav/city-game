@@ -43,7 +43,7 @@ public static partial class BuildingFactory
         Set("tex_normal", GD.Load<Texture2DArray>("res://assets/buildings/bld_normal.res"));
         Set("tex_signs", GD.Load<Texture2D>("res://assets/buildings/bld_signs.res"));
         Set("tex_brands", GD.Load<Texture2D>("res://assets/buildings/bld_brands.res")); Set("brand_colors", Brands.Colors()); Set("brand_pools", Brands.PoolTable()); Set("brand_tiers", Brands.Tiers);
-        Set("styles", FacadeStyles.Table());
+        Set("styles", FacadeStyles.Table()); Set("players", Session.Lights);
         Set("trims", FacadeStyles.Trims());
         Set("layers", FacadeStyles.Layers());
         var shader = GD.Load<Shader>("res://shaders/bld_uber.gdshader"); _mat = Dress(new ShaderMaterial { Shader = shader });

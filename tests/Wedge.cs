@@ -37,7 +37,7 @@ public partial class Wedge : Node3D
         var m = BuildingFactory.GetNow(s); var (wf, wb) = b.Warp(); var xf = b.Xform(); float tint = _id * 0.618f % 1f; int brand = Brands.For(s.Look, s.Wealth, s.Seed).Id; var o = new Outline(new Vector2(w, d), wf, wb); var shp = BuildingFactory.Shape(s);
         if (_mode == "far")
         {
-            var rows = new FarRows(); int row = rows.Take(); rows.Place(row, xf.Basis.X, 0); rows.State(row, 1, true, false, false, 0, brand); rows.Send(); var at = new Vector3(b.Center.X, 0, b.Center.Y); AddChild(new MeshInstance3D { Mesh = FarBaker.Bake(at, new[] { new FarLot(shp, xf, wf, wb, new Vector2(w, d), Vector2.One, tint, row) }, 0), Position = at, MaterialOverride = rows.Mat });
+            var rows = new FarRows(); int row = rows.Take(); rows.Place(row, xf.Basis.X, 0); rows.State(row, 1, true, false, 0, 0, brand); rows.Send(); var at = new Vector3(b.Center.X, 0, b.Center.Y); AddChild(new MeshInstance3D { Mesh = FarBaker.Bake(at, new[] { new FarLot(shp, xf, wf, wb, new Vector2(w, d), Vector2.One, tint, row) }, 0), Position = at, MaterialOverride = rows.Mat });
         }
         else
         {

@@ -16,7 +16,7 @@ public sealed partial class Session
     /// <summary>The camera and the pointer go out ten times a second, a preview whenever it looks different.</summary>
     void Send()
     {
-        if (Others.Count == 0) return; var cam = _g.Rig.Cam; var w = new Wire(); var p = cam.GlobalPosition; var q = cam.GlobalBasis.GetRotationQuaternion(); w.X(ref p); w.W.Write(q.X); w.W.Write(q.Y); w.W.Write(q.Z); w.W.Write(q.W); var size = GetViewport().GetVisibleRect().Size; w.W.Write(cam.Fov); w.W.Write(size.X / Math.Max(1, size.Y)); w.W.Write(_g.Rig.Shown); var focus = _g.Rig.ShownFocus; w.X(ref focus); var at = _g.Pointer; w.W.Write(at != null); var c = at ?? default; w.X(ref c); w.W.Write(Doing()); Out(Msg.Here, w.Bytes);
+        if (Others.Count == 0) return; var cam = _g.Rig.Cam; var w = new Wire(); var p = cam.GlobalPosition; var q = cam.GlobalBasis.GetRotationQuaternion(); w.X(ref p); w.W.Write(q.X); w.W.Write(q.Y); w.W.Write(q.Z); w.W.Write(q.W); var size = GetViewport().GetVisibleRect().Size; w.W.Write(cam.Fov); w.W.Write(size.X / Math.Max(1, size.Y)); w.W.Write(_g.Rig.Shown); var focus = _g.Rig.ShownFocus; w.X(ref focus); var at = _g.Pointer; w.W.Write(at != null); var c = at ?? default; w.X(ref c); w.W.Write(Doing()); var k = _g.Picked; w.W.Write(k.kind); w.W.Write(k.id); w.X(ref k.at); Out(Msg.Here, w.Bytes);
         var ghost = Preview(); if (ghost.AsSpan().SequenceEqual(_toldGhost)) return; _toldGhost = ghost; Out(Msg.Ghost, ghost);
     }
     void Out(Msg m, byte[] b) { if (Hosting) { var w = new Wire(); w.W.Write((byte)0); w.W.Write(b); foreach (var p in Others) if (p.In && p.L.Waiting < 1 << 20) p.L.Send(m, w.Bytes); } else if (_host != null && _host.Waiting < 1 << 20) _host.Send(m, b); }
@@ -25,7 +25,7 @@ public sealed partial class Session
     string Doing() => _g.Tool switch { null => _g.Map.On ? "Looking at the web map" : "", RoadTool t => t.Mode is RoadMode.Upgrade or RoadMode.Extras or RoadMode.Junction ? "Changing roads" : "Building a road", ZoneTool => "Zoning", CivicTool or AssetTool => "Placing a building", BulldozeTool => "Demolishing", LineTool => "Drawing a line", LayoutTool => "Placing a layout", LandTool => "Choosing land", MoveTool => "Moving a building", CenterTool => "Setting a city center", _ => "" };
     void Note(Player p, Msg m, byte[] b)
     {
-        if (m == Msg.Ghost) { p.Ghost = b; p.GhostNew = true; return; } var f = new Wire(b); f.X(ref p.Cam); float x = 0, y = 0, z = 0, w = 0; f.X(ref x); f.X(ref y); f.X(ref z); f.X(ref w); var q = new Quaternion(x, y, z, w); p.Look = q.LengthSquared() > 0.5f ? q.Normalized() : Quaternion.Identity; f.X(ref p.Fov); p.Fov = Math.Clamp(p.Fov, 5, 120); f.X(ref p.Aspect); p.Aspect = Math.Clamp(p.Aspect, 0.3f, 5); f.X(ref p.Dist); p.Dist = Math.Clamp(p.Dist, 1, 40000); f.X(ref p.Focus); bool on = f.R.ReadBoolean(); var at = Vector3.Zero; f.X(ref at); p.Cursor = on ? at : null; p.Doing = Clean(f.R.ReadString(), 40); if (!p.Here) { p.Here = true; p.Fresh = true; }
+        if (m == Msg.Ghost) { p.Ghost = b; p.GhostNew = true; return; } var f = new Wire(b); f.X(ref p.Cam); float x = 0, y = 0, z = 0, w = 0; f.X(ref x); f.X(ref y); f.X(ref z); f.X(ref w); var q = new Quaternion(x, y, z, w); p.Look = q.LengthSquared() > 0.5f ? q.Normalized() : Quaternion.Identity; f.X(ref p.Fov); p.Fov = Math.Clamp(p.Fov, 5, 120); f.X(ref p.Aspect); p.Aspect = Math.Clamp(p.Aspect, 0.3f, 5); f.X(ref p.Dist); p.Dist = Math.Clamp(p.Dist, 1, 40000); f.X(ref p.Focus); bool on = f.R.ReadBoolean(); var at = Vector3.Zero; f.X(ref at); p.Cursor = on ? at : null; p.Doing = Clean(f.R.ReadString(), 40); byte kind = f.R.ReadByte(); int id = f.R.ReadInt32(); var spot = Vector2.Zero; f.X(ref spot); p.Pick = (kind, id, spot); if (!p.Here) { p.Here = true; p.Fresh = true; }
     }
 
     // ------------------------------------------------------------ previews
@@ -60,7 +60,7 @@ public sealed partial class Session
     // ------------------------------------------------------------ cameras
 
     void Forget(Player p) { if (!_shown.Remove(p.Seat, out var s)) return; foreach (var n in s.Roads.Append(s.Cone).Append(s.Head).Append(s.Lot).Append(s.Zone)) if (n != null && IsInstanceValid(n)) n.QueueFree(); }
-    void ClearView() { foreach (int k in _shown.Keys.ToArray()) Forget(new Player { Seat = k }); _toldGhost = Array.Empty<byte>(); }
+    void ClearView() { foreach (int k in _shown.Keys.ToArray()) Forget(new Player { Seat = k }); _g.ShowPicks(Array.Empty<Player>()); _toldGhost = Array.Empty<byte>(); }
     Shown Of(Player p)
     {
         if (_shown.TryGetValue(p.Seat, out var s) && s.World == _g.Stage.GetInstanceId()) return s; if (s != null) _shown.Remove(p.Seat); // a new city took the old ones with it
@@ -82,6 +82,7 @@ public sealed partial class Session
             if (p.GhostNew) { p.GhostNew = false; try { ShowGhost(p, s); } catch (Exception e) { GD.PushWarning($"A preview could not be drawn: {e.Message}"); p.Ghost = null; s.Sketch = null; } } else if (s.Spec is { } sp && s.Lot == null) p.GhostNew = true;
             s.Wide += (p.Dist - s.Wide) * k; float away = me.DistanceTo(p.SeenCam); s.Head.Visible = away > 6 && !_g.Map.On; s.Head.GlobalTransform = new Transform3D(new Basis(p.SeenLook).Scaled(Vector3.One * Math.Clamp(away * 0.035f, 1.2f, 160)), p.SeenCam); ConeOf(p, s, away);
         }
+        _g.ShowPicks(Others);
     }
     /// <summary>The picture of the other player as a tent from the camera down to the ground. Where they look at the sky or the horizon it ends some way beyond what they look at.</summary>
     /// <summary>How much of a cone shows: all of it up close, less the farther its player zooms out, nothing once it would lie over the whole city.</summary>

@@ -13,6 +13,8 @@ public static class Opening
     public static volatile Step Now; public static bool On => Now != Step.No;
     /// <summary>Milliseconds a view may work in one frame behind the screen.</summary>
     public const double Room = 60;
+    /// <summary>For a city that is still on its way from another computer: what to say, null once all of it is there, and how much has come.</summary>
+    public static Func<(string say, float share)> Coming;
 }
 
 public partial class Game
@@ -24,7 +26,7 @@ public partial class Game
     async Task<City> Read(Func<City> make, string say)
     {
         Opening.Now = Opening.Step.Read; Crew.Help(); var sw = Stopwatch.StartNew(); SaveGame.Met = Draft; var job = Task.Run(make);
-        while (!job.IsCompleted) { Hud.Loading(say, _share = 0.5f * (1 - MathF.Exp(-(float)sw.Elapsed.TotalSeconds / 3.5f))); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+        var coming = Opening.Coming; Opening.Coming = null; _share = 0; while (!job.IsCompleted) { if (coming?.Invoke() is { say: { } far } x) { Hud.Loading(far, _share = Math.Max(_share, 0.45f * x.share)); sw.Restart(); } else if (coming != null) Hud.Loading(say, Math.Max(_share, 0.45f + 0.05f * (1 - MathF.Exp(-(float)sw.Elapsed.TotalSeconds / 2)))); else Hud.Loading(say, _share = 0.5f * (1 - MathF.Exp(-(float)sw.Elapsed.TotalSeconds / 3.5f))); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
         return await job;
     }
     float _share;

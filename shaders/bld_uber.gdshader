@@ -20,6 +20,7 @@ global uniform float data_view;
 global uniform sampler2D data_map : source_color, filter_linear, repeat_disable;
 global uniform vec4 map_dims; global uniform float data_tint; // 1 while the colors of a data map lie on the ground: buildings take them on too
 global uniform float dry_land;
+uniform vec3 players[3]; // the colors of the players, for what they have selected (Session.Lights)
 
 #ifdef FAR
 uniform ivec4 lots[512]; // sign number, ground height, turn of the lot, state: see FarRows in FarMesh.cs
@@ -227,7 +228,7 @@ void fragment() {
 	vec2 v_misc = vec2(0.0, v_c2.z * v_c2.z * 406.406); // pattern seed, building height
 #ifdef FAR
 	ivec4 lot = lots[(int(v_c3.x * 255.0 + 0.5) + int(v_c3.y * 255.0 + 0.5) * 256) & 511]; int worn = (lot.w >> 11) & 3;
-	float construct = float(lot.w & 255) / 255.0, powered = float((lot.w >> 8) & 1), highlight = float((lot.w >> 10) & 1), decay = worn == 0 ? 0.0 : worn == 1 ? 0.12 : worn == 3 ? 0.55 : 1.0;
+	float construct = float(lot.w & 255) / 255.0, powered = float((lot.w >> 8) & 1), highlight = (lot.w & 1024) != 0 ? 1.0 : ((lot.w >> 13) & 3) != 0 ? float(((lot.w >> 13) & 3) + 1) : 0.0, decay = worn == 0 ? 0.0 : worn == 1 ? 0.12 : worn == 3 ? 0.55 : 1.0;
 	vec4 v_tint = vec4(to_lin(v_c0.rgb) * 1.25, float(int(v_c0.a * 255.0 + 0.5) & 127)); // rgb, layer
 	v_mat.z = max(v_c1.z * 255.0 + v_c3.w * 0.99609375, 0.05); v_misc.x = v_c3.z * 0.99609375;
 	vec3 v_tan = vec3(float((lot.z << 16) >> 16), 0.0, float(lot.z >> 16)) / 32767.0;
@@ -558,7 +559,8 @@ void fragment() {
 	alb *= mix(1.0, ao, 0.55);
 
 	// selection tint
-	emit += vec3(0.16, 0.42, 0.85) * highlight * (0.10 + 0.55 * pow(1.0 - clamp(vts.z, 0.0, 1.0), 3.0));
+	vec3 sel = highlight < 0.5 ? vec3(0.0) : highlight < 1.5 ? vec3(0.16, 0.42, 0.85) : players[clamp(int(highlight + 0.5) - 2, 0, 2)]; // 1 this player, 2 and up the others
+	emit += sel * ((highlight < 1.5 ? 0.10 : 0.17) + 0.55 * pow(1.0 - clamp(vts.z, 0.0, 1.0), 3.0));
 
 	if (data_view > 0.0) { vec3 flat_ = vec3(0.72); if (data_tint > 0.0) { vec4 dm = texture(data_map, v_pos.xy / map_dims.x); flat_ = mix(flat_, dm.rgb * (0.72 + 0.28 * max(wn.y, 0.0)), dm.a * 0.85 * data_tint); } alb = mix(alb, flat_, 0.88 * data_view); } emit *= 1.0 - data_view; metal *= 1.0 - data_view; rough = mix(rough, 0.9, data_view);
 	ALBEDO = alb; EMISSION = emit; ROUGHNESS = clamp(rough, 0.04, 1.0); METALLIC = metal; SPECULAR = spec;

@@ -23,7 +23,8 @@ public static class SaveGame
     /// </summary>
     public static Func<City> Grow(City c, IEnumerable<(int x, int z)> tiles) { var ms = Pack(c); var more = tiles.ToList(); return () => { ms.Position = 0; using var r = new BinaryReader(ms); return Read(r, Version, more); }; }
     /// <summary>The whole city in one piece, to hand to a player who joins; and the city from it.</summary>
-    public static byte[] Bytes(City c) => Pack(c).ToArray(); public static City FromBytes(byte[] b) { using var r = new BinaryReader(new MemoryStream(b)); return Read(r, Version); } public static int Format => Version;
+    public static byte[] Bytes(City c) => Pack(c).ToArray(); /// <summary>For a guest who gets the host's traffic along with it: the tables a computer needs only to count for itself are empty, and take no room on the way.</summary>
+    public static byte[] Lean(City c) { c.LeanFlow = true; try { return Bytes(c); } finally { c.LeanFlow = false; } } public static City FromStream(Stream s) { using var r = new BinaryReader(s); return Read(r, Version); } public static City FromBytes(byte[] b) { using var r = new BinaryReader(new MemoryStream(b)); return Read(r, Version); } public static int Format => Version;
     /// <summary>How far everything moves while a city is read into a larger square.</summary>
     internal static Vector2 Move;
 
@@ -144,11 +145,12 @@ public sealed partial class City
     }
 
     /// <summary>Traffic, pollution and demand as they stand. Without them a loaded city would breathe clean air on empty roads for a week and boom.</summary>
+    internal bool LeanFlow;
     void WriteFlow(BinaryWriter w)
     {
         w.Write(Net.Edges.Count); foreach (var e in Net.Edges.Values) { w.Write(e.Id); Put(w, e.Cars); Put(w, e.Trucks); Put(w, e.Walkers); Put(w, e.Time); w.Write(e.BusRiders); w.Write(e.CommuteMin); w.Write(e.FreightMin); w.Write(e.Customers); w.Write(e.Jobless); w.Write(e.JobsNear); }
         Put(w, DemandBar); w.Write(GarbageLoad); lock (_balance) foreach (var d in new[] { _balance, _fill }) { w.Write(d.Count); foreach (var (k, v) in d) { w.Write(k); w.Write(v); } }
-        var t = Traffic; w.Write(t.Wave != null && t.HoodTime != null); if (t.Wave == null || t.HoodTime == null) return; w.Write(t.EdgeId.Length); foreach (int id in t.EdgeId) w.Write(id); foreach (var c in t.Wave) foreach (var b in c) Put(w, b);
+        var t = Traffic; w.Write(t.Wave != null && t.HoodTime != null); if (t.Wave == null || t.HoodTime == null) return; w.Write(t.EdgeId.Length); foreach (int id in t.EdgeId) w.Write(id); foreach (var c in t.Wave) foreach (var b in c) if (LeanFlow) w.Write(new byte[b.Length * 4]); else Put(w, b);
         w.Write(t.HoodAt.Count); foreach (var (k, v) in t.HoodAt) { w.Write(k); w.Write(v); } Put(w, t.HoodTime); Put(w, t.HoodExit); w.Write(t.JoblessAvg); w.Write(t.AvgCommuteMin); w.Write(t.WalkShare); w.Write(t.BusShare); w.Write(t.CarShare);
     }
     TrafficResult _was; readonly float[] _wasBar = new float[(int)Dev.Count]; float _wasGarbage;

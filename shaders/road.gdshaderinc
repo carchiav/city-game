@@ -12,6 +12,7 @@ uniform sampler2D asphalt_nrm : hint_normal, filter_linear_mipmap_anisotropic, r
 uniform sampler2D concrete_col : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D grass_col : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D road_data : filter_nearest, repeat_disable; // 128 x 128: congestion, volume, highlight
+uniform vec3 players[3]; // the colors of the players, for the roads they have selected (Session.Lights)
 uniform sampler2D kerb_data : filter_nearest, repeat_disable, hint_default_black; // 512 x 1024: one bit for each parking place in front of a driveway (City.KerbMarks)
 uniform sampler2D lane_data : filter_nearest, repeat_disable, hint_default_transparent; // 128 x 128: the arrows of lanes joined by hand, red and green for the end of the road, blue and alpha for its start (LaneRules.Arrows)
 uniform float traffic_view = 0.0;
@@ -349,8 +350,8 @@ void fragment() {
 
 	if (v_surf.y >= 0.0) {
 		if (traffic_view > 0.0 && surf == 0) { vec3 c = heat(rd.r * 1.5); alb = mix(alb, c, 0.85 * traffic_view); emit = mix(emit, c * 0.35, traffic_view); }
-		float hi = rd.b;
-		alb = mix(alb, vec3(0.35, 0.75, 1.0), hi * 0.45); emit += vec3(0.08, 0.22, 0.35) * hi;
+		float hi = rd.b > 0.0 ? 1.0 : 0.0; vec3 sel = rd.b > 0.8 ? vec3(0.35, 0.75, 1.0) : players[clamp(int(rd.b * 5.1 + 0.5) - 1, 0, 2)]; // Game.Glow
+		alb = mix(alb, sel, hi * (rd.b > 0.8 ? 0.45 : 0.38)); emit += (rd.b > 0.8 ? vec3(0.08, 0.22, 0.35) : sel * 0.07) * hi;
 	}
 	float dv = data_view * (1.0 - ((surf == 0) ? traffic_view : 0.0));
 	alb = mix(alb, vec3(dot(alb, vec3(0.4)) * 0.4 + 0.5), 0.85 * dv); emit *= 1.0 - dv;

@@ -12,7 +12,7 @@ using System.Threading.Tasks;
 
 namespace CityGame;
 
-public enum Msg : byte { Hello = 1, Wait, No, City, Ready, Diff, Traffic, Ask, Fix, Here, Ghost, Wish, News, Who, Bye, Ping, Say }
+public enum Msg : byte { Hello = 1, Wait, No, City, Ready, Diff, Traffic, Ask, Fix, Here, Ghost, Wish, News, Who, Bye, Ping, Say, Piece }
 
 /// <summary>One connection between two players. Sending, receiving, packing and unpacking happen on two threads of its own, so a slow line never holds up the game. Whoever has not been let in yet can only send a few short messages.</summary>
 public sealed class Link : IDisposable
@@ -27,16 +27,20 @@ public sealed class Link : IDisposable
         _tcp = tcp; tcp.NoDelay = true; From = (tcp.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? ""; var s = tcp.GetStream(); s.ReadTimeout = Silence; s.WriteTimeout = 60000; new Thread(() => Write(s)) { IsBackground = true, Name = "players out" }.Start(); new Thread(() => Read(s)) { IsBackground = true, Name = "players in" }.Start();
     }
     public static async Task<Link> To(string host, int port) { var t = new TcpClient(); try { using var c = new CancellationTokenSource(8000); await t.ConnectAsync(host, port, c.Token); return new Link(t); } catch { t.Dispose(); throw; } }
-    public void Send(Msg m, byte[] b) { if (_dead) return; Interlocked.Add(ref _waiting, b.Length); try { _out.Add((m, b)); } catch (InvalidOperationException) { } }
+    /// <summary>Pieces of the city that have not gone out yet.</summary>
+    public int Pieces => _pieces; int _pieces;
+    public void Send(Msg m, byte[] b) { if (_dead) return; if (m == Msg.Piece) Interlocked.Increment(ref _pieces); Interlocked.Add(ref _waiting, b.Length); try { _out.Add((m, b)); } catch (InvalidOperationException) { } }
     public bool Next(out Msg m, out byte[] b) { if (_in.TryDequeue(out var x)) { (m, b) = x; return true; } m = default; b = null; return false; }
+    /// <summary>For tests: a line that carries only so many bytes a second.</summary>
+    public static int Slow;
     void Write(NetworkStream s)
     {
         try
         {
             var head = new byte[6]; while (!_dead)
             {
-                if (!_out.TryTake(out var x, 2000)) { if (_out.IsCompleted) break; x = (Msg.Ping, Array.Empty<byte>()); } var p = x.b; head[5] = 0; if (p.Length > 200 && Wire.Pack(p, x.m is not (Msg.City or Msg.Traffic)) is { } z && z.Length < p.Length) { p = z; head[5] = 1; }
-                BitConverter.TryWriteBytes(head, p.Length); head[4] = (byte)x.m; s.Write(head); for (int at = 0; at < p.Length && !_dead; at += 65536) s.Write(p, at, Math.Min(65536, p.Length - at)); /* in pieces: the time limit is for each */ Interlocked.Add(ref _sent, p.Length + 6); Interlocked.Add(ref _waiting, -x.b.Length);
+                if (!_out.TryTake(out var x, 2000)) { if (_out.IsCompleted) break; x = (Msg.Ping, Array.Empty<byte>()); } var p = x.b; head[5] = 0; if (p.Length > 200 && x.m != Msg.Piece /* packed already */ && Wire.Pack(p, x.m != Msg.Traffic) is { } z && z.Length < p.Length) { p = z; head[5] = 1; }
+                BitConverter.TryWriteBytes(head, p.Length); head[4] = (byte)x.m; s.Write(head); for (int at = 0; at < p.Length && !_dead; at += 65536) { s.Write(p, at, Math.Min(65536, p.Length - at)); if (Slow > 0) Thread.Sleep((int)(65536000L / Slow)); } /* in pieces: the time limit is for each */ if (x.m == Msg.Piece) Interlocked.Decrement(ref _pieces); Interlocked.Add(ref _sent, p.Length + 6); Interlocked.Add(ref _waiting, -x.b.Length);
             }
             if (_out.IsCompleted && !_dead) _tcp.Client?.Shutdown(SocketShutdown.Send);
         }
@@ -49,12 +53,15 @@ public sealed class Link : IDisposable
             var head = new byte[6]; while (!_dead)
             {
                 if (s.ReadAtLeast(head, 6, false) < 6) { End(""); return; } /* the other one has hung up */ int n = BitConverter.ToInt32(head); if (n < 0 || n > (Trusted ? Most : Short)) throw new InvalidDataException("a message that is too long"); var b = new byte[n]; s.ReadExactly(b); Interlocked.Add(ref _got, n + 6); var m = (Msg)head[4]; if (m == Msg.Ping) continue; if (!Trusted && ++_strange > 4) throw new InvalidDataException("too many messages");
-                _in.Enqueue((m, head[5] == 1 ? Wire.Open(b, 0, Trusted ? MostOpen : Short * 4) : b));
+                if (m == Msg.Piece) { if (Trusted && n > 0 && _parcels.TryGetValue(b[0], out var whole)) whole.Take(b); continue; } if (head[5] == 1) b = Wire.Open(b, 0, Trusted ? MostOpen : Short * 4);
+                if (m == Msg.City && Trusted && b.Length > 9) { if (_parcels.TryGetValue(b[0], out var old)) old.Fail("the host sent another city"); _parcels[b[0]] = new Parcel(BitConverter.ToInt32(b, 1), BitConverter.ToInt32(b, 5)); } _in.Enqueue((m, b));
             }
         }
         catch (Exception e) { End(e is EndOfStreamException ? "" : e.Message); }
     }
-    void End(string why) { if (_dead) return; Why = why; _dead = true; try { _tcp.Close(); } catch { } }
+    readonly ConcurrentDictionary<byte, Parcel> _parcels = new(); /// <summary>The city of this turn that is coming in; whoever has read it says Done.</summary>
+    public Parcel Coming(byte turn) { if (!_parcels.TryGetValue(turn, out var p)) return null; if (_dead) p.Fail("the connection was lost"); return p; } public void Done(byte turn) => _parcels.TryRemove(turn, out _);
+    void End(string why) { if (_dead) return; Why = why; _dead = true; foreach (var p in _parcels.Values) p.Fail("the connection was lost"); try { _tcp.Close(); } catch { } }
     /// <summary>Lets what waits go out first, for a moment, then hangs up.</summary>
     public void Dispose() { try { _out.CompleteAdding(); } catch { } _ = Task.Run(async () => { await Task.Delay(1500); End(""); }); }
 }

@@ -46,7 +46,7 @@ public partial class Game
     readonly Dictionary<int, List<Vector3[]>> _borderAt = new(); int _borderFor = -1;
     void PaintHoods(Overlay o)
     {
-        bool all = View is DataView.Hoods or DataView.Flows || Borders && View != DataView.None || City.Free && DevZones; if (SelH == null && !all) return; if (_borderFor != City.HoodVersion) { _borderFor = City.HoodVersion; _borderAt.Clear(); }
+        bool all = View is DataView.Hoods or DataView.Flows || Borders && View != DataView.None || City.Free && DevZones; if (SelH == null && !all) return;
         if (all) foreach (var h in City.Hoods) if (h != SelH && h.Edges.Count > 1) foreach (var l in Lines(h)) { if (!Near(h)) break; _line.Clear(); _line.AddRange(l); _line.Add(l[0]); o.Poly3(_line, new Color(1, 1, 1, View == DataView.Flows ? 0.2f : 0.42f), View == DataView.Flows ? 1.1f : 1.6f); }
         if (SelH != null) foreach (var l in Lines(SelH)) { _line.Clear(); _line.AddRange(l); _line.Add(l[0]); o.Poly3(_line, new Color(1, 1, 1, 0.95f), 3.4f); }
         // From high up the colors are what counts: a few of the biggest names without a box. The full label is there for the one under the pointer and the chosen one, and for all of them closer by.
@@ -60,8 +60,8 @@ public partial class Game
         }
         if (SelH != null && SelNeed is { } k) NeedOnMap(o, SelH, k);
         bool Near(Hood h) => Rig.Shown > 2600 || new Vector2(Rig.ShownFocus.X, Rig.ShownFocus.Z).DistanceTo(h.Center) < Rig.Shown * 2.2f + 900;
-        List<Vector3[]> Lines(Hood h) { if (_borderAt.TryGetValue(h.Id, out var x)) return x; return _borderAt[h.Id] = City.Border(h).Select(l => l.Select(p => new Vector3(p.X, Math.Max(City.Hf.Sample(p.X, p.Y), 0) + 2.5f, p.Y)).ToArray()).ToList(); }
     }
+    List<Vector3[]> Lines(Hood h) { if (_borderFor != City.HoodVersion) { _borderFor = City.HoodVersion; _borderAt.Clear(); } if (_borderAt.TryGetValue(h.Id, out var x)) return x; return _borderAt[h.Id] = City.Border(h).Select(l => l.Select(p => new Vector3(p.X, Math.Max(City.Hf.Sample(p.X, p.Y), 0) + 2.5f, p.Y)).ToArray()).ToList(); }
     public Vector3 Spot(Hood h) => new(h.Center.X, Math.Max(City.Hf.Sample(h.Center.X, h.Center.Y), 0) + 26, h.Center.Y);
 
     /// <summary>The streets or stops a need is about, drawn over the neighborhood.</summary>

@@ -39,8 +39,8 @@ if (args.Contains("--key") || args.Contains("--sign"))
 }
 
 void Log(string s) => Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {s}");
-int port = int.Parse(Arg("port", RoomServer.Port.ToString())); string folder = Path.GetFullPath(Arg("files", Path.Combine(AppContext.BaseDirectory, "files"))), repo = Arg("repo"); Directory.CreateDirectory(folder); using var off = new CancellationTokenSource(); Console.CancelKeyPress += (_, e) => { e.Cancel = true; off.Cancel(); }; AppDomain.CurrentDomain.ProcessExit += (_, _) => off.Cancel();
-RoomServer server; try { server = new RoomServer(port, args.Contains("--home"), Log); } catch (System.Net.Sockets.SocketException e) { Log($"port {port} cannot be used: {e.Message}"); return 1; }
+int port = int.Parse(Arg("port", RoomServer.Port.ToString())); string folder = Path.GetFullPath(Arg("files", Path.Combine(AppContext.BaseDirectory, "files"))), repo = Arg("repo"); Directory.CreateDirectory(folder); var off = new CancellationTokenSource(); /* never put away: the end of the program still asks for it */ Console.CancelKeyPress += (_, e) => { e.Cancel = true; off.Cancel(); }; AppDomain.CurrentDomain.ProcessExit += (_, _) => off.Cancel();
+RoomServer server; try { server = new RoomServer(port, args.Contains("--home"), Log); } catch (System.Net.Sockets.SocketException e) { if (e.SocketErrorCode == System.Net.Sockets.SocketError.AddressAlreadyInUse && await Answers(port)) { Log($"The room server is already running on this computer and answers on port {port}. Players can use it. This second copy is not needed."); return 3; } Log($"port {port} cannot be used: {e.Message}"); return 1; }
 if (args.Contains("--one-address")) server.OneAddress(); Log($"room server on port {server.At}, files in {folder}"); if (Arg("check") != "") UpdateNote.Key = Arg("check"); /* for tests: another key; what the games accept does not change */ if (UpdateNote.Key == "") Log("this build has no key for checking updates: it offers none"); var shelf = new Shelf(folder, repo, Arg("github", "https://api.github.com"), Log); server.Newest = shelf.Kept(); if (server.Newest != null) Log("offering version " + shelf.Version);
 try
 {
@@ -49,6 +49,8 @@ try
 }
 catch (OperationCanceledException) { }
 server.Dispose(); Log("stopped"); return 0;
+/// <summary>Whether a room server answers on this computer.</summary>
+static async Task<bool> Answers(int port) { try { using var t = new System.Net.Sockets.TcpClient(); using var c = new CancellationTokenSource(4000); await t.ConnectAsync("127.0.0.1", port, c.Token); var s = t.GetStream(); await s.WriteAsync(Encoding.UTF8.GetBytes(RoomServer.Hello + "\tNEWEST\n"), c.Token); return await RoomServer.ReadLine(s, 8000, c.Token) is { } l && (l == "NONE" || l.StartsWith("NEWEST\t")); } catch (Exception) { return false; } }
 
 /// <summary>The newest version of the game from the releases on GitHub. Only what the signed note names is fetched, and offered only when size and checksum are right.</summary>
 sealed class Shelf

@@ -170,7 +170,7 @@ public partial class Game : Node3D
     readonly byte[] _arrows = new byte[RoadView.DataW * RoadView.DataW * 4]; readonly byte[] _marks = new byte[RoadView.KerbW * RoadView.KerbH];
     void PushRoads()
     {
-        int lit = SelE?.Slot ?? -1; foreach (var e in City.Net.Edges.Values) Roads.SetData(e.Slot, City.Looks(e, City.Busy(e)), MathF.Min(1, e.TotalCars / 9000f), e.Slot == lit ? 1 : 0); Roads.PushData(); City.KerbMarks(_marks); Roads.PushKerb(_marks); City.LaneMarks(_arrows); Roads.PushLanes(_arrows);
+        foreach (var e in City.Net.Edges.Values) Roads.SetData(e.Slot, City.Looks(e, City.Busy(e)), MathF.Min(1, e.TotalCars / 9000f), Glow(e.Slot)); Roads.PushData(); City.KerbMarks(_marks); Roads.PushKerb(_marks); City.LaneMarks(_arrows); Roads.PushLanes(_arrows);
     }
 
     // ------------------------------------------------------------ data maps
@@ -302,7 +302,7 @@ public partial class Game : Node3D
     readonly List<Vector3> _line = new();
     void PaintOverlay(Overlay o)
     {
-        if (City == null || Busy || Life == null) return; if (Party.On) { o.Rec = Drawn = new Sketch(); Tool?.DrawOverlay(o); o.Rec = null; Party.Draw(o); } else Tool?.DrawOverlay(o); if (Tool is RoadTool) { var f = Rig.Focus; /* close to the ground only near the edge: it would lie across the whole street */ if (Math.Min(Math.Min(f.X, f.Z), Math.Min(W.Size - f.X, W.Size - f.Z)) < 300 + Rig.Shown * 4) LandT.Border(o, new Color(0.45f, 0.95f, 0.60f, 0.6f), 2); }
+        if (City == null || Busy || Life == null) return; if (Party.On) { o.Rec = Drawn = new Sketch(); Tool?.DrawOverlay(o); o.Rec = null; PaintPicks(o); Party.Draw(o); } else Tool?.DrawOverlay(o); if (Tool is RoadTool) { var f = Rig.Focus; /* close to the ground only near the edge: it would lie across the whole street */ if (Math.Min(Math.Min(f.X, f.Z), Math.Min(W.Size - f.X, W.Size - f.Z)) < 300 + Rig.Shown * 4) LandT.Border(o, new Color(0.45f, 0.95f, 0.60f, 0.6f), 2); }
         if (Life.Selected is { } a)
         {
             _line.Clear(); a.Ahead(City, _line); for (int i = 0; i < _line.Count; i++) _line[i] += Vector3.Up * 0.25f; o.Poly3(_line, new Color(0.40f, 0.80f, 1f, 0.85f), 3); if (_line.Count > 1) o.Ring(_line[^1], 2.2f, new Color(1f, 0.86f, 0.35f), 2.5f);
