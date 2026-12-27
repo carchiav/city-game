@@ -200,7 +200,7 @@ public partial class Game : Node3D
 
     public void SetTool(ITool t)
     {
-        if (Tool == t) { if (t != null) { t.Exit(); t.Enter(); } return; } Tool?.Exit(); Tool = t; t?.Enter(); Rig.Beyond = t != null && t == LandT; if (t != null) { Select(null, null); Life?.Select(null); }
+        if (t != null && Party?.Adrift == true) { Hud.OpenLost(); return; } if (Tool == t) { if (t != null) { t.Exit(); t.Enter(); } return; } Tool?.Exit(); Tool = t; t?.Enter(); Rig.Beyond = t != null && t == LandT; if (t != null) { Select(null, null); Life?.Select(null); }
         if (Tool is not (ZoneTool or CenterTool)) Zones?.Show(View == DataView.Zones || t is RoadTool, View == DataView.Zones); Hud.RefreshTool();
     }
     /// <summary>An empty plot with a zone: its panel says why nothing stands there.</summary>

@@ -16,7 +16,8 @@ public partial class Hud
     }
     void PartyFrame()
     {
-        if (P == null || _players == null) return; if (_finder != null) ShowFound(); ShowRooms(); if (P.Hosting) foreach (var (q, b) in _names) if (IsInstanceValid(b) && !b.IsQueuedForDeletion()) { string t = P.Progress(q) is { } far ? $"{q.Name}, {far}" : q.Name; if (b.Text != t) b.Text = t; } if (_partySeen == P.Changes) return; _names.Clear(); _partySeen = P.Changes; Wipe(_players); Wipe(_knocks); if (P.On && _g.Playing) foreach (var p in P.Others.Prepend(P.Me)) { var q = p; bool me = p == P.Me; var b = B(me ? $"{p.Name} (you)" : p.Name, () => { if (!me) P.Visit(q); }, null, me ? "You" : "Go to where this player looks"); b.AddThemeColorOverride("font_color", p.C); b.AddThemeColorOverride("font_hover_color", p.C.Lightened(0.3f)); _players.AddChild(b); if (!me) { _names.Add((q, b)); _players.AddChild(EyeOf(q, "")); } } if (P.On && _g.Playing) _players.AddChild(B("Chat", () => OpenChat(), null, "Write to the others (Enter)"));
+        if (P == null || _players == null) return; string lost = $"{P.Adrift} {P.Joining} {P.Status}"; if (lost != _lostSeen) { _lostSeen = lost; _partySeen = -1; if (_lostBox != null && IsInstanceValid(_lostBox)) FillLost(); } if (_finder != null) ShowFound(); ShowRooms(); if (P.Hosting) foreach (var (q, b) in _names) if (IsInstanceValid(b) && !b.IsQueuedForDeletion()) { string t = P.Progress(q) is { } far ? $"{q.Name}, {far}" : q.Name; if (b.Text != t) b.Text = t; } if (_partySeen == P.Changes) return; _names.Clear(); _partySeen = P.Changes; Wipe(_players); Wipe(_knocks); if (P.On && _g.Playing) foreach (var p in P.Others.Prepend(P.Me)) { var q = p; bool me = p == P.Me; var b = B(me ? $"{p.Name} (you)" : p.Name, () => { if (!me) P.Visit(q); }, null, me ? "You" : "Go to where this player looks"); b.AddThemeColorOverride("font_color", p.C); b.AddThemeColorOverride("font_hover_color", p.C.Lightened(0.3f)); _players.AddChild(b); if (!me) { _names.Add((q, b)); _players.AddChild(EyeOf(q, "")); } } if (P.On && _g.Playing) _players.AddChild(B("Chat", () => OpenChat(), null, "Write to the others (Enter)"));
+        if (P.Adrift) { var b = B(P.Joining ? "Not connected, joining again" : "Not connected", OpenLost, "people", "This is only a copy that stands still. Click to join again or to leave it"); b.AddThemeColorOverride("font_color", Theme_.Warn); b.AddThemeColorOverride("font_hover_color", Theme_.Warn); _players.AddChild(b); }
         foreach (var p in P.Knocking) if (p.Name != "") { var q = p; var box = new PanelContainer(); box.AddChild(Row(L($"{p.Name} wants to join your city", 15), B("Let in", () => P.Let(q, true), "people"), B("No", () => P.Let(q, false), "close"))); _knocks.AddChild(box); } if (_partyBox != null && IsInstanceValid(_partyBox)) FillParty();
     }
     /// <summary>The button that lets this view follow another player's, pressed for as long as it does.</summary>
@@ -24,7 +25,20 @@ public partial class Hud
     void NameRow(VBoxContainer v) { var e = new LineEdit { Text = Settings.Player, MaxLength = 24, PlaceholderText = "Player", CustomMinimumSize = new Vector2(240, 0) }; e.TextChanged += t => { Settings.Player = Session.Clean(t, 24); }; e.FocusExited += () => Settings.Save(_g); var l = L("Your name", 14); l.CustomMinimumSize = new Vector2(110, 0); v.AddChild(Row(l, e)); }
     Label Say(string t, Color? c = null) { var l = L(t, 14, c ?? Theme_.Dim, false, true); l.CustomMinimumSize = new Vector2(430, 0); return l; }
 
-    public void OpenParty() { if (!_g.Playing) { OpenJoin(); return; } var v = Window("Play together", 460); _partyBox = new VBoxContainer(); _partyBox.AddThemeConstantOverride("separation", 8); v.AddChild(_partyBox); FillParty(); }
+    VBoxContainer _lostBox; string _lostSeen;
+    /// <summary>For a guest who lost the others: that they are out, what they are looking at, and the way back in, with every step of it.</summary>
+    public void OpenLost() { var v = Window("You are no longer connected", 480); _lostBox = new VBoxContainer(); _lostBox.AddThemeConstantOverride("separation", 8); v.AddChild(_lostBox); FillLost(); }
+    void FillLost()
+    {
+        Wipe(_lostBox); var v = _lostBox; string who = P.HostWas; if (P.Joining)
+        {
+            v.AddChild(L(P.Status == "Waiting to be let in" ? $"Waiting for {who} to let you in" : P.Status, 16, Colors.White, true)); v.AddChild(Say("You are not in the city yet. It opens by itself as soon as you are in.")); v.AddChild(B("Stop waiting", () => P.Stop(false), "close")); return;
+        }
+        if (P.Status != "") v.AddChild(Say(P.Status.StartsWith("Nobody answers") ? $"Nobody answers. Either {who} has closed the city, or one of you has no internet right now." : P.Status.TrimEnd('.') + ".", Theme_.Warn)); v.AddChild(Say(P.Adrift ? $"You are not in {who}'s city any more. What you still see is only a copy that stands still: you can look around, but not build. The real city is safe with {who}." : $"You did not get into {who}'s city. It is safe with {who}."));
+        v.AddChild(Choice("Join again", $"Back into {who}'s city. {who} has to let you in", "people", P.Again)); v.AddChild(Choice("Back to the title", P.Adrift ? "Leaves this copy. Nothing gets lost" : "Play something else", "home", () => { CloseWindow(); _g.Title(); }));
+    }
+
+    public void OpenParty() { if (P.Adrift) { OpenLost(); return; } if (!_g.Playing) { OpenJoin(); return; } var v = Window("Play together", 460); _partyBox = new VBoxContainer(); _partyBox.AddThemeConstantOverride("separation", 8); v.AddChild(_partyBox); FillParty(); }
     void FillParty()
     {
         Wipe(_partyBox); var v = _partyBox; if (!P.On)

@@ -81,6 +81,10 @@ public sealed partial class Session : Node
     /// <summary>An address that means something only inside one home.</summary>
     static bool AtHome(string host) => IPAddress.TryParse(host, out var a) && a.AddressFamily == AddressFamily.InterNetwork && a.GetAddressBytes() is var b && (b[0] == 10 || b[0] == 192 && b[1] == 168 || b[0] == 172 && b[1] is >= 16 and < 32 || b[0] == 169 && b[1] == 254);
     public void Again() { string at = _last; if (at != null) Join(at); }
+    /// <summary>A guest who lost the others: what is on the screen is only a copy of the host's city. It stands still and nothing can be built in it, until they are back in or leave it.</summary>
+    public bool Adrift => !On && _g.Playing && !_g.Busy && C is { Guest: true }; /// <summary>Whose city this player was in last.</summary>
+    public string HostWas { get; private set; } = "the host"; bool _adrift;
+    void Drift() { if (Adrift) { _adrift = true; C.Paused = true; if (_g.Tool != null) _g.SetTool(null); } else if (_adrift && !_g.Busy) { _adrift = false; if (Joining) Stop(false); } } /* left the copy for the title or another city: nobody waits any more */
     public void Let(Player p, bool yes)
     {
         if (!Knocking.Remove(p)) return; Changes++; if (!yes || Others.Count >= Most - 1) { Refuse(p.L, yes ? "The city is full" : $"{Me.Name} did not let you in"); return; }
@@ -164,7 +168,7 @@ public sealed partial class Session : Node
     }
     void Mine() { if (_sync.Pulse() is { } b) To(Msg.Diff, b); }
     void To(Msg m, byte[] b) { var w = new Wire(); w.W.Write(_turn); w.W.Write(b); _host.Send(m, w.Bytes); }
-    void Lost(string why) { bool was = Joined; string who = Others.FirstOrDefault(p => p.Seat == 0)?.Name; Stop(false); Status = why; Changes++; if (was) { C.Paused = true; _g.Hud.Ask("You are no longer connected", $"{why}. The city is safe with {who ?? "the host"}.", ("Join again", Again, "people"), ("Back to the title", () => _g.Title(), "home")); } }
+    void Lost(string why) { bool was = Joined; Stop(false); Status = why; Changes++; if (was) { C.Paused = true; _g.Hud.OpenLost(); } }
     /// <summary>False when nothing more may be read for now.</summary>
     bool Hear(Msg m, byte[] b)
     {
@@ -183,7 +187,7 @@ public sealed partial class Session : Node
     void Enter(byte[] b)
     {
         var f = new Wire(b); _turn = f.R.ReadByte(); f.R.ReadInt32(); bool counted = f.R.ReadInt32() > 0; int seat = f.R.ReadByte(); bool own = f.R.ReadBoolean(); string host = Named(f.R.ReadString()); byte turn = _turn; var link = _host; var box = link.Coming(turn) ?? throw new InvalidDataException("no city"); Me.Seat = seat; Status = "Opening the city"; Changes++;
-        var was = Joined ? C : null; var o = W.Origin; var (focus, dist, yaw, pitch) = (_g.Rig.Focus, _g.Rig.Dist, _g.Rig.Yaw, _g.Rig.Pitch); Drop(); if (was == null) Others.Clear(); if (Others.All(p => p.Seat != 0)) Others.Add(new Player { Seat = 0, Name = host }); Joined = true; Joining = false;
+        var was = Joined ? C : null; var o = W.Origin; var (focus, dist, yaw, pitch) = (_g.Rig.Focus, _g.Rig.Dist, _g.Rig.Yaw, _g.Rig.Pitch); Drop(); if (was == null) Others.Clear(); if (Others.All(p => p.Seat != 0)) Others.Add(new Player { Seat = 0, Name = host }); Joined = true; Joining = false; HostWas = host;
         City Make() { try { var c = SaveGame.FromStream(box); c.Guest = c.Shared = true; c.GuestsCount = own; c.TakeSeat(seat, Most); var t = box.Traffic(); if (counted) c.TakeTraffic(t); return c; } finally { link.Done(turn); } }
         Opening.Coming = () => { var (got, size) = box.Come; return box.Whole ? (null, 1) : size == 0 ? ($"{host} is packing the city", 0) : ($"Getting the city, {got / 1e6:0} of {size / 1e6:0} MB", got / (float)size); };
         _g.Open(Make, true, was == null ? $"Joining {host}" : "Getting the city again", () => { _c = C; _asked = _pulses = 0; _c.Ask = (w, s, x) => { var q = new Wire(); q.W.Write((byte)w); q.W.Write(s ?? ""); q.W.Write(x); To(Msg.Wish, q.Bytes); }; _sync = new City.Sync(_c, true); To(Msg.Ready, Array.Empty<byte>()); Status = ""; Changes++; if (was == null) _g.Hud.Toast($"You are in {_c.Name} with {host}", 1); }, () => Lost(box.Lost ? "The connection was lost while the city was on its way" : "The city could not be opened"),
@@ -194,7 +198,7 @@ public sealed partial class Session : Node
 
     public override void _Process(double delta)
     {
-        if (Hosting) HostStep(delta); else if (Joined || Joining) GuestStep(delta); if (On && !_g.Busy && C != null) { if (C.Free != _free) { _free = C.Free; if (Joined) _g.Hud.DevChanged(); } if ((_here -= delta) <= 0) { _here = 0.05; Send(); } View((float)delta); }
+        Drift(); if (Hosting) HostStep(delta); else if (Joined || Joining) GuestStep(delta); if (On && !_g.Busy && C != null) { if (C.Free != _free) { _free = C.Free; if (Joined) _g.Hud.DevChanged(); } if ((_here -= delta) <= 0) { _here = 0.05; Send(); } View((float)delta); }
     }
     public override void _ExitTree() { if (On || Joining) Stop(false); }
 }
