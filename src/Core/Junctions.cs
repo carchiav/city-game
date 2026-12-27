@@ -31,6 +31,13 @@ public static class Junctions
     /// <summary>Vehicles an hour along a road in one direction at this hour. Lorries count double.</summary>
     public static float Flow(RoadEdge e, int way, float hour) => Bustle * (e.Why[way] * At(Out, hour) + e.Why[2 + way] * At(Home, hour) + e.Why[4 + way] * At(Other, hour) + e.Trucks[way] * 2 * At(Lorry, hour));
 
+    /// <summary>Real vehicles a day for so many counted trips: the numbers a player reads count the same traffic for the day and for the hour.</summary>
+    public static float Daily(float counted) => counted * Bustle * Real;
+    /// <summary>Real vehicles on a road at this hour, both directions, each truck as one.</summary>
+    public static float Hourly(RoadEdge e, float hour) => (Flow(e, 0, hour) + Flow(e, 1, hour) - Bustle * (e.Trucks[0] + e.Trucks[1]) * At(Lorry, hour)) * Real;
+    /// <summary>Real vehicles an hour that a road takes in one direction where no junction holds them up.</summary>
+    public static float Most(RoadType t) => Sat * Real * Math.Max(1, t.Fwd) * (t.Fast ? 1 : 0.9f);
+
     /// <summary>For tests only: ramps take in whatever wants to use them, as before 4.5.</summary>
     public static bool OldExits;
     /// <summary>Vehicles an hour that get into a ramp where it leaves a freeway: its own lanes, less what is always lost where several lanes feed fewer.</summary>
