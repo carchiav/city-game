@@ -499,7 +499,7 @@ public sealed partial class City
             if (nh != h) { Hf.H[i] = nh; any = true; }
         }
         var all = new Rect2I(x0, z0, x1 - x0 + 1, z1 - z0 + 1); if (UnderLots(all, b) > 0 || any) Hf.NotifyChanged(all); Soften(new Rect2I(x0 - 9, z0 - 9, x1 - x0 + 19, z1 - z0 + 19), u);
-        var gone = Trees.RemoveWhere(b.Box, t => DistOut(b.Ground, new Vector2(t.X, t.Z)) < 1.5f); u?.Trees.AddRange(gone);
+        var gone = Trees.RemoveWhere(b.Box.Grow(5), t => { var p = new Vector2(t.X, t.Z); float d = DistOut(b.Ground, p); return d < 1.5f || !IsStreetTree(t) && d < Crown(t) && !others.Any(o => Poly.Contains(o.Ground, p)); /* a wide crown would grow into the new walls; what stands in a neighbor's yard stays */ }); u?.Trees.AddRange(gone);
     }
 
     static float DistOut(Vector2[] q, Vector2 p)
@@ -541,7 +541,7 @@ public sealed partial class City
     public sealed class UndoStep
     {
         public string What; public Rect2 Area; public double Cost, Paid; public RoadNetwork.Snapshot Roads, Tracks; public readonly HeightPatch Heights = new();
-        public readonly List<Building> Removed = new(), Added = new(); public readonly List<TreeInst> Trees = new(); public readonly List<(Vector2 c, Zone z)> Zoned = new();
+        public readonly List<Building> Removed = new(), Added = new(); public readonly List<TreeInst> Trees = new(); public readonly List<Vector2> Planted = new(); public readonly List<(Vector2 c, Zone z)> Zoned = new();
         public (Vector2 p, float r)? Island; public List<Center> Centers; /// <summary>Something was done in it, even if it was free, like turning a one-way road around.</summary>
         public bool Any; /// <summary>With several players: only what this step itself changed (SealUndo).</summary>
         public readonly List<RoadDelta> RoadParts = new(), TrackParts = new(); public bool Sealed; public readonly Dictionary<Vector2, Zone> ZonedNow = new();
@@ -597,7 +597,7 @@ public sealed partial class City
         u.Heights.Restore(Hf);
         if (u.Roads != null) Net.Restore(u.Roads); if (u.Tracks != null) Rail.Restore(u.Tracks); for (int i = u.RoadParts.Count - 1; i >= 0; i--) if (Net.Untouched(u.RoadParts[i])) Net.Undo(u.RoadParts[i]); for (int i = u.TrackParts.Count - 1; i >= 0; i--) if (Rail.Untouched(u.TrackParts[i])) Rail.Undo(u.TrackParts[i]);
         if (u.Island is { } isle) Trees.RemoveWhere(new Rect2(isle.p, Vector2.Zero).Grow(isle.r), t => new Vector2(t.X, t.Z).DistanceTo(isle.p) < isle.r);
-        foreach (var t in u.Trees) Trees.Add(t); if (u.Centers != null) { Centers.Clear(); Centers.AddRange(u.Centers); Dig(); Wake(); }
+        UndoTrees(u); if (u.Centers != null) { Centers.Clear(); Centers.AddRange(u.Centers); Dig(); Wake(); }
         // Taking a road back again also takes what has been built along it since.
         if (roads) foreach (var b in BuildingsIn(u.Area.Grow(40)).ToList()) { if (b.Civic == null && !b.Fixed && RoadThrough(b.Ground, b.Y, true)) { Unregister(b); continue; } /* it grew where the road comes back */ if (b.Edge == null || Net.Edges.GetValueOrDefault(b.Edge.Id) != b.Edge) { Attach(b); if (b.Edge == null && b.Civic == null && !b.Fixed) Unregister(b); } }
         foreach (var b in u.Removed) { if (Buildings.TryGetValue(b.Id, out var other)) Unregister(other); b.Cells.Clear(); Attach(b); Register(b); }

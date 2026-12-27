@@ -8,7 +8,7 @@ namespace CityGame;
 public enum RoadKind : byte { Street, Road, OneWay, Avenue, Highway, Ramp, Path, Road4, OneWay3, Boulevard, HighwayWide, Rail, Subway, Angled, AngledOneWay, RoadWide, AvenueWide, Road4Wide, BoulevardWide, Highway1, Highway2, HighwayNarrow, Count }
 
 /// <summary>What the player has added to a stretch of road. Saved with it, and drawn by the road shader.</summary>
-[Flags] public enum RoadOpt : ushort { None = 0, BusLane = 1, Tram = 2, NoParking = 4, TurnA = 8, TurnB = 16, NoTrucks = 32, /* what grows beside the lanes: trees when neither is set, both together are shrubs */ Grass = 64, Paved = 128, Verge = 192, /* streetcar track in one direction only, along the road or against it; with neither there is a track each way */ TramFwd = 256, TramBack = 512, OneRail = 768 }
+[Flags] public enum RoadOpt : ushort { None = 0, BusLane = 1, Tram = 2, NoParking = 4, TurnA = 8, TurnB = 16, NoTrucks = 32, /* what grows beside the lanes: trees when neither is set, both together are shrubs */ Grass = 64, Paved = 128, Verge = 192, /* streetcar track in one direction only, along the road or against it; with neither there is a track each way */ TramFwd = 256, TramBack = 512, OneRail = 768, /* the outer lane is parking outside rush hour (RushLane.cs) */ RushLane = 1024 }
 
 /// <summary>Cross-section, capacity and cost of a road. All widths in metres from the centre line.</summary>
 public sealed class RoadType
@@ -61,9 +61,9 @@ public sealed class RoadType
 
     public static readonly RoadType[] All =
     {
-        new() { Kind = RoadKind.Street, Name = "Street", Blurb = "Quiet two-lane street with trees and parking. Cheap, slow and low capacity.",
+        new() { Kind = RoadKind.Street, Name = "Street", Blurb = "Quiet two-lane street with trees and parking. Cheap, slow and low capacity. People can cross it anywhere, not only at the corners.",
             Half = 8, Asphalt = 4.8f, LaneW = 2.9f, Parking = 1.9f, Fwd = 1, Back = 1, SpeedKmh = 40, Capacity = 1500, CostPerM = 1.1f, UpkeepPerM = 0.010f, MaxGrade = 0.20f, Zonable = true, HasWalk = true, Trees = true, Rank = 1 },
-        new() { Kind = RoadKind.Road, Name = "Road", Blurb = "Two wider lanes with parking. The workhorse of the city.",
+        new() { Kind = RoadKind.Road, Name = "Road", Blurb = "Two wider lanes with parking. The workhorse of the city. Extra lane, under Extras, turns it into four lanes without parking.",
             Half = 8, Asphalt = 5.6f, LaneW = 3.4f, Parking = 2.2f, Fwd = 1, Back = 1, SpeedKmh = 55, Capacity = 3400, CostPerM = 2.2f, UpkeepPerM = 0.020f, MaxGrade = 0.16f, Zonable = true, HasWalk = true, Rank = 2 },
         new() { Kind = RoadKind.OneWay, Name = "One-way road", Blurb = "Two lanes in one direction. Good for grids and roundabouts.",
             Half = 8, Asphalt = 5.6f, LaneW = 3.4f, Parking = 2.2f, Fwd = 2, Back = 0, SpeedKmh = 55, Capacity = 7000, CostPerM = 2.4f, UpkeepPerM = 0.020f, MaxGrade = 0.16f, Zonable = true, HasWalk = true, Rank = 2 },
@@ -143,7 +143,8 @@ public sealed class RoadNode
     /// <summary>Lanes the player joined by hand (see LaneRules). A road without any works by itself.</summary>
     public LaneLink[] Links = Array.Empty<LaneLink>(); /// <summary>Which arms each arm set by hand may go to, as bits; 0 for the others, and empty when nothing is set here. Worked out again after every edit.</summary>
     public uint[] Exits = Array.Empty<uint>(); /// <summary>The roads that met here when the lanes were last looked at.</summary>
-    public HashSet<int> Known; /// <summary>How many lanes each arriving road had then, its merge lane included (LaneRules.Settle).</summary>
+    public HashSet<int> Known; /// <summary>Arriving roads whose lanes the city joined itself, because the usual rules would leave one without a use (LaneRules.Shared).</summary>
+    public HashSet<int> Own; /// <summary>How many lanes each arriving road had then, its merge lane included (LaneRules.Settle).</summary>
     public Dictionary<int, int> Wide;
     public bool Linked(int leg) => Exits.Length > 0 && leg >= 0 && leg < Exits.Length && Exits[leg] != 0;
     /// <summary>Seconds in a full round of the lights, seconds of left arrow before each of the two greens, and when the round starts.</summary>
@@ -225,7 +226,16 @@ public sealed class RoadEdge
     /// <summary>Centre to the outer foot of the road at its widest.</summary>
     public float Side => T.Half + (Merge(0) || Merge(1) ? T.MergeW : 0);
     /// <summary>Lanes open to ordinary traffic.</summary>
-    public int CarLanes(int way) { int n = T.Lanes(way); return Has(RoadOpt.BusLane) && n > 1 ? n - 1 : n; }
+    public int CarLanes(int way) { int n = Open(way); return Has(RoadOpt.BusLane) && n > 1 ? n - 1 : n; } /// <summary>The same in rush hour, whatever the clock says: what the paint and the lane connections go by.</summary>
+    public int MostLanes(int way) { int n = T.Lanes(way); return Has(RoadOpt.BusLane) && n > 1 ? n - 1 : n; }
+    /// <summary>The outer lane is for traffic in rush hour and for parked cars the rest of the time.</summary>
+    public bool Flex => (Opt & RoadOpt.RushLane) != 0 && RushLane.Fits(T) /* ramps keep something else in this bit */; /// <summary>By the clock cars may stand in that lane now. The city keeps this up to date (RushLane.cs).</summary>
+    public bool Parks; /// <summary>For sums about another hour than the one on the clock: 1 in rush hour, 2 outside it, 0 the clock.</summary>
+    [ThreadStatic] public static sbyte AtHour; public bool LaneShut => Flex && (AtHour == 0 ? Parks : AtHour == 2);
+    /// <summary>Lanes that anybody at all can drive in now, bus lanes included.</summary>
+    public int Open(int way) { int n = T.Lanes(way); return n > 1 && LaneShut ? n - 1 : n; } /// <summary>Whether cars may ever stand at the kerb here.</summary>
+    public bool Kerb => (T.Parking > 0 || Flex) && !Has(RoadOpt.NoParking); /// <summary>Kerbs with places: a one-way street with a rush-hour lane has them only on the right.</summary>
+    public int KerbSides => Flex && T.OneWay ? 1 : 2;
     /// <summary>Average commute from here (minutes), customers passing (0..1), minutes to ship goods off the map, and connected-network id.</summary>
     public float CommuteMin = 10, Customers, FreightMin = 25, Jobless, JobsNear, Wear; public Hood Hood; /* homes, jobs and metres of frontage builders have already paid fees for */ public float PaidHomes, PaidJobs, PaidFront; public int Comp; public bool Bus;
     public float TotalCars => Cars[0] + Cars[1] + Trucks[0] + Trucks[1];
@@ -471,11 +481,11 @@ public sealed partial class RoadNetwork
     }
     /// <summary>This road has other lanes now: what was joined to them starts over.</summary>
     static void Forget(RoadNode n, int id) { if (n.Links.Length > 0) n.Links = n.Links.Where(k => k.From != id && k.To != id).ToArray(); }
-    public void SetLinks(RoadNode n, LaneLink[] links) { n.Links = links; n.Known = null; _dirtyN.Add(n); foreach (var e in n.Edges) Touch(e); }
+    public void SetLinks(RoadNode n, LaneLink[] links) { n.Links = links; n.Known = null; n.Own = null; _dirtyN.Add(n); foreach (var e in n.Edges) Touch(e); }
     /// <summary>Extras this kind of road can carry.</summary>
     public static RoadOpt Allowed(RoadType t, RoadOpt o)
     {
-        if (t.IsRamp) return o & (RoadOpt.NoTrucks | MergeLane.Notes); if (!t.HasWalk || t.IsPath) return o & (t.TakesMergeLane ? RoadOpt.NoTrucks | RoadOpt.TurnA | RoadOpt.TurnB : RoadOpt.NoTrucks); if (t.Parking <= 0) o &= ~RoadOpt.NoParking; if (Math.Max(t.Fwd, t.Back) < 2) o &= ~RoadOpt.BusLane; if (!t.CanPocket) o &= ~(RoadOpt.TurnA | RoadOpt.TurnB); if (t.OneWay || (o & RoadOpt.Tram) == 0 || (o & RoadOpt.OneRail) == RoadOpt.OneRail) o &= ~RoadOpt.OneRail; return o;
+        if (t.IsRamp) return o & (RoadOpt.NoTrucks | MergeLane.Notes); if (!t.HasWalk || t.IsPath) return o & (t.TakesMergeLane ? RoadOpt.NoTrucks | RoadOpt.TurnA | RoadOpt.TurnB : RoadOpt.NoTrucks); if (t.Parking <= 0) o &= ~RoadOpt.NoParking; if (Math.Max(t.Fwd, t.Back) < 2) o &= ~RoadOpt.BusLane; if (!RushLane.Fits(t) || (o & RoadOpt.BusLane) != 0) o &= ~RoadOpt.RushLane; if (!t.CanPocket) o &= ~(RoadOpt.TurnA | RoadOpt.TurnB); if (t.OneWay || (o & RoadOpt.Tram) == 0 || (o & RoadOpt.OneRail) == RoadOpt.OneRail) o &= ~RoadOpt.OneRail; return o;
     }
     /// <summary>The same extras on a road that runs the other way round.</summary>
     public static RoadOpt Turned(RoadOpt o) => o & ~RoadOpt.OneRail | ((o & RoadOpt.TramFwd) != 0 ? RoadOpt.TramBack : 0) | ((o & RoadOpt.TramBack) != 0 ? RoadOpt.TramFwd : 0);
@@ -497,7 +507,7 @@ public sealed partial class RoadNetwork
         foreach (var n in nodes) Layout(n);
         var edges = new HashSet<RoadEdge>(_dirtyE);
         foreach (var n in nodes) foreach (var e in n.Edges) edges.Add(e);
-        foreach (var e in edges) { var (a, b) = (e.CutA, e.CutB); FixCuts(e); /* the far end may have got more or less room: it is drawn anew as well */ if (MathF.Abs(e.CutA - a) > 0.01f) nodes.Add(e.A); if (MathF.Abs(e.CutB - b) > 0.01f) nodes.Add(e.B); } foreach (var e in edges) e.Tapers = MergeLane.Tapers(e); foreach (var n in nodes.Concat(edges.SelectMany(e => new[] { e.A, e.B })).Distinct()) if (n.Links.Length > 0 || n.Exits.Length > 0) LaneRules.Settle(n); ByHand = Nodes.Values.Any(n => n.Exits.Length > 0);
+        foreach (var e in edges) { var (a, b) = (e.CutA, e.CutB); FixCuts(e); /* the far end may have got more or less room: it is drawn anew as well */ if (MathF.Abs(e.CutA - a) > 0.01f) nodes.Add(e.A); if (MathF.Abs(e.CutB - b) > 0.01f) nodes.Add(e.B); } foreach (var e in edges) e.Tapers = MergeLane.Tapers(e); foreach (var n in nodes.Concat(edges.SelectMany(e => new[] { e.A, e.B })).Distinct()) if (n.Links.Length > 0 || n.Exits.Length > 0 || LaneRules.Spare(n)) LaneRules.Settle(n); ByHand = Nodes.Values.Any(n => n.Exits.Length > 0);
         var rect = _dirtyRect ?? new Rect2(); var removed = new HashSet<int>(_removed);
         _dirtyE.Clear(); _dirtyN.Clear(); _removed.Clear(); _dirtyRect = null; Places = _dirtyRects.Count == 0 ? new[] { rect } : Together(_dirtyRects); _dirtyRects.Clear();
         Changed?.Invoke(edges, nodes, removed, rect);

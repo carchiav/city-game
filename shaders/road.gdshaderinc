@@ -14,7 +14,7 @@ uniform sampler2D grass_col : source_color, filter_linear_mipmap_anisotropic, re
 uniform sampler2D road_data : filter_nearest, repeat_disable; // 128 x 128: congestion, volume, highlight
 uniform vec3 players[8]; // the colors of the players, for the roads they have selected (Session.Lights)
 uniform sampler2D kerb_data : filter_nearest, repeat_disable, hint_default_black; // 512 x 1024: one bit for each parking place in front of a driveway (City.KerbMarks)
-uniform sampler2D lane_data : filter_nearest, repeat_disable, hint_default_transparent; // 128 x 128: the arrows of lanes joined by hand, red and green for the end of the road, blue and alpha for its start (LaneRules.Arrows)
+uniform sampler2D lane_data : filter_nearest, repeat_disable, hint_default_transparent; // 128 x 128: the arrows of the lanes, red and green for the end of the road, blue and alpha for its start (LaneRules.Arrows)
 uniform float traffic_view = 0.0;
 #ifdef GHOST
 uniform vec4 ghost_color : source_color = vec4(0.25, 0.65, 1.0, 0.75);
@@ -89,8 +89,8 @@ void approach(int t, float x, float s, float d, float fx, float fs, bool stop, b
 	for (int i = 1; i < n; i++) white = max(white, stripe(x, mix(left0 + float(i) * lw, left1 + float(i + 1) * w1, k), 0.055, fx) * max(solid, step(0.5, k)));
 	if (k > 0.02) white = max(white, stripe(x, mix(left0, left1 + w1, k), 0.055, fx) * step(0.6, k));
 	if (!one && med <= 0.0) { float c = mix(0.0, left1, k); yellow = max(yellow, k > 0.02 ? max(stripe(x, c - 0.13, 0.05, fx), stripe(x, c + 0.13, 0.05, fx)) : 0.0); }
-	if (marks != 0 && d > 5.0 && d < 9.4) {
-		// Every lane shows where the player joined it to.
+	if ((stop || marks >= 0x8000) && marks != 0 && d > 5.0 && d < 9.4) {
+		// Every lane shows where it leads.
 		float w = mix(lw, w1, step(0.5, k)), l0 = mix(left0, left1, step(0.5, k)); int m = min(5, n + (k > 0.5 ? 1 : 0));
 		for (int i = 0; i < m; i++) { int h = marks >> (i * 3); vec2 p = vec2(x - l0 - (float(i) + 0.5) * w, 9.0 - d); if ((h & 1) != 0) white = max(white, arrow(p, -1.0)); if ((h & 2) != 0) white = max(white, arrow(p, 0.0)); if ((h & 4) != 0) white = max(white, arrow(p, 1.0)); }
 	}

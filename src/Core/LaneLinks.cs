@@ -73,11 +73,11 @@ public static class LaneRules
         var l = n.Legs[leg]; if (!l.CanArrive) yield break; int lanes = l.E.T.Lanes(l.Way); bool pocket = Lanes.Pocket(l.E, l.Way);
         for (int j = 0; j < n.Legs.Length; j++)
         {
-            var o = n.Legs[j]; if (!o.CanLeave || (j == leg ? !l.E.T.Divided || !CanTurnBack(n, leg) || SignalPhase.NoTurnBack(n, leg) : !n.MayCross(leg, j))) continue; int way = o.AtStart ? 0 : 1, open = o.E.CarLanes(way), all = o.E.T.Lanes(way), turn = Turn(n, leg, j);
+            var o = n.Legs[j]; if (!o.CanLeave || (j == leg ? !l.E.T.Divided || !CanTurnBack(n, leg) || SignalPhase.NoTurnBack(n, leg) : !n.MayCross(leg, j))) continue; int way = o.AtStart ? 0 : 1, open = o.E.MostLanes(way), all = o.E.T.Lanes(way), turn = Turn(n, leg, j);
             if (j == leg) yield return new(l.E.Id, (sbyte)(pocket ? -1 : 0), o.E.Id, (sbyte)(open - 1));
             else if (turn > 0) yield return new(l.E.Id, (sbyte)(lanes - 1), o.E.Id, (sbyte)(open - 1));
             else if (turn < 0) yield return new(l.E.Id, (sbyte)(pocket ? -1 : 0), o.E.Id, 0);
-            else for (int k = 0; k < lanes; k++) yield return new(l.E.Id, (sbyte)k, o.E.Id, (sbyte)Math.Min(k, k >= l.E.CarLanes(l.Way) ? all - 1 : open - 1));
+            else for (int k = 0; k < lanes; k++) yield return new(l.E.Id, (sbyte)k, o.E.Id, (sbyte)Math.Min(k, k >= l.E.MostLanes(l.Way) ? all - 1 : open - 1));
         }
     }
     /// <summary>Whether the junction has room to turn around, whatever its lanes say.</summary>
@@ -98,10 +98,35 @@ public static class LaneRules
         if (i < 0 || j < 0) return false; var a = n.Legs[i]; var b = n.Legs[j]; return k.Lane < Count(n, a, true) && (k.Lane >= 0 || k.Lane == -1 && Lanes.Pocket(a.E, a.Way)) && k.Into >= 0 && k.Into < Count(n, b, false);
     }
 
+    /// <summary>
+    /// Where a turn lane has no road on its left, or a wide road ends at another, the usual rules would leave a lane without a use: nobody turns left from it and everybody else stays out of it. The city then joins the lanes itself:
+    /// the turn lane goes straight on, every lane beside it moves over by one, and the outer lane is for turning right; at the end of a road the lanes share out between left and right. Null where the usual rules use every lane.
+    /// </summary>
+    static LaneLink[] Shared(RoadNode n, int leg)
+    {
+        if (n.Shape != JunctionShape.Junction || n.Legs.Length < 3 || n.Control == NodeControl.RightOnly) return null; var l = n.Legs[leg]; if (!l.CanArrive || l.E.T.Fast || l.E.T.IsPath || l.E.Has(RoadOpt.BusLane)) return null; int first = Lanes.Pocket(l.E, l.Way) ? -1 : 0, lanes = l.E.T.Lanes(l.Way), all = lanes - first; if (first == 0 && all < 3) return null;
+        int left = -1, on = -1, right = -1; for (int j = 0; j < n.Legs.Length; j++) { var o = n.Legs[j]; if (Junctions.Ring(o.E)) return null; if (j == leg || !o.CanLeave || !n.MayCross(leg, j)) continue; if (o.E.T.IsRamp) return null; int t = Turn(n, leg, j); if (t < 0) { if (left >= 0) return null; left = j; } else if (t > 0) { if (right >= 0) return null; right = j; } else { if (on >= 0) return null; on = j; } }
+        int Open(int j) => n.Legs[j].E.MostLanes(n.Legs[j].AtStart ? 0 : 1); var r = new List<LaneLink>(); void Add(int lane, int j, int into) => r.Add(new(l.E.Id, (sbyte)lane, n.Legs[j].E.Id, (sbyte)Math.Clamp(into, 0, Open(j) - 1)));
+        if (first < 0 && left < 0 && on >= 0 && right >= 0) { for (int k = -1; k < lanes - 1; k++) Add(k, on, k + 1); Add(lanes - 1, right, Open(right) - 1); if (l.E.T.Divided && CanTurnBack(n, leg) && !SignalPhase.NoTurnBack(n, leg)) Add(-1, leg, Open(leg) - 1); return r.ToArray(); }
+        if (on < 0 && left >= 0 && all > (right >= 0 ? 2 : 1)) { int a = right < 0 ? all : Math.Min(all - 1, Math.Min(Open(left), (all + 1) / 2)); for (int k = 0; k < a; k++) Add(first + k, left, k); for (int k = a; k < all; k++) Add(first + k, right, Open(right) - (all - k)); if (l.E.T.Divided && CanTurnBack(n, leg) && !SignalPhase.NoTurnBack(n, leg)) Add(first, leg, Open(leg) - 1); return r.ToArray(); }
+        return null;
+    }
+    /// <summary>Whether the city may have to join lanes here itself.</summary>
+    internal static bool Spare(RoadNode n) { if (n.Shape == JunctionShape.Junction && n.Legs.Length > 2) for (int i = 0; i < n.Legs.Length; i++) if (n.Legs[i].CanArrive && (n.Legs[i].E.T.Lanes(n.Legs[i].Way) > 2 || Lanes.Pocket(n.Legs[i].E, n.Legs[i].Way))) return true; return false; }
+    /// <summary>Joins the lanes the city looks after (Shared) anew for the roads there are now, and leaves alone whatever the player joined. A city that was saved knows its own by what they look like.</summary>
+    static void Fill(RoadNode n)
+    {
+        HashSet<int> own = null; var links = n.Links; for (int i = 0; i < n.Legs.Length; i++)
+        {
+            if (!n.Legs[i].CanArrive) continue; int id = n.Legs[i].E.Id; var now = Shared(n, i); int had = 0; foreach (var k in links) if (k.From == id) had++; if (had == 0 && now == null) continue; if (had > 0) { if (n.Own?.Contains(id) != true && (now == null || had != now.Length || !now.All(k => links.Contains(k)))) continue; links = links.Where(k => k.From != id).ToArray(); } if (now != null) { links = links.Concat(now).ToArray(); (own ??= new()).Add(id); }
+        }
+        n.Links = links; n.Own = own;
+    }
+
     /// <summary>After an edit: forgets lanes that are gone, joins roads that are new here to the ones that were set by hand, and works out which arm may go where.</summary>
     public static void Settle(RoadNode n)
     {
-        if (n.Links.Length == 0) { n.Exits = Array.Empty<uint>(); n.Known = null; return; }
+        Fill(n); if (n.Links.Length == 0) { n.Exits = Array.Empty<uint>(); n.Known = null; return; }
         var L = n.Legs; if (!Editable(n)) { n.Links = Array.Empty<LaneLink>(); n.Exits = Array.Empty<uint>(); n.Known = null; return; }
         var keep = n.Links.Where(k => Exists(n, k, LegOf(n, k.From, true), LegOf(n, k.To, false))).Distinct().ToList(); n.Exits = Array.Empty<uint>();
         if (n.Known != null)
@@ -141,20 +166,20 @@ public static class LaneRules
         most = Math.Min(most, Math.Max(1, open)); for (int j = 0; j < k; j++) { if (!n.May(i, j)) continue; float share = (known && !even ? n.Turn[i * k + j] : 1) / all; if (share < 0.001f) continue; uint into = 0; foreach (var q in n.Links) if (q.From == e.Id && q.To == L[j].E.Id) into |= 1u << q.Into; if (into != 0) most = Math.Min(most, Bits(into) / share); } return most; static int Bits(uint x) => System.Numerics.BitOperations.PopCount(x);
     }
 
-    /// <summary>The arrows on the road before a junction that was set by hand: three bits a lane (left, straight, right), from the innermost out, and 0 for the usual ones.</summary>
+    /// <summary>The arrows on the road before a junction, by where its lanes really lead: three bits a lane (left, straight, right), from the innermost out, 0x8000 on top where the player joined them: those show everywhere, the others only where there is a stop line. 0 where there is just one lane.</summary>
     public static int Arrows(RoadEdge e, int way)
     {
-        var n = way == 0 ? e.B : e.A; if (n.Exits.Length == 0) return 0; int leg = Array.FindIndex(n.Legs, l => l.E == e && l.Way == way); if (leg < 0 || !n.Linked(leg)) return 0; int m = 0x8000, first = Lanes.Pocket(e, way) ? -1 : 0;
+        var n = way == 0 ? e.B : e.A; int leg = Array.FindIndex(n.Legs, l => l.E == e && l.Way == way); if (leg < 0) return 0; int m = n.Linked(leg) && n.Own?.Contains(e.Id) != true ? 0x8000 : 0, first = Lanes.Pocket(e, way) ? -1 : 0; if (m == 0 && (n.Shape != JunctionShape.Junction || e.T.Lanes(way) - first < 2 || e.T.Fast)) return 0;
         foreach (var k in Of(n, leg)) { int at = k.Lane - first; if (at is < 0 or > 4) continue; int t = Turn(n, leg, LegOf(n, k.To, false)); m |= 1 << (at * 3 + t + 1); } return m;
     }
 }
 
 public sealed partial class City
 {
-    /// <summary>Two bytes for each end of each road: the arrows of lanes that were set by hand (LaneRules.Arrows), first for the traffic from A to B.</summary>
+    /// <summary>Two bytes for each end of each road: its lane arrows (LaneRules.Arrows), first for the traffic from A to B.</summary>
     public void LaneMarks(byte[] bits)
     {
-        Array.Clear(bits); foreach (var n in Net.Nodes.Values) if (n.Exits.Length > 0) foreach (var l in n.Legs) { if (!l.CanArrive) continue; int a = LaneRules.Arrows(l.E, l.Way), at = l.E.Slot * 4 + l.Way * 2; if (at < 0 || at + 1 >= bits.Length) continue; bits[at] = (byte)a; bits[at + 1] = (byte)(a >> 8); }
+        Array.Clear(bits); foreach (var n in Net.Nodes.Values) foreach (var l in n.Legs) { if (!l.CanArrive) continue; int a = LaneRules.Arrows(l.E, l.Way), at = l.E.Slot * 4 + l.Way * 2; if (at < 0 || at + 1 >= bits.Length) continue; bits[at] = (byte)a; bits[at + 1] = (byte)(a >> 8); }
     }
     /// <summary>Joins two lanes across a junction, or parts them. Returns why it can't be done, or null.</summary>
     public string SetLink(RoadNode n, LaneLink k, bool on)

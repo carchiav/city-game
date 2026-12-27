@@ -217,7 +217,7 @@ public sealed class AssetTool : ITool
         switch (What)
         {
             case Kind.Building: { var (w, d) = Size(); if (_c.PlaceFree(Look, Stage, Wealth, Seed, _p, _snapped, w, d, Level) == null) { Sfx.Play("deny"); break; } _made++; _paid += _cost; Seed = (Seed * 1103 + 12345) & 0xFFFF; /* the next one looks different */ Sfx.Play("build"); break; }
-            case Kind.Tree: if (!_c.PayTree()) { Sfx.Play("deny"); break; } _c.PlaceTree(Type, _p + new Vector2((float)r.NextDouble() - 0.5f, (float)r.NextDouble() - 0.5f), TreeHeight * (0.85f + 0.3f * (float)r.NextDouble()), (float)r.NextDouble() * 6.28f); break;
+            case Kind.Tree: if (!(_c.Free && Input.IsKeyPressed(Godot.Key.Shift)) && !_c.TreeFits(_p, Type, TreeHeight)) { if (!_down) { Say("No room for a tree here", 2); Sfx.Play("deny"); } break; } if (!_c.PayTree()) { Sfx.Play("deny"); break; } _c.PlaceTree(Type, _p + new Vector2((float)r.NextDouble() - 0.5f, (float)r.NextDouble() - 0.5f), TreeHeight * (0.85f + 0.3f * (float)r.NextDouble()), (float)r.NextDouble() * 6.28f); break;
             case Kind.Car: { var e = _c.Net.Nearest(_p, 9, out float s); if (e != null) y = e.HeightAt(s); _c.PlaceProp(PropKind.Car, Type, Seed % VehicleRenderer.PaintCount, new Vector3(_p.X, y, _p.Y), Turn); Sfx.Play("click"); break; }
             default: { var e = _c.Net.Nearest(_p, 9, out float s); if (e != null) y = e.HeightAt(s) + 0.14f; _c.PlaceProp(PropKind.Person, Type, Seed % 256, new Vector3(_p.X, y, _p.Y), Turn); Sfx.Play("click"); break; }
         }

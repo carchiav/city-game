@@ -58,7 +58,7 @@ public partial class Life : Node3D
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp(); var (maxCars, maxPeds, reach, feet) = Limits; if (FarCars.On) reach = Math.Min(reach, _fits); var at = new Vector2(focus.X, focus.Z); var ahead = LeadOf(at, dt, reach);
         if (_roads != _c.RoadsVersion) { _roads = _c.RoadsVersion; DropLost(); Recount(); _tour.Clear(); _parkScan = 0; }
         if (at.DistanceTo(_warmAt) > reach * 0.45f) { _warm = 1; _warmAt = at; _parkScan = 0; _scan = 0; _fastAt = 0; /* the nearest freeways first */ }
-        dt = Math.Min(dt, 0.1f); float move = _c.Paused ? 0 : dt * Pace[Math.Clamp(_c.Speed - 1, 0, 2)]; bool near = camDist < Math.Max(2600, reach * 1.8f);
+        dt = Math.Min(dt, 0.1f); float move = StepOf(_c, dt); bool near = camDist < Math.Max(2600, reach * 1.8f);
         // On the zoomed-out map and from far up nobody is sent out, and those on their way arrive one by one: whoever looks at the streets again finds them filled at once, with the jams that are there.
         // The same in the first seconds after a city opens, until the routes are counted: before that nobody knows who drives where.
         bool blank = near && !_c.Counted; if (!near || blank) _warm = 1; else { if (_away) { _scan = 0; _parkScan = 0; } _warm -= Math.Min(dt, 0.02f) * (map ? 0.5f : 1); } _away = !near || blank; _clock += dt; Moved = move; Real = !FarCars.On ? 1e9f : camDist < (Gfx.Preset == GfxPreset.Ultra ? 2600 : 1700) ? reach : 0; _drawAt = at; _fillMs = Opening.On ? Opening.Room : map ? 4 : back && Real > 0 ? 24 /* the map was closed before the streets were full: the nearest cars come at once, while its last picture still covers them */ : Flies ? 3.5 /* the camera is on its way and FarCars draws what is not there yet: smooth pictures come first, the streets are filled where it stops */ : 8;
@@ -158,7 +158,7 @@ public partial class Life : Node3D
             if (e.T.IsPath) { _near.Add(new Need { E = e, Walk = walk, Far = d }); continue; }
             for (int w = 0; w < (e.T.OneWay ? 1 : 2); w++)
             {
-                var (moving, wait, light) = OnRoad(e, w, h); wait = Math.Max(wait, Stood(e, w, (e.Cars[w] + e.Trucks[w] + 0.01f) / (e.Cars[w] + 2 * e.Trucks[w] + 0.01f))); float full = Math.Max(0, L - 6) * e.T.Lanes(w) / Junctions.Room;
+                var (moving, wait, light) = OnRoad(e, w, h); wait = Math.Max(wait, Stood(e, w, (e.Cars[w] + e.Trucks[w] + 0.01f) / (e.Cars[w] + 2 * e.Trucks[w] + 0.01f))); float full = Math.Max(0, L - 6) * e.Open(w) / Junctions.Room;
                 float red = 0; if (light > 0.3f && (w == 0 ? e.B : e.A) is { Control: NodeControl.Signals } ln && LegOf(ln, e, w == 1) is >= 0 and var leg) red = light * (SignalPhase.State(ln, leg) == 0 ? 0.6f : 1.5f); /* who waits for the light stands at the line already when the player gets here */
                 _near.Add(new Need { E = e, Far = d, Way = w, Queue = Math.Min(wait + (_warm > 0 ? red : 0), full * 0.9f), Cars = Math.Min(moving + wait, full * 0.9f), Light = Math.Min(light, full * 0.3f), Walk = w == 0 ? walk : 0, Bus = 0 });
             }
@@ -509,7 +509,7 @@ public partial class Life : Node3D
         for (int i = Cars.Count - 1; i >= 0; i--)
         {
             var v = Cars[i]; if (!Bad(v.T)) continue; var on = _c.Net.Nearest(Flat(v.Pos), 7, out float s, x => !x.T.IsPath); Trip t = null; byte way = 0; if (on != null && v.Line == null && v.Parking == 0) { on.C.Closest(Flat(v.Pos), out _); way = (byte)(new Vector2(v.Dir.X, v.Dir.Z).Dot(on.C.Dir(s)) >= 0 || on.T.OneWay ? 0 : 1); t = _c.Onward(on, way, s, v.T); }
-            if (t != null) { v.T = t; v.I = 0; v.Crossing = false; v.S = way == 0 ? s : on.Length - s; v.Lane = Math.Clamp(v.Lane, 0, on.T.Lanes(way) - 1); v.Want = PickLane(v, on); v.End = -1; GiveBay(v); v.Ask = 0; if (_c.Buildings.TryGetValue(t.To, out var b) && b.Edge != null && b.Edge.Id == t.Edges[^1]) v.End = Math.Clamp(t.Dirs[^1] == 0 ? b.EdgeS : b.Edge.Length - b.EdgeS, 7, b.Edge.Length - 1); continue; }
+            if (t != null) { v.T = t; v.I = 0; v.Crossing = false; v.S = way == 0 ? s : on.Length - s; v.Lane = Math.Clamp(v.Lane, 0, LanesNow(on, way) - 1); v.Want = PickLane(v, on); v.End = -1; GiveBay(v); v.Ask = 0; if (_c.Buildings.TryGetValue(t.To, out var b) && b.Edge != null && b.Edge.Id == t.Edges[^1]) v.End = Math.Clamp(t.Dirs[^1] == 0 ? b.EdgeS : b.Edge.Length - b.EdgeS, 7, b.Edge.Length - 1); continue; }
             GiveBay(v); v.Gone = true; _manoeuvre.Remove(v); Cars.RemoveAt(i); if (v == Selected) Reroute(v);
         }
         // Whoever is inside a junction knows its arms by number, and those have just been counted anew. Whose arm is gone fades out where they are.

@@ -76,7 +76,7 @@ public sealed partial class City
     Dictionary<RoadNode, float[]> _redA, _redP; /// <summary>Seconds of red that people wait for at each arm of each light at this hour, with nobody in front of them. Part of the traffic comes in a group from the light before.</summary>
     internal Dictionary<RoadNode, float[]> RedWaits(float h)
     {
-        var plan = InStep(h, false); var r = new Dictionary<RoadNode, float[]>(plan.Count); foreach (var (n, p) in plan)
+        RoadEdge.AtHour = RushLane.Rush(h) ? (sbyte)1 : (sbyte)2; var plan = InStep(h, false); RoadEdge.AtHour = 0; var r = new Dictionary<RoadNode, float[]>(plan.Count); foreach (var (n, p) in plan)
         {
             var w = r[n] = new float[n.Legs.Length]; float round = p.Round.Cycle; for (int i = 0; i < w.Length; i++)
             {

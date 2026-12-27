@@ -78,21 +78,23 @@ public static partial class SignalPhase
     /// <summary>An arrow once enough cars turn left against enough cars coming the other way, and how long it lasts.</summary>
     static float Arrows(float turn, float against, int olanes) => turn > 70 && turn * against / olanes > 42000 ? Math.Clamp(turn / 3600 * 60 * 2.1f + 3, 6, 15) : 0;
     /// <summary>The round where one road or both let their two directions go one after the other: each gets green for what comes from its side.</summary>
-    static (float cycle, float green, float left0, float left1) Turns(RoadNode n, float[] q, float round)
+    const float Least = 15; static (float cycle, float green, float left0, float left1) Turns(RoadNode n, float[] q, float round)
     {
         Span<float> y = stackalloc float[] { 0.02f, 0.02f, 0.02f, 0.02f }; Span<float> a = stackalloc float[] { 0, 0 }; Span<bool> split = stackalloc bool[] { Splits(n, 0), Splits(n, 1) }; int k = Math.Min(16, n.Legs.Length);
         for (int i = 0; i < k; i++)
         {
-            var l = n.Legs[i]; if (!l.CanArrive) continue; int g = Group(n, i), at = g * 2 + (split[g] && !First(n, i) ? 1 : 0); y[at] = Math.Max(y[at], q[i] / (Junctions.Sat * Lanes.AtLine(l.E, l.Way))); if (split[g]) continue;
-            float left = Junctions.LeftShare(n, i, out float opp, q); int olanes = 1; for (int j = 0; j < k; j++) if (j != i && n.Legs[j].CanArrive && Group(n, j) == g) olanes = Math.Max(olanes, n.Legs[j].E.CarLanes(n.Legs[j].Way)); a[g] = Math.Max(a[g], Arrows(q[i] * left * Junctions.Real, opp * Junctions.Real, olanes));
+            var l = n.Legs[i]; if (!l.CanArrive) continue; int g = Group(n, i), at = g * 2 + (split[g] && !First(n, i) ? 1 : 0); float left = Junctions.LeftShare(n, i, out float opp, q); /* the fullest lane decides how long the green has to be, not the average of them all */ y[at] = Math.Max(y[at], q[i] / (Junctions.Sat * (split[g] || opp <= 0 ? Junctions.Useful(n, i) : Lanes.AtLine(l.E, l.Way)))); if (split[g]) continue;
+            int olanes = 1; for (int j = 0; j < k; j++) if (j != i && n.Legs[j].CanArrive && Group(n, j) == g) olanes = Math.Max(olanes, n.Legs[j].E.CarLanes(n.Legs[j].Way)); a[g] = Math.Max(a[g], Arrows(q[i] * left * Junctions.Real, opp * Junctions.Real, olanes));
         }
         float sum = 0, lost = 2 * (Yellow + Red), min = 0; Span<float> low = stackalloc float[4]; for (int g = 0; g < 2; g++)
         {
             // While one road has green, people walk across the other one: it lasts at least as long as they need.
             float walk = 0; for (int i = 0; i < k; i++) if (Group(n, i) != g) walk = Math.Max(walk, n.Legs[i].E.T.Asphalt * 2 / Life.Brisk - 5); low[g * 2] = split[g] ? Math.Max(7, (walk - Yellow - Red) / 2) : Math.Max(7, Math.Min(walk, 22)); low[g * 2 + 1] = split[g] ? low[g * 2] : 0;
-            a[g] = MathF.Round(a[g]); lost += split[g] ? Yellow + Red : a[g]; min += low[g * 2] + low[g * 2 + 1]; sum += y[g * 2] + (split[g] ? y[g * 2 + 1] : 0);
+            a[g] = MathF.Round(a[g]); lost += split[g] ? Yellow + Red : a[g]; min += Math.Max(low[g * 2], split[g] ? Least : 0) + Math.Max(low[g * 2 + 1], split[g] ? Least : 0); sum += y[g * 2] + (split[g] ? y[g * 2 + 1] : 0);
         }
-        float cycle = Math.Clamp((1.4f * lost + 5) / (1 - Math.Min(0.88f, sum)), 40, 120); cycle = Math.Max(MathF.Round(Math.Max(cycle, lost + min + 4) / 2) * 2, round); float free = cycle - lost - min; Span<float> len = stackalloc float[4]; for (int i = 0; i < 4; i++) if (i % 2 == 0 || split[i / 2]) len[i] = low[i] + free * y[i] / sum;
+        float cycle = Math.Clamp((1.4f * lost + 5) / (1 - Math.Min(0.88f, sum)), 40, 120); cycle = Math.Max(MathF.Round(Math.Max(cycle, lost + min + 4) / 2) * 2, round); float free = cycle - lost - min; free += min; for (int i = 0; i < 4; i++) free -= low[i]; Span<float> len = stackalloc float[4]; for (int i = 0; i < 4; i++) if (i % 2 == 0 || split[i / 2]) len[i] = low[i] + free * y[i] / sum;
+        // Nobody on a big road gets a green that is over before the third car has moved. The seconds come from whoever has the most to spare.
+        for (int i = 0; i < 4; i++) if (split[i / 2] && len[i] < Least) { float miss = Least - len[i], spare = 0; for (int j = 0; j < 4; j++) if (j != i) spare += Math.Max(0, len[j] - Math.Max(low[j], split[j / 2] ? Least : 0)); miss = Math.Min(miss, spare); if (miss <= 0) continue; for (int j = 0; j < 4; j++) if (j != i) len[j] -= Math.Max(0, len[j] - Math.Max(low[j], split[j / 2] ? Least : 0)) / spare * miss; len[i] += miss; }
         // The part of a split road that goes first is kept where an arrow would be, together with its yellow and red.
         float g0 = split[0] ? len[1] : len[0], g1 = split[1] ? len[3] : len[2]; return (cycle, g0 / (g0 + g1), split[0] ? len[0] + Yellow + Red : a[0], split[1] ? len[2] + Yellow + Red : a[1]);
     }

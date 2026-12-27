@@ -19,7 +19,8 @@ public sealed class Hood
     public readonly float[] Need = new float[(int)NeedKind.Count], Seen = new float[(int)NeedKind.Count]; public float Homes, Trips; public int Buildings; /// <summary>How people here get around: shares of all trips on foot, by transit and by car.</summary>
     public float OnFoot, Riding, Driving = 1; /* share of people near a stop, slowly */ public float Rides; /// <summary>Cars a home owns, homes without one, and minutes door to door by transit and by car, for trips both could make.</summary>
     public float CarsAHome = 1.5f, WithoutCar, RideMin, DriveMin; /// <summary>Minutes people from here spend looking for a place to park where they are going.</summary>
-    public float SearchMin;
+    public float SearchMin; /// <summary>Whether the warning of a jam here was up at the last look.</summary>
+    public bool Jammed;
     /// <summary>All its numbers in one row, or taken over from one, for playing together.</summary>
     public float[] Numbers(float[] from)
     {

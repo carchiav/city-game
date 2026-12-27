@@ -72,13 +72,13 @@ public static class Junctions
                     int grp = SignalPhase.Group(n, i); float first = grp == 0 ? left0 : left1; if (first >= 9 && SignalPhase.Splits(n, grp))
                     {
                         // Directions that take turns: nobody comes the other way, so whoever turns left goes with the rest.
-                        float own = Sat * ((SignalPhase.First(n, i) ? first - SignalPhase.Yellow - SignalPhase.Red : (grp == 0 ? green : 1 - green) * greens) + 2) / cycle; cap[i] = hand ? own * LaneRules.Usable(n, i, 1, lead, burst, each / own) : pocket ? Math.Min((own * lanes + OnArrow(own, lanes, rights / Math.Max(0.05f, 1 - left), burst, each)) / Math.Max(0.05f, 1 - left), own / Math.Max(0.02f, left)) : own * lanes + OnArrow(own, lanes, rights, burst, each); break;
+                        float own = Sat * ((SignalPhase.First(n, i) ? first - SignalPhase.Yellow - SignalPhase.Red : (grp == 0 ? green : 1 - green) * greens) + 2) / cycle; cap[i] = hand ? own * LaneRules.Usable(n, i, 1, lead, burst, each / own) : pocket ? Math.Min((own * lanes + OnArrow(own, lanes, rights / Math.Max(0.05f, 1 - left), burst, each)) / Math.Max(0.05f, 1 - left), own / Math.Max(0.02f, left)) : Math.Min(own * lanes + OnArrow(own, lanes, rights, burst, each), OldShares ? 1e9f : own / Math.Max(0.02f, left) /* they all turn left from the innermost lane */); break;
                     }
                     float arrow = Sat * Math.Max(0, (grp == 0 ? left0 : left1) - 1.5f) / cycle, sneak = 2 * 3600 / cycle * 0.42f; /* two always slip through on yellow */ float g = ((grp == 0 ? green : 1 - green) * greens + 2) / cycle, gaps = Math.Clamp(1 - 0.85f * opp / (Sat * g * Math.Max(1, lanes)), 0.12f, 1);
                     if (hand) { cap[i] = Sat * g * LaneRules.Usable(n, i, Math.Min(1, gaps + (sneak + arrow) / Math.Max(1, Sat * g)), lead, burst, each / Math.Max(1, Sat * g)); break; }
                     // Turning left means waiting for a gap. Without a lane of its own, everyone behind waits as well.
                     if (pocket) { float through = (Sat * g * lanes + OnArrow(Sat * g, lanes, rights / Math.Max(0.05f, 1 - left), burst, each)) / Math.Max(0.05f, 1 - left), turn = (Sat * g * gaps + sneak + arrow) / Math.Max(0.02f, left); cap[i] = Math.Min(through, turn); }
-                    else { float inner = Math.Min(1, left * lanes), slow = Sat * g / (1 + inner * (1 / gaps - 1)); cap[i] = Sat * g * (lanes - 1) + Math.Max(slow, Math.Min(Sat * g, (sneak + arrow) / Math.Max(0.05f, inner))) + arrow * 0.6f * Math.Min(1, left * lanes * 2) + OnArrow(Sat * g, lanes, rights, burst, each); }
+                    else { float inner = Math.Min(1, left * lanes), slow = Sat * g / (1 + inner * (1 / gaps - 1)); cap[i] = Sat * g * (lanes - 1) + Math.Max(slow, Math.Min(Sat * g, (sneak + arrow) / Math.Max(0.05f, inner))) + arrow * 0.6f * Math.Min(1, left * lanes * 2) + OnArrow(Sat * g, lanes, rights, burst, each); if (opp <= 0 && !OldShares) cap[i] = Math.Min(cap[i], Sat * g / Math.Max(0.02f, left)); }
                     break;
                 }
                 case NodeControl.RightOnly:
@@ -148,6 +148,18 @@ public static class Junctions
             if (j == i) continue; var o = L[j].Dir(0); float c = d.Cross(o), a = d.Dot(o); if (a > 0.6f && L[j].CanArrive && q != null) opposing += q[j]; if (!L[j].CanLeave) continue; float t = known ? n.Turn[i * k + j] : 1; all += t; if (c < -0.5f) left += t;
         }
         return all > 0 ? left / all : 0;
+    }
+
+    /// <summary>For tests: a light shares its green as if whoever turns left were spread over all lanes of the road, as up to 6.1.2.</summary>
+    public static bool OldShares;
+    /// <summary>
+    /// How many lanes of an arm its traffic can really use where nobody comes the other way while it has green. Whoever turns left does so from one lane, the turn lane or the innermost: when that is half of all
+    /// the traffic on a road with four lanes, two lanes' worth of green is all it can use, and the light has to stay green long enough for that one lane.
+    /// </summary>
+    public static float Useful(RoadNode n, int i)
+    {
+        var l = n.Legs[i]; int lanes = Math.Max(1, l.E.CarLanes(l.Way)), k = n.Legs.Length; float all = lanes + (Lanes.Pocket(l.E, l.Way) ? 1 : 0); if (OldShares) return Lanes.AtLine(l.E, l.Way); if (n.Linked(i)) return Math.Clamp(LaneRules.Usable(n, i, 1), 0.5f, all); if (n.Turn.Length != k * k) return all;
+        float left = LeftShare(n, i, out _, null), rest = (1 - left) / lanes; return all > lanes ? 1 / Math.Max(Math.Max(left, rest), 1 / all) : Math.Min(all, 1 / Math.Max(0.01f, left));
     }
 
     /// <summary>Share of an arm's traffic that goes to these arms.</summary>

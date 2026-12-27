@@ -41,7 +41,7 @@ public sealed partial class City
     /// <summary>A guest's city moves by the host's clock. Between two messages it runs on by itself, a beat only comes from the host.</summary>
     void GuestTick(float dt)
     {
-        if (!Paused) { float part = Math.Min(dt, 0.25f) / MonthSeconds[Math.Clamp(Speed - 1, 0, 2)]; double hours = part * 24.0; Clock += hours / LongDay; Clocked("queues", () => Flowing(hours, hours / LongDay)); _acc = Math.Min(0.999f, _acc + part * DaysNow * Beats); }
+        if (!Paused) { float part = Math.Min(dt, 0.25f) / MonthSeconds[Math.Clamp(Speed, 1, Fastest) - 1]; double hours = part * 24.0; Clock += hours / LongDay; Clocked("queues", () => Flowing(hours, hours / LongDay)); _acc = Math.Min(0.999f, _acc + part * DaysNow * Beats); }
         if (_jobs.Count > 0) { var j = _jobs.Dequeue(); Clocked(j.Method.Name, j); }
     }
     /// <summary>What the host's beat means here: the maps a player can look at are worked out on the spot, everything else has come in already.</summary>
@@ -166,7 +166,7 @@ public sealed partial class City
             var c = _c; bool r = f.Reads; switch (s)
             {
                 case Sect.Rules: { f.X(ref c.Free); f.X(ref c.Boost); f.X(ref c.Push); byte lv = (byte)c.Level; f.X(ref lv); c.Level = (Difficulty)lv; float t = c.ThroughShare; f.X(ref t); if (r && t != c.ThroughShare) c.ThroughShare = t; bool over = c.Over; f.X(ref c.Over); if (r && c.Over && !over) c.GameOver?.Invoke(); bool own = c.GuestsCount; f.X(ref own); if (r && _guest && own != c.GuestsCount) { c.GuestsCount = own; if (own) c._jobs.Enqueue(c.StartTraffic); } break; }
-                case Sect.Time: { f.X(ref c.Paused); int sp = c.Speed; f.X(ref sp); c.Speed = Math.Clamp(sp, 1, 3); break; }
+                case Sect.Time: { f.X(ref c.Paused); int sp = c.Speed; f.X(ref sp); c.Speed = Math.Clamp(sp, 1, City.Fastest); break; }
                 case Sect.Tax: f.All(c.Tax); break;
                 case Sect.Funding: { int n = f.Count(c.Funding.Count, 200); if (!r) foreach (var (k, v) in c.Funding) { f.W.Write(k); f.W.Write(v); } else for (int i = 0; i < n; i++) { string k = f.R.ReadString(); float v = f.R.ReadSingle(); if (c.Funding.TryGetValue(k, out float was) && was != v && float.IsFinite(v)) { c.Funding[k] = v; c.ServicesDirty = true; } } break; }
                 case Sect.Bonds: { int n = f.Count(c.Bonds.Count, 1000); for (int i = 0; i < n; i++) { if (r && i >= c.Bonds.Count) c.Bonds.Add(new Bond()); var b = c.Bonds[i]; f.X(ref b.Name); f.X(ref b.Left); f.X(ref b.Payment); f.X(ref b.Rate); f.X(ref b.Wait); } if (c.Bonds.Count > n) c.Bonds.RemoveRange(n, c.Bonds.Count - n); break; }

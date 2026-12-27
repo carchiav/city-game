@@ -74,14 +74,16 @@ public sealed partial class MapMode : Node3D
     internal string Said => _said;
     /// <summary>The stops that share one symbol on the map: all within 30 m that a line really serves.</summary>
     List<Stop> Halt(Vector2 p) => _g.City.Stops.Where(s => s.Line >= 0 && s.Line < _g.City.Lines.Count && s.P.DistanceSquaredTo(p) < 30 * 30).ToList();
+    /// <summary>A station has its symbol where its building stands, and a subway platform lies twelve metres below: whoever clicks the symbol means the station.</summary>
+    static Vector3? Sign(Stop s) => s.B is { } b ? new Vector3(b.Center.X, b.Y + 0.5f, b.Center.Y) : null;
     static Vector3 Where(Stop s) => new(s.P.X, s.Track.HeightAt(s.S) + 0.5f, s.P.Y);
 
     /// <summary>A click on the transit map: a stop near the pointer is chosen, its riders are shown and its lines get thicker. False when there is none.</summary>
     public bool PickStop(Vector2 at)
     {
         if (!_on || !_transit || _g.City == null) return false; var cam = _g.Rig.Cam; Stop best = null; float near = 18;
-        foreach (var s in _g.City.Stops) { if (s.Line < 0 || s.Line >= _g.City.Lines.Count) continue; var w = Where(s); if (cam.IsPositionBehind(w)) continue; float d = cam.UnprojectPosition(w).DistanceTo(at); if (d < near) { near = d; best = s; } }
-        if (best == null) { DropStop(); return false; } _stop = best.P; _pin = Where(best); ShowStop(); PutCard(); return true;
+        foreach (var s in _g.City.Stops) { if (s.Line < 0 || s.Line >= _g.City.Lines.Count) continue; var w = Where(s); if (cam.IsPositionBehind(w)) continue; float d = cam.UnprojectPosition(w).DistanceTo(at); if (Sign(s) is { } sign && !cam.IsPositionBehind(sign)) d = Math.Min(d, cam.UnprojectPosition(sign).DistanceTo(at)); if (d < near) { near = d; best = s; } }
+        if (best == null) { DropStop(); return false; } _stop = best.P; _pin = Sign(best) ?? Where(best); ShowStop(); PutCard(); return true;
     }
     void DropStop() { _stop = null; _said = ""; if (_card != null) _card.Visible = false; _roads?.Thick(new()); }
 

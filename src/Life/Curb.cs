@@ -15,7 +15,7 @@ public partial class Life
 
     void Park(Vector2 at, float reach, Vector3 cam)
     {
-        var use = new Dictionary<int, (float due, int there)>(); _seenBays.Clear(); _kerb.Clear(); _lotBays.Clear(); int most = Limits.cars * 3; float day = _c.Daytime; var view = GetViewport()?.GetCamera3D();
+        var use = new Dictionary<int, (float due, int there)>(); _seenBays.Clear(); _kerb.Clear(); _lotBays.Clear(); _parkedIn.Clear(); int most = Limits.cars * 3; float day = _c.Daytime; var view = GetViewport()?.GetCamera3D();
         Bay Put(long id, Vector3 p, Vector3 d, RoadEdge e, float s, int way, float fill, int wealth, Building lot)
         {
             if (_seenBays.Count > most * 3) return null; if (e != null) { var u = use.GetValueOrDefault(e.Id); u.due += fill; if (_bays.TryGetValue(id, out var o) && o.Taken) u.there++; use[e.Id] = u; } int h = Mix(id), paint = Mix(id ^ 0x5bd1e995) % VehicleRenderer.PaintCount; bool want = h % 1000 / 1000f < fill; if (!_bays.TryGetValue(id, out var b)) _bays[id] = b = new Bay { Id = id, Taken = want, Kind = KindOf(h, wealth), Paint = (byte)paint, Since = -99 };
@@ -36,15 +36,15 @@ public partial class Life
         if (Yards != null) foreach (var (q, d) in Yards.Spots(new Rect2(at, Vector2.Zero).Grow(reach))) if (Flat(q).DistanceTo(at) < reach) Put(YardBay | (long)(q.X * 4) << 20 | (long)(q.Z * 4), Settle(q, d, out var tilt), tilt, null, 0, 0, 0.15f + 0.4f * day, 2, null);
         foreach (var e in _c.Net.EdgesIn(new Rect2(at, Vector2.Zero).Grow(reach)))
         {
-            if (e.T.Parking <= 0 || e.Has(RoadOpt.NoParking)) continue; e.C.Closest(at, out float dd); if (dd > reach) continue; float fill = _c.KerbUse(e); int seed = e.Id * 97; _c.KerbStops.TryGetValue(e.Id, out var stops);
-            for (int side = -1; side <= 1; side += 2)
+            if (!e.Kerb) continue; e.C.Closest(at, out float dd); if (dd > reach) continue; float fill = _c.KerbUse(e); int seed = e.Id * 97; _c.KerbStops.TryGetValue(e.Id, out var stops);
+            for (int side = e.KerbSides < 2 ? 1 : -1; side <= 1; side += 2)
             {
                 // Clear of corners, and of the lane that replaces parking before a junction.
-                int way = e.T.OneWay || side > 0 ? 0 : 1; float a = e.CutA + (City.RunsOn(e, true) ? 0 : 11), z = e.Length - e.CutB - (City.RunsOn(e, false) ? 0 : 11); if (Lanes.Pocket(e, 0)) { if (side > 0 || e.T.OneWay || !e.T.Divided) z -= Lanes.PocketLength + Lanes.Taper - 8; } if (Lanes.Pocket(e, 1)) { if (side < 0 || !e.T.Divided) a += Lanes.PocketLength + Lanes.Taper - 8; }
+                int way = e.T.OneWay || side > 0 ? 0 : 1; if (e.Flex) LeaveLane(e, way); float a = e.CutA + (City.RunsOn(e, true) ? 0 : 11), z = e.Length - e.CutB - (City.RunsOn(e, false) ? 0 : 11); if (Lanes.Pocket(e, 0)) { if (side > 0 || e.T.OneWay || !e.T.Divided) z -= Lanes.PocketLength + Lanes.Taper - 8; } if (Lanes.Pocket(e, 1)) { if (side < 0 || !e.T.Divided) a += Lanes.PocketLength + Lanes.Taper - 8; }
                 if ((e.Turns & 1) != 0) a = Math.Max(a, e.CutA + TramTurn.NoParking(e.T)); if ((e.Turns & 2) != 0) z = Math.Min(z, e.Length - e.CutB - TramTurn.NoParking(e.T)); /* clear of a streetcar loop */ var (from, step) = City.Stalls(e); if (step < e.T.Stall * 0.8f) continue; float lean = e.T.Slant ? (way == 0 ? 1.53f : -1.53f) : 0, first = from + step / 2; for (int i = Math.Max(0, (int)MathF.Ceiling((a + step / 2 - first) / step - 0.01f)); ; i++)
                 {
                     float s = first + i * step; if (s + step / 2 > z + 0.05f) break; if (e.BridgeAt(s)) continue; float lat = e.T.Slant ? e.T.Asphalt - 2.75f : e.T.Asphalt - 1.05f, along = s + lean; if (_c.Rail.Edges.Count > 0 && _c.Crossings.Any(x => x.Road == e && MathF.Abs(x.S - along) < 12)) continue; if (stops != null) { bool at_ = false; foreach (var (st, sw, half) in stops) at_ |= MathF.Abs(st.S - along) < half + 2.5f && (sw == way || e.T.OneWay); if (at_) continue; } if (e.Crash > 0 && MathF.Abs(along - e.Length / 2) < 16 || _c.AtDriveway(e, along, side)) continue;
-                    var p = Place(e, way, way == 0 ? along : e.Length - along, e.T.OneWay ? side * lat : lat, out var d); if (e.T.Slant) { var r = new Vector3(-d.Z, 0, d.X) * (e.T.OneWay ? side : 1); d = (d * 0.5f + r * 0.866f).Normalized(); } Put((long)e.Id << 13 | (side > 0 ? 4096L : 0) | (uint)(i & 4095), p, d, e, along, way, fill, 1 + (seed + i) % 3, null);
+                    var p = Place(e, way, way == 0 ? along : e.Length - along, e.T.OneWay ? side * lat : lat, out var d); if (e.T.Slant) { var r = new Vector3(-d.Z, 0, d.X) * (e.T.OneWay ? side : 1); d = (d * 0.5f + r * 0.866f).Normalized(); } if (Put((long)e.Id << 13 | (side > 0 ? 4096L : 0) | (uint)(i & 4095), p, d, e, along, way, fill, 1 + (seed + i) % 3, null) is { Taken: true } there && e.Flex) StillIn(there, e, way, cam);
                 }
             }
         }
@@ -69,7 +69,7 @@ public partial class Life
         // Across a median there is no way in: around it first.
         if (e.T.Divided && _c.Buildings.TryGetValue(v.T.To, out var goal) && goal.Edge == e && City.SideWay(goal) is >= 0 and var near && near != v.Way && Around(v, e, v.T, true)) return;
         Bay best = null; float bs = 1e9f; bool big = v.Len > 6.5f; /* no truck fits in a place for cars */ if (!big && _lotBays.TryGetValue(v.T.To, out var own)) foreach (var b in own) if (!b.Taken) { float d = b.P.DistanceTo(v.Pos); if (d < bs) { bs = d; best = b; } }
-        if (best == null && !big && _kerb.TryGetValue(e.Id, out var l)) foreach (var b in l)
+        if (best == null && !big && Offers(e, v.Way) && _kerb.TryGetValue(e.Id, out var l)) foreach (var b in l)
         {
             if (b.Taken || b.Way != v.Way || !e.T.Slant && Beside(b, -1)) continue; float s = v.Way == 0 ? b.S : e.Length - b.S, ahead = s - v.S; if (ahead < 9 + v.V * v.V / 5 || s > e.Length - CutOut(e, v.Way) - 6) continue; float off = MathF.Abs(s - v.End); if (off < bs && off < 90) { bs = off; best = b; }
         }
@@ -88,7 +88,7 @@ public partial class Life
     {
         v.Rounds++; var free = new List<(float d, Building at)>(); if (_kerb.Count > 1) for (int k = 0, i = Mix((long)v.P.Seed * 31 + v.Rounds * 7 + _tick); k < 60; k++)
         {
-            var l = _kerb.ElementAt((i & 0xffffff) % _kerb.Count).Value; i = Mix(i + 1); if (l.Count == 0) continue; var b = l[(i & 0xffff) % l.Count]; float d = Flat(b.P).DistanceTo(to.FrontMid); if (b.E == e || b.Taken || d > City.ParkWalk || !b.E.T.Slant && Beside(b, -1)) continue; var at = _c.BuildingsIn(new Rect2(Flat(b.P), Vector2.Zero).Grow(25)).FirstOrDefault(o => o.Edge == b.E && o.State == BuildState.Active); if (at != null) free.Add((d, at));
+            var l = _kerb.ElementAt((i & 0xffffff) % _kerb.Count).Value; i = Mix(i + 1); if (l.Count == 0) continue; var b = l[(i & 0xffff) % l.Count]; float d = Flat(b.P).DistanceTo(to.FrontMid); if (b.E == e || b.Taken || !Offers(b.E, b.Way) || d > City.ParkWalk || !b.E.T.Slant && Beside(b, -1)) continue; var at = _c.BuildingsIn(new Rect2(Flat(b.P), Vector2.Zero).Grow(25)).FirstOrDefault(o => o.Edge == b.E && o.State == BuildState.Active); if (at != null) free.Add((d, at));
         }
         // The nearest of the places it hears of, a few blocks away at most.
         foreach (var (_, at) in free.OrderBy(x => x.d).Take(5))
@@ -161,7 +161,7 @@ public partial class Life
         if (v.Spot == null) { var was = v.T; FindBay(v, e); if (v.T != was) return; } var b = v.Spot; if (b == null) { v.Gone = true; Quit(v); return; } bool over = Opposite(e, v.Pos, v.Dir, b.P), look = v.Ask == 0 || (_tick + v.P.Seed) % 5 == 0;
         if (over && e.T.Divided) { if (!Around(v, e, v.T, true)) Vanish(v); return; } // nobody drives over a median
         // Never got over to the outer lane: on around the block, not across whoever drives there.
-        if (e.T.Divided && v.Lane < e.CarLanes(v.Way) - 1 && v.Gave < 3 && Around(v, e, v.T)) { v.Gave++; return; }
+        if (e.T.Divided && v.Lane < CarLanes(e, v.Way) - 1 && v.Gave < 3 && Around(v, e, v.T)) { v.Gave++; return; }
         if (look) { if (b.Lane == null) Bend(v, v.Pos, v.Dir, b.P, b.D); else if (v.Track == null) PlanIn(v); SweepOf(v); }
         if (!look || b.Lane != null && LotInUse(v) || over && !AcrossFree(e, v.Way, v.S, false) || Taken(v, e, 1, 999) || Clash(v))
         {
@@ -182,7 +182,7 @@ public partial class Life
     {
         Bay from = null; if (_lotBays.TryGetValue(t.From, out var own)) from = own.FirstOrDefault(b => b.Taken && b.Since < 1e8); if (from == null && _c.Buildings.TryGetValue(t.From, out var fb) && _kerb.TryGetValue(e.Id, out var l)) { float bs = 60; foreach (var b in l) if (b.Taken && b.Since < 1e8 && b.Way == t.Dirs[0] && MathF.Abs(b.S - fb.EdgeS) < bs && (e.T.Slant || !Beside(b, 1))) { bs = MathF.Abs(b.S - fb.EdgeS); from = b; } } if (from == null) return false;
         if (e.T.Divided && _c.Buildings.TryGetValue(t.From, out var mine) && City.SideWay(mine) is >= 0 and var side && side != t.Dirs[0]) return false; var v = MakeCar(p, t, from.Kind); if (v == null) return false; v.Paint = from.Paint; if (from.Lane != null && from.P.DistanceTo(PointOn(from.Lane, from.LaneAt, out _)) > 1) return DriveOut(v, from); float s = t.Dirs[0] == 0 ? from.S : e.Length - from.S; bool back = from.Id >= LotBay || e.T.Slant; s += back ? -2 : 8; if (s < CutIn(e, v.Way) + 3 || s > e.Length - CutOut(e, v.Way) - 8 || v.T.Edges.Length == 1 && v.End > 0 && v.End - s < 14) return false;
-        v.Want = PickLane(v, e); int lane = Math.Max(0, e.CarLanes(v.Way) - 1); foreach (var o in Queue(e.Id, v.Way, lane)) if (o.S < s && s - o.S < 8 + o.V * 2.6f || o.S >= s && o.Tail - s < v.Len * 0.5f + 2) return false;
+        v.Want = PickLane(v, e); int lane = Math.Max(0, CarLanes(e, v.Way) - 1); foreach (var o in Queue(e.Id, v.Way, lane)) if (o.S < s && s - o.S < 8 + o.V * 2.6f || o.S >= s && o.Tail - s < v.Len * 0.5f + 2) return false;
         var d = Place(e, v.Way, s, Side(e, v.Way, lane, s), out var dd); v.Lat = Side(e, v.Way, lane, s); v.Pos = from.P; v.Dir = from.D; v.V = 0; v.Spot = from; v.Parking = back ? 3 : 1; v.A = from.P; v.D = d; if (back) { v.B = from.P - from.D * 3.5f; v.C = d - dd * 1.5f; v.L = from.P.DistanceTo(d) * 1.15f + 0.5f; v.U = 0; } else Bend(v, from.P, from.D, d, dd); SweepOf(v); if (Opposite(e, d, dd, from.P) && (e.T.Divided || !AcrossFree(e, v.Way, s, true)) || Taken(v, e, 1, 999) || Clash(v) || !Join(v, e, v.Way, lane, s)) return false; v.Spot = from; from.Taken = false; from.Since = _clock; Cars.Add(v); _manoeuvre.Add(v); return true;
     }
 

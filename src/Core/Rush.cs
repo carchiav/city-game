@@ -41,7 +41,7 @@ public sealed partial class City
     /// </summary>
     void Flowing(double hours, double clock, bool whole = false)
     {
-        if (_flowFor != RoadsVersion) { _flowFor = RoadsVersion; _flowNodes = Net.Nodes.Values.Where(n => n.Legs.Length > 0).ToArray(); _flowAt = _planAt = 0; foreach (var e in Net.Edges.Values) { e.Now.Unlay(); e.Plan.Unlay(); } } int all = _flowNodes.Length; if (all == 0) return;
+        TurnLanes(); if (_flowFor != RoadsVersion) { _flowFor = RoadsVersion; _flowNodes = Net.Nodes.Values.Where(n => n.Legs.Length > 0).ToArray(); _flowAt = _planAt = 0; foreach (var e in Net.Edges.Values) { e.Now.Unlay(); e.Plan.Unlay(); } } int all = _flowNodes.Length; if (all == 0) return;
         void Run(double by, float step, float at, bool plan, ref double owed, ref int next) { owed += by / step * all; int todo = (int)Math.Min(owed, all * 6.0); owed -= todo; for (int k = 0; k < todo; k++) { Pass(_flowNodes[next], at, step, plan); if (++next == all) next = 0; } }
         float h = PlanHour; Run(clock, whole ? FlowStep : FlowNow, Hour, false, ref _flowOwed, ref _flowAt); Run(hours, FlowStep, h, true, ref _planOwed, ref _planAt);
         // In the quiet of the night: remember how badly each road was held up yesterday. Drivers plan around it.
@@ -53,10 +53,10 @@ public sealed partial class City
     public void PlanDay() { if (_flowFor != RoadsVersion) Flowing(0, 0); for (float t = 3.5f; t < 27.5f; t += FlowStep) foreach (var n in _flowNodes) Pass(n, t % 24, FlowStep, true); Learn(); }
 
     /// <summary>Vehicles that fit on a road in one direction, nose to tail, in counted vehicles.</summary>
-    static float Storage(RoadEdge e, int w) => Math.Max(4, e.Length - (w == 0 ? e.CutB : e.CutA)) * Math.Max(1, e.T.Lanes(w)) / (Junctions.Room * Junctions.Real);
+    static float Storage(RoadEdge e, int w) => Math.Max(4, e.Length - (w == 0 ? e.CutB : e.CutA)) * Math.Max(1, e.Open(w)) / (Junctions.Room * Junctions.Real);
 
     /// <summary>Whether the lane beside the freeway is there for the ramp: then a short line for it takes no room from the others.</summary>
-    static float Own(RoadEdge e, int w) => e.Merge(w) ? 1 : 0; static float OneLane(RoadEdge e, int w) => Storage(e, w) / Math.Max(1, e.T.Lanes(w));
+    static float Own(RoadEdge e, int w) => e.Merge(w) ? 1 : 0; static float OneLane(RoadEdge e, int w) => Storage(e, w) / Math.Max(1, e.Open(w));
     /// <summary>Vehicles that fit beside the line for a ramp.</summary>
     static float Beside(Jam x, RoadEdge e, int w) { float lane = OneLane(e, w); return Math.Max(lane, Storage(e, w) - Math.Max(0, x.Side[w] - lane * Own(e, w))); }
     /// <summary>How full a road is with vehicles that stand in everybody's way. A line in the exit lane is not among them as long as it fits there.</summary>
@@ -89,7 +89,7 @@ public sealed partial class City
     /// <summary>Fills the streets with the queues of this hour at once, after a city is opened: the last four hours in a moment.</summary>
     public void WarmUp() { Flowing(0, 0); _flowOwed = 0; foreach (var e in Net.Edges.Values) e.Now.Empty(); for (float t = -4 + FlowStep; t < 0.01f; t += FlowStep) foreach (var n in _flowNodes) Pass(n, Mathf.PosMod(Hour + t, 24), FlowStep, false); }
 
-    void Pass(RoadNode n, float h, float dt, bool plan)
+    void Pass1(RoadNode n, float h, float dt, bool plan)
     {
         var L = n.Legs; int k = L.Length; if (k > 16) return; Jam On(RoadEdge e) => plan ? e.Plan : e.Now;
         if (k == 1 || n.Outside) { foreach (var l in L) { var x = On(l.E); if (l.CanLeave) { int o = l.AtStart ? 0 : 1; x.Inflow[o] = x.Meant[o] = Junctions.Flow(l.E, o, h); } if (l.CanArrive) { x.Queue[l.Way] = 0; x.Can[l.Way] = Junctions.Sat * Math.Max(1, l.E.CarLanes(l.Way)); x.Fill[l.Way] = x.Inflow[l.Way] / (Junctions.Sat * Math.Max(1, l.E.CarLanes(l.Way))); } } return; }
@@ -162,7 +162,7 @@ public sealed partial class City
     /// <summary>Whether parking runs straight on into the next piece of the same street at this end: no junction, no crossing, no change of road.</summary>
     public static bool RunsOn(RoadEdge e, bool atA)
     {
-        var n = atA ? e.A : e.B; var L = n.Legs; if (L.Length != 2 || n.Zebra || n.Shape is not (JunctionShape.Through or JunctionShape.Bend) || L[0].E == L[1].E) return false; var o = L[0].E == e ? L[1].E : L[0].E; return o.T == e.T && e.T.Parking > 0 && !e.Has(RoadOpt.NoParking) && !o.Has(RoadOpt.NoParking);
+        var n = atA ? e.A : e.B; var L = n.Legs; if (L.Length != 2 || n.Zebra || n.Shape is not (JunctionShape.Through or JunctionShape.Bend) || L[0].E == L[1].E) return false; var o = L[0].E == e ? L[1].E : L[0].E; return o.T == e.T && e.Kerb && o.Kerb && e.Flex == o.Flex;
     }
     /// <summary>Where the row of parking places starts and how long each one is. Between two pieces of a street the last place ends right at the joint, so no odd bit is left over. road.gdshaderinc does the same sum.</summary>
     public static (float from, float step) Stalls(RoadEdge e)
@@ -182,7 +182,7 @@ public sealed partial class City
     /// <summary>Places at the kerb on both sides, clear of junctions, turn lanes, crossings and driveways.</summary>
     public static float KerbBays(RoadEdge e)
     {
-        if (e.T.Parking <= 0 || e.Has(RoadOpt.NoParking) || e.AnyBridge) return 0; float len = e.Length - e.CutA - e.CutB - (RunsOn(e, true) ? 0 : 10) - (RunsOn(e, false) ? 0 : 10), off = (Lanes.Pocket(e, 0) ? Lanes.PocketLength : 0) + (Lanes.Pocket(e, 1) ? Lanes.PocketLength : 0); float all = MathF.Floor(Math.Max(0, len) / e.T.Stall) * 2 - e.Cross.Length * 4 * RoadEdge.CrossClear / e.T.Stall - off / e.T.Stall * (e.T.OneWay ? 1 : 1.4f); return Math.Max(0, Math.Max(all * 0.12f, all - 0.86f * e.Drives / e.T.Stall)); // neighbors' driveways share some of the kerb between them
+        if (!e.Kerb || e.AnyBridge) return 0; float len = e.Length - e.CutA - e.CutB - (RunsOn(e, true) ? 0 : 10) - (RunsOn(e, false) ? 0 : 10), off = (Lanes.Pocket(e, 0) ? Lanes.PocketLength : 0) + (Lanes.Pocket(e, 1) ? Lanes.PocketLength : 0); float all = MathF.Floor(Math.Max(0, len) / e.T.Stall) * e.KerbSides - e.Cross.Length * 2 * e.KerbSides * RoadEdge.CrossClear / e.T.Stall - off / e.T.Stall * (e.T.OneWay ? 1 : 1.4f); return Math.Max(0, Math.Max(all * 0.12f, all - 0.86f * e.Drives / e.T.Stall)); // neighbors' driveways share some of the kerb between them
     }
     /// <summary>
     /// Cars a household owns: more with more money, fewer in denser homes, and fewer still where a stop is within a walk or where
@@ -200,7 +200,7 @@ public sealed partial class City
     /// <summary>How full the public lots and garages are, by building.</summary>
     public readonly Dictionary<int, (float day, float night)> LotUse = new();
     /// <summary>Share of cars in place at this hour, between the night and the middle of a working day.</summary>
-    public float Daytime => Mathf.SmoothStep(6.5f, 9.5f, Hour) * (1 - Mathf.SmoothStep(16.5f, 20f, Hour)); public float KerbUse(RoadEdge e) => Math.Clamp(Mathf.Lerp(e.ParkNight, e.ParkDay, Daytime), 0, 1);
+    public float Daytime => Mathf.SmoothStep(6.5f, 9.5f, Hour) * (1 - Mathf.SmoothStep(16.5f, 20f, Hour)); public float KerbUse(RoadEdge e) => e.Flex ? RushLane.Room(Hour) * Math.Clamp(Mathf.Lerp(e.ParkNight, Math.Min(1, e.ParkDay) * RushLane.ByDay, Daytime), 0, 1) : Math.Clamp(Mathf.Lerp(e.ParkNight, e.ParkDay, Daytime), 0, 1);
 
     /// <summary>
     /// Stands every car somewhere. Whatever does not fit on the lots goes to the kerb in front, then to free kerbs and public
@@ -213,17 +213,17 @@ public sealed partial class City
         for (int i = 0; i < m; i++) if (s.Bays[i] > 0) { var c = At(s.Mid[i]); if (!cell.TryGetValue(c, out var l)) cell[c] = l = new(); l.Add(i); }
         for (int time = 0; time < 2; time++)
         {
-            var need = new float[m]; var used = new float[m]; var lack = new float[m]; var walk = new float[m]; var lot = new float[s.Lots.Length]; bool day = time == 0; for (int i = 0; i < m; i++) { need[i] = Math.Max(0, (day ? 0.42f * s.Cars_[i] + 0.80f * arr[0][i] + 0.10f * arr[1][i] + 0.15f * arr[2][i] : s.Cars_[i] + 0.04f * arr[1][i]) - s.Own[i]); used[i] = Math.Min(need[i], s.Bays[i]); lack[i] = need[i] - used[i]; }
+            var need = new float[m]; var used = new float[m]; var lack = new float[m]; var walk = new float[m]; var lot = new float[s.Lots.Length]; bool day = time == 0; var bays = day ? s.BaysDay : s.Bays; for (int i = 0; i < m; i++) { need[i] = Math.Max(0, (day ? 0.42f * s.Cars_[i] + 0.80f * arr[0][i] + 0.10f * arr[1][i] + 0.15f * arr[2][i] : s.Cars_[i] + 0.04f * arr[1][i]) - s.Own[i]); used[i] = Math.Min(need[i], bays[i]); lack[i] = need[i] - used[i]; }
             for (int pass = 0; pass < 3; pass++) for (int i = 0; i < m; i++)
             {
                 if (lack[i] < 0.3f) continue; float reach = pass == 0 ? 170 : pass == 1 ? 300 : ParkWalk, sum = 0; var c = At(s.Mid[i]); var near = new List<(int j, float w)>(); int span = pass + 2;
                 for (int j = 0; j < s.Lots.Length; j++) { float d = s.Lots[j].p.DistanceTo(s.Mid[i]), free = s.Lots[j].bays - lot[j]; if (free > 0.1f && d < Math.Min(reach + 80, ParkWalk)) { float w = free * 1.4f * MathF.Exp(-d / 130); near.Add((-1 - j, w)); sum += w; } }
-                for (int x = c.Item1 - span; x <= c.Item1 + span; x++) for (int y = c.Item2 - span; y <= c.Item2 + span; y++) if (cell.TryGetValue((x, y), out var l)) foreach (int j in l) { float free = s.Bays[j] - used[j]; if (j == i || free < 0.1f) continue; float d = s.Mid[j].DistanceTo(s.Mid[i]); if (d > reach) continue; float w = free * MathF.Exp(-d / 110); near.Add((j, w)); sum += w; }
-                if (sum <= 0) continue; float want = lack[i]; foreach (var (j, w) in near) { float x = want * w / sum; if (j < 0) { x = Math.Min(x, s.Lots[-1 - j].bays - lot[-1 - j]); lot[-1 - j] += x; } else { x = Math.Min(x, s.Bays[j] - used[j]); used[j] += x; } lack[i] -= x; walk[i] += x * (j < 0 ? s.Lots[-1 - j].p : s.Mid[j]).DistanceTo(s.Mid[i]); }
+                for (int x = c.Item1 - span; x <= c.Item1 + span; x++) for (int y = c.Item2 - span; y <= c.Item2 + span; y++) if (cell.TryGetValue((x, y), out var l)) foreach (int j in l) { float free = bays[j] - used[j]; if (j == i || free < 0.1f) continue; float d = s.Mid[j].DistanceTo(s.Mid[i]); if (d > reach) continue; float w = free * MathF.Exp(-d / 110); near.Add((j, w)); sum += w; }
+                if (sum <= 0) continue; float want = lack[i]; foreach (var (j, w) in near) { float x = want * w / sum; if (j < 0) { x = Math.Min(x, s.Lots[-1 - j].bays - lot[-1 - j]); lot[-1 - j] += x; } else { x = Math.Min(x, bays[j] - used[j]); used[j] += x; } lack[i] -= x; walk[i] += x * (j < 0 ? s.Lots[-1 - j].p : s.Mid[j]).DistanceTo(s.Mid[i]); }
             }
             for (int i = 0; i < m; i++)
             {
-                float full = s.Bays[i] > 0 ? used[i] / s.Bays[i] : need[i] > 0.5f ? 1 : 0, none = need[i] > 0.5f ? lack[i] / need[i] : 0; if (day) { r.ParkDay[i] = full + none; float look = (need[i] > 0.5f ? 8 + 85 * full * full * full * full : 0) + 420 * none + (need[i] > 0.5f ? walk[i] / need[i] / 1.35f : 0); r.Search[i] = s.Search[i] + (look - s.Search[i]) * 0.4f; } else r.ParkNight[i] = full + none;
+                float full = bays[i] > 0 ? used[i] / bays[i] : need[i] > 0.5f ? 1 : 0, none = need[i] > 0.5f ? lack[i] / need[i] : 0; if (day) { r.ParkDay[i] = full + none; float look = (need[i] > 0.5f ? 8 + 85 * full * full * full * full : 0) + 420 * none + (need[i] > 0.5f ? walk[i] / need[i] / 1.35f : 0); r.Search[i] = s.Search[i] + (look - s.Search[i]) * 0.4f; } else r.ParkNight[i] = full + none;
             }
             for (int j = 0; j < lot.Length; j++) (day ? r.LotDay : r.LotNight)[j] = s.Lots[j].bays > 0 ? lot[j] / s.Lots[j].bays : 0;
         }

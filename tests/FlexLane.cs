@@ -1,0 +1,52 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Godot;
+
+namespace CityGame;
+
+/// <summary>
+/// The rush-hour lane (Core/RushLane.cs). sums: what it does to a road over the day, and to parking where people live and where they work, against the same city with parking and with an extra lane all day.
+/// drive: whether the lane empties before traffic gets it, whether cars use it then, whether everybody is out of it before people park, and that nobody drives over a parked car. --city file --part sums,drive --at x,z --secs 45 --out folder (pictures, with a window)
+/// </summary>
+public partial class FlexLane : Node3D
+{
+    int _bad; Game _g; City _c; SignalAwaiter Frame() => ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+    void Check(string n, bool ok, string more = "") { if (!ok) _bad++; GD.Print($"{(ok ? "ok  " : "BAD ")} {n}   {more}"); }
+    public override async void _Ready() { try { string part = ShotRig.Arg("part", "sums,drive"); if (part.Contains("sums")) Sums(); if (part.Contains("drive")) await Streets(); } catch (Exception e) { _bad++; GD.Print("BAD  stopped: " + e); } GD.Print(_bad == 0 ? "RUSH LANES GOOD" : $"{_bad} PROBLEMS"); GetTree().Quit(); }
+    static bool Works(Building b) => !b.IsHome && b.Civic == null; static List<RoadEdge> Around(City c, Vector2 at, float r) => c.Net.Edges.Values.Where(e => e.T.Wider != null && e.T.Parking > 0 && !e.T.OneWay && !e.AnyBridge && e.Length > 50 && e.C.At(e.Length / 2).DistanceTo(at) < r).ToList();
+    /// <summary>The spot where most of its kind live, or work, around roads that can have the lane.</summary>
+    static Vector2 Best(City c, bool homes) { var w = new Dictionary<(int, int), float>(); foreach (var b in c.Buildings.Values) if (b.State == BuildState.Active && b.Edge?.T.Wider != null) { var k = ((int)(b.Center.X / 300), (int)(b.Center.Y / 300)); w[k] = w.GetValueOrDefault(k) + (homes ? b.IsHome ? b.Capacity : -b.Capacity : Works(b) ? b.Capacity : -b.Capacity); } var m = w.OrderByDescending(x => x.Value).First().Key; return new(m.Item1 * 300 + 150, m.Item2 * 300 + 150); }
+
+    void Sums()
+    {
+        string file = ShotRig.Arg("city"); var got = new Dictionary<string, (float day, float night, float search)[]>(); Vector2 home = default, work = default; foreach (string how in new[] { "parking", "extra lane", "rush-hour lane" })
+        {
+            var c = SaveGame.Load(file); c.Paused = false; if (how == "parking") { home = Best(c, true); work = Best(c, false); } int n = 0; foreach (var p in new[] { home, work }) foreach (var m in Around(c, p, 320).Select(e => e.C.At(e.Length / 2)).ToList()) { var e = c.Net.Nearest(m, 1.5f, out _); if (e == null || how == "parking") continue; string why = null; if (how == "extra lane" ? c.SetLanes(e, true, out why) : c.SetExtra(e, RoadOpt.RushLane, true, out why)) n++; else GD.Print($"    {e.Name}: {why}"); }
+            for (int i = 0; i < 6; i++) c.TrafficNow(); c.WarmUp(); (float, float, float) At(Vector2 p) { float len = 0, d = 0, t = 0, s = 0; foreach (var e in c.Net.Edges.Values) if (!e.T.IsPath && !e.T.Fast && e.C.At(e.Length / 2).DistanceTo(p) < 320) { len += e.Length; d += Math.Max(0, e.ParkDay - 1) * e.Length; t += Math.Max(0, e.ParkNight - 1) * e.Length; s += e.ParkSearch * e.Length; } return (d / len, t / len, s / len); }
+            got[how] = new[] { At(home), At(work) }; GD.Print($"-- {how} on {n} roads: where people live, without a place by day {got[how][0].day * 100:0.0}%, by night {got[how][0].night * 100:0.0}%, looking {got[how][0].search:0} s; where they work {got[how][1].day * 100:0.0}%, {got[how][1].night * 100:0.0}%, {got[how][1].search:0} s");
+            if (how != "rush-hour lane") continue;
+            var flex = c.Net.Edges.Values.Where(e => e.Flex).ToList(); Check("the lane is there", flex.Count == n && n > 4, $"{flex.Count} roads"); var by = new Dictionary<int, float>(); foreach (int h in new[] { 3, 8, 12, 17, 22 }) { c.SetHour(h + 0.3); c.WarmUp(); by[h] = flex.Sum(e => c.LoadOf(e).Flows) / flex.Count; GD.Print($"    {h}:18  lanes each way {flex.Average(e => e.CarLanes(0)):0.0}, up to {by[h]:N0} vehicles an hour, {flex.Average(e => c.KerbUse(e)) * 100:0}% of the places taken, fullest {flex.Max(e => c.Busy(e)):0.00}"); Check("lanes by the clock", flex.All(e => e.CarLanes(0) == e.T.Fwd - (h is 8 or 17 ? 0 : 1) && (c.KerbUse(e) == 0 || h is 3 or 12 or 22))); }
+            Check("more vehicles an hour in rush hour than at noon and at night", by[8] > by[12] * 1.15f && by[17] > by[22] * 1.15f); var x = flex[0]; float day = x.Length; string s0 = "flex-test"; SaveGame.Save(c, s0).Wait(); var back = SaveGame.Load(System.IO.Path.Combine(SaveGame.Dir, s0 + ".city")); Check("saved with the city", back.Net.Edges.Values.Count(e => e.Flex) == flex.Count);
+            int id = x.Id; var mid = x.C.At(x.Length / 2); var t0 = x.T; Check("extra lane all day takes its place", c.SetLanes(x, true, out _) && c.Net.Nearest(mid, 1.5f, out _) is { Flex: false } a && a.T == t0); c.Undo(); Check("undone", c.Net.Nearest(mid, 1.5f, out _).Flex); Check("a bus lane takes its place", c.SetExtra(c.Net.Nearest(mid, 1.5f, out _), RoadOpt.BusLane, true, out _) && c.Net.Nearest(mid, 1.5f, out _) is { Flex: false } bl && bl.Has(RoadOpt.BusLane)); c.Undo(); Check("taken out again: parking all day", c.SetExtra(c.Net.Nearest(mid, 1.5f, out _), RoadOpt.RushLane, false, out _) && c.Net.Nearest(mid, 1.5f, out _) is { Flex: false } o && o.T.Parking > 0); c.Undo(); Check("undone again", c.Net.Nearest(mid, 1.5f, out _).Flex); Check("a street is too narrow", City.WhyNoRushLane(c.Net.Edges.Values.First(e => e.T.Kind == RoadKind.Street)) != null);
+        }
+        var (P, L, F) = (got["parking"], got["extra lane"], got["rush-hour lane"]); Check("where people live nights are nearly as good as with parking", F[0].night <= P[0].night + 0.35f * Math.Max(0.01f, L[0].night - P[0].night), $"{P[0].night * 100:0.0}% parking, {F[0].night * 100:0.0}% rush hour, {L[0].night * 100:0.0}% extra lane"); Check("where people work days are nearly as bad as with an extra lane", F[1].search >= P[1].search + 0.4f * (L[1].search - P[1].search), $"looking for a place takes {P[1].search:0} s with parking, {F[1].search:0} s rush hour, {L[1].search:0} s extra lane");
+    }
+
+    async Task Pass(double secs, Action each = null) { double t = 0; int k = 0; while (t < secs) { await Frame(); while (_c.Current is { } m) _c.Answer(m, 0); _c.Paused = false; t += Math.Min(0.1, GetProcessDeltaTime()); if (each != null && k++ % 10 == 0) each(); } }
+    async Task Streets()
+    {
+        string file = ShotRig.Arg("city"), dir = ShotRig.Arg("out", ""); Vector2 at = default; Game.TestCity = () => { var c = SaveGame.Load(file); at = ShotRig.Arg("at", "") is { Length: > 0 } s ? new Vector2(float.Parse(s.Split(',')[0]), float.Parse(s.Split(',')[1])) : Best(c, true); foreach (var m in Around(c, at, 350).Select(e => e.C.At(e.Length / 2)).ToList()) if (c.Net.Nearest(m, 1.5f, out _) is { } e) c.SetExtra(e, RoadOpt.RushLane, true, out _); for (int i = 0; i < 2; i++) c.TrafficNow(); return c; };
+        _g = new Game(); AddChild(_g); while (_g.Life == null || _g.Busy) await Frame(); _c = _g.City; _g.Hud.Visible = false; _c.Speed = 1; for (int i = 0; i < 4000 && !_c.Counted; i++) { _c.Paused = false; await Frame(); }
+        var flex = _c.Net.Edges.Values.Where(e => e.Flex).ToList(); var look = flex.OrderByDescending(e => Math.Min(e.TotalCars, 2500) - e.C.At(e.Length / 2).DistanceTo(at) * 3).First(); _g.Rig.Focus = look.Pos(look.Length / 2); _g.Rig.Dist = 130; _g.Rig.Jump(); GD.Print($"-- {flex.Count} roads with the lane around {at}, looking at {look.Name} ({look.T.Name}), {Junctions.Daily(look.TotalCars):N0} vehicles a day");
+        var near = flex.Where(e => e.C.At(e.Length / 2).DistanceTo(look.C.At(look.Length / 2)) < 300).ToList(); var ids = near.Select(e => e.Id).ToHashSet(); int hits = 0; var who = new HashSet<string>();
+        (int parked, int driving, int still) Now()
+        {
+            int d = 0; var bays = _g.Life.Standing.Where(b => b.Taken && b.Since < 1e8 && b.LotId == 0 && b.E != null && ids.Contains(b.E.Id)).ToList(); foreach (var v in _g.Life.Cars) { if (v.Off || v.Crossing || v.Parking != 0 || v.Gone || !ids.Contains(v.Edge) || v.Lane != _c.Net.Edges[v.Edge].T.Lanes(v.Way) - 1) continue; d++; foreach (var b in bays) if (b.E.Id == v.Edge && b.Way == v.Way && v.Pos.DistanceTo(b.P) < v.Len * 0.5f + 2 && MathF.Abs((v.Pos - b.P).Dot(new Vector3(-b.D.Z, 0, b.D.X))) < 1.5f) { hits++; who.Add($"{v.Kind} on {_c.Net.Edges[v.Edge].Name} at {_c.Hour:0.00}, lane {v.Lane}, wants {v.Want}, line {v.Line != null}"); } } return (bays.Count, d, 0);
+        }
+        float secs = float.Parse(ShotRig.Arg("secs", "25")); async Task<(float parked, float driving)> At(float hour, string name) { _c.SetHour(hour); await Pass(secs * 0.4); float p = 0, d = 0; int n = 0; await Pass(secs * 0.6, () => { var x = Now(); p += x.parked; d += x.driving; n++; }); GD.Print($"    {name}: at {_c.Hour:0.00}, {p / n:0.0} parked in the lane, {d / n:0.0} driving in it, {_g.Life.Cars.Count(v => ids.Contains(v.Edge) && !v.Off)} cars on these roads"); if (dir != "") GetViewport().GetTexture().GetImage().SavePng(System.IO.Path.Combine(dir, $"rush lane {name}.png")); return (p / n, d / n); }
+        var night = await At(5.5f, "night"); var before = await At(6.6f, "shortly before"); var rush = await At(7.3f, "just opened"); var late = await At(8.4f, "rush hour"); var shut = await At(10.02f, "just closed"); var noon = await At(12, "noon"); var eve = await At(19.6f, "evening"); var again = await At(17, "straight into the evening rush");
+        Check("cars stand in it at night", night.parked > near.Count); Check("they leave before it opens", before.parked < night.parked * 0.75f, $"{night.parked:0} to {before.parked:0}"); Check("it is empty in rush hour", late.parked < 1.5f, $"{late.parked:0.0}"); Check("traffic uses it then", late.driving > 1.5f, $"{late.driving:0.0}"); Check("nobody drives in it at noon or at night", noon.driving < 0.8f && night.driving < 0.8f, $"{noon.driving:0.0}, {night.driving:0.0}"); Check("nobody drove over a parked car", hits == 0, $"{hits} times: {string.Join("; ", who.Take(6))}");
+    }
+}

@@ -27,7 +27,13 @@ public sealed class RoadTool : ITool
     public float RingRadius = 24f; public int Variant;
     /// <summary>What Extras adds or takes away, and what Junctions sets (0 automatic, otherwise 1 + NodeControl; 9 turn lanes; ByHand joins single lanes).</summary>
     public RoadOpt Extra = RoadOpt.BusLane; public byte Control; /// <summary>Extras repaints for one more lane each way instead of parking.</summary>
-    public bool Widen;
+    public bool Widen; /// <summary>Extras gives the highway a lane all the way from one ramp to the next.</summary>
+    public bool Reach; (RoadNode n, RoadEdge ramp, float len, bool whole, bool asked) _reach; string _reachNo; int _reachWay;
+    void FindReach() { _reach = default; _reachNo = null; if (_up == null) return; _reachWay = _up.T.OneWay || _up.C.Lateral(_raw, out _) >= 0 ? 0 : 1; _reach = _c.LaneBetween(_up, _reachWay, out _reachNo); }
+    void ApplyReach(bool first)
+    {
+        FindReach(); if (_up == null) return; string no = _reachNo; if (no == null) { if (first) _adding = !_reach.asked; if (_adding ? _reach.whole : !_reach.asked) { if (first) no = "There is a lane all the way already, because these ramps are close together"; else return; } else no = _c.SetReach(_up, _reachWay, _adding); } if (no != null) { if (first) { _toast(no, 2); Sfx.Play("deny"); } return; } Sfx.Play("road"); _key = "";
+    }
     /// <summary>How long a merge lane new ramps get, and the Merge lane button gives to old ones, in metres. 0 is none.</summary>
     public float MergeSize = MergeLane.Auto; /* whether the player picked that length: then it is meant exactly, whatever ramps are near */ public bool MergePicked; public const byte Merging = 12; /// <summary>Whether the length of merge lanes matters right now.</summary>
     public bool Merges => Mode == RoadMode.Junction ? Control == Merging : Kind == RoadKind.Ramp && Mode is RoadMode.Straight or RoadMode.Curve or RoadMode.Free && Kind == RoadKind.Ramp;
@@ -37,7 +43,7 @@ public sealed class RoadTool : ITool
     float _crossS, _crossHas = -1; public const byte Crosswalk = 13; bool Walking => Mode == RoadMode.Junction && Control == Crosswalk; public const byte ByHand = 11; bool Joining => Mode == RoadMode.Junction && Control == ByHand;
     /// <summary>The lane in hand while joining lanes: its junction, the road it arrives on and its number. Leaving is the lane under the pointer that leads away.</summary>
     (int node, int edge, int lane)? _lane; (int edge, int lane, bool leaving)? _spot;
-    bool OneRail => !Widen && (Extra & RoadOpt.OneRail) != 0; bool Has(RoadEdge e) => OneRail ? false : Widen ? e.T.IsWide || e.T.Kind == RoadKind.OneWay3 : City.HasExtra(e, Extra);
+    bool OneRail => !Widen && !Reach && (Extra & RoadOpt.OneRail) != 0; bool Has(RoadEdge e) => OneRail ? false : Widen ? RushLane.Fits(e.T) && !e.Flex : City.HasExtra(e, Extra);
     /// <summary>Height of the surface under the pointer. Set by the game before each Hover.</summary>
     public float? Aim;
     public event Action Changed;
@@ -60,7 +66,7 @@ public sealed class RoadTool : ITool
         RoadMode.Roundabout => "Click a junction, a road or open ground.  [ ] change size",
         RoadMode.Upgrade when Directed => "Hold and drag along roads the way the cars should go, then let go"
         , RoadMode.Upgrade => "Click or drag over roads to change them",
-        RoadMode.Extras when OneRail => "Hold and drag along roads the way the streetcars should go, then let go",
+        RoadMode.Extras when Reach => "Click a highway between two ramps, or drag along it, on the side you mean", RoadMode.Extras when OneRail => "Hold and drag along roads the way the streetcars should go, then let go",
         RoadMode.Extras => "Click or drag along roads to add it.  Click a road that has it to take it away",
         RoadMode.Junction when Control == ByHand => _lane == null ? "Click the dot of a lane that arrives" : "Click the dots where these cars may go, again to part them.  Right-click when done.  Backspace  back to automatic",
         RoadMode.Junction when Walking => "Click a road between two junctions to put a crosswalk there.  Click one to take it away",
@@ -130,7 +136,7 @@ public sealed class RoadTool : ITool
         _plan = null; _twin = null; _many.Clear(); _ringError = null; var was = (_up, _node); _up = null; _node = null;
         switch (Mode)
         {
-            case RoadMode.Upgrade or RoadMode.Extras: _up = _c.RoadAt(_raw, 18, Aim, out _); break;
+            case RoadMode.Extras when Reach: _up = _c.RoadAt(_raw, 24, Aim, out _, x => x.T.TakesMergeLane); FindReach(); break; case RoadMode.Upgrade or RoadMode.Extras: _up = _c.RoadAt(_raw, 18, Aim, out _); break;
             case RoadMode.Junction when Joining && _lane is { } held && _c.Net.Nodes.TryGetValue(held.node, out var pin) && pin.Legs.Any(l => l.E.Id == held.edge && l.CanArrive): _node = pin; _spot = SpotAt(_raw); break;
             case RoadMode.Junction when Walking: _lane = null; _spot = null; _up = _c.RoadAt(_raw, 18, Aim, out _crossS); _crossHas = -1; if (_up != null) foreach (float x in _up.Cross) if (MathF.Abs(x - _crossS) < 5) _crossHas = x; break;
             case RoadMode.Junction when Control == Merging: _lane = null; _spot = null; _node = _c.Net.NearestNode(_raw, 60, n => City.RampsAt(n).Any()); break;
@@ -269,7 +275,7 @@ public sealed class RoadTool : ITool
     }
     void ApplyExtra(bool first)
     {
-        var e = _up; if (e == null || _touched.Contains(e.Id)) return; if (first) _adding = !Has(e); if (Has(e) == _adding) return; var mid = e.C.At(e.Length / 2);
+        if (Reach) { ApplyReach(first); return; } var e = _up; if (e == null || _touched.Contains(e.Id)) return; if (first) _adding = !Has(e); if (Has(e) == _adding) return; var mid = e.C.At(e.Length / 2);
         if (!(Widen ? _c.SetLanes(e, _adding, out var why) : _c.SetExtra(e, Extra, _adding, out why))) { if (first) { _toast(why, 2); Sfx.Play("deny"); } return; } Touched(mid);
     }
     // ------------------------------------------------------------ one-way strokes
@@ -390,7 +396,7 @@ public sealed class RoadTool : ITool
         if (_node is not { } n) return; bool any = n.Exits.Length > 0;
         for (int i = 0; i < n.Legs.Length; i++)
         {
-            var l = n.Legs[i]; if (!l.CanArrive) continue; bool hand = n.Linked(i); foreach (var k in LaneRules.Of(n, i))
+            var l = n.Legs[i]; if (!l.CanArrive) continue; bool hand = n.Linked(i) && n.Own?.Contains(l.E.Id) != true; foreach (var k in LaneRules.Of(n, i))
             {
                 int j = Array.FindIndex(n.Legs, x => x.E.Id == k.To && x.CanLeave); if (j < 0) continue; bool mine = _lane is { } h && h.edge == k.From && h.lane == k.Lane; if (_lane == null && _spot is { leaving: false } s) mine = s.edge == k.From && s.lane == k.Lane; bool focus = _lane != null || _spot != null;
                 var a = DotOf(l, k.Lane, false, out var da); var d = DotOf(n.Legs[j], k.Into, true, out var dd); Life.Curve(a, da, d, dd, out var b, out var c); var pts = new List<Vector3>(); for (int q = 0; q <= 20; q++) pts.Add(Life.Bez(a, b, c, d, q / 20f)); var col = LaneColors[(k.Lane + 6) % 6]; o.Poly3(pts, new Color(col, mine ? 1 : focus ? 0.28f : hand ? 0.95f : 0.6f), mine ? 4.5f : hand ? 3f : 1.6f);
@@ -723,7 +729,7 @@ public sealed class RoadTool : ITool
             pl.Length = pl.Pieces.Sum(x => x.Length); float y = Math.Max(_c.Hf.Sample(c.X, c.Y), 0) + (_hover.Node != null ? _hover.Node.Y - _c.Hf.Sample(c.X, c.Y) : _hover.Edge != null ? _hover.Edge.HeightAt(_hover.S) - _c.Hf.Sample(c.X, c.Y) : 0.3f); pl.Y = new[] { y, y }; pl.Bridge = new bool[2]; Ghost(pl, _ringError == null ? ok : bad);
         }
         if (_stroking) { foreach (var l in Kept()) { var pl = new RoadPlan { Type = Mode == RoadMode.Upgrade ? T : l.E.T, Length = l.E.Length, Y = l.E.Y, Bridge = l.E.Bridge }; pl.Pieces.Add(l.E.C); Ghost(pl, ok); } }
-        else if (Mode is RoadMode.Upgrade or RoadMode.Extras && _up != null)
+        else if (Mode == RoadMode.Extras && Reach) { } else if (Mode is RoadMode.Upgrade or RoadMode.Extras && _up != null)
         {
             var t = Mode == RoadMode.Upgrade ? T : _up.T; var pl = new RoadPlan { Type = t, Length = _up.Length, Y = _up.Y, Bridge = _up.Bridge }; pl.Pieces.Add(_up.C); Ghost(pl, Mode == RoadMode.Extras ? Has(_up) ? new Color(1f, 0.6f, 0.3f, 0.5f) : ok : _up.T.Kind == Kind && !T.OneWay ? new Color(0.7f, 0.7f, 0.7f, 0.5f) : ok);
         }
@@ -780,9 +786,9 @@ public sealed class RoadTool : ITool
         if (_inking && _ink.Count > 2) o.Poly3(_ink.Select(V).ToList(), new Color(1, 1, 1, 0.35f), 1.5f);
         if (_many.Count > 0) { double cost = _many.Where(m => m.Ok).Sum(m => m.Cost); foreach (var m in _many) DrawPlan(o, m, m.Ok ? Blue : Red, false); o.Label(V(_hover.P), $"{_many.Count} roads    {City.Usd(cost)}    blocks {Units.Len(BlockCols * 8)}", White, new Vector2(18, -30)); }
         if (Mode == RoadMode.Roundabout) o.Label(V(_hover.P), _ringError ?? $"{Units.Len(_ring * 2)} across{(_ring != RingRadius ? ", to fit" : "")}    {City.Usd(City.RingCost(_ring))}", _ringError == null ? White : Red, new Vector2(18, -30));
-        if (Mode == RoadMode.Extras && !Widen && (Extra & RoadOpt.Tram) != 0) Flow(o, _c); if (Directed) { DrawStroke(o); return; } if (_up == null) return; var mid = _up.C.At(_up.Length / 2); var spot = new Vector3(mid.X, _up.HeightAt(_up.Length / 2) + 2, mid.Y);
+        if (Mode == RoadMode.Extras && Reach) { DrawReach(o); return; } if (Mode == RoadMode.Extras && !Widen && (Extra & RoadOpt.Tram) != 0) Flow(o, _c); if (Directed) { DrawStroke(o); return; } if (_up == null) return; var mid = _up.C.At(_up.Length / 2); var spot = new Vector3(mid.X, _up.HeightAt(_up.Length / 2) + 2, mid.Y);
         if (Mode == RoadMode.Upgrade) o.Label(spot, _up.T.Kind == Kind ? $"{_up.Name} is already a {T.Name.ToLower()}" : $"{_up.Name}: {_up.T.Name} to {T.Name.ToLower()}    {City.Usd(City.UpgradeCost(_up, T))}", White, new Vector2(18, -30));
-        else if (Mode == RoadMode.Extras) o.Label(spot, Has(_up) ? $"{_up.Name}: click to {(Widen ? "bring the parking back" : "remove")}" : Widen ? _up.T.Wider is { } wk ? $"{_up.Name}: {RoadType.Of(wk).Fwd} lanes each way, no parking    {City.Usd(City.UpgradeCost(_up, RoadType.Of(wk)))}" : "No room for more lanes here" : _c.WhyNoExtra(_up, Extra) ?? $"{_up.Name}    {City.Usd(_c.ExtraCost(_up, Extra))}", White, new Vector2(18, -30));
+        else if (Mode == RoadMode.Extras) o.Label(spot, Has(_up) ? $"{_up.Name}: click to {(Widen || Extra == RoadOpt.RushLane ? "bring the parking back" : "remove")}" : Widen && _up.Flex ? $"{_up.Name}: the rush-hour lane is for traffic all day, no parking" : Extra == RoadOpt.RushLane && !Widen && City.WhyNoRushLane(_up) == null ? $"{_up.Name}: one more lane{(_up.T.OneWay ? "" : " each way")} from {RushLane.Hours}, parking the rest of the time    {City.Usd(_c.ExtraCost(_up, Extra))}" : Widen ? _up.T.Wider is { } wk ? $"{_up.Name}: {RoadType.Of(wk).Fwd} lanes each way, no parking    {City.Usd(City.UpgradeCost(_up, RoadType.Of(wk)))}" : "No room for more lanes here" : _c.WhyNoExtra(_up, Extra) ?? $"{_up.Name}    {City.Usd(_c.ExtraCost(_up, Extra))}", White, new Vector2(18, -30));
     }
 
     /// <summary>What a junction can take, arm by arm, against what arrives at this hour.</summary>
@@ -798,6 +804,12 @@ public sealed class RoadTool : ITool
     {
         if (_up is not { } e) return; if (_crossHas >= 0) { var at = e.Pos(_crossHas) + Vector3.Up * 0.6f; o.Ring(at, e.T.Asphalt + 2, new Color(1f, 0.6f, 0.3f), 3); o.Label(at, "Click to take the crosswalk away", White, new Vector2(18, -30)); return; } string no = _c.WhyNoCrosswalk(e, _crossS); var col = no == null ? Blue : Red; foreach (float d in new[] { -1.4f, 0, 1.4f }) { float s = Math.Clamp(_crossS + d, 0, e.Length); o.Line3(e.Pos(s, -e.T.Asphalt) + Vector3.Up * 0.5f, e.Pos(s, e.T.Asphalt) + Vector3.Up * 0.5f, col, 3); } float way = City.WayAcross(e, _crossS);
         o.Label(e.Pos(_crossS) + Vector3.Up * 2, no ?? $"Crosswalk    {City.Usd(_c.CrosswalkCost(e))}    {(way < 1 ? "people cross this quiet street anywhere already" : $"to the other side is a walk of {Units.Len(way)} today")}", no == null ? White : Red, new Vector2(18, -30));
+    }
+    /// <summary>The stretch between two ramps that would get a lane all the way, and what it costs.</summary>
+    void DrawReach(Overlay o)
+    {
+        if (_up == null) return; var at = _up.Pos(_up.C.Closest(_raw, out _)) + Vector3.Up * 2; if (_reachNo != null) { o.Label(at, _reachNo, Red, new Vector2(18, -30)); return; } var g = MergeLane.GapOf(_up, _reachWay); float have = 0; foreach (var (e, w) in g.L) { if (e.Merge(w)) have += e.Length; int side = w == 0 ? 1 : -1; float x = (e.T.Asphalt + e.T.MergeW * 0.5f) * side; var l = new List<Vector3>(); int k = Math.Max(2, (int)(e.Length / 12)); for (int i = 0; i <= k; i++) l.Add(e.Pos(e.Length * i / k, x) + Vector3.Up * 0.6f); o.Poly3(l, _reach.asked ? new Color(1f, 0.6f, 0.3f) : Gold, 5); }
+        o.Label(at, _reach.asked ? $"A lane all the way, {Units.Len(_reach.len)}. Click for the normal length" : _reach.whole ? $"A lane runs all the way already, {Units.Len(_reach.len)}" : $"A lane all the way, {Units.Len(_reach.len)}    {City.Usd(_c.MergeCost(Math.Max(0, _reach.len - have)))}", White, new Vector2(18, -30));
     }
     /// <summary>Where the merge lanes of this junction are, or would be.</summary>
     void DrawMerge(Overlay o, RoadNode n, Vector3 c)

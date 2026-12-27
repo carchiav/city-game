@@ -13,7 +13,8 @@ namespace CityGame;
 public static class MergeLane
 {
     public const float Taper = 40; /// <summary>The lengths the player can choose from, in metres. 0 is none.</summary>
-    public static readonly float[] Sizes = { 0, Auto, 100, 200, 300, 400 }; /// <summary>How long a lane is when nobody says anything else.</summary>
+    public static readonly float[] Sizes = { 0, Auto, 100, 200, 300, 400, Through }; /// <summary>All the way to the next ramp, or back to the last one, however far that is.</summary>
+    public const float Through = 5000; /// <summary>How long a lane is when nobody says anything else.</summary>
     public const float Normal = 200; /// <summary>What the tool starts with: the normal length, longer or shorter where another ramp is near (see Want). Every other number in Sizes that the player picks is meant exactly.</summary>
     public const float Auto = 201; /// <summary>An exit this close behind an onramp gets one lane all the way, two exits this close share one, and a lane ends this far before the next onramp.</summary>
     public const float Between = 600, Exits = 400, Before = 150; /* with no room for that it stays until an exit takes it, if there is one this close */ const float Stays = 900;
@@ -121,16 +122,16 @@ public static class MergeLane
 
     // ------------------------------------------------------------ how long the lanes get when several ramps are near
 
-    static readonly float[] Lengths = { 0, 100, 200, 300, 400 };
+    static readonly float[] Lengths = { 0, 100, 200, 300, 400, Through };
     /// <summary>Set on a ramp that remembers what lane it asked for. It lies in switches that nothing else uses on ramps: three bits of length for each end, and TurnA or TurnB where the player picked exactly that length by hand. So it is saved, copied and undone with the ramp.</summary>
     public const RoadOpt Notes = (RoadOpt)0xFC00 | RoadOpt.TurnA | RoadOpt.TurnB; static int Code(RoadNode n, RoadEdge ramp) => (int)ramp.Opt >> (ramp.B == n ? 13 : 10) & 7;
     public static bool Asked(RoadNode n, RoadEdge ramp) => Code(n, ramp) > 0;
     /// <summary>The lane this ramp asks for here, and whether the player wants just that. A ramp from before 4.2 asks for what it has.</summary>
-    public static (float len, bool hand) Wish(RoadNode n, RoadEdge ramp) => Code(n, ramp) is > 0 and var k ? (Lengths[Math.Min(k, 5) - 1], ramp.Has(ramp.B == n ? RoadOpt.TurnB : RoadOpt.TurnA)) : (Math.Min(Length(n, ramp), 400), false);
+    public static (float len, bool hand) Wish(RoadNode n, RoadEdge ramp) => Code(n, ramp) is > 0 and var k ? (Lengths[Math.Min(k, Lengths.Length) - 1], ramp.Has(ramp.B == n ? RoadOpt.TurnB : RoadOpt.TurnA)) : (Math.Min(Length(n, ramp), 400), false);
     /// <summary>Remembers it, on every piece of the ramp, or they could not be joined into one any more.</summary>
     public static void Note(RoadNode n, RoadEdge ramp, float len, bool hand)
     {
-        bool end = ramp.B == n; int k = Math.Clamp((int)MathF.Round(len / 100), 0, 4) + 1, at = end ? 13 : 10; foreach (var e in Pieces(ramp)) e.Opt = (RoadOpt)((int)e.Opt & ~(7 << at) | k << at); var by = end ? RoadOpt.TurnB : RoadOpt.TurnA; ramp.Opt = hand ? ramp.Opt | by : ramp.Opt & ~by;
+        bool end = ramp.B == n; int k = len >= Through ? Lengths.Length : Math.Clamp((int)MathF.Round(len / 100), 0, 4) + 1, at = end ? 13 : 10; foreach (var e in Pieces(ramp)) e.Opt = (RoadOpt)((int)e.Opt & ~(7 << at) | k << at); var by = end ? RoadOpt.TurnB : RoadOpt.TurnA; ramp.Opt = hand ? ramp.Opt | by : ramp.Opt & ~by;
     }
     /// <summary>All pieces of a ramp, which is built from a few curves.</summary>
     static List<RoadEdge> Pieces(RoadEdge e) { var l = new List<RoadEdge> { e }; foreach (var from in new[] { e.A, e.B }) { var n = from; var at = e; while (n.Edges.Count == 2 && !n.Outside && l.Count < 60) { var x = n.Edges[0] == at ? n.Edges[1] : n.Edges[0]; if (x.T != e.T || l.Contains(x)) break; l.Add(x); at = x; n = x.Other(n); } } return l; }
@@ -235,8 +236,24 @@ public sealed partial class City
         if (!ramp.T.IsRamp) return TwinLane.Is(n, ramp) ? SetTwin(n, ramp, len > 0) : "No highway runs through here"; if (len == MergeLane.Auto) (len, hand) = (MergeLane.Normal, false); if (MergeLane.Own(n, ramp)) { var bent = new List<RoadEdge>(); if (len > 0 && Refit(n, ramp, bent)) AfterRoads(bent, null); return null; }
         var hit = new List<Building>(); var todo = MergePlan(n, ramp, len, hand, hit, out string why, out _); if (todo == null) return why; float was = MergeLane.Length(n, ramp); double Price() => MergeCost(todo.Sum(t => Math.Max(0, (t.a >= t.g.Len - 0.5f ? t.g.Len : t.a + t.z) - t.g.L.Where(x => x.e.Merge(x.way)).Sum(x => x.e.Length)))) + (len <= 0 ? MergeCost(was) * 0.1 : 0) + hit.Sum(b => (double)BuyOut(b));
         double cost = Price(); if (Purse < cost && !hand) { hit.Clear(); todo = MergePlan(n, ramp, len, hand, hit, out why, out _, true); if (todo == null) return why; cost = Price(); } if (Purse < cost) return "Not enough money";
-        var area = new Rect2(n.P, Vector2.Zero).Grow(Math.Max(len, was) + 140); foreach (var (g, a, z) in todo) { if (a > 0 || g.On != null) area = area.Merge(new Rect2(g.P.P, Vector2.Zero).Grow(Math.Min(a, 900) + 140)); if (z > 0 || g.Exit != null) area = area.Merge(new Rect2(g.Q.P, Vector2.Zero).Grow(Math.Min(z, 900) + 140)); }
+        var area = new Rect2(n.P, Vector2.Zero).Grow(Math.Min(Math.Max(len, was), 900) + 140); foreach (var (g, a, z) in todo) if (Math.Max(a, z) > 900) foreach (var (e, _) in g.L) area = area.Merge(e.C.Bounds(140)); foreach (var (g, a, z) in todo) { if (a > 0 || g.On != null) area = area.Merge(new Rect2(g.P.P, Vector2.Zero).Grow(Math.Min(a, 900) + 140)); if (z > 0 || g.Exit != null) area = area.Merge(new Rect2(g.Q.P, Vector2.Zero).Grow(Math.Min(z, 900) + 140)); }
         var u = Begin("upgrade", area); Spend(u, cost); foreach (var b in hit) { u.Removed.Add(b); Unregister(b); } var made = new List<RoadEdge>(); LayLanes(todo, ramp, made); MergeLane.Note(n, ramp, len, hand); Net.Commit(); Refit(n, ramp, made); if (made.Count > 0) AfterRoads(made, u); return null;
+    }
+    /// <summary>
+    /// The stretch of highway between two ramps on this side, for a lane all the way: the ramp that would ask for it, how long it is, whether the lane is there, and whether it was asked for (then it can be
+    /// taken away again). why says what is missing.
+    /// </summary>
+    public (RoadNode n, RoadEdge ramp, float len, bool whole, bool asked) LaneBetween(RoadEdge e, int way, out string why)
+    {
+        why = null; if (e == null || !e.T.TakesMergeLane) { why = "Only highways have merge lanes"; return default; } var g = MergeLane.GapOf(e, way); bool Asks(RoadNode n, RoadEdge r) => r != null && MergeLane.Asked(n, r) && MergeLane.Wish(n, r).len >= MergeLane.Through; bool on = Asks(g.P, g.On), off = Asks(g.Q, g.Exit), whole = MergeLane.Now(g).a >= g.Len - 0.5f;
+        var (n, ramp) = off || !on && g.Exit != null ? (g.Q, g.Exit) : (g.P, g.On); if (ramp == null) { why = g.Past != null || g.Join != null ? "A lane here would lead nowhere: it needs an onramp at its start or an exit at its end" : "No ramp on this side of the highway"; return default; }
+        if (g.Len < 70) why = "Too short here for a merge lane"; return (n, ramp, g.Len, whole, on || off);
+    }
+    /// <summary>Gives this stretch a lane all the way, or the normal lengths again. The ramps at both ends remember it, so it stays whole when another ramp is built in the middle. Null when it worked.</summary>
+    public string SetReach(RoadEdge e, int way, bool on)
+    {
+        LaneBetween(e, way, out string why); if (why != null) return why; var g = MergeLane.GapOf(e, way); var ends = new List<(RoadNode n, bool joins)>(); if (g.Exit != null) ends.Add((g.Q, false)); if (g.On != null) ends.Add((g.P, true)); bool own = _group == null; if (own) BeginGroup("upgrade"); int done = 0;
+        foreach (var (n, joins) in ends) foreach (var r in RampsAt(n).Where(r => r.B == n == joins).ToArray()) { var no = SetMergeLane(n, r, on ? MergeLane.Through : MergeLane.Auto, on); if (no == null) done++; else why = no; } if (own) EndGroup(); return done > 0 ? null : why;
     }
     /// <summary>Paints them, and bends the ramps anew whose lane came or went with it.</summary>
     void LayLanes(List<(MergeLane.Gap g, float a, float z)> todo, RoadEdge but, List<RoadEdge> made)

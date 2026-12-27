@@ -18,10 +18,10 @@ public sealed partial class City
     readonly float[] _nature = new float[N * N], _civicValue = new float[N * N], _tmp = new float[N * N], _tmp2 = new float[N * N];
 
     // Time
-    public int Speed = 1; public bool Paused; public double Day; float _acc;
+    public int Speed = 1; public const int Fastest = 4; public bool Paused; public double Day; float _acc;
     public DateTime Date => new DateTime(2025, 1, 1).AddDays((int)Day);
     /// <summary>Real seconds for a month at each speed: growth, money, aging and the news go by it.</summary>
-    public static readonly float[] MonthSeconds = { 600, 330, 180 };
+    public static readonly float[] MonthSeconds = { 600, 330, 180, 90 };
     /// <summary>The day on the streets takes this much longer than a month in the calendar, so that a rush hour lasts about 10 minutes at normal speed and 3 at the fastest: time to watch a jam grow and to do something about it.</summary>
     public const float LongDay = 20;
     /// <summary>The clock on the streets, in hours. Whole days count on, for the days of the week. A new city begins in the morning.</summary>
@@ -77,7 +77,7 @@ public sealed partial class City
         Clocked("traffic result", PumpTraffic);
         if (ServicesDirty) { Clocked("services", UpdateServices); ServicesDirty = false; }
         if (Guest) { GuestTick(dt); return; } if (Paused) return;
-        float days = Math.Min(dt, 0.25f) / MonthSeconds[Math.Clamp(Speed - 1, 0, 2)] * DaysNow; double hours = Math.Min(dt, 0.25f) / MonthSeconds[Math.Clamp(Speed - 1, 0, 2)] * 24.0; Clock += hours / LongDay; Clocked("queues", () => Flowing(hours, hours / LongDay)); Crashes(days / DaysNow * 24); BurnFires(dt); _acc += days * Beats;
+        float part = Math.Min(dt, 0.25f) / MonthSeconds[Math.Clamp(Speed, 1, Fastest) - 1], days = part * DaysNow; double hours = part * 24.0; Clock += hours / LongDay; Clocked("queues", () => Flowing(hours, hours / LongDay)); Crashes(days / DaysNow * 24); BurnFires(dt); _acc += days * Beats;
         // One piece of work a frame, so a big city never holds a frame up for all of it.
         if (_jobs.Count > 0) { var j = _jobs.Dequeue(); Clocked(j.Method.Name, j); } else if (_acc >= 1) { _acc -= 1; Beat(); }
     }
