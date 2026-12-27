@@ -19,14 +19,26 @@ public sealed partial class Session : Node
     public const int Port = 27520, Most = 3; /// <summary>Tests stay on this computer: then no firewall asks anything.</summary>
     public static bool Home; public static readonly Color[] Paint = { new(1f, 0.70f, 0.25f), new(0.98f, 0.45f, 0.78f), new(0.35f, 0.92f, 0.72f) }; /// <summary>The same colors as light, for the shaders.</summary>
     public static Vector3[] Lights => Paint.Select(c => c.SrgbToLinear()).Select(c => new Vector3(c.R, c.G, c.B)).ToArray();
+    /// <summary>The game blinks in the bar of the desktop when something waits for the player while they are in another program.</summary>
+    static void Call() { if (DisplayServer.GetName() != "headless" && !DisplayServer.WindowIsFocused()) DisplayServer.WindowRequestAttention(); }
+    /// <summary>6.1.1 out of 0.6.1.1/12, the way the player knows it.</summary>
+    public static string Shown_(string v) { v = (v ?? "").Split('/')[0]; return v.StartsWith("0.") ? v[2..] : v; }
+    /// <summary>Why somebody with another version can't play in the same city, and which of the two has to do something. Said to whoever plays the first one.</summary>
+    public static string Differ(string mine, string theirs, string who)
+    {
+        string a = Shown_(mine), b = Shown_(theirs); if (UpdateNote.Newer(a, b)) return $"{who} still plays version {b} and you play {a}. They have to update first"; return UpdateNote.Newer(b, a) ? $"{who} plays version {b} and you play {a}. Update your game first: the button is on the title screen" : $"{who} plays another build of version {b}. Both need the same one";
+    }
     /// <summary>What makes two games fit together: another version may build another city from the same data.</summary>
-    public static string Version => (string)ProjectSettings.GetSetting("application/config/version") + "/" + SaveGame.Format;
+    public static string Version => Pretend ?? (string)ProjectSettings.GetSetting("application/config/version") + "/" + SaveGame.Format; /// <summary>For tests: a game that says it is another version.</summary>
+    public static string Pretend;
+    /// <summary>What a list of cities says about one that is played with another version, or null.</summary>
+    public static string Differs(string theirs) => theirs == Version ? null : UpdateNote.Newer(Shown_(theirs), Shown_(Version)) ? $"plays version {Shown_(theirs)}: update your game to join" : UpdateNote.Newer(Shown_(Version), Shown_(theirs)) ? $"still plays version {Shown_(theirs)}" : "plays another build of this version";
 
     public sealed class Player
     {
         public int Seat; public string Name = "Player"; public Link L; /* let in, and has the city */ public bool Wants, In; /* the city is open on the other screen */ public bool Set; /* traffic was counted meanwhile */ public bool Missed; public long Size; public uint Ack; public byte Turn; public double Since; public Color C => Paint[Math.Clamp(Seat, 0, Most - 1)];
         /// <summary>Where the camera is, where it looks, and what the pointer is on; Seen is what is drawn, which follows smoothly.</summary>
-        public Vector3 Cam, SeenCam; public Quaternion Look = Quaternion.Identity, SeenLook = Quaternion.Identity; public Vector3 Focus; public float Fov = 48, Aspect = 1.7f, Dist = 500; public Vector3? Cursor; public Vector3 SeenCursor; public string Doing = ""; public bool Here, Fresh; public byte[] Ghost; public bool GhostNew; /// <summary>What this player has selected, see Game.Picked.</summary>
+        public Vector3 Cam, SeenCam; public Quaternion Look = Quaternion.Identity, SeenLook = Quaternion.Identity; public Vector3 Focus; public float Fov = 48, Aspect = 1.7f, Dist = 500, SeenDist = 500; public Vector3? Cursor; public Vector3 SeenCursor; public string Doing = ""; public bool Here, Fresh; public byte[] Ghost; public bool GhostNew; /// <summary>What this player has selected, see Game.Picked.</summary>
         public (byte kind, int id, Vector2 at) Pick;
     }
     readonly Game _g; public Session(Game g) { _g = g; Name = "Party"; } City C => _g.City; City _c; City.Sync _sync; Action _off;
@@ -110,7 +122,7 @@ public sealed partial class Session : Node
     void Hello(Player p, byte[] b)
     {
         string v; try { var f = new Wire(b); if (f.R.ReadString() != "CityGame") throw new InvalidDataException(); v = Clean(f.R.ReadString(), 24); p.Name = Named(f.R.ReadString()); } catch (Exception) { Knocking.Remove(p); p.L.Dispose(); return; }
-        string why = v != Version ? $"{Me.Name} plays version {Version.Split('/')[0][2..]} and you play {v.Split('/')[0].PadRight(3)[2..]}. Both need the same one" : Others.Count >= Most - 1 ? "The city is full" : null; if (why != null) { Knocking.Remove(p); Refuse(p.L, why); return; } foreach (var o in Others.Concat(Knocking)) if (o != p && o.Name == p.Name || Me.Name == p.Name) { p.Name = Named(p.Name.Length > 22 ? p.Name[..22] : p.Name) + " 2"; break; } Changes++; Sfx.Play("news");
+        if (v != Version) _g.Hud.Toast($"{p.Name} could not join. {Differ(Version, v, p.Name)}", 3); string why = v != Version ? Differ(v, Version, Me.Name) : Others.Count >= Most - 1 ? "The city is full" : null; if (why != null) { Knocking.Remove(p); Refuse(p.L, why); return; } foreach (var o in Others.Concat(Knocking)) if (o != p && o.Name == p.Name || Me.Name == p.Name) { p.Name = Named(p.Name.Length > 22 ? p.Name[..22] : p.Name) + " 2"; break; } Changes++; Sfx.Play("news"); Call();
     }
     /// <summary>For tests: send the tables too that a guest has no use for.</summary>
     public static bool FullTables;
@@ -124,7 +136,7 @@ public sealed partial class Session : Node
     public string Progress(Player p) => !Hosting || p == Me || p.Set ? null : p.Wants || p.Size == 0 ? "packing the city" : p.L.Pieces > 0 ? $"getting the city, {100 * Math.Clamp(1 - p.L.Waiting / (double)p.Size, 0, 0.99):0}%" : "opening the city";
     /// <summary>A line of text to everybody in the city, so players (and programs that play) can agree on things.</summary>
     public void Say(string text) { text = Clean(text, 3000); while (text.Length > 300) { int cut = text.LastIndexOf(' ', 299); if (cut < 150) cut = 299; Say(text[..cut]); text = text[cut..].Trim(); } if (text == "" || !On) return; Hear(Me.Name, text); var w = new Wire(); w.W.Write(Me.Name); w.W.Write(text); if (Hosting) All(Msg.Say, w.Bytes); else _host?.Send(Msg.Say, w.Bytes); }
-    public readonly List<(string who, string text)> Said = new(); void Hear(string who, string text) { if (Said.Count < 5000) Said.Add((who, text)); } // Hud.ChatFrame shows it
+    public readonly List<(string who, string text)> Said = new(); void Hear(string who, string text) { if (Said.Count < 5000) Said.Add((who, text)); if (who != Me.Name) Call(); } // Hud.ChatFrame shows it
     bool Take(Player p, Msg m, byte[] b)
     {
         if (m == Msg.Say) { if (!p.In || b.Length > 2000) return true; var f = new Wire(b); f.R.ReadString(); string t = Clean(f.R.ReadString(), 300); if (t == "") return true; Hear(p.Name, t); var w = new Wire(); w.W.Write(p.Name); w.W.Write(t); All(Msg.Say, w.Bytes, p); return true; }

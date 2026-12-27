@@ -18,13 +18,27 @@ public static class Updates
     public static string System_ => Game.Mac ? "Mac" : Game.Linux ? "Linux" : "Windows"; /// <summary>What the game is called in the zip, on a Mac the app is looked for instead.</summary>
     public static string Program => Game.Linux ? "CityGame.x86_64" : "CityGame.exe"; static bool Built => !OS.HasFeature("editor");
     /// <summary>The newest version when it is newer than this one and there is a file for this computer, else null.</summary>
-    public static UpdateNote Found { get; private set; } static bool _asked;
+    public static UpdateNote Found { get; private set; } static bool _asked; /// <summary>Whether GitHub or the room server said anything the last time.</summary>
+    public static bool Answered { get; private set; }
+    /// <summary>What the player gets to read once after an update, and any time from the title screen. Written anew for every version; RoomTest complains when it was forgotten.</summary>
+    public const string NewsFor = "6.1.1"; public static readonly string[] News =
+    {
+        "Watch a friend: the eye beside a name at the top shows you what they see, live, until you move the view.",
+        "The game calls you when a friend knocks or writes while you are in another program.",
+        "The balance at the top also shows the one-time fees that builders paid, so the money adds up.",
+        "The graph in Statistics runs up to today.",
+        "When two players have different versions, both read who has to update.",
+        "The game remembers your choice for day and night and for moving at the screen edge.",
+        "This window, and a button that looks for updates."
+    };
+    /// <summary>The first start with this version on a computer that had an older one.</summary>
+    public static bool JustUpdated => Built && Settings.Seen != Mine;
     /// <summary>Where the releases lie for everybody to see, or null: tests with a server of their own ask only that one.</summary>
     public static Releases Page = Rooms.Use == null ? new() : null;
     /// <summary>Asks once each time the game runs; true when there is something new. Never complains: without a server there is just nothing to offer.</summary>
-    public static async Task<bool> Look(bool again = false) { if (Found != null) return true; if (_asked && !again || !Built && Rooms.Use == null) return false; _asked = true;
+    public static async Task<bool> Look(bool again = false) { if (Found != null) return true; if (_asked && !again || !Built && Rooms.Use == null) return false; _asked = true; Answered = false;
         async Task<UpdateNote> Server() { try { return Rooms.Server == "" ? null : await Rooms.Newest(Rooms.Server); } catch (Rooms.Says) { return null; } } async Task<UpdateNote> Web() => Rooms.Use == null && Page != null && await Page.Note() is { } b ? UpdateNote.Read(b) : null;
-        foreach (var n in await Task.WhenAll(Task.Run(Web), Task.Run(Server))) if (n != null && n.Files.ContainsKey(System_) && UpdateNote.Newer(n.Version, Found?.Version ?? Mine)) Found = n; return Found != null;
+        foreach (var n in await Task.WhenAll(Task.Run(Web), Task.Run(Server))) if (n != null) { Answered = true; if (n.Files.ContainsKey(System_) && UpdateNote.Newer(n.Version, Found?.Version ?? Mine)) Found = n; } return Found != null;
     }
 
     /// <summary>What is replaced: the program on Windows and Linux, the app on a Mac.</summary>

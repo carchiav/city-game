@@ -20,7 +20,7 @@ public partial class RoomTest : Node
     int _bad; void Check(string what, bool ok, string more = "") { if (!ok) _bad++; Console.WriteLine($"{(ok ? "ok  " : "BAD ")} {what}   {more}"); }
     static async Task<bool> Until(Func<bool> f, double secs = 6) { var t = Stopwatch.StartNew(); while (t.Elapsed.TotalSeconds < secs) { if (f()) return true; await Task.Delay(20); } return f(); }
     static async Task<string> Fails(Func<Task> f) { try { await f(); return null; } catch (Rooms.Says e) { return e.Message; } catch (Exception e) { return "?? " + e.GetType().Name + " " + e.Message; } }
-    public override void _Ready() { bool mac = Game.Mac; string part = ShotRig.Arg("part"); Task.Run(async () => { try { if (part is "" or "rooms") { await Room(); await Rude(); } if (part is "" or "rooms" or "password") await Password(); if (part is "" or "updates" or "github") await GitHub(); if (part is "" or "updates") { await Update(); await Swap(mac); } } catch (Exception e) { Check("stopped", false, e.ToString()); } Console.WriteLine(_bad == 0 ? "ROOMS GOOD" : $"{_bad} PROBLEMS"); Callable.From(() => GetTree().Quit(_bad == 0 ? 0 : 1)).CallDeferred(); }); }
+    public override void _Ready() { bool mac = Game.Mac; string part = ShotRig.Arg("part"); Task.Run(async () => { try { if (part is "" or "rooms") { await Room(); await Rude(); } if (part is "" or "rooms" or "password") await Password(); if (part is "" or "rooms" or "versions") await Versions(); if (part is "" or "updates" or "github") await GitHub(); if (part is "" or "updates") { await Update(); await Swap(mac); } } catch (Exception e) { Check("stopped", false, e.ToString()); } Console.WriteLine(_bad == 0 ? "ROOMS GOOD" : $"{_bad} PROBLEMS"); Callable.From(() => GetTree().Quit(_bad == 0 ? 0 : 1)).CallDeferred(); }); }
 
     async Task Room()
     {
@@ -70,6 +70,19 @@ public partial class RoomTest : Node
             var sv = new RoomServer(0, true); sv.Newest = new(note, new() { [item.Name] = file }); got = await Updates.Fetch($"127.0.0.1:{sv.At}", item, to, null, default, "9.9"); Check("then the room server hands it out", UpdateNote.ShaOf(got) == item.Sha); sv.Dispose();
         }
         finally { Updates.Page = was; UpdateNote.Key = wasKey; web.Stop(); Directory.Delete(dir, true); }
+    }
+
+    /// <summary>Two sides of different ages: a newer game, a newer server, and what each player gets to read.</summary>
+    async Task Versions()
+    {
+        Check("the news belong to this version", Updates.NewsFor == Updates.Mine && Updates.News.Length > 0, $"news for {Updates.NewsFor}, game {Updates.Mine}");
+        string s = Session.Differ("0.6.1/12", "0.6.1.1/12", "Ann"); Check("the older one reads: update yours", s.Contains("Ann plays version 6.1.1 and you play 6.1.") && s.Contains("Update your game first"), s); s = Session.Differ("0.6.1.1/12", "0.6.1/12", "Bob"); Check("the newer one reads: they have to", s == "Bob still plays version 6.1 and you play 6.1.1. They have to update first", s); s = Session.Differ("0.6.1.1/12", "0.6.1.1/13", "Bob"); Check("the same number, another build", s.Contains("another build"), s); s = Session.Differ("0.6.1.1/12", "", "Bob"); Check("a version that makes no sense breaks nothing", s != "", s);
+        var was = Session.Pretend; Session.Pretend = "0.6.1.1/12"; Check("in the lists", Session.Differs("0.6.1.1/12") == null && Session.Differs("0.7/13").Contains("update your game") && Session.Differs("0.6.0.1/12") == "still plays version 6.0.1", Session.Differs("0.7/13")); Session.Pretend = was;
+        // a room server from before 6.1 hangs up on the new greeting, but still gives new versions on the old one
+        var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); string at = $"127.0.0.1:{((IPEndPoint)l.LocalEndpoint).Port}"; _ = Task.Run(async () => { while (true) { TcpClient t; try { t = await l.AcceptTcpClientAsync(); } catch (Exception) { return; } using (t) { var q = t.GetStream(); string line = await RoomServer.ReadLine(q, 400, default); if (line == RoomServer.Old + "\tNEWEST") await q.WriteAsync(Encoding.UTF8.GetBytes("NO\tNothing\n")); } } });
+        string no = await Fails(() => Rooms.List(at)); Check("a server that is older than the game", no == "The room server is older than this game. Whoever runs it has to update it", no); no = await Fails(() => Rooms.Join(at, "ABCDEF")); Check("the same when joining with a code", no?.Contains("older than this game") == true, no); using (var room = new RoomLine(at, true, "Harbor Mesa", "Ann", "0.9/12", 3, _ => { })) Check("and the host reads it at the room", await Until(() => room.Trouble?.Contains("older than this game") == true, 8), room.Trouble); Check("a search for updates there finds nothing and breaks nothing", await Fails(async () => await Rooms.Newest(at)) == null); l.Stop();
+        // a server that only knows an older version than the game: rooms work, and nobody is sent backwards
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256); string kept = UpdateNote.Key; UpdateNote.Key = Convert.ToBase64String(key.ExportSubjectPublicKeyInfo()); try { var sv = new RoomServer(0, true); at = $"127.0.0.1:{sv.At}"; sv.Newest = new(UpdateNote.Sign(UpdateNote.Text("6.0", new[] { ("Windows", new UpdateNote.Item("City-Game-6.0-Windows.zip", 5, new string('a', 64))) }), key), new()); var n = await Rooms.Newest(at); Check("a server that is behind offers nothing newer", n?.Version == "6.0" && !UpdateNote.Newer(n.Version, Updates.Mine), n?.Version); using var room = new RoomLine(at, true, "Harbor Mesa", "Ann", "0.9/12", 3, _ => { }); Check("and its rooms still work", await Until(() => room.Up, 8) && (await Rooms.List(at)).Count == 1, room.Trouble); sv.Dispose(); } finally { UpdateNote.Key = kept; }
     }
 
     async Task Rude()

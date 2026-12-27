@@ -1,4 +1,14 @@
-CITY GAME, version 6.1 (27 December 2026)
+CITY GAME, version 6.1.1 (27 December 2026)
+
+NEW IN VERSION 6.1.1
+Watch a friend: the eye beside a name at the top shows what they see, live, until
+you move the view.
+The game calls you when a friend knocks or writes while you are in another program.
+The balance at the top also shows the one-time fees that builders paid.
+The graph in Statistics runs up to today.
+When two players have different versions, both read who has to update.
+The game remembers day and night and moving at the screen edge.
+Version on the title screen: what is new, and a button that looks for updates.
 
 NEW IN VERSION 6.1
 How to play is new: steps for a first town that tick themselves off, what your

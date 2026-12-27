@@ -33,12 +33,22 @@ public partial class Hud
     {
         if (_roomBox == null || !IsInstanceValid(_roomBox)) return; if (Rooms.Server != "" && !_roomsBusy && (_roomsLocked ? Rooms.Secret != _roomsKey : Time.GetTicksMsec() >= _roomsAt)) AskRooms(); string say = Rooms.Server == "" ? "No room server is set" : _roomsSay != "" ? _roomsSay : _rooms_ == null ? "Looking" : _rooms_.Count == 0 ? "None right now. A private room is not in this list: type its code below" : ""; string now = say + string.Join("|", _rooms_ ?? new()); if (now == _roomsSeen) return; _roomsSeen = now; Wipe(_roomBox); if (_roomsLocked && Rooms.Server != "") { PasswordPart(_roomBox, _roomsWrong); return; } if (say != "") { _roomBox.AddChild(L(say, 14, Theme_.Dim)); return; }
         var box = _roomBox; if (_rooms_.Count > 4) { var s = new ScrollContainer { CustomMinimumSize = new Vector2(450, 250), HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled }; box.AddChild(s); s.AddChild(box = new VBoxContainer()); }
-        foreach (var r in _rooms_) { bool same = r.Version == Session.Version; var b = B($"{r.City}\n{r.Who}, {r.Players} of {r.Most} players{(!same ? ", another version of the game" : r.Players >= r.Most ? ", full" : "")}", () => { Settings.Save(_g); P.Join(r.Code); }, null, Rooms.Pretty(r.Code)); b.Alignment = HorizontalAlignment.Left; b.CustomMinimumSize = new Vector2(440, 54); b.Disabled = !same || r.Players >= r.Most; box.AddChild(b); }
+        foreach (var r in _rooms_) { bool same = r.Version == Session.Version; var b = B($"{r.City}\n{r.Who}, {r.Players} of {r.Most} players{(Session.Differs(r.Version) is { } d ? ", " + d : r.Players >= r.Most ? ", full" : "")}", () => { Settings.Save(_g); P.Join(r.Code); }, null, Rooms.Pretty(r.Code)); b.Alignment = HorizontalAlignment.Left; b.CustomMinimumSize = new Vector2(440, 54); b.Disabled = !same || r.Players >= r.Most; box.AddChild(b); }
     }
 
     // ------------------------------------------------------------ new versions
 
     async void OfferUpdate(VBoxContainer v) { Updates.Tidy(); if (!await Updates.Look() || !IsInstanceValid(this) || !IsInstanceValid(v) || v != _title) return; var b = B($"Update to version {Updates.Found.Version}", OpenUpdate, "star"); b.CustomMinimumSize = new Vector2(280, 46); b.AddThemeColorOverride("font_color", Theme_.Good); v.AddChild(b); v.MoveChild(b, 2); }
+    /// <summary>What this version brings, and a look whether there is a newer one.</summary>
+    public void OpenVersion()
+    {
+        var v = Window($"Version {Updates.Mine}", 460); if (Updates.NewsFor == Updates.Mine) { v.AddChild(L("New in this version", 14, Theme_.Accent, true)); foreach (string s in Updates.News) { var l = L("\u2022  " + s, 14, null, false, true); l.CustomMinimumSize = new Vector2(430, 0); v.AddChild(l); } v.AddChild(Gap(4)); }
+        var say = Say(""); say.Visible = false; Button look = null; look = B("Look for updates", Ask, "star"); v.AddChild(look); v.AddChild(say);
+        async void Ask()
+        {
+            look.Disabled = true; say.Visible = true; say.Text = "Looking"; bool any = await Updates.Look(true); if (!IsInstanceValid(this) || !IsInstanceValid(say)) return; look.Disabled = false; if (any) { CloseWindow(); OpenUpdate(); return; } say.Text = Updates.Answered ? "You have the newest version." : "Neither GitHub nor the room server answered. Try again later.";
+        }
+    }
     /// <summary>The button and the line that says how it goes, for tests.</summary>
     public (Button go, Label say) Updating { get; private set; }
     public void OpenUpdate()
