@@ -20,7 +20,7 @@ public partial class RoomTest : Node
     int _bad; void Check(string what, bool ok, string more = "") { if (!ok) _bad++; Console.WriteLine($"{(ok ? "ok  " : "BAD ")} {what}   {more}"); }
     static async Task<bool> Until(Func<bool> f, double secs = 6) { var t = Stopwatch.StartNew(); while (t.Elapsed.TotalSeconds < secs) { if (f()) return true; await Task.Delay(20); } return f(); }
     static async Task<string> Fails(Func<Task> f) { try { await f(); return null; } catch (Rooms.Says e) { return e.Message; } catch (Exception e) { return "?? " + e.GetType().Name + " " + e.Message; } }
-    public override void _Ready() { bool mac = Game.Mac; string part = ShotRig.Arg("part"); Task.Run(async () => { try { if (part is "" or "rooms") { await Room(); await Rude(); } if (part is "" or "rooms" or "password") await Password(); if (part is "" or "rooms" or "versions") await Versions(); if (part is "" or "updates" or "github") await GitHub(); if (part is "" or "updates") { await Update(); await Swap(mac); } } catch (Exception e) { Check("stopped", false, e.ToString()); } Console.WriteLine(_bad == 0 ? "ROOMS GOOD" : $"{_bad} PROBLEMS"); Callable.From(() => GetTree().Quit(_bad == 0 ? 0 : 1)).CallDeferred(); }); }
+    public override void _Ready() { bool mac = Game.Mac; string part = ShotRig.Arg("part"); Task.Run(async () => { try { if (part is "" or "rooms") { await Room(); await Rude(); } if (part is "" or "rooms" or "limit") await Limit(); if (part is "" or "rooms" or "password") await Password(); if (part is "" or "rooms" or "versions") await Versions(); if (part is "" or "updates" or "github") await GitHub(); if (part is "" or "updates") { await Update(); await Swap(mac); } } catch (Exception e) { Check("stopped", false, e.ToString()); } Console.WriteLine(_bad == 0 ? "ROOMS GOOD" : $"{_bad} PROBLEMS"); Callable.From(() => GetTree().Quit(_bad == 0 ? 0 : 1)).CallDeferred(); }); }
 
     async Task Room()
     {
@@ -38,6 +38,15 @@ public partial class RoomTest : Node
         int port = sv.At; string code = pub.Code; sv.Dispose(); Check("the host reads that the server is gone", await Until(() => !pub.Up && !priv.Up, 8), pub.Trouble); no = await Fails(() => Rooms.List(at)); Check("so does whoever looks for a city", no == "The room server does not answer", no);
         RoomServer again = null; await Until(() => { try { again = new RoomServer(port, true); return true; } catch (SocketException) { return false; } }); Check("the rooms come back with the same code", await Until(() => pub.Up && priv.Up, 12) && (await Rooms.List(at)).FirstOrDefault()?.Code == code);
         pub.Set(3, "Harbor Mesa"); await Task.Delay(3300); no = await Fails(() => Rooms.Join(at, code)); Check("a full city", no == "The city is full", no); pub.Dispose(); Check("a closed room leaves the list", await Until(() => again.Rooms == 1)); again.Dispose();
+    }
+
+    /// <summary>How many may play in one city is the server's number. --server address: a server from before 6.1.2, which does not know such a number.</summary>
+    async Task Limit()
+    {
+        if (ShotRig.Arg("server") is { Length: > 0 } older) { using var o = new RoomLine(older, false, "Harbor Mesa", "Ann", "0.6.2/12", Session.Top, _ => { }); Check("a room on an older server", await Until(() => o.Up), o.Trouble); Check("three there, as always", o.Most == 3, $"{o.Most}"); return; }
+        int allowed = 5; using var sv = new RoomServer(0, true) { Players = () => allowed, Beats = TimeSpan.FromSeconds(0.5) }; string at = $"127.0.0.1:{sv.At}"; using var room = new RoomLine(at, true, "Harbor Mesa", "Ann", "0.6.2/12", Session.Top, _ => { }); using var old = new RoomLine(at, true, "Old Town", "Bob", "0.6.1.1/12", 3, _ => { }); Check("a room takes the server's number", await Until(() => room.Up && old.Up) && room.Most == 5, $"{room.Most}"); Check("an older game stays at three", old.Most == 3, $"{old.Most}");
+        room.Set(4, "Harbor Mesa"); await Task.Delay(3300); var l = await Rooms.List(at); Check("the list says so", l.FirstOrDefault(x => x.Code == room.Code) is { Players: 4, Most: 5 }, string.Join(", ", l)); string no = await Fails(async () => (await Rooms.Join(at, room.Code)).Dispose()); Check("a fifth gets in", no == null, no);
+        allowed = 4; Check("a lower number arrives while the room is open", await Until(() => room.Most == 4), $"{room.Most}"); no = await Fails(async () => (await Rooms.Join(at, room.Code)).Dispose()); Check("now it is full", no == "The city is full", no); allowed = 99; Check("never more than the game can take", await Until(() => room.Most == Session.Top), $"{room.Most}"); allowed = 0; Check("never fewer than two", await Until(() => room.Most == 2), $"{room.Most}"); allowed = 8; Check("the older game never gets more than three", await Until(() => room.Most == 8 && old.Most == 3) && old.Up, $"{old.Most}");
     }
 
     /// <summary>A server with a password: who gets in, who does not, and what a game from before 6.1 is told.</summary>

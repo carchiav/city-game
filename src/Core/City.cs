@@ -29,7 +29,7 @@ public sealed partial class City
         for (int i = 0; i < _bhash.Length; i++) _bhash[i] = new();
         Planner = new RoadPlanner(Net, Hf) { Other = Rail, BuildingTest = TestRoad }; RailPlanner = new RoadPlanner(Rail, Hf) { Other = Net, BuildingTest = TestRoad }; Zones = new ZoneGrid(Net, Hf) { BuildingsIn = BuildingsIn, Rail = Rail, Asleep = Asleep };
         Rail.Changed += (edges, _, removed, rect) => { Zones.Rebuild(new HashSet<int>(), rect); Shade(edges, removed, rect); RailVersion++; };
-        Net.Changed += (edges, nodes, removed, rect) => { Zones.Rebuild(removed, rect); Reattach(rect); LineStreets(removed, edges.Select(e => e.Id)); Shade(edges, removed, rect); RoadsVersion++; };
+        Net.Changed += (edges, nodes, removed, rect) => { var at = Net.Places; if (at.Length < 2) { Zones.Rebuild(removed, rect); Reattach(rect); } else foreach (var q in at) { Zones.Rebuild(removed.Where(id => Zones.Strips.TryGetValue(id, out var s) && s[0].E.C.Bounds(s[0].E.T.Half).Intersects(q, true)).ToHashSet(), q); Reattach(q); } LineStreets(removed, edges.Select(e => e.Id)); Shade(edges, removed, rect); RoadsVersion++; };
     }
     public int RoadsVersion;
 

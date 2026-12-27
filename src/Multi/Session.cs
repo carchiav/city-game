@@ -11,13 +11,13 @@ using Godot;
 namespace CityGame;
 
 /// <summary>
-/// Up to three players in one city. The host has the saved city and runs it; the others get all of it when they join, and from then on what changes (Sync.cs). Everybody sees where the others look,
+/// Several players in one city: three, or as many as the room server allows. The host has the saved city and runs it; the others get all of it when they join, and from then on what changes (Sync.cs). Everybody sees where the others look,
 /// what they point at, and what they are about to build (SessionView.cs). The menus are in HudParty.cs.
 /// </summary>
 public sealed partial class Session : Node
 {
-    public const int Port = 27520, Most = 3; /// <summary>Tests stay on this computer: then no firewall asks anything.</summary>
-    public static bool Home; public static readonly Color[] Paint = { new(1f, 0.70f, 0.25f), new(0.98f, 0.45f, 0.78f), new(0.35f, 0.92f, 0.72f) }; /// <summary>The same colors as light, for the shaders.</summary>
+    public const int Port = 27520, Usual = RoomServer.Usual, Top = RoomServer.Top; /* Top: colors, shaders and the numbers of new roads are made for that many */ /// <summary>Tests stay on this computer: then no firewall asks anything.</summary>
+    public static bool Home; public static readonly Color[] Paint = { new(1f, 0.70f, 0.25f), new(0.98f, 0.45f, 0.78f), new(0.35f, 0.92f, 0.72f), new(0.70f, 0.58f, 1f), new(0.86f, 0.92f, 0.32f), new(0.36f, 0.80f, 1f), new(1f, 0.47f, 0.38f), new(0.93f, 0.90f, 0.82f) }; /// <summary>The same colors as light, for the shaders.</summary>
     public static Vector3[] Lights => Paint.Select(c => c.SrgbToLinear()).Select(c => new Vector3(c.R, c.G, c.B)).ToArray();
     /// <summary>The game blinks in the bar of the desktop when something waits for the player while they are in another program.</summary>
     static void Call() { if (DisplayServer.GetName() != "headless" && !DisplayServer.WindowIsFocused()) DisplayServer.WindowRequestAttention(); }
@@ -36,7 +36,7 @@ public sealed partial class Session : Node
 
     public sealed class Player
     {
-        public int Seat; public string Name = "Player"; public Link L; /* let in, and has the city */ public bool Wants, In; /* the city is open on the other screen */ public bool Set; /* traffic was counted meanwhile */ public bool Missed; public long Size; public uint Ack; public byte Turn; public double Since; public Color C => Paint[Math.Clamp(Seat, 0, Most - 1)];
+        public int Seat; public string Name = "Player"; public Link L; /* let in, and has the city */ public bool Wants, In; /* the city is open on the other screen */ public bool Set; /* traffic was counted meanwhile */ public bool Missed; public long Size; public uint Ack; public byte Turn; public double Since; public Color C => Paint[Math.Clamp(Seat, 0, Top - 1)];
         /// <summary>Where the camera is, where it looks, and what the pointer is on; Seen is what is drawn, which follows smoothly.</summary>
         public Vector3 Cam, SeenCam; public Quaternion Look = Quaternion.Identity, SeenLook = Quaternion.Identity; public Vector3 Focus; public float Fov = 48, Aspect = 1.7f, Dist = 500, SeenDist = 500; public Vector3? Cursor; public Vector3 SeenCursor; public string Doing = ""; public bool Here, Fresh; public byte[] Ghost; public bool GhostNew; /// <summary>What this player has selected, see Game.Picked.</summary>
         public (byte kind, int id, Vector2 at) Pick;
@@ -55,13 +55,14 @@ public sealed partial class Session : Node
     public string Host(int port = Port)
     {
         if (Hosting) return null; if (Joined) return "You are a guest in this city"; if (C == null || !_g.Playing) return "Open a city first"; TcpListener l = null; for (int i = 0; i < 10 && l == null; i++) try { l = new TcpListener(Home ? IPAddress.Loopback : IPAddress.Any, port + i) { ExclusiveAddressUse = true }; l.Start(4); At = port + i; } catch (SocketException) { l = null; }
-        if (l == null) return "No free port for the others to connect to"; _door = l; Hosting = true; _g.Hud.DevChanged(); Me = new Player { Seat = 0, Name = Named(Settings.Player) }; string v = Version; try { _bell = new Finder(() => $"CityGame!\n{At}\n{_heads}\n{v}\n{Me.Name}\n{_title}", Home); } catch (SocketException) { /* they can still type the address */ }
+        if (l == null) return "No free port for the others to connect to"; _door = l; Hosting = true; _g.Hud.DevChanged(); Me = new Player { Seat = 0, Name = Named(Settings.Player) }; string v = Version; try { _bell = new Finder(() => $"CityGame!\n{At}\n{_heads}\n{v}\n{Me.Name}\n{_title}\n{_limit}", Home); } catch (SocketException) { /* they can still type the address */ }
         _ = Answer(l); Adopt(C); Changes++; return null;
     }
     RoomLine _room; int _roomSeen; /// <summary>The room on the server this city is open in, if any.</summary>
-    public RoomLine Room => _room;
+    public RoomLine Room => _room; volatile int _limit = Usual; /// <summary>How many players may be in this city, the host included: what the room server allows while the city is open there, else three.</summary>
+    public int Most => _limit = _room?.Most ?? Usual;
     /// <summary>Opens a room on the room server: a public one that everybody sees in the list, or a private one for whoever has the code. Opens the city to others too if it is not yet. Null when that worked, else why not.</summary>
-    public string OpenRoom(bool open) { if (Rooms.Server == "") return "No room server is set"; if (Host() is { } why) return why; CloseRoom(); _room = new RoomLine(Rooms.Server, open, C.Name, Me.Name, Version, Most, l => { if (_came.Count > 8) l.Dispose(); else _came.Enqueue(l); }); _roomSeen = -1; Changes++; return null; }
+    public string OpenRoom(bool open) { if (Rooms.Server == "") return "No room server is set"; if (Host() is { } why) return why; CloseRoom(); _room = new RoomLine(Rooms.Server, open, C.Name, Me.Name, Version, Top, l => { if (_came.Count > 8) l.Dispose(); else _came.Enqueue(l); }); _roomSeen = -1; Changes++; return null; }
     public void CloseRoom() { if (_room == null) return; _room.Dispose(); _room = null; Changes++; }
     volatile int _heads = 1; volatile string _title = "";
     async Task Answer(TcpListener l) { while (true) try { var t = await l.AcceptTcpClientAsync(); if (_came.Count > 8) { t.Dispose(); continue; } _came.Enqueue(new Link(t)); } catch (ObjectDisposedException) { return; } catch (Exception) { if (_door != l) return; await Task.Delay(200); } }
@@ -88,7 +89,7 @@ public sealed partial class Session : Node
     public void Let(Player p, bool yes)
     {
         if (!Knocking.Remove(p)) return; Changes++; if (!yes || Others.Count >= Most - 1) { Refuse(p.L, yes ? "The city is full" : $"{Me.Name} did not let you in"); return; }
-        p.Seat = Enumerable.Range(1, Most - 1).First(s => Others.All(o => o.Seat != s)); p.L.Trusted = true; p.Wants = true; Others.Add(p); _heads = Others.Count + 1; Tell(); _g.Hud.Toast($"{p.Name} is joining", 1);
+        p.Seat = Enumerable.Range(1, Top - 1).First(s => Others.All(o => o.Seat != s)); p.L.Trusted = true; p.Wants = true; Others.Add(p); _heads = Others.Count + 1; Tell(); _g.Hud.Toast($"{p.Name} is joining", 1);
     }
     static void Refuse(Link l, string why) { var w = new Wire(); w.W.Write(why); l.Send(Msg.No, w.Bytes); l.Dispose(); }
     /// <summary>The host sends somebody away.</summary>
@@ -116,7 +117,7 @@ public sealed partial class Session : Node
         // The city goes to whoever waits for it: first the traffic is written down, then everything in one moment.
         if (Others.Any(p => p.Wants)) { _first ??= C.SendTraffic() ?? Task.FromResult(Array.Empty<byte>()); if (_first.IsCompleted) { var t = _first.IsCompletedSuccessfully ? _first.Result : Array.Empty<byte>(); _first = null; Hand(t); } }
         if (_count is { IsCompleted: true } done) { _count = null; if (done.IsCompletedSuccessfully) foreach (var p in Others) if (!p.In) continue; else if (!p.Set) { p.Missed = true; _newest = done.Result; } else if (p.L.Waiting < 24 << 20) p.L.Send(Msg.Traffic, done.Result); }
-        if (_room != null) { _room.Set(_heads, C.Name); if (_room.Changes != _roomSeen) { _roomSeen = _room.Changes; Changes++; } } if ((_pulse -= dt) <= 0) { _pulse = 0.25; _title = C.Name; Spread(); }
+        _ = Most; if (_room != null) { _room.Set(_heads, C.Name); if (_room.Changes != _roomSeen) { _roomSeen = _room.Changes; Changes++; } } if ((_pulse -= dt) <= 0) { _pulse = 0.25; _title = C.Name; Spread(); }
         foreach (var p in Others.ToArray())
         {
             if (p.L.Dead) { Gone(p, null, $"{p.Name} has left"); continue; } if (p.L.Waiting > 200 << 20 && p.In) { Gone(p, "The connection is too slow", $"{p.Name} could not keep up and is out"); continue; }
@@ -132,7 +133,7 @@ public sealed partial class Session : Node
     public static bool FullTables;
     void Hand(byte[] traffic)
     {
-        if (_sync == null) { _c.Shared = true; _c.TakeSeat(0, Most); _sync = new City.Sync(_c, false); } else Spread(); var city = traffic.Length > 0 && !_c.GuestsCount && !FullTables ? SaveGame.Lean(_c) : SaveGame.Bytes(_c); var to = new List<Player>(); foreach (var p in Others) if (p.Wants) { p.Wants = p.Set = p.Missed = false; p.In = true; p.Size = 0; p.Ack = 0; p.Turn = _turn; var w = new Wire(); w.W.Write(_turn); w.W.Write(city.Length); w.W.Write(traffic.Length); w.W.Write((byte)p.Seat); w.W.Write(_c.GuestsCount); w.W.Write(Me.Name); p.L.Send(Msg.City, w.Bytes); to.Add(p); } Tell();
+        if (_sync == null) { _c.Shared = true; _c.TakeSeat(0, Top); _sync = new City.Sync(_c, false); } else Spread(); var city = traffic.Length > 0 && !_c.GuestsCount && !FullTables ? SaveGame.Lean(_c) : SaveGame.Bytes(_c); var to = new List<Player>(); foreach (var p in Others) if (p.Wants) { p.Wants = p.Set = p.Missed = false; p.In = true; p.Size = 0; p.Ack = 0; p.Turn = _turn; var w = new Wire(); w.W.Write(_turn); w.W.Write(city.Length); w.W.Write(traffic.Length); w.W.Write((byte)p.Seat); w.W.Write(_c.GuestsCount); w.W.Write(Me.Name); p.L.Send(Msg.City, w.Bytes); to.Add(p); } Tell();
         // Said first, packed on other threads. What changes in the city meanwhile goes in between and waits over there until the city is open.
         byte turn = _turn; int row = (W.TileN + 1) * 2; _ = Task.Run(() => { try { var z = Parcel.Pack(turn, city, traffic, row); foreach (var p in to) { p.Size = z.Sum(x => (long)x.Length); for (int i = 0; i < z.Length; i++) p.L.Send(Msg.Piece, z[i]); } } catch (Exception e) { GD.PushError(e.ToString()); foreach (var p in to) p.L.Dispose(); } });
     }
@@ -188,7 +189,7 @@ public sealed partial class Session : Node
     {
         var f = new Wire(b); _turn = f.R.ReadByte(); f.R.ReadInt32(); bool counted = f.R.ReadInt32() > 0; int seat = f.R.ReadByte(); bool own = f.R.ReadBoolean(); string host = Named(f.R.ReadString()); byte turn = _turn; var link = _host; var box = link.Coming(turn) ?? throw new InvalidDataException("no city"); Me.Seat = seat; Status = "Opening the city"; Changes++;
         var was = Joined ? C : null; var o = W.Origin; var (focus, dist, yaw, pitch) = (_g.Rig.Focus, _g.Rig.Dist, _g.Rig.Yaw, _g.Rig.Pitch); Drop(); if (was == null) Others.Clear(); if (Others.All(p => p.Seat != 0)) Others.Add(new Player { Seat = 0, Name = host }); Joined = true; Joining = false; HostWas = host;
-        City Make() { try { var c = SaveGame.FromStream(box); c.Guest = c.Shared = true; c.GuestsCount = own; c.TakeSeat(seat, Most); var t = box.Traffic(); if (counted) c.TakeTraffic(t); return c; } finally { link.Done(turn); } }
+        City Make() { try { var c = SaveGame.FromStream(box); c.Guest = c.Shared = true; c.GuestsCount = own; c.TakeSeat(seat, Top); var t = box.Traffic(); if (counted) c.TakeTraffic(t); return c; } finally { link.Done(turn); } }
         Opening.Coming = () => { var (got, size) = box.Come; return box.Whole ? (null, 1) : size == 0 ? ($"{host} is packing the city", 0) : ($"Getting the city, {got / 1e6:0} of {size / 1e6:0} MB", got / (float)size); };
         _g.Open(Make, true, was == null ? $"Joining {host}" : "Getting the city again", () => { _c = C; _asked = _pulses = 0; _c.Ask = (w, s, x) => { var q = new Wire(); q.W.Write((byte)w); q.W.Write(s ?? ""); q.W.Write(x); To(Msg.Wish, q.Bytes); }; _sync = new City.Sync(_c, true); To(Msg.Ready, Array.Empty<byte>()); Status = ""; Changes++; if (was == null) _g.Hud.Toast($"You are in {_c.Name} with {host}", 1); }, () => Lost(box.Lost ? "The connection was lost while the city was on its way" : "The city could not be opened"),
             () => { if (was == null || C.Name != was.Name) return; var by = o - W.Origin; _g.Rig.Focus = focus + new Vector3(by.X, 0, by.Y); _g.Rig.Dist = dist; _g.Rig.Yaw = yaw; _g.Rig.Pitch = pitch; _g.Rig.Jump(); });

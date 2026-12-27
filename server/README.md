@@ -22,6 +22,12 @@ Write it into the first line of `password.txt` beside the program. Capital lette
 
 The password never travels over the line: the server sends a random word, and the game answers with a proof that it knows the password. 12 wrong tries a minute from one address are the most. Take a password that is hard to guess and used nowhere else: whoever listens on the line could try guesses at home. Games before 6.1 know no password, so they can't use the rooms of a server from 6.1 on. They still get the new version there. Never put the password on GitHub or into the game.
 
+## How many players in one city
+
+Write the number into the first line of `players.txt` beside the program: 2 to 8, the host counted. The program makes that file with a 3 in it when it is missing. A new number counts within seconds, for open rooms too, and the server needs no new start. A lower one sends nobody away; it only lets nobody else in.
+
+Every guest needs another line from the host through this server: with 8 players in a big city that can be 7 MB a second, up from the host and both in and out here. Games of version 6.1.1 and older stay at three players, whatever the number. Without this server, at home or over a port of the host, it is always three.
+
 ## Starting it
 
     CityRooms --repo OWNER/NAME --files FOLDER

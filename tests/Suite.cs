@@ -138,7 +138,7 @@ public partial class CrossPlay : Node3D
     }
     (City, City.Sync) Join(string d)
     {
-        using var r = new BinaryReader(File.OpenRead(Path.Combine(d, "shared.bin"))); byte[] Get() => Wire.Open(r.ReadBytes(r.ReadInt32()), 0, 1 << 28); var g = SaveGame.FromBytes(Get()); g.Guest = g.Shared = true; g.TakeSeat(1, 3); g.TakeTraffic(Get()); var sw = Stopwatch.StartNew(); while (!g.Counted && sw.Elapsed.TotalSeconds < 60) { g.PumpTraffic(); Thread.Sleep(1); } Check("the traffic comes over", g.Counted && g.Traffic.Trips.Count > 0, $"{g.Traffic.Trips.Count:N0} trips"); var s = new City.Sync(g, true); int n = r.ReadInt32(); for (int i = 0; i < n; i++) s.FromHost(0, Get()); return (g, s);
+        using var r = new BinaryReader(File.OpenRead(Path.Combine(d, "shared.bin"))); byte[] Get() => Wire.Open(r.ReadBytes(r.ReadInt32()), 0, 1 << 28); var g = SaveGame.FromBytes(Get()); g.Guest = g.Shared = true; g.TakeSeat(1, Session.Top); g.TakeTraffic(Get()); var sw = Stopwatch.StartNew(); while (!g.Counted && sw.Elapsed.TotalSeconds < 60) { g.PumpTraffic(); Thread.Sleep(1); } Check("the traffic comes over", g.Counted && g.Traffic.Trips.Count > 0, $"{g.Traffic.Trips.Count:N0} trips"); var s = new City.Sync(g, true); int n = r.ReadInt32(); for (int i = 0; i < n; i++) s.FromHost(0, Get()); return (g, s);
     }
     void Read(string d)
     {

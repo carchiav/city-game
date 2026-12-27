@@ -14,7 +14,7 @@ public partial class Game
 
     /// <summary>How strongly a road glows and for whom: 1 is this player, less is another one. The shader takes it apart again.</summary>
     internal float Glow(int slot) => slot == (SelE?.Slot ?? -1) ? 1 : _theirE.TryGetValue(slot, out int seat) ? Seat(seat) : 0;
-    static float Seat(int seat) => (50 * (seat + 1) + 0.5f) / 255;
+    static float Seat(int seat) => (25 * (seat + 1) + 0.5f) / 255;
 
     /// <summary>Lights up what the others have selected. Costs nothing while that stays the same.</summary>
     public void ShowPicks(IReadOnlyList<Session.Player> others)

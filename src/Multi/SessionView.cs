@@ -96,7 +96,7 @@ public sealed partial class Session
     }
     public void StopWatching() { if (Watched == null) return; Watched = null; if (_g.Rig != null && _g.Life is not { Following: true }) _g.Rig.Follow = null; Changes++; }
     /// <summary>Whether this player watches somebody who, maybe by way of the third, watches us: two views that follow each other never come to rest.</summary>
-    bool Circle(Player p) { for (int i = 0; i < Most && p != null; i++) { if (!p.Doing.StartsWith(Watches)) return false; string who = p.Doing[Watches.Length..]; if (who == Me.Name) return true; p = Others.Find(o => o.Name == who); } return false; }
+    bool Circle(Player p) { for (int i = 0; i < Top && p != null; i++) { if (!p.Doing.StartsWith(Watches)) return false; string who = p.Doing[Watches.Length..]; if (who == Me.Name) return true; p = Others.Find(o => o.Name == who); } return false; }
     void Along()
     {
         if (Watched is not { } p) return; if (!Others.Contains(p) || !p.Here || _g.Rig.Touched != _touched || _g.Rig.Follow == null || _g.Life.Following || Circle(p)) { StopWatching(); return; }

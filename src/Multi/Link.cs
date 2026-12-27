@@ -69,8 +69,8 @@ public sealed class Link : IDisposable
 /// <summary>Finds open cities in the same network: whoever wants to join calls out, and every host answers with its city.</summary>
 public sealed class Finder : IDisposable
 {
-    public const int Port = 27519; const string Call = "CityGame?"; readonly UdpClient _u; volatile bool _off; readonly Func<string> _tell; readonly ConcurrentDictionary<string, (string city, string who, int players, string version, DateTime at)> _found = new(); int _port;
-    /// <summary>A host that answers. What it says: port, players, version, name of the player, name of the city.</summary>
+    public const int Port = 27519; const string Call = "CityGame?"; readonly UdpClient _u; volatile bool _off; readonly Func<string> _tell; readonly ConcurrentDictionary<string, (string city, string who, int players, int most, string version, DateTime at)> _found = new(); int _port;
+    /// <summary>A host that answers. What it says: port, players, version, name of the player, name of the city, most players.</summary>
     public Finder(Func<string> tell, bool home) { _tell = tell; _u = new UdpClient(); _u.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true); _u.Client.Bind(new IPEndPoint(home ? IPAddress.Loopback : IPAddress.Any, Port)); _ = Listen(); }
     public Finder(bool home) { _u = new UdpClient(new IPEndPoint(home ? IPAddress.Loopback : IPAddress.Any, 0)) { EnableBroadcast = true }; _ = Listen(); _ = Ask(home); }
     async Task Listen()
@@ -78,7 +78,7 @@ public sealed class Finder : IDisposable
         while (!_off) try
             {
                 var r = await _u.ReceiveAsync(); if (r.Buffer.Length > 600) continue; string s = Encoding.UTF8.GetString(r.Buffer); if (_tell != null) { if (s == Call) { var b = Encoding.UTF8.GetBytes(_tell()); await _u.SendAsync(b, r.RemoteEndPoint); } continue; }
-                var p = s.Split('\n'); if (p.Length < 6 || p[0] != "CityGame!" || !int.TryParse(p[1], out _port) || !int.TryParse(p[2], out int n)) continue; _found[$"{r.RemoteEndPoint.Address}:{_port}"] = (Session.Clean(p[5], 40), Session.Clean(p[4], 24), n, Session.Clean(p[3], 16), DateTime.UtcNow);
+                var p = s.Split('\n'); if (p.Length < 6 || p[0] != "CityGame!" || !int.TryParse(p[1], out _port) || !int.TryParse(p[2], out int n)) continue; _found[$"{r.RemoteEndPoint.Address}:{_port}"] = (Session.Clean(p[5], 40), Session.Clean(p[4], 24), n, p.Length > 6 && int.TryParse(p[6], out int most) ? most : Session.Usual, Session.Clean(p[3], 16), DateTime.UtcNow);
             }
             catch (ObjectDisposedException) { return; } catch { if (_off) return; await Task.Delay(200); }
     }
@@ -90,6 +90,6 @@ public sealed class Finder : IDisposable
     static IEnumerable<IPAddress> Around() { foreach (var a in Mine()) { var i = a.Address.GetAddressBytes(); var m = a.IPv4Mask.GetAddressBytes(); for (int k = 0; k < 4; k++) i[k] |= (byte)~m[k]; yield return new IPAddress(i); } }
     /// <summary>The address of this computer in its own network, for the others to type in.</summary>
     public static string Here() => Mine().Select(a => a.Address.ToString()).FirstOrDefault(a => !a.StartsWith("169.254.")) ?? "127.0.0.1";
-    public List<(string at, string city, string who, int players, string version)> Found => _found.Where(x => DateTime.UtcNow - x.Value.at < TimeSpan.FromSeconds(7)).OrderBy(x => x.Key.StartsWith("127.") ? 1 : 0).DistinctBy(x => (x.Value.city, x.Value.who)).Select(x => (x.Key, x.Value.city, x.Value.who, x.Value.players, x.Value.version)).OrderBy(x => x.city).ToList();
+    public List<(string at, string city, string who, int players, int most, string version)> Found => _found.Where(x => DateTime.UtcNow - x.Value.at < TimeSpan.FromSeconds(7)).OrderBy(x => x.Key.StartsWith("127.") ? 1 : 0).DistinctBy(x => (x.Value.city, x.Value.who)).Select(x => (x.Key, x.Value.city, x.Value.who, x.Value.players, x.Value.most, x.Value.version)).OrderBy(x => x.city).ToList();
     public void Dispose() { _off = true; _u.Dispose(); }
 }

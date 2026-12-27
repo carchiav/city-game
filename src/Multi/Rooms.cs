@@ -68,13 +68,15 @@ public static class Rooms
 /// <summary>Keeps a room open while the host plays: tells the server who is there, picks up guests who knock, and comes back with the same code when the line was cut.</summary>
 public sealed class RoomLine : IDisposable
 {
-    readonly CancellationTokenSource _off = new(); readonly string _server, _key = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(20)), _who, _version; readonly int _most; volatile string _city; volatile int _players = 1, _taking; readonly Action<Link> _guest;
+    readonly CancellationTokenSource _off = new(); readonly string _server, _key = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(20)), _who, _version; readonly int _asks; volatile int _most = Session.Usual; volatile string _city; volatile int _players = 1, _taking; readonly Action<Link> _guest;
     public bool Public { get; } public string Code { get; } /// <summary>Null while all is well, else what is wrong, for the host to read.</summary>
     public string Trouble => _trouble; volatile string _trouble = "Opening the room"; /// <summary>The server does not take the password that is known here.</summary>
     public volatile bool Locked, Wrong; public bool Up => _trouble == null; /// <summary>Counts up with every change.</summary>
     public int Changes => _changes; volatile int _changes;
-    public RoomLine(string server, bool open, string city, string who, string version, int most, Action<Link> guest) { (_server, Public, _city, _who, _version, _most, _guest) = (server, open, One(city), One(who), version, most, guest); Code = RoomServer.CodeOf(_key); _ = Task.Run(Keep); }
+    public RoomLine(string server, bool open, string city, string who, string version, int most, Action<Link> guest) { (_server, Public, _city, _who, _version, _asks, _guest) = (server, open, One(city), One(who), version, most, guest); Code = RoomServer.CodeOf(_key); _ = Task.Run(Keep); }
     static string One(string s) => (s ?? "").Replace('\t', ' ').Replace('\n', ' ');
+    /// <summary>How many players the server allows in one city.</summary>
+    public int Most => _most; void Allow(string[] p, int at) { int n = p.Length > at && int.TryParse(p[at], out int x) ? Math.Clamp(x, 2, _asks) : Session.Usual; if (n == _most) return; _most = n; Interlocked.Increment(ref _changes); }
     public void Set(int players, string city) { _players = players; _city = One(city); }
     void Now(string trouble) { if (_trouble == trouble) return; _trouble = trouble; Interlocked.Increment(ref _changes); }
     async Task Keep()
@@ -83,10 +85,10 @@ public sealed class RoomLine : IDisposable
         {
             try
             {
-                var (t, s) = await Rooms.Call(_server, $"OPEN\t{(Public ? "public" : "private")}\t{_key}\t{_city}\t{_who}\t{_version}\t{_most}"); using (t) using (_off.Token.Register(t.Dispose))
+                var (t, s) = await Rooms.Call(_server, $"OPEN\t{(Public ? "public" : "private")}\t{_key}\t{_city}\t{_who}\t{_version}\t{_asks}"); using (t) using (_off.Token.Register(t.Dispose))
                 {
-                    var p = await Rooms.Hear(s); if (p[0] != "OPENED") throw new Rooms.Says(p.Length > 1 ? p[1] : "The room server gave an odd answer"); Locked = false; Now(null); wait = 2; using var end = CancellationTokenSource.CreateLinkedTokenSource(_off.Token); var tell = Tell(s, end.Token);
-                    try { while (true) { p = await Rooms.Hear(s, 30000); if (p[0] == "KNOCK" && p.Length > 1) _ = Take(p[1]); } } finally { end.Cancel(); await tell; }
+                    var p = await Rooms.Hear(s); if (p[0] != "OPENED") throw new Rooms.Says(p.Length > 1 ? p[1] : "The room server gave an odd answer"); Allow(p, 2); Locked = false; Now(null); wait = 2; using var end = CancellationTokenSource.CreateLinkedTokenSource(_off.Token); var tell = Tell(s, end.Token);
+                    try { while (true) { p = await Rooms.Hear(s, 30000); if (p[0] == "KNOCK" && p.Length > 1) _ = Take(p[1]); else if (p[0] == "MOST") Allow(p, 1); } } finally { end.Cancel(); await tell; }
                 }
             }
             catch (Exception e) { if (_off.IsCancellationRequested) return; Wrong = e is Rooms.Locked { Wrong: true }; Locked = e is Rooms.Locked; if (Locked) { Now(e.Message); var was = Rooms.Secret; /* nothing to try again before the player types another one */ try { while (Rooms.Secret == was) await Task.Delay(300, _off.Token); } catch (OperationCanceledException) { return; } Locked = false; Now("Checking the password"); wait = 2; continue; } Now((e is Rooms.Says ? e.Message : "The line to the room server was cut") + ". Trying again"); }

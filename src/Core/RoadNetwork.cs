@@ -278,7 +278,10 @@ public sealed partial class RoadNetwork
     public event Action<IEnumerable<RoadEdge>, IEnumerable<RoadNode>> Repainted; public void Repaint(IEnumerable<RoadEdge> l, IEnumerable<RoadNode> n) => Repainted?.Invoke(l, n);
     readonly HashSet<RoadEdge> _dirtyE = new(); readonly HashSet<RoadNode> _dirtyN = new(); readonly HashSet<int> _removed = new(); /// <summary>Junctions where a road was built or taken away. Only these are levelled again: doing it after every new sign or painted lane would pull the road down a little each time, until it lay under the ground.</summary>
     readonly HashSet<RoadNode> _reshaped = new();
-    Rect2? _dirtyRect;
+    Rect2? _dirtyRect; readonly List<Rect2> _dirtyRects = new();
+    /// <summary>The places of the last edit, those near each other as one. Two players can build at the same moment at two ends of the city, and what lies between has nothing to do with it.</summary>
+    public Rect2[] Places { get; private set; } = Array.Empty<Rect2>();
+    static Rect2[] Together(List<Rect2> l) { var a = new List<Rect2>(); foreach (var one in l) { var r = one; for (int i = 0; i < a.Count; i++) if (a[i].Grow(130).Intersects(r, true)) { r = r.Merge(a[i]); a.RemoveAt(i); i = -1; } a.Add(r); } return a.ToArray(); }
 
     public RoadNetwork() { for (int i = 0; i < _buckets.Length; i++) _buckets[i] = new(); }
 
@@ -310,7 +313,7 @@ public sealed partial class RoadNetwork
     {
         _dirtyE.Add(e); _dirtyN.Add(e.A); _dirtyN.Add(e.B);
         var r = e.C.Bounds(e.T.Half + 60);
-        _dirtyRect = _dirtyRect is { } d ? d.Merge(r) : r;
+        _dirtyRect = _dirtyRect is { } d ? d.Merge(r) : r; _dirtyRects.Add(r);
     }
 
     void Drop(RoadEdge e)
@@ -496,7 +499,7 @@ public sealed partial class RoadNetwork
         foreach (var n in nodes) foreach (var e in n.Edges) edges.Add(e);
         foreach (var e in edges) { var (a, b) = (e.CutA, e.CutB); FixCuts(e); /* the far end may have got more or less room: it is drawn anew as well */ if (MathF.Abs(e.CutA - a) > 0.01f) nodes.Add(e.A); if (MathF.Abs(e.CutB - b) > 0.01f) nodes.Add(e.B); } foreach (var e in edges) e.Tapers = MergeLane.Tapers(e); foreach (var n in nodes.Concat(edges.SelectMany(e => new[] { e.A, e.B })).Distinct()) if (n.Links.Length > 0 || n.Exits.Length > 0) LaneRules.Settle(n); ByHand = Nodes.Values.Any(n => n.Exits.Length > 0);
         var rect = _dirtyRect ?? new Rect2(); var removed = new HashSet<int>(_removed);
-        _dirtyE.Clear(); _dirtyN.Clear(); _removed.Clear(); _dirtyRect = null;
+        _dirtyE.Clear(); _dirtyN.Clear(); _removed.Clear(); _dirtyRect = null; Places = _dirtyRects.Count == 0 ? new[] { rect } : Together(_dirtyRects); _dirtyRects.Clear();
         Changed?.Invoke(edges, nodes, removed, rect);
     }
 

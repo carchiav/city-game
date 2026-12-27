@@ -20,7 +20,7 @@ global uniform float data_view;
 global uniform sampler2D data_map : source_color, filter_linear, repeat_disable;
 global uniform vec4 map_dims; global uniform float data_tint; // 1 while the colors of a data map lie on the ground: buildings take them on too
 global uniform float dry_land;
-uniform vec3 players[3]; // the colors of the players, for what they have selected (Session.Lights)
+uniform vec3 players[8]; // the colors of the players, for what they have selected (Session.Lights)
 
 #ifdef FAR
 uniform ivec4 lots[512]; // sign number, ground height, turn of the lot, state: see FarRows in FarMesh.cs
@@ -559,7 +559,7 @@ void fragment() {
 	alb *= mix(1.0, ao, 0.55);
 
 	// selection tint
-	vec3 sel = highlight < 0.5 ? vec3(0.0) : highlight < 1.5 ? vec3(0.16, 0.42, 0.85) : players[clamp(int(highlight + 0.5) - 2, 0, 2)]; // 1 this player, 2 and up the others
+	vec3 sel = highlight < 0.5 ? vec3(0.0) : highlight < 1.5 ? vec3(0.16, 0.42, 0.85) : players[clamp(int(highlight + 0.5) - 2, 0, 7)]; // 1 this player, 2 and up the others
 	emit += sel * ((highlight < 1.5 ? 0.10 : 0.17) + 0.55 * pow(1.0 - clamp(vts.z, 0.0, 1.0), 3.0));
 
 	if (data_view > 0.0) { vec3 flat_ = vec3(0.72); if (data_tint > 0.0) { vec4 dm = texture(data_map, v_pos.xy / map_dims.x); flat_ = mix(flat_, dm.rgb * (0.72 + 0.28 * max(wn.y, 0.0)), dm.a * 0.85 * data_tint); } alb = mix(alb, flat_, 0.88 * data_view); } emit *= 1.0 - data_view; metal *= 1.0 - data_view; rough = mix(rough, 0.9, data_view);

@@ -14,6 +14,7 @@ using CityGame;
 //   CityRooms [--port 27540] [--files folder] [--repo owner/name] [--password file] [--every minutes] [--one-address]
 //   CityRooms --try address:port          from any computer: does the server answer there, which version does it offer, does it ask for a password?
 // The password is the first line of password.txt beside this program. Without that file everybody with the game can use the server. It is never logged.
+// players.txt beside this program holds one number: how many players one city may have here (2 to 8). It is made at the first start, and a change counts within seconds, without a new start.
 // A public repository needs no key. For a private one it comes from the environment (CITY_GITHUB_KEY) or from the GitHub program (gh) if that is signed in. It is never written down or logged.
 // On the PC that makes the releases:
 //   CityRooms --key                       makes the key for signing once, inside Windows, and prints its public half
@@ -41,10 +42,11 @@ if (args.Contains("--key") || args.Contains("--sign"))
     var note = UpdateNote.Sign(UpdateNote.Text(Arg("sign"), files), ec); if (UpdateNote.Read(note, Convert.ToBase64String(ec.ExportSubjectPublicKeyInfo())) is not { } ok || ok.Files.Count != files.Count || files.Count == 0) { Console.Error.WriteLine("The note does not read back"); return 1; } File.WriteAllBytes(Arg("out", "update.txt"), note); Console.WriteLine($"signed: version {ok.Version}, {string.Join(", ", ok.Files.Keys)}"); return 0;
 }
 
+int players = 0; var one = new object();
 void Log(string s) => Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {s}");
 int port = int.Parse(Arg("port", RoomServer.Port.ToString())); string folder = Path.GetFullPath(Arg("files", Path.Combine(AppContext.BaseDirectory, "files"))), repo = Arg("repo"), words = Path.GetFullPath(Arg("password", Path.Combine(AppContext.BaseDirectory, "password.txt"))); Directory.CreateDirectory(folder); var off = new CancellationTokenSource(); /* never put away: the end of the program still asks for it */ Console.CancelKeyPress += (_, e) => { e.Cancel = true; off.Cancel(); }; AppDomain.CurrentDomain.ProcessExit += (_, _) => off.Cancel();
 RoomServer server; try { server = new RoomServer(port, args.Contains("--home"), Log, First(out bool closed)); if (closed) { server.Dispose(); return 1; } } catch (System.Net.Sockets.SocketException e) { if (e.SocketErrorCode == System.Net.Sockets.SocketError.AddressAlreadyInUse && await Answers(port)) { Log($"The room server is already running on this computer and answers on port {port}. Players can use it. This second copy is not needed."); return 3; } Log($"port {port} cannot be used: {e.Message}"); return 1; }
-if (args.Contains("--one-address")) server.OneAddress(); Log($"room server {Shelf.Mine} on port {server.At}, files in {folder}"); Log(server.Secret != null ? "rooms need the password from password.txt" : "no password.txt: everybody with the game can use the rooms"); if (Arg("check") != "") UpdateNote.Key = Arg("check"); /* for tests: another key; what the games accept does not change */ if (UpdateNote.Key == "") Log("this build has no key for checking updates: it offers none"); Shelf.Clean();
+players = HowMany(); server.Players = () => { lock (one) return players = HowMany(); }; if (args.Contains("--one-address")) server.OneAddress(); Log($"room server {Shelf.Mine} on port {server.At}, files in {folder}"); Log(server.Secret != null ? "rooms need the password from password.txt" : "no password.txt: everybody with the game can use the rooms"); Log($"up to {players} players in one city, from players.txt"); if (Arg("check") != "") UpdateNote.Key = Arg("check"); /* for tests: another key; what the games accept does not change */ if (UpdateNote.Key == "") Log("this build has no key for checking updates: it offers none"); Shelf.Clean();
 var shelf = new Shelf(folder, repo, Arg("page"), Arg("github", "https://api.github.com"), Log); server.Newest = shelf.Kept(); if (server.Newest != null) Log("offering version " + shelf.Version); bool renew = false, asked = false;
 try
 {
@@ -60,5 +62,15 @@ server.Dispose(); Log("stopped"); return 0;
 
 /// <summary>What the password file gives, or null without one. A file that is there but cannot be read must not open the server to everybody.</summary>
 byte[] First(out bool closed) { closed = false; if (!File.Exists(words)) return null; try { return RoomServer.SecretOf(File.ReadLines(words).FirstOrDefault()); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log("password.txt cannot be read: " + e.Message); closed = true; return null; } }
+/// <summary>The number in players.txt. While the file can't be read or holds no number, the one before counts. Without a file it is made, so that whoever runs the server finds it.</summary>
+int HowMany()
+{
+    string file = Path.Combine(Path.GetDirectoryName(words), "players.txt"); int was = players == 0 ? RoomServer.Usual : players; try
+    {
+        if (!File.Exists(file)) { File.WriteAllText(file, $"{RoomServer.Usual}\r\n\r\nHow many players one city may have on this server, the host included: 2 to {RoomServer.Top}. Change the number in the first line and save. It counts within seconds.\r\n"); return RoomServer.Usual; }
+        if (!int.TryParse((File.ReadLines(file).FirstOrDefault() ?? "").Trim(), out int n)) return was; n = Math.Clamp(n, 2, RoomServer.Top); if (players != 0 && n != was) Log($"up to {n} players in one city from now on"); return n;
+    }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return was; }
+}
 /// <summary>Whether a room server answers on this computer.</summary>
 static async Task<bool> Answers(int port) { try { using var t = new System.Net.Sockets.TcpClient(); using var c = new CancellationTokenSource(4000); await t.ConnectAsync("127.0.0.1", port, c.Token); var s = t.GetStream(); await s.WriteAsync(Encoding.UTF8.GetBytes(RoomServer.Old + "\tNEWEST\n"), c.Token); return await RoomServer.ReadLine(s, 8000, c.Token) is { } l && (l == "NONE" || l.StartsWith("NEWEST\t")); } catch (Exception) { return false; } }

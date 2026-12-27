@@ -236,7 +236,7 @@ public partial class Game : Node3D
         switch (ev)
         {
             case InputEventMouseButton mb:
-                if (mb.ButtonIndex == MouseButton.WheelUp && mb.Pressed) Rig.Zoom(mb.Factor > 0 ? mb.Factor : 1, _sight); else if (mb.ButtonIndex == MouseButton.WheelDown && mb.Pressed) Rig.Zoom(-(mb.Factor > 0 ? mb.Factor : 1), null);
+                if (mb.ButtonIndex == MouseButton.WheelUp && mb.Pressed && Hud.ChatWheel(mb.Position)) { } else if (mb.ButtonIndex == MouseButton.WheelUp && mb.Pressed) Rig.Zoom(mb.Factor > 0 ? mb.Factor : 1, _sight); else if (mb.ButtonIndex == MouseButton.WheelDown && mb.Pressed) Rig.Zoom(-(mb.Factor > 0 ? mb.Factor : 1), null);
                 else if (mb.ButtonIndex == MouseButton.Right) { if (mb.Pressed) { _orbit = true; _moved = 0; } else if (_orbit) { _orbit = false; if (_moved < 7) Back(); } } else if (mb.ButtonIndex == MouseButton.Middle) _pan = mb.Pressed;
                 else if (mb.ButtonIndex == MouseButton.Left) { _clicked = mb.Position; try { PointAtGround(); if (Tool != null) { if (_hasHover || !mb.Pressed) { if (mb.Pressed) Tool.Hover(_hover, false); Tool.Click(_hover, mb.Pressed); Hud.RefreshTool(); } } else if (mb.Pressed) Pick(); } finally { _clicked = null; } }
                 break;

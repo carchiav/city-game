@@ -51,7 +51,8 @@ a report. Your cities are not touched. Close the game first. The file
 CLAUDE ON MAC.md tells Claude on a Mac how to use this.
 
 PLAYING TOGETHER
-Up to three players can build in one city at the same time.
+Several players can build in one city at the same time: up to three at home, and as
+many as the server allows over the server (up to eight).
 The host: open the city, then Menu, Play together, and choose who can join.
 - Only at home: your home network. Needs no server and no password.
 - Friends with a code: friends anywhere. You get a code to send them.
@@ -65,7 +66,8 @@ You see each other's camera with a see-through cone of what it shows, the
 pointer with the name, and what somebody is about to build, in blue.
 What a player has selected is outlined in that player's color.
 Click a name at the top of the screen to go where that player looks.
-Press Enter to write to the others, or click Chat beside the names.
+Press Enter to write to the others, or click Chat beside the names. Everything said
+so far is above the line: scroll with the mouse wheel, or Page Up and Page Down.
 Everybody shares one budget and one clock. Undo only takes back your own work.
 The city is saved on the host's computer. When the host closes it, it is
 closed for everybody.

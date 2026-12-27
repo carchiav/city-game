@@ -102,7 +102,7 @@ public partial class Hud
                 Step("train", "A way to get there", "Without transit and parking nobody builds above a few floors. Click the name of a neighborhood to read what holds it down there.", MapOf("Neighborhoods", DataView.Hoods));
                 Step("move", "Changing it", "Drag a center to resize it, Ctrl and drag for its ring. Towers left outside stay but do not grow."); break;
             case "friends":
-                Intro("Up to three players build in one city at the same time. It is saved on the computer of whoever opens it. Everybody needs the same version of the game.");
+                Intro("Several players build in one city at the same time: up to three at home, and as many as the server allows over the server. It is saved on the computer of whoever opens it. Everybody needs the same version of the game.");
                 Step("home", "In the same home", "One opens the city with Menu, Play together, Only at home. It then shows up for the others under Join a city on the title screen.", ("Play together", OpenParty));
                 Step("people", "Friends elsewhere, with the server's password", "Choose Friends with a code and send them the code, like ABC-DEF. Or Everybody on the server: then your city is in the list under Join a city. You let each of them in.", ("Play together", OpenParty));
                 Step("pin", "Friends elsewhere, without the password", "Your computer is the host, and you open one port on your router. You do that only once."); _helpBox.AddChild(B("Show me how", OpenHosting, "pin"));

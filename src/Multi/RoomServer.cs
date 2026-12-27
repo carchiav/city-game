@@ -19,7 +19,7 @@ namespace CityGame;
 ///
 /// A connection starts with one line, fields parted by tabs, first "CityRooms2" (NEWEST and GET also with "CityRooms1", so that games up to 6.0.1 still get the new version; rooms they do not):
 ///   LIST                                          answer: ROOM code city who players most version, one line each, then END
-///   OPEN public|private key city who version most answer: OPENED code. The line stays: the host says STATE players city or PING, the server says KNOCK token or PING
+///   OPEN public|private key city who version most answer: OPENED code most (players allowed here). The line stays: the host says STATE players city or PING, the server says KNOCK token, PING, or MOST n when that number changes
 ///   JOIN code                                     answer: GO, and from then on it is the line to the host; or NO reason
 ///   TAKE token                                    the host picks up a guest who knocked. Answer: GO or NO
 ///   NEWEST                                        answer: NEWEST and the signed note about the newest version (base64), or NONE
@@ -30,6 +30,8 @@ namespace CityGame;
 public sealed class RoomServer : IDisposable
 {
     public const string Hello = "CityRooms2", Old = "CityRooms1"; public const int Port = 27540; const string Letters = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; const int Buffer = 65536;
+    /// <summary>How many players one city may have on this server: whoever runs it decides (players.txt). Asked for when a room opens and every few seconds after, so a change counts for open rooms too. The game can't do more than Top.</summary>
+    public Func<int> Players = () => Usual; public const int Usual = 3, Top = 8; int Allowed() => Math.Clamp(Players(), 2, Top); public TimeSpan Beats = TimeSpan.FromSeconds(10);
     /// <summary>What the password gives (SecretOf). Null: everybody may open rooms and join.</summary>
     public readonly byte[] Secret;
     /// <summary>The password in the form that both sides work with. Slow on purpose, so that trying out many takes long. Capital letters and spaces around it do not matter.</summary>
@@ -43,7 +45,7 @@ public sealed class RoomServer : IDisposable
     void Refused(string what) { long now = Environment.TickCount64; if (now - Interlocked.Read(ref _told) < 600000) return; Interlocked.Exchange(ref _told, now); _log($"turned somebody away: {what}. Visitors so far came from {Addresses} address{(Addresses == 1 ? ": if a VPN makes them all look like one, start the server with --one-address" : "es")}"); }
     public TimeSpan Quiet = TimeSpan.FromSeconds(40), Pick = TimeSpan.FromSeconds(15);
 
-    sealed class Room { public string Code, City, Who, Version, From; public bool Public; public int Players = 1, Most = 3, Waiting; public NetworkStream S; public readonly SemaphoreSlim Pen = new(1, 1); public CancellationTokenSource Off = new(); }
+    sealed class Room { public string Code, City, Who, Version, From; public bool Public; public int Players = 1, Most = Usual, Asked = Usual, Waiting; public NetworkStream S; public readonly SemaphoreSlim Pen = new(1, 1); public CancellationTokenSource Off = new(); }
     sealed class Guest { public string Code; public readonly TaskCompletionSource<NetworkStream> Came = new(TaskCreationOptions.RunContinuationsAsynchronously); public readonly TaskCompletionSource Done = new(TaskCreationOptions.RunContinuationsAsynchronously); }
     sealed class Visitor { public int Lines, Rooms, Calls, Wrong; public long Minute; }
     readonly ConcurrentDictionary<string, Room> _rooms = new(); readonly ConcurrentDictionary<string, Guest> _guests = new(); readonly Dictionary<string, Visitor> _from = new(); readonly TcpListener _door; readonly CancellationTokenSource _off = new(); int _lines, _loads; readonly Action<string> _log;
@@ -110,18 +112,18 @@ public sealed class RoomServer : IDisposable
     async Task Host(NetworkStream s, string[] p, string from)
     {
         if (p[3].Length is < 20 or > 100) { await Write(s, "NO\tThe key is too short"); return; }
-        var r = new Room { Public = p[2] == "public", Code = CodeOf(p[3]), City = Clean(p[4], 40), Who = Clean(p[5], 24), Version = Clean(p[6], 24), Most = int.TryParse(p[7], out int most) ? Math.Clamp(most, 2, 8) : 3, S = s, From = from }; if (r.City == "") r.City = "A city"; if (r.Who == "") r.Who = "Player";
+        var r = new Room { Public = p[2] == "public", Code = CodeOf(p[3]), City = Clean(p[4], 40), Who = Clean(p[5], 24), Version = Clean(p[6], 24), Asked = int.TryParse(p[7], out int most) ? Math.Clamp(most, 2, Top) : Usual, S = s, From = from }; r.Most = Math.Min(r.Asked, Allowed()); if (r.City == "") r.City = "A city"; if (r.Who == "") r.Who = "Player";
         if (_rooms.Count >= MostRooms || !With(from, v => { if (v.Rooms >= MostRoomsFrom) return false; v.Rooms++; return true; })) { Refused("too many rooms"); await Write(s, "NO\tThe server has no room left"); return; }
         try
         {
             _rooms.AddOrUpdate(r.Code, r, (_, old) => { old.Off.Cancel(); return r; }); // the same key: the host is back before the server noticed that it was gone
-            await Tell(r, "OPENED\t" + r.Code); _log($"{(r.Public ? "public" : "private")} room opened, {_rooms.Count} in all; visitors from {Addresses} address{(Addresses == 1 ? "" : "es")} so far"); _ = Beat(r);
-            while (true) { string l; using (var c = CancellationTokenSource.CreateLinkedTokenSource(_off.Token, r.Off.Token)) { c.CancelAfter(Quiet); l = await ReadLine(s, 400, c.Token); } if (l == null) break; var q = l.Split('\t'); if (q[0] == "STATE" && q.Length >= 3) { if (int.TryParse(q[1], out int n)) r.Players = Math.Clamp(n, 1, 8); if (Clean(q[2], 40) is { Length: > 0 } city) r.City = city; } }
+            await Tell(r, $"OPENED\t{r.Code}\t{r.Most}"); _log($"{(r.Public ? "public" : "private")} room opened, {_rooms.Count} in all; visitors from {Addresses} address{(Addresses == 1 ? "" : "es")} so far"); _ = Beat(r);
+            while (true) { string l; using (var c = CancellationTokenSource.CreateLinkedTokenSource(_off.Token, r.Off.Token)) { c.CancelAfter(Quiet); l = await ReadLine(s, 400, c.Token); } if (l == null) break; var q = l.Split('\t'); if (q[0] == "STATE" && q.Length >= 3) { if (int.TryParse(q[1], out int n)) r.Players = Math.Clamp(n, 1, Top); if (Clean(q[2], 40) is { Length: > 0 } city) r.City = city; } }
         }
         finally { r.Off.Cancel(); _rooms.TryRemove(new KeyValuePair<string, Room>(r.Code, r)); With(from, v => v.Rooms--); _log($"room closed, {_rooms.Count} left"); }
     }
     async Task Tell(Room r, string line) { await r.Pen.WaitAsync(_off.Token); try { await Write(r.S, line); } finally { r.Pen.Release(); } }
-    async Task Beat(Room r) { try { while (!r.Off.IsCancellationRequested) { await Task.Delay(10000, r.Off.Token); await Tell(r, "PING"); } } catch (Exception) { r.Off.Cancel(); } }
+    async Task Beat(Room r) { try { while (!r.Off.IsCancellationRequested) { await Task.Delay(Beats, r.Off.Token); int most = Math.Min(r.Asked, Allowed()); if (most != r.Most) { r.Most = most; await Tell(r, "MOST\t" + most); } else await Tell(r, "PING"); } } catch (Exception) { r.Off.Cancel(); } }
 
     async Task Join(TcpClient t, NetworkStream s, string code, string from)
     {
