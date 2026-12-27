@@ -1,4 +1,10 @@
-CITY GAME, version 6 (27 December 2026)
+CITY GAME, version 6.0.1 (27 December 2026)
+
+NEW IN VERSION 6.0.1
+Joining a city takes about half as long, and both sides see how far it is.
+What another player selects shows in their color, with its name.
+The road panel's vehicles a day and vehicles this hour fit together.
+The menus say more clearly how friends get in.
 
 NEW IN VERSION 6
 Rooms: play with friends anywhere, nobody has to change a router.
@@ -30,13 +36,15 @@ PLAYING TOGETHER
 Up to three players can build in one city at the same time.
 The host: open the city, then Menu, Play together, Open this city to others.
 The others: Join a city on the title screen. In the same network the city
-shows up by itself. Otherwise type the address the host sees. The host
-then lets each player in.
+shows up by itself. Otherwise type the address the host sees, which works
+only at home. The host then lets each player in.
 With friends elsewhere: Menu, Play together, Public room or Private room.
 A public room is in the list under Join a city, for everybody with the game.
-For a private one, give your friends the code. Nobody has to change a router.
+For a private one, give your friends the code: it is not in the list. The host
+then clicks Let in. Nobody has to change a router.
 You see each other's camera with a see-through cone of what it shows, the
 pointer with the name, and what somebody is about to build, in blue.
+What a player has selected is outlined in that player's color.
 Click a name at the top of the screen to go where that player looks.
 Press Enter to write to the others, or click Chat beside the names.
 Everybody shares one budget and one clock. Undo only takes back your own work.

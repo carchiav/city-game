@@ -2,7 +2,7 @@
 
 A 3D city builder for Windows, Mac and Linux, alone or with up to two friends in one city. You zone land, build roads and run transit; demand, traffic and money come from equations. The cars and people on screen illustrate the results.
 
-**Version 6** adds rooms on a server (play with friends anywhere, nobody opens a port at home), updates from inside the game, chat, and a version for Linux. The [releases](https://github.com/carchiav/city-game/releases) hold one zip for each system with the player instructions, and Harbor Mesa as a city to try things in. Older saves still open. Everybody in a shared city needs the same version.
+**Version 6** adds rooms on a server (play with friends anywhere, nobody opens a port at home), updates from inside the game, chat, and a version for Linux. **6.0.1** halves the wait when joining a big city and shows what the other players have selected. The [releases](https://github.com/carchiav/city-game/releases) hold one zip for each system with the player instructions, and Harbor Mesa as a city to try things in. Older saves still open. Everybody in a shared city needs the same version.
 
 | System | Start |
 |---|---|
