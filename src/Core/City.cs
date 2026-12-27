@@ -114,6 +114,33 @@ public sealed partial class City
         if (back < 0.1f && side < 0.1f) return false; var (w0, _, d0, _) = Lots.SizeWish(b.Look, b.Spec.Stage); int w = b.Spec.WidthCells, d = b.Spec.DepthCells;
         spec = spec with { WidthCells = (byte)Math.Max(Math.Min(w0, w), w - (int)MathF.Round(side / W.Cell)), DepthCells = (byte)Math.Max(Math.Min(d0, d), d - (int)MathF.Round(back / W.Cell)) }; return true;
     }
+    /// <summary>Whether a lot lies under the pavement or the sidewalk of a bend. half: from the middle of the street to where lots begin.</summary>
+    static bool OverBend(Vector2[] lot, Curve2 c, float half) { for (float s = 0; s <= c.Length; s += 1.5f) if (Poly.Contains(lot, c.Offset(s, half)) || Poly.Contains(lot, c.Offset(s, -half)) || Poly.Contains(lot, c.At(s))) return true; return false; }
+    /// <summary>A service or a building placed by hand keeps its size, so where a bend cuts into its lot it moves: along its street first, and a few meters back if that does not do. It stays where it is when nothing is free there.</summary>
+    bool SlidesOff(Building b, RoadNode n, out Vector2[] q)
+    {
+        q = null; var g = b.Ground; if (b.Civic?.Stop != null || g.Length != 4) return false; var c = RoadMesher.BendArc(n, out var leg, out _); float half = leg.E.T.Half - 0.4f; if (!OverBend(g, c, half)) return false; Vector2 along = (g[1] - g[0]).Normalized(), back = (g[3] - g[0]).Normalized();
+        for (float d = 0.5f; d <= 16; d += 0.5f) for (int k = 0; k < 5; k++)
+        {
+            var by = k switch { 0 => along * d, 1 => -along * d, 2 when d <= 4 => back * d, 3 => along * d + back * Math.Min(3, d), 4 => -along * d + back * Math.Min(3, d), _ => Vector2.Zero }; if (by == Vector2.Zero) continue; var to = g.Select(p => p + by).ToArray(); if (OverBend(to, c, half)) continue; var box = Poly.Bounds(to); if (!W.Inside(box.Position.X, box.Position.Y, 4) || !W.Inside(box.End.X, box.End.Y, 4)) continue;
+            if (BuildingsIn(box).Any(o => o != b && Poly.Penetration(o.Ground, to) > 0.1f) || Rail.EdgesIn(box).Any(e => !e.T.IsSubway && Lies(to, e, e.T.Half - 1)) || Net.EdgesIn(box).Any(e => Lies(to, e, e.T.Half - 0.4f)) || Net.EdgesIn(box).SelectMany(e => new[] { e.A, e.B }).Distinct().Any(o => o != n && o.Shape == JunctionShape.Bend && o.Legs.Length == 2 && OverBend(to, RoadMesher.BendArc(o, out var l2, out _), l2.E.T.Half - 0.4f))) continue; q = to; return true;
+        }
+        return Pinched(b, c, half, out q); static bool Lies(Vector2[] lot, RoadEdge e, float half) { for (float s = Math.Min(e.CutA, e.Length); s <= e.Length - e.CutB; s += 3) if (Poly.Contains(lot, e.C.Offset(s, half)) || Poly.Contains(lot, e.C.Offset(s, -half)) || Poly.Contains(lot, e.C.At(s))) return true; return false; }
+    }
+    /// <summary>Hemmed in by neighbors it gives up the strip on the side of the bend, up to a sixth of its width or depth: the yard gets narrower, the drawing follows.</summary>
+    static bool Pinched(Building b, Curve2 c, float half, out Vector2[] q)
+    {
+        q = null; var g = b.Ground; if (b.Civic?.Stop != null || g.Length != 4 || !OverBend(g, c, half)) return false; float wide = g[0].DistanceTo(g[1]), deep = g[0].DistanceTo(g[3]); float least = 1e9f; bool left = g[0].DistanceSquaredTo(c.At(c.Length / 2)) + g[3].DistanceSquaredTo(c.At(c.Length / 2)) < g[1].DistanceSquaredTo(c.At(c.Length / 2)) + g[2].DistanceSquaredTo(c.At(c.Length / 2)), front = g[0].DistanceSquaredTo(c.At(c.Length / 2)) + g[1].DistanceSquaredTo(c.At(c.Length / 2)) < g[2].DistanceSquaredTo(c.At(c.Length / 2)) + g[3].DistanceSquaredTo(c.At(c.Length / 2));
+        for (float x = 0; x <= 0.17f; x += 0.01f) for (float z = 0; z <= 0.17f; z += 0.01f)
+        {
+            float cost = x * wide * deep + z * deep * wide; if (cost >= least) continue; var t = (Vector2[])g.Clone(); if (left) { t[0] = t[0].Lerp(t[1], x); t[3] = t[3].Lerp(t[2], x); } else { t[1] = t[1].Lerp(t[0], x); t[2] = t[2].Lerp(t[3], x); }
+            if (front) (t[0], t[1]) = (t[0].Lerp(t[3], z), t[1].Lerp(t[2], z)); else (t[3], t[2]) = (t[3].Lerp(t[0], z), t[2].Lerp(t[1], z)); if (!OverBend(t, c, half)) { q = t; least = cost; }
+        }
+        return q != null;
+    }
+    /// <summary>Every lot in the city that a bend cuts into. For a demo city that gets a new version.</summary>
+    public int ClearCorners() { int was = CornerLots().Count; FreeCorners(Net.Nodes.Values.ToList(), null); return was - CornerLots().Count; }
+    public List<(Building b, RoadNode n)> CornerLots() => Net.Nodes.Values.Where(n => n.Shape == JunctionShape.Bend && n.Legs.Length == 2).SelectMany(n => { var c = RoadMesher.BendArc(n, out var leg, out _); return BuildingsIn(new Rect2(n.P, Vector2.Zero).Grow(40)).Where(b => OverBend(b.Ground, c, leg.E.T.Half - 0.4f)).Select(b => (b, n)); }).ToList();
     /// <summary>Where a junction has become a plain corner, its two streets now meet in a curve. The lots inside it stand back, as they would have if they had been built there today.</summary>
     void FreeCorners(IEnumerable<RoadNode> at, UndoStep u)
     {
@@ -121,7 +148,7 @@ public sealed partial class City
         {
             if (n.Shape != JunctionShape.Bend || !Net.Nodes.ContainsKey(n.Id)) continue; UnderCurve(n, u); foreach (var b in BuildingsIn(new Rect2(n.P, Vector2.Zero).Grow(40)).ToList())
             {
-                if (b.Civic != null || b.Fixed || b.Edge is not { } e || e.A != n && e.B != n || BlazeAt(b) != null || !StandsBack(b, e, out var q, out var spec)) continue;
+                Vector2[] q; var spec = b.Spec; if (b.Civic != null || b.Fixed) { if (BlazeAt(b) != null || !SlidesOff(b, n, out q)) continue; } else { if (BlazeAt(b) != null) continue; if (b.Edge is not { } e || e.A != n && e.B != n || !StandsBack(b, e, out q, out spec)) { var arc = RoadMesher.BendArc(n, out var into, out _); if (!Pinched(b, arc, into.E.T.Half - 0.4f, out q)) continue; spec = b.Spec; } }
                 var m = b; if (u != null) { m = Copy(b); m.State = b.State; m.Progress = b.Progress; m.Y = b.Y; m.Unhappy = b.Unhappy; m.Burnt = b.Burnt; } Unregister(b); if (u != null && !u.Added.Remove(b)) u.Removed.Add(b); m.Spec = spec; m.SetGround(q); LevelLot(m, u); Attach(m); Register(m); u?.Added.Add(m);
             }
         }
@@ -461,7 +488,7 @@ public sealed partial class City
             {
                 if (Poly.Contains(pl.Quad, e.C.At(s), e.T.Half - 0.6f) && InsideDeep(pl.Quad, e, s)) { pl.Error ??= "A road is in the way"; break; }
             }
-        foreach (var corner in Net.EdgesIn(box).SelectMany(e => new[] { e.A, e.B }).Distinct()) if (corner.Shape == JunctionShape.Bend && corner.Legs.Length == 2) { var c = RoadMesher.BendArc(corner, out var leg, out _); float to = leg.E.T.Asphalt; for (float s = 0; s <= c.Length; s += 2) if (Poly.Contains(pl.Quad, c.Offset(s, to)) || Poly.Contains(pl.Quad, c.Offset(s, -to))) { pl.Error ??= "A road is in the way"; break; } }
+        foreach (var corner in Net.EdgesIn(box).SelectMany(e => new[] { e.A, e.B }).Distinct()) if (corner.Shape == JunctionShape.Bend && corner.Legs.Length == 2) { var c = RoadMesher.BendArc(corner, out var leg, out _); if (OverBend(pl.Quad, c, leg.E.T.Half - 0.4f)) pl.Error ??= "The street curves through this lot. Try a little further from the corner"; }
         var mine = pl.From?.Civic?.Stop != null ? TrackPoints(pl.From).Select(p => Rail.Nearest(p, 4, out _, x => x.T.Kind == pl.From.Civic.Stop)).ToList() : new(); if (pl.Def.Stop == RoadKind.Subway) { var at = (pl.Quad[0] + pl.Quad[2]) / 2; if (Buildings.Values.Any(b => b != pl.From && b.Civic?.Stop == RoadKind.Subway && b.Center.DistanceTo(at) < 2 * Platform + 12)) pl.Error ??= "Too close to another subway station"; else if (TunnelInTheWay(pl)) pl.Error ??= "Another subway tunnel is in the way"; } foreach (var e in Rail.EdgesIn(box)) if (!mine.Contains(e) && !e.T.IsSubway) for (float s = 0; s <= e.Length; s += 4) if (Poly.Contains(pl.Quad, e.C.At(s), e.T.Half - 1)) { pl.Error ??= "A track is in the way. Place the station first, then join its track"; break; }
         foreach (var b in BuildingsIn(box)) if (b != pl.From && Poly.Penetration(b.Ground, pl.Quad) > 0.4f) { if (b.Civic != null) pl.Error ??= InWay(b); else { pl.Lost++; pl.Buy += BuyOut(b); } }
     }

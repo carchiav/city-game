@@ -117,7 +117,7 @@ sealed partial class Lot
             case Look.CitySchool: CitySchool(); break;
             case Look.CityHighSchool: CityHighSchool(); break;
             case Look.CityCollege: CityCollege(); break;
-            case Look.PolicePost: PolicePost(); break;
+            case Look.PolicePost: PolicePost(); break; case Look.PoliceHQ: PoliceHQ(); break;
             case Look.FireHouse: FireHouse(); break;
             case Look.HealthCenter: HealthCenter(); break;
             case Look.BranchLibrary: BranchLibrary(); break;

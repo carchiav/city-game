@@ -19,7 +19,7 @@ public partial class Hud : Control
     static readonly (string group, string cap, Look[] l)[] CivicShelf =
     {
         ("Utilities", "Power", new[] { Look.WindTurbine, Look.SolarFarm, Look.GasPlant, Look.CoalPlant }), ("Utilities", "Water", new[] { Look.WaterTower, Look.WaterPump }), ("Utilities", "Garbage", new[] { Look.Landfill, Look.Incinerator }),
-        ("Services", "Police and fire", new[] { Look.PoliceStation, Look.FireStation }), ("Services", "Health", new[] { Look.Clinic, Look.Hospital }), ("Services", "Schools and libraries", new[] { Look.ElementarySchool, Look.HighSchool, Look.College, Look.Library }),
+        ("Services", "Police and fire", new[] { Look.PoliceStation, Look.PoliceHQ, Look.FireStation }), ("Services", "Health", new[] { Look.Clinic, Look.Hospital }), ("Services", "Schools and libraries", new[] { Look.ElementarySchool, Look.HighSchool, Look.College, Look.Library }),
         ("Parks", "Parks and gardens", new[] { Look.SmallPark, Look.Plaza, Look.CommunityGarden, Look.LinearPark, Look.LargePark, Look.WaterfrontPark, Look.NatureReserve }), ("Parks", "Play and sports", new[] { Look.Playground, Look.DogPark, Look.SportsCourts, Look.SkatePark, Look.SportsField }), ("Parks", "Landmarks", new[] { Look.CityHall, Look.Museum, Look.Stadium }),
     };
     /// <summary>Services for small city lots instead of the roomy ones. The road type last used under each heading of the road tray.</summary>

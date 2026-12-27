@@ -22,7 +22,7 @@ public partial class Even : Node3D
     {
         int n = 0; foreach (var h in c.Hoods.ToArray()) for (int k = 0; k < 6; k++)
         {
-            if (h.Need[k] < 0.22f || h.People < 150) continue; bool town = c.Centers.Any(q => q.P.DistanceTo(h.Center) < q.R * 1.7f); var look = (NeedKind)k switch { NeedKind.Fire => Look.FireHouse, NeedKind.Police => Look.PolicePost, NeedKind.Health => town ? Look.HealthCenter : Look.Clinic, NeedKind.School => town ? Look.CitySchool : Look.ElementarySchool, NeedKind.HighSchool => Look.CityHighSchool, _ => town ? Look.Plaza : Look.SmallPark };
+            if (h.Need[k] < 0.22f || h.People < 150) continue; bool town = c.Centers.Any(q => q.P.DistanceTo(h.Center) < q.R * 1.7f); var look = (NeedKind)k switch { NeedKind.Fire => Look.FireHouse, NeedKind.Police => town && c.Buildings.Values.Count(b => b.Look == Look.PolicePost && b.Center.DistanceTo(h.Center) < 800) > 1 ? Look.PoliceHQ : Look.PolicePost, NeedKind.Health => town ? Look.HealthCenter : Look.Clinic, NeedKind.School => town ? Look.CitySchool : Look.ElementarySchool, NeedKind.HighSchool => Look.CityHighSchool, _ => town ? Look.Plaza : Look.SmallPark };
             City.Placement best = null; int least = 6; for (int r = 0; r < 10 && least > 0; r++) for (int a = 0; a < 8; a++) { var pl = c.PlanCivic(CivicDef.Of(look), h.Center + Curve2.Unit(a * MathF.PI / 4 + r * 0.4f) * r * 24); if (pl.Error == null && pl.Lost < least) { least = pl.Lost; best = pl; } if (r == 0) break; } if (best != null && c.PlaceCivic(best) != null) n++;
         }
         c.FinishAll(); return n;

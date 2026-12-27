@@ -355,12 +355,13 @@ From the notes of 24 and 25 December 2026. Most old ones were not checked again.
 | 231 | in the source. Icons only at the spot that jams: Harbor Mesa 62 to about 10, Plus 95 to 10. Test `JamCount`. Picture to look at |
 | 232, 251 | in the source. Bends are no turns (`JustBends`); something long goes around a corner with its axles on the line (`OnAxles`), and cars pass beside it where there is room, else the lanes take turns (`TruckTurns`). Tests `CurveJam`, `TruckTurn`: at a double left 129 get through where 112 did, and nobody touches |
 | 233, 235, 236 | in the source, pictures to look at |
-| 234 | open. `City.CheckSite` uses the asphalt, not the sidewalk, near a bend |
+| 234 | in the source (`City.CheckSite`, `OverBend`, `ClearCorners`, test `Corners`): 7 lots in Harbor Mesa and 19 in Plus stood over the sidewalk of a bend, now none; no building was lost |
 | 237, 239 | in the source. A freeway that flows lets cars in as well (`LetMerge`, `Eases`). `MergeJam` from 1.2 to 27 m/s: 8 of 8 get in at every speed (at 9 m/s it was 3), nobody waits longer than 6 s at speed. `Onramps` good in both cities; 3 cars still braked hard, not looked into |
 | 238 | in the source, but never seen at work: no car turned back in the test |
-| 240 | open. The equations know no borders already; to do: a test and words in the panel |
+| 240 | in the source (`Rush.cs` `ParkFar`, test `ParkFarTest`): where nothing is free within 400 m, every second driver walks up to 650 m, from the streets, lots and garages next door. Drivers who find nothing: 0.33 to 0.17% in Harbor Mesa, 0.39 to 0.20% in Plus; neighborhoods short of places in Plus 41 to 27 |
 | 241 | in the source and measured (`Greens`, `Signals.cs` `Least`) |
-| 242, 243, 246, 252 | open |
+| 242, 243, 246 | open |
+| 252 | in the source (`Look.PoliceHQ`, `Renew --police 1`): one headquarters takes the place of 52 small stations in Harbor Mesa (51 in Plus), crime goes from 4.2 to 4.4 (4.6 to 4.7). The user's own cities keep their stations until the user says so |
 | 244, 245, 247 | in the source and tested (`TreeBrushTest`, `Weave --part rules`); 245 needs a picture |
 | 248 | in the source (`RushLane.cs`, `Life/RushLanes.cs`, test `FlexLane`). To do: picture, a step in How to play |
 | 249 | in the source (`Traffic.cs` `Fare`, test `LiftFare`): driving falls by 1.6 to 1.8 points in both Harbor Mesas, riding rises by 1.0 to 1.2. To do: words in `HudTips.cs` |

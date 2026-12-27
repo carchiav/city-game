@@ -48,7 +48,7 @@ public static partial class BuildingFactory
             case Look.WaterTower: return $"{word} Water Tower";
             case Look.Landfill: return $"{word} Landfill";
             case Look.Incinerator: return $"{word} Waste-to-Energy Plant";
-            case Look.PolicePost: case Look.PoliceStation: return $"{street} Street Police Station";
+            case Look.PolicePost: case Look.PoliceStation: return $"{street} Street Police Station"; case Look.PoliceHQ: return $"{street} Street Police Headquarters";
             case Look.FireHouse: case Look.FireStation: return $"Fire Station {1 + number % 40}";
             case Look.Clinic: return $"{street} Street Clinic"; case Look.HealthCenter: return $"{street} Street Health Center"; case Look.BranchLibrary: return $"{street} Street Library";
             case Look.Hospital: return $"{word} General Hospital";

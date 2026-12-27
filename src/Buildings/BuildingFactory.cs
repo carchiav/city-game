@@ -241,7 +241,7 @@ public static partial class BuildingFactory
         Look.SmallPark => (3, 3), Look.Playground => (3, 3), Look.LargePark => (12, 12), Look.Plaza => (5, 5), Look.SportsField => (10, 14),
         Look.CityHall => (9, 8), Look.Museum => (9, 7), Look.Stadium => (24, 24), Look.BusDepot => (10, 9),
         Look.DogPark => (4, 3), Look.CommunityGarden => (3, 3), Look.SportsCourts => (4, 4), Look.SkatePark => (4, 3), Look.LinearPark => (8, 2), Look.WaterfrontPark => (8, 4), Look.NatureReserve => (10, 8),
-        Look.ParkingSmall => (3, 3), Look.ParkingLot => (6, 5), Look.ParkingSolar => (8, 6), Look.ParkingGarage => (6, 5), Look.TrainStation => (12, 4), Look.SubwayStation => (3, 2), Look.TramDepot => (7, 6), Look.TrainTransfer => (12, 10), Look.CitySchool => (5, 5), Look.CityHighSchool => (7, 6), Look.CityCollege => (8, 6), Look.PolicePost => (3, 4), Look.FireHouse => (3, 4), Look.HealthCenter => (4, 4), Look.BranchLibrary => (3, 3),
+        Look.ParkingSmall => (3, 3), Look.ParkingLot => (6, 5), Look.ParkingSolar => (8, 6), Look.ParkingGarage => (6, 5), Look.TrainStation => (12, 4), Look.SubwayStation => (3, 2), Look.TramDepot => (7, 6), Look.TrainTransfer => (12, 10), Look.CitySchool => (5, 5), Look.CityHighSchool => (7, 6), Look.CityCollege => (8, 6), Look.PolicePost => (3, 4), Look.PoliceHQ => (6, 5), Look.FireHouse => (3, 4), Look.HealthCenter => (4, 4), Look.BranchLibrary => (3, 3),
         _ => (4, 4)
     };
 
@@ -271,7 +271,7 @@ public static partial class BuildingFactory
         Look.Diner => 7f, Look.StripMall => 7f, Look.Farm => 12f, Look.Workshop => 8f, Look.Factory => 24f, Look.Warehouse => 12f, Look.Refinery => 45f, Look.TechCampus => 14f,
         Look.CoalPlant => 120f, Look.GasPlant => 45f, Look.WindTurbine => 135f, Look.SolarFarm => 4f, Look.WaterPump => 8f, Look.WaterTower => 38f, Look.Landfill => 14f, Look.Incinerator => 70f,
         Look.PoliceStation => 32f, Look.FireStation => 17f, Look.Clinic => 8f, Look.Hospital => 42f, Look.ElementarySchool => 11f, Look.HighSchool => 16f, Look.College => 30f, Look.Library => 16f,
-        Look.CitySchool => 20f, Look.CityHighSchool => 32f, Look.CityCollege => 52f, Look.PolicePost => 17f, Look.FireHouse => 16f, Look.HealthCenter => 26f, Look.BranchLibrary => 12f, Look.CityHall => 45f, Look.Museum => 22f, Look.Stadium => 38f, Look.BusDepot => 10f,
+        Look.CitySchool => 20f, Look.CityHighSchool => 32f, Look.CityCollege => 52f, Look.PolicePost => 17f, Look.PoliceHQ => 44f, Look.FireHouse => 16f, Look.HealthCenter => 26f, Look.BranchLibrary => 12f, Look.CityHall => 45f, Look.Museum => 22f, Look.Stadium => 38f, Look.BusDepot => 10f,
         Look.Duplex => stage < 3 ? 7f : 9.5f, Look.Triplex => 11f, Look.Fourplex => 9.5f, Look.CottageCourt => stage < 3 ? 6.5f : 9f, Look.GardenApartment => 9f, Look.CourtyardApartment => (stage <= 2 ? 3 : stage <= 4 ? 4 : 5) * 3.05f + 2.5f, Look.LiveWork => 14f,
         Look.OfficeSmall => 8f, Look.OfficePark => 15f, Look.LightFactory => 10f, Look.FlexIndustrial => 7f, Look.Distribution => 15f, Look.OfficeWarehouse => 11.5f,
         Look.ParkingSmall => 6f, Look.ParkingLot or Look.ParkingSolar => 8f, Look.ParkingGarage => 20f, Look.TrainStation => 19f, Look.SubwayStation => 6f, Look.TramDepot => 12f, Look.TrainTransfer => 19f,

@@ -261,7 +261,7 @@ public partial class Demo : Node
         int n = 0; foreach (var h in _c.Hoods.ToArray()) for (int k = 0; k < 7; k++)
         {
             if (h.Need[k] < 0.22f || h.People + h.Jobs < 60) continue; bool town = h.TownHomes + h.TownJobs > 200 || h.Center.DistanceTo(Heart) < Core * 1.7f; if ((NeedKind)k == NeedKind.Parking && !town) continue;
-            var look = (NeedKind)k switch { NeedKind.Fire => Look.FireHouse, NeedKind.Police => Look.PolicePost, NeedKind.Health => town ? Look.HealthCenter : Look.Clinic, NeedKind.School => town ? Look.CitySchool : Look.ElementarySchool, NeedKind.HighSchool => Look.CityHighSchool, NeedKind.Parks => town ? Look.Plaza : Look.SmallPark, _ => Look.ParkingGarage };
+            var look = (NeedKind)k switch { NeedKind.Fire => Look.FireHouse, NeedKind.Police => town && _c.Buildings.Values.Count(b => b.Look == Look.PolicePost && b.Center.DistanceTo(h.Center) < 800) > 1 ? Look.PoliceHQ : Look.PolicePost, NeedKind.Health => town ? Look.HealthCenter : Look.Clinic, NeedKind.School => town ? Look.CitySchool : Look.ElementarySchool, NeedKind.HighSchool => Look.CityHighSchool, NeedKind.Parks => town ? Look.Plaza : Look.SmallPark, _ => Look.ParkingGarage };
             City.Placement best = null; int least = 7; for (int r = 0; r < 9 && least > 0; r++) for (int a = 0; a < 8; a++) { var pl = _c.PlanCivic(CivicDef.Of(look), h.Center + Curve2.Unit(a * MathF.PI / 4 + r * 0.4f) * r * 20); if (pl.Error == null && pl.Lost < least) { least = pl.Lost; best = pl; } if (r == 0) break; }
             if (best != null && _c.PlaceCivic(best) != null) n++;
         }

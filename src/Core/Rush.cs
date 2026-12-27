@@ -206,7 +206,8 @@ public sealed partial class City
     /// Stands every car somewhere. Whatever does not fit on the lots goes to the kerb in front, then to free kerbs and public
     /// lots a few blocks away. The fuller the area, the longer drivers circle, and that time and the walk back count as part of the trip.
     /// </summary>
-    public const float ParkWalk = 400; /// <summary>Metres people walk from their car at most.</summary>
+    /* and where nothing is free within that, every second one walks as far as this, from a street or garage in the next neighborhood; the rest give up */ public const float ParkFar = 650; /// <summary>For tests: nobody parks further away than ParkWalk, as up to 6.1.2.</summary>
+    public static bool OldParking; public const float ParkWalk = 400; /// <summary>Metres people walk from their car at most.</summary>
     static void FindParking(Snap s, TrafficResult r, float[][] arr)
     {
         int m = s.Edges; r.Search = new float[m]; r.ParkDay = new float[m]; r.ParkNight = new float[m]; r.LotDay = new float[s.Lots.Length]; r.LotNight = new float[s.Lots.Length]; const float G = 128; var cell = new Dictionary<(int, int), List<int>>(); (int, int) At(Vector2 p) => ((int)(p.X / G), (int)(p.Y / G));
@@ -214,12 +215,12 @@ public sealed partial class City
         for (int time = 0; time < 2; time++)
         {
             var need = new float[m]; var used = new float[m]; var lack = new float[m]; var walk = new float[m]; var lot = new float[s.Lots.Length]; bool day = time == 0; var bays = day ? s.BaysDay : s.Bays; for (int i = 0; i < m; i++) { need[i] = Math.Max(0, (day ? 0.42f * s.Cars_[i] + 0.80f * arr[0][i] + 0.10f * arr[1][i] + 0.15f * arr[2][i] : s.Cars_[i] + 0.04f * arr[1][i]) - s.Own[i]); used[i] = Math.Min(need[i], bays[i]); lack[i] = need[i] - used[i]; }
-            for (int pass = 0; pass < 3; pass++) for (int i = 0; i < m; i++)
+            for (int pass = 0; pass < (OldParking ? 3 : 4); pass++) for (int i = 0; i < m; i++)
             {
-                if (lack[i] < 0.3f) continue; float reach = pass == 0 ? 170 : pass == 1 ? 300 : ParkWalk, sum = 0; var c = At(s.Mid[i]); var near = new List<(int j, float w)>(); int span = pass + 2;
-                for (int j = 0; j < s.Lots.Length; j++) { float d = s.Lots[j].p.DistanceTo(s.Mid[i]), free = s.Lots[j].bays - lot[j]; if (free > 0.1f && d < Math.Min(reach + 80, ParkWalk)) { float w = free * 1.4f * MathF.Exp(-d / 130); near.Add((-1 - j, w)); sum += w; } }
+                if (lack[i] < 0.3f) continue; float reach = pass == 0 ? 170 : pass == 1 ? 300 : pass == 2 ? ParkWalk : ParkFar, sum = 0; var c = At(s.Mid[i]); var near = new List<(int j, float w)>(); int span = pass + 2;
+                for (int j = 0; j < s.Lots.Length; j++) { float d = s.Lots[j].p.DistanceTo(s.Mid[i]), free = s.Lots[j].bays - lot[j]; if (free > 0.1f && d < (pass == 3 ? ParkFar : Math.Min(reach + 80, ParkWalk))) { float w = free * 1.4f * MathF.Exp(-d / 130); near.Add((-1 - j, w)); sum += w; } }
                 for (int x = c.Item1 - span; x <= c.Item1 + span; x++) for (int y = c.Item2 - span; y <= c.Item2 + span; y++) if (cell.TryGetValue((x, y), out var l)) foreach (int j in l) { float free = bays[j] - used[j]; if (j == i || free < 0.1f) continue; float d = s.Mid[j].DistanceTo(s.Mid[i]); if (d > reach) continue; float w = free * MathF.Exp(-d / 110); near.Add((j, w)); sum += w; }
-                if (sum <= 0) continue; float want = lack[i]; foreach (var (j, w) in near) { float x = want * w / sum; if (j < 0) { x = Math.Min(x, s.Lots[-1 - j].bays - lot[-1 - j]); lot[-1 - j] += x; } else { x = Math.Min(x, bays[j] - used[j]); used[j] += x; } lack[i] -= x; walk[i] += x * (j < 0 ? s.Lots[-1 - j].p : s.Mid[j]).DistanceTo(s.Mid[i]); }
+                if (sum <= 0) continue; float want = pass == 3 ? lack[i] * 0.5f : lack[i]; foreach (var (j, w) in near) { float x = want * w / sum; if (j < 0) { x = Math.Min(x, s.Lots[-1 - j].bays - lot[-1 - j]); lot[-1 - j] += x; } else { x = Math.Min(x, bays[j] - used[j]); used[j] += x; } lack[i] -= x; walk[i] += x * (j < 0 ? s.Lots[-1 - j].p : s.Mid[j]).DistanceTo(s.Mid[i]); }
             }
             for (int i = 0; i < m; i++)
             {

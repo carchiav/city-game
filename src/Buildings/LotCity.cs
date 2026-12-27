@@ -175,6 +175,19 @@ sealed partial class Lot
         Pave(gx - 2.4f, -hd + 0.6f, gx + 2.4f, hd, Tarmac, 0.079f); Pave(-hw + 0.6f, -hd + 0.6f, hw - 0.6f, zb, Tarmac, 0.075f); float bz = -hd + 0.9f; Bays(-hw + 1, bz, hw - 1, bz + 5, false, 1, 2.8f); Route((gx, hd), (gx, bz + 7.6f), (-k * (hw - 2.6f), bz + 7.6f)); FenceSteel(-hw + 0.4f, -hd + 0.4f, hw - 0.4f, -hd + 0.4f, 2.4f); FenceSteel(-hw + 0.4f, zb, -hw + 0.4f, -hd + 0.4f, 2.4f); FenceSteel(hw - 0.4f, -hd + 0.4f, hw - 0.4f, zb, 2.4f); Bench(-k * 8, hd - 0.9f, 180); PavedTree(-k * (hw - 1.6f), hd - 1.5f, 4.5f, 7); Flagpole(0, hd - 1f, 8f, 0x2D5C94);
     }
 
+    void PoliceHQ()
+    {
+        Base(Slabs, 0x86827A); float k = Var == 1 ? -1 : 1, zF = hd - 5f; var wall = Var switch { 0 => M(Tex.Panel, 0xBFC1BE), 1 => M(Tex.Ashlar, 0xB1A897), _ => M(Tex.Brick, 0x8F6B5A) }; var pale = M(Tex.Panel, 0xC9CECF); var blue = M(Tex.Plain, 0x234A84); var lod = To; Rigid(0, 0); const float fh = 3.9f;
+        // two floors from side to side with the drive to the patrol court through them, six more floors of offices on top, a glazed stair tower at the corner
+        float zb = zF - 17, gx = k * (hw - 4f), a = MathF.Min(-k * (hw - 0.4f), k * (hw - 7f)), b = MathF.Max(-k * (hw - 0.4f), k * (hw - 7f)); Block(a, zb, b, zF, 0, 4.6f, 1, wall, Fac.CivicSquare, Trim.DarkGrey, blue, 0f); Block(-hw + 0.4f, zb, hw - 0.4f, zF, 4.6f, fh, 2, wall, Fac.OfficeRibbon, Trim.DarkGrey, blue, 1f); Box(gx + k * 3.3f - 0.25f, 0, zb, gx + k * 3.3f + 0.25f, 4.3f, zF, wall, Side.Ring); Box(-hw + 0.35f, 4.3f, zb - 0.05f, hw - 0.35f, 5.1f, zF + 0.05f, blue, Side.Ring | Side.Bottom);
+        float y = 4.6f + fh * 2, t0 = MathF.Min(-k * (hw - 2f), k * (hw - 11f)), t1 = MathF.Max(-k * (hw - 2f), k * (hw - 11f)); Block(t0, zb + 1.5f, t1, zF - 2f, y, fh, 5, wall, Fac.OfficePunched, Trim.DarkGrey, blue, 1f); float yt = y + fh * 5, sx = -k * (hw - 6.5f); Block(sx - 5f, zF - 8, sx + 5f, zF + 0.9f, 0, fh, 9, pale, Fac.OfficeGlass, Trim.SpandrelGrey, blue, 0.7f);
+        Entrance(-k * 5, zF, 7f, 3.4f, blue, 2.4f, 2); Push(0, 0, zF); Sign("POLICE", k * 3, 10.6f, 13f, 2.7f, 0.14f, 0x234A84, Trim.White, true); Pop(); To = lod & Lod.Near; for (int i = -1; i <= 1; i += 2) BoxC(-k * 5 + i * 4.6f, 2.5f, zF + 0.3f, 0.38f, 0.55f, 0.38f, M(Tex.Plain, 0x3E78D0).As(Kind.Lamp), Side.All); To = lod;
+        Helipad(k * 3.5f, yt + 1.2f, (zb + zF) / 2, 6.6f); LiftHouse(-k * 8f, yt, zb + 5.5f, 5f, 3.4f, 4.4f, wall); RadioMast(-k * (hw - 6.5f), zF - 4, fh * 9, 13); AcUnit(k * (hw - 6), y, zb + 6, 2.6f, 1.4f, 1.8f); Warped();
+        // the court behind: patrol cars along the back wall, high fences to the neighbors
+        Pave(gx - 2.9f, -hd + 0.6f, gx + 2.9f, hd, Tarmac, 0.079f); Pave(-hw + 0.6f, -hd + 0.6f, hw - 0.6f, zb, Tarmac, 0.075f); float bz = -hd + 0.9f; Bays(-hw + 1, bz, hw - 1, bz + 5, false, 1, 2.8f); Route((gx, hd), (gx, bz + 8.4f), (-k * (hw - 2.6f), bz + 8.4f)); FenceSteel(-hw + 0.4f, -hd + 0.4f, hw - 0.4f, -hd + 0.4f, 2.4f); FenceSteel(-hw + 0.4f, zb, -hw + 0.4f, -hd + 0.4f, 2.4f); FenceSteel(hw - 0.4f, -hd + 0.4f, hw - 0.4f, zb, 2.4f);
+        for (int i = 0; i < 3; i++) PavedTree(-k * (hw - 3f - i * 6.5f), hd - 2f, 4.8f, 8); Bench(-k * 2, hd - 1f, 180); Bench(-k * 9.5f, hd - 1f, 180); Flags(k > 0 ? 3f : -9f, hd - 1.6f, 3); LampPost(k * 11f, hd - 0.7f, 4.2f, false, 0x4B5054);
+    }
+
     void FireHouse()
     {
         Base(Slabs, 0x86827A); float k = Var == 1 ? -1 : 1, zF = hd - 6.4f, zb = zF - 20; var brick = M(Tex.Brick, Var == 2 ? 0xA8937Cu : 0x83574Au, true); var stone = M(Tex.Ashlar, 0xB9AF9A); const uint red = 0xA5281E; var lod = To; Rigid(0, 0); var fp = Rect(-hw + 0.3f, zb, hw - 0.3f, zF);

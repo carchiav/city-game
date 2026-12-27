@@ -95,6 +95,7 @@ public enum Look : byte
     OfficeHigh,         // 21 to 42 storey office: between the mid-rise and the skyscraper
     CitySchool, CityHighSchool, CityCollege, PolicePost, FireHouse, HealthCenter, BranchLibrary, // public services on small lots, several floors high
     SmallHouse, // on lots two plots deep or one wide, as they are left over at corners and in bends
+    PoliceHQ, // one large police building for a dense center
     Count
 }
 

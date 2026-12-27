@@ -119,7 +119,7 @@ public partial class Visit : Node3D
     {
         _c.Paused = true; var v = Game.Centre(_c); var p = new Vector2(v.X, v.Z); var homes = _c.Buildings.Values.Where(b => b.IsHome).ToList(); if (homes.Count > 0) p = homes.OrderByDescending(b => b.Count).Take(10).Aggregate(Vector2.Zero, (s, b) => s + b.Center) / 10;
         Over(p, 1500); await Wait(0.3); int was = _c.Centers.Count; await Press("Zones"); await Press("City center"); await Mouse(On(p)); await Mouse(On(p), true); await Mouse(On(p + new Vector2(200, 0))); await Mouse(On(p + new Vector2(380, 0))); await Shot("center"); await Mouse(On(p + new Vector2(380, 0)), false); Check("a center was set or resized", _c.Centers.Count > 0, $"{was} before, {_c.Centers.Count} now, radius {_c.Centers.LastOrDefault().R:0}"); await Shot("center set");
-        await Hit(Key.Escape); await Press("Services"); await Press("City lots"); int set = 0; foreach (string s in new[] { "City elementary school", "City fire house", "Police post", "Branch library", "Health center" })
+        await Hit(Key.Escape); await Press("Services"); await Press("City lots"); int set = 0; foreach (string s in new[] { "City elementary school", "City fire house", "Small police station", "Branch library", "Health center" })
         {
             await Press(s); bool ok = false; foreach (var e in _c.Net.Edges.Values.Where(e => e.T.Zonable && e.Length > 70 && !e.AnyBridge).OrderBy(e => e.C.At(e.Length / 2).DistanceTo(p + new Vector2(500, 300))).Take(24).ToArray())
             {
