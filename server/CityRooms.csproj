@@ -7,6 +7,10 @@
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- the same number as the game (the project calls 6.1 0.6.1), so that a server knows whether a program is newer than itself -->
+    <GameProject>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../project.godot'))</GameProject>
+    <Version>$([System.Text.RegularExpressions.Regex]::Match($(GameProject), 'config/version=.0\.([0-9.]+)').Result('$1'))</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <!-- one file that needs nothing installed -->
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
@@ -18,5 +22,6 @@
   <ItemGroup>
     <Compile Include="../src/Multi/RoomServer.cs" />
     <Compile Include="../src/Multi/UpdateNote.cs" />
+    <Compile Include="../src/Multi/Releases.cs" />
   </ItemGroup>
 </Project>

@@ -19,8 +19,13 @@ public static class Updates
     public static string Program => Game.Linux ? "CityGame.x86_64" : "CityGame.exe"; static bool Built => !OS.HasFeature("editor");
     /// <summary>The newest version when it is newer than this one and there is a file for this computer, else null.</summary>
     public static UpdateNote Found { get; private set; } static bool _asked;
+    /// <summary>Where the releases lie for everybody to see, or null: tests with a server of their own ask only that one.</summary>
+    public static Releases Page = Rooms.Use == null ? new() : null;
     /// <summary>Asks once each time the game runs; true when there is something new. Never complains: without a server there is just nothing to offer.</summary>
-    public static async Task<bool> Look(bool again = false) { if (Found != null) return true; if (_asked && !again || !Built && Rooms.Use == null || Rooms.Server == "") return false; _asked = true; try { var n = await Rooms.Newest(Rooms.Server); if (n != null && n.Files.ContainsKey(System_) && UpdateNote.Newer(n.Version, Mine)) Found = n; } catch (Rooms.Says) { } return Found != null; }
+    public static async Task<bool> Look(bool again = false) { if (Found != null) return true; if (_asked && !again || !Built && Rooms.Use == null) return false; _asked = true;
+        async Task<UpdateNote> Server() { try { return Rooms.Server == "" ? null : await Rooms.Newest(Rooms.Server); } catch (Rooms.Says) { return null; } } async Task<UpdateNote> Web() => Rooms.Use == null && Page != null && await Page.Note() is { } b ? UpdateNote.Read(b) : null;
+        foreach (var n in await Task.WhenAll(Task.Run(Web), Task.Run(Server))) if (n != null && n.Files.ContainsKey(System_) && UpdateNote.Newer(n.Version, Found?.Version ?? Mine)) Found = n; return Found != null;
+    }
 
     /// <summary>What is replaced: the program on Windows and Linux, the app on a Mac.</summary>
     public static string Target { get { string exe = OS.GetExecutablePath(); if (!Game.Mac) return exe; int at = exe.IndexOf(".app/", StringComparison.Ordinal); return at < 0 ? exe : exe[..(at + 4)]; } }
@@ -32,10 +37,10 @@ public static class Updates
         try { long free = new DriveInfo(Path.GetFullPath(dir)).AvailableFreeSpace; if (free < need) return $"There is too little space on the disk: {need / 1e9:0.0} GB are needed, {free / 1e9:0.0} GB are free"; } catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException) { } return null;
     }
 
-    /// <summary>Fetches the file into a folder, goes on where an earlier try stopped, and checks it. Gives back the path.</summary>
-    public static async Task<string> Fetch(string server, UpdateNote.Item f, string dir, Action<double> at, CancellationToken stop)
+    /// <summary>Fetches the file into a folder, goes on where an earlier try stopped, and checks it. Gives back the path. From GitHub when a version is given, from the room server when there is none or GitHub does not hand it out.</summary>
+    public static async Task<string> Fetch(string server, UpdateNote.Item f, string dir, Action<double> at, CancellationToken stop, string version = null)
     {
-        Directory.CreateDirectory(dir); string part = Path.Combine(dir, f.Sha[..16] + ".part"), done = Path.Combine(dir, f.Name); foreach (string old in Directory.GetFiles(dir, "*.part")) if (old != part) File.Delete(old); if (File.Exists(done)) File.Delete(done); int tries = 0;
+        Directory.CreateDirectory(dir); string part = Path.Combine(dir, f.Sha[..16] + ".part"), done = Path.Combine(dir, f.Name); foreach (string old in Directory.GetFiles(dir, "*.part")) if (old != part) File.Delete(old); if (File.Exists(done)) File.Delete(done); int tries = 0; bool all = false; for (int i = 0; i < 3 && !all && version != null && Page != null; i++) { if (i > 0) await Task.Delay(1500, stop); all = await Page.Get(version, f, part, at, stop); } if (!all && server == "") throw new Rooms.Says("The download broke off. What is here already is kept: try again later");
         while (true)
         {
             long have = File.Exists(part) ? new FileInfo(part).Length : 0; if (have > f.Size) { File.Delete(part); have = 0; } if (have == f.Size) break; long was = have;

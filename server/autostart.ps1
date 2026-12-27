@@ -32,13 +32,15 @@ try {
     $other = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($other) { throw "Port $port is taken by $((Get-Process -Id $other.OwningProcess).ProcessName). Close it and try again." }
     foreach ($d in 'files', 'log') { New-Item -ItemType Directory "$here\$d" -Force | Out-Null }
-    # the account may read this folder, and write only where files and the log lie
+    # the account may read this folder, write where files and the log lie, and put a newer CityRooms.exe in place of this one. It can't change the start files
     & "$env:SystemRoot\System32\icacls.exe" $here /grant '*S-1-5-19:(OI)(CI)RX' /q | Out-Null; if ($LASTEXITCODE) { throw 'The rights for this folder could not be set' }
     foreach ($d in 'files', 'log') { & "$env:SystemRoot\System32\icacls.exe" "$here\$d" /grant '*S-1-5-19:(OI)(CI)M' /t /q | Out-Null; if ($LASTEXITCODE) { throw "The rights for the folder $d could not be set" } }
+    & "$env:SystemRoot\System32\icacls.exe" $here /grant '*S-1-5-19:(WD)' /q | Out-Null; if ($LASTEXITCODE) { throw 'The rights for this folder could not be set' }
+    & "$env:SystemRoot\System32\icacls.exe" $exe /grant '*S-1-5-19:M' /q | Out-Null; if ($LASTEXITCODE) { throw 'The rights for the program could not be set' }
     Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue | Remove-NetFirewallRule
     New-NetFirewallRule -DisplayName $name -Direction Inbound -Action Allow -Protocol TCP -LocalPort $port -Program $exe -Profile Any | Out-Null
     Register-ScheduledTask -TaskName $name -InputObject $task -Force | Out-Null; Start-ScheduledTask -TaskName $name
-    Write-Host "Set up. Looking whether it runs ..."; Start-Sleep 5; & $exe --try "127.0.0.1:$port"
-    if ($LASTEXITCODE) { Write-Host "It does not answer yet. What it says is in $here\log\log.txt" } else { Write-Host 'From now on it starts with Windows. Leave this folder where it is.' }
+    Write-Host "Set up. Looking whether it runs ..."; Start-Sleep 5; $up = $false; try { $t = New-Object Net.Sockets.TcpClient; $t.Connect('127.0.0.1', [int]$port); $up = $t.Connected; $t.Close() } catch { }   # not the program itself: this window has all rights, and the program can be replaced without them
+    if (-not $up) { Write-Host "It does not answer yet. What it says is in $here\log\log.txt" } else { Write-Host 'From now on it starts with Windows. Leave this folder where it is.' }
 } catch { Write-Host "That did not work: $($_.Exception.Message)" }
 Read-Host 'Enter closes this window'

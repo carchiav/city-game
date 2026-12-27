@@ -8,6 +8,7 @@ What was done, when and why, newest first. What is still open is in `OPEN REQUES
 
 | When | What |
 |---|---|
+| 27 December | The repository is public again. The room server is only for friends, with a password from 6.1 on; versions 6 and 6.0.1 lose the rooms, but keep getting updates |
 | 27 December | Older Harbor Mesas go from the player's saves when version 6 comes ("delete all prev versions of harbor mesa before v6"); copies stay in `_engine/backups`. The smaller Harbor Mesa lies on the release as a test city |
 | 27 December | The repository is private; friends get the game and its updates from the user's own server |
 | 26 December | Mac files are not downloaded to this PC ("if i cant test here dont download here?"). The Mac game is built and tested on GitHub's Macs |

@@ -1,4 +1,12 @@
-CITY GAME, version 6.0.1 (27 December 2026)
+CITY GAME, version 6.1
+
+NEW IN VERSION 6.1
+How to play is new: steps for a first town that tick themselves off, what your
+city needs right now, and buttons that open what a step is about.
+The room server asks for a password. Whoever runs it tells it to their friends.
+Without it: Don't have the password? shows how one of you can be the server.
+Updates come straight from GitHub.
+Versions 6 and 6.0.1 can't use the rooms any more. Update them.
 
 NEW IN VERSION 6.0.1
 Joining a city takes about half as long, and both sides see how far it is.
@@ -39,6 +47,7 @@ The others: Join a city on the title screen. In the same network the city
 shows up by itself. Otherwise type the address the host sees, which works
 only at home. The host then lets each player in.
 With friends elsewhere: Menu, Play together, Public room or Private room.
+The server asks for its password once and the game remembers it.
 A public room is in the list under Join a city, for everybody with the game.
 For a private one, give your friends the code: it is not in the list. The host
 then clicks Let in. Nobody has to change a router.
@@ -53,7 +62,7 @@ closed for everybody.
 All players need the same version of the game.
 Windows may ask the host whether the game may use the network: allow it for
 private networks. Without a room, the host's router has to pass port 27520 (TCP)
-on to the host's computer. What is sent is not encrypted, with or without a room,
+on to the host's computer: How to play, Playing with friends, Show me how. What is sent is not encrypted, with or without a room,
 so play with people you trust. Close the city when you are done.
 The host's computer counts the traffic for everybody. In dev mode the host
 can switch on Guests count traffic: less is sent, but each computer works more.
@@ -66,7 +75,7 @@ Rebuild an existing raised two-lane entrance to apply the deck fix.
 
 Use the junction tool to edit freeway lane paths. For existing two-lane
 freeway entrances, try Merging mode where there is room for both lanes.
-In free play, +1 hour beside the speed controls advances the clock
+In dev mode, +1 hour beside the speed controls advances the clock
 without changing the date, money or growth.
 
 On High and Ultra, freeway traffic loads farther ahead as you move.
@@ -103,7 +112,8 @@ The game picks a level by itself the first time it starts. Change it any time un
 Ultra is meant for a strong graphics card. If it runs slowly, lower Sharpness first.
 
 DEV MODE
-Choose it when you start a new city for endless money and free placement of anything.
+Endless money and free placement of anything. It stays hidden until you type its
+unlock code at the end of Settings.
 
 THE FIRST MINUTES
 1. Start a road at the edge of the map and bring it to where the town should be.
@@ -111,6 +121,7 @@ THE FIRST MINUTES
 3. Zone homes, some shops, and industry a little further away.
 4. Place a wind turbine and a water tower beside a road.
 5. Watch the monthly balance at the top left. Start small.
+Menu, How to play goes through all of it.
 
 YOUR CITIES FROM OLDER VERSIONS
 They open here. A monorail becomes a subway under the ground.

@@ -40,7 +40,7 @@ public partial class Together : Node3D
         _h.Shared = true; _h.TakeSeat(0, 3); _hs = new City.Sync(_h, false); double sync = Took(); GD.Print("--   " + _hs.Times()); Took(); GD.Print($"the host's list: {_hs.Known:N0} pieces in {sync:0} ms"); _gs = new City.Sync[2]; for (int i = 0; i < 2; i++) { var g = _g[i]; g.Guest = g.Shared = true; g.TakeSeat(i + 1, 3); _gs[i] = new City.Sync(g, true); int me = i; g.Ask = (w, s, x) => _h.Grant(w, s, x); }
         var l = City.Sync.Compare(_hs, _gs[0]); GD.Print($"differ right after joining: {l.Count} of {_hs.Known:N0} ({string.Join(", ", l.Take(5))})"); Took(); int wrong = 0; long size = 0; for (int i = 0; i < 2; i++) for (int p = 0; p < City.Sync.Parts; p++) { var one = Stopwatch.StartNew(); var ask = _gs[i].Question(p); _worstAsk = Math.Max(_worstAsk, one.Elapsed.TotalMilliseconds); var a = _hs.Answer(ask, out int n); wrong += n; if (a != null) { size += a.Length; _gs[i].FromHost(0, a); } }
         GD.Print($"compared everything twice in {Took():0} ms ({_worstAsk:0.0} ms the longest question): {wrong} drawers wrong, {size / 1024.0:0} KB sent"); Settle(); Same("joined"); Owned("joined");
-        if (Part("build")) { var red = new Color(1f, 0.5f, 0.4f); Check("complaints and hints stay with the one who builds", !Sketch.ForOthers("There is a road here already", red) && !Sketch.ForOthers("Not enough money: $12,000", red) && !Sketch.ForOthers("Click to take away the 200 ft merge lane", Colors.White) && !Sketch.ForOthers("New land has to touch yours along a side", Colors.White) && Sketch.ForOthers("620 ft    $180,000", Colors.White)); Build(); } if (Part("undo")) Undo(); if (Part("run")) Run(); if (part == "mix") Mix(); if (part == "drift") Drift();
+        if (Part("build")) { var red = new Color(1f, 0.5f, 0.4f); Check("complaints and hints stay with the one who builds", !Sketch.ForOthers("There is a road here already", red) && !Sketch.ForOthers("Not enough money: $12,000", red) && !Sketch.ForOthers("Click to take away the 200 ft merge lane", Colors.White) && !Sketch.ForOthers("New land has to touch yours along a side", Colors.White) && Sketch.ForOthers("620 ft    $180,000", Colors.White)); Build(); } if (Part("undo")) Undo(); if (Part("dev")) Dev(); if (Part("run")) Run(); if (part == "mix") Mix(); if (part == "drift") Drift();
     }
 
     /// <summary>A road in open country, tried at a few places.</summary>
@@ -70,6 +70,13 @@ public partial class Together : Node3D
         _g[0].DropLine(line); Settle(12); Check("and gone again", _h.MyLines.All(x => x.Id != line.Id) && _g[1].MyLines.All(x => x.Id != line.Id)); if (_h.Desk.Count > 0) { var let = _g[0].Desk.FirstOrDefault(); if (let != null) { _g[0].Answer(let, 0); Settle(); Check("a letter answered by a guest is answered", _h.Desk.All(x => x.Id != let.Id)); } }
     }
 
+    /// <summary>The buttons of the Dev panel on a guest's screen: the host does it, and everybody has it at once.</summary>
+    void Dev()
+    {
+        bool free = _h.Free; _h.Free = true; Settle(); Check("guests know that dev mode is on", _g.All(g => g.Free)); var asked = new List<City.Wish>(); var to = _g[0].Ask; _g[0].Ask = (w, s, x) => { asked.Add(w); to(w, s, x); if (w == City.Wish.Wear) _hs.Soon(Sect.Wear); }; float Worn(City c) => c.Net.Edges.Values.Average(e => e.Wear); float before = Worn(_h);
+        _g[0].DevWear(0.9f); Settle(); Check("Worn roads", Worn(_h) > 0.6f && _g.All(g => MathF.Abs(Worn(g) - Worn(_h)) < 0.01f), $"{before:0.00} before, host {Worn(_h):0.00}, guests {Worn(_g[0]):0.00} {Worn(_g[1]):0.00}"); _g[0].DevWear(0); Settle(); Check("New roads", _g.Append(_h).All(c => Worn(c) < 0.01f), $"{Worn(_h):0.00}");
+        _g[0].DevTraffic(); Check("Traffic now is counted by the host", asked.Contains(City.Wish.Count), string.Join(", ", asked)); _h.Free = false; _g[0].Ask(City.Wish.Wear, "", 1); Settle(); Check("without dev mode nobody can ask for it", Worn(_h) < 0.01f); _h.Free = free; _g[0].Ask = to; Settle();
+    }
     void Undo()
     {
         var a = Free(_h, 51, 180, RoadKind.Road); var b = Free(_g[0], 62, 180, RoadKind.Road); Settle(); if (a == null || b == null) { Check("two roads to undo", false); return; } string w = _h.Undo(); Settle(); Check("undo takes back only the own road", w == "road" && !_h.Net.Edges.ContainsKey(a.Id) && _h.Net.Edges.ContainsKey(b.Id) && !_g[1].Net.Edges.ContainsKey(a.Id) && _g[1].Net.Edges.ContainsKey(b.Id), w); Same("the host's undo");

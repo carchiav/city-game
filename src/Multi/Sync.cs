@@ -23,7 +23,7 @@ public sealed partial class City
     public bool Shared; /// <summary>The other players' computers count the traffic themselves instead of getting it from the host. Set by the host in dev mode.</summary>
     public bool GuestsCount; /// <summary>Hands something only the host can do over to it. Null for whoever runs the city.</summary>
     public Action<Wish, string, double> Ask;
-    public enum Wish : byte { Answer, Month, Hour, Fire, Crash, Reshape, Count, Repave, SetHour, Finish, Level, Land }
+    public enum Wish : byte { Answer, Month, Hour, Fire, Crash, Reshape, Count, Repave, SetHour, Finish, Level, Land, Wear }
     bool Wishes(Wish w, string s = "", double x = 0) { if (!Guest) return false; Ask?.Invoke(w, s, x); return true; }
     /// <summary>The host does what another player asked for.</summary>
     public void Grant(Wish w, string s, double x)
@@ -31,7 +31,7 @@ public sealed partial class City
         int id = (int)Math.Clamp(x, int.MinValue, int.MaxValue); switch (w)
         {
             case Wish.Answer: if (Desk.Find(l => l.Id == s) is { } let) Answer(let, Math.Clamp(id, 0, Math.Max(0, let.Choices.Count - 1))); break; case Wish.Repave: Resurface(Math.Clamp(x, 0, 1e15)); break;
-            case Wish.Month: if (Free) DevMonth(); break; case Wish.Hour: if (Free) DevHour(); break; case Wish.SetHour: if (Free) SetHour(Math.Clamp(x, 0, 24)); break; case Wish.Reshape: if (Free) DevReshape(); break; case Wish.Count: if (Free) StartTraffic(); break; case Wish.Finish: if (Free) FinishAll(); break;
+            case Wish.Month: if (Free) DevMonth(); break; case Wish.Hour: if (Free) DevHour(); break; case Wish.SetHour: if (Free) SetHour(Math.Clamp(x, 0, 24)); break; case Wish.Reshape: if (Free) DevReshape(); break; case Wish.Count: if (Free) StartTraffic(); break; case Wish.Finish: if (Free) FinishAll(); break; case Wish.Wear: if (Free) DevWear(x > 0 ? 0.9f : 0); break;
             case Wish.Fire: if (Free && Buildings.TryGetValue(id, out var b)) Ignite(b); break; case Wish.Crash: if (Free && Net.Edges.TryGetValue(id, out var e)) DevCrash(e); break; case Wish.Level: if (Free && Buildings.TryGetValue(id, out var h)) DevLevel(h, s == "-" ? -1 : 1); break;
         }
     }
@@ -86,6 +86,8 @@ public sealed partial class City
             foreach (var e in c.Net.Edges.Values) _ends[e.Id] = (e.A.Id, e.B.Id); foreach (var e in c.Rail.Edges.Values) _railEnds[e.Id] = (e.A.Id, e.B.Id); foreach (var k in Everything()) if (k.K != Shard.Height) Note(k, Read(k));
         }
         public void Stop() { _off?.Invoke(); _off = null; } /// <summary>The next pulse says everything that lies in no place, for somebody who has just come.</summary>
+        /// <summary>With the next pieces, whether it is its turn or not.</summary>
+        public void Soon(Sect s) => _force.Add(new(Shard.Sect, (int)s));
         public void TellAll() { foreach (var s in Sects) if (s != Sect.Queues || !_c.GuestsCount) _force.Add(new(Shard.Sect, (int)s)); }
 
         // -------------------------------------------------- pieces

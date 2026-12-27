@@ -63,7 +63,7 @@ public sealed partial class Session : Node
     public async void Join(string at)
     {
         if (On || Joining) return; at = at.Trim(); if (at == "") return; Joining = true; _last = at; Status = "Connecting"; Changes++; string host = at; int port = Port; int k = at.LastIndexOf(':'); if (k > 0 && at.IndexOf(':') == k && int.TryParse(at[(k + 1)..], out int q) && q is > 0 and < 65536) { host = at[..k]; port = q; }
-        Link l; if (RoomServer.Code(at) is { } code && Rooms.Server != "") { Status = "Asking for the room"; try { l = await Rooms.Join(Rooms.Server, code); } catch (Exception e) { if (!Joining) return; Joining = false; Status = e is Rooms.Says ? e.Message : "The room server does not answer"; Changes++; return; } } else try { l = await Link.To(host, port); } catch (Exception) { if (!Joining) return; Joining = false; Status = AtHome(host) ? "Nobody answers at that address. Addresses like this one only work in the same home network. Over the internet you need the code of the host's room, like ABC-DEF" : "Nobody answers at that address. The host has to open their city first, and their firewall has to let the game through"; Changes++; return; }
+        Link l; if (RoomServer.Code(at) is { } code && Rooms.Server != "") { Status = "Asking for the room"; try { l = await Rooms.Join(Rooms.Server, code); } catch (Exception e) { if (!Joining) return; Joining = false; Status = e is Rooms.Says ? e.Message : "The room server does not answer"; Changes++; return; } } else try { l = await Link.To(host, port); } catch (Exception) { if (!Joining) return; Joining = false; Status = AtHome(host) ? "Nobody answers at that address. Addresses like this one only work in the same home network. Over the internet you need the code of the host's room, like ABC-DEF, or the outside address of their home" : "Nobody answers at that address. The host has to open their city first, and their router has to pass the port on. How to play, Playing with friends says how"; Changes++; return; }
         if (!Joining || !IsInstanceValid(this)) { l.Dispose(); return; } l.Trusted = true; _host = l; Me = new Player { Name = Named(Settings.Player) }; var w = new Wire(); w.W.Write("CityGame"); w.W.Write(Version); w.W.Write(Me.Name); l.Send(Msg.Hello, w.Bytes); Status = "Waiting to be let in"; Changes++;
     }
     /// <summary>An address that means something only inside one home.</summary>
@@ -133,7 +133,7 @@ public sealed partial class Session : Node
         {
             case Msg.Ready: _sync.TellAll(); if (!p.Set) _g.Hud.Toast($"{p.Name} is in the city", 1); p.Set = true; if (p.Missed && _newest != null) p.L.Send(Msg.Traffic, _newest); p.Missed = false; Changes++; break; case Msg.Diff: p.Ack = _sync.FromGuest(b); break;
             case Msg.Ask: Spread(); if (_sync.Answer(b, out int wrong, p.Seat) is { } fix) { Mended += wrong; p.L.Send(Msg.Fix, Head(p, fix)); } break;
-            case Msg.Wish: { var f = new Wire(b); var w = (City.Wish)f.R.ReadByte(); string s = f.R.ReadString(); double x = f.R.ReadDouble(); if (w == City.Wish.Land) { Land(s); return false; } if (double.IsFinite(x)) _c.Grant(w, s, x); break; }
+            case Msg.Wish: { var f = new Wire(b); var w = (City.Wish)f.R.ReadByte(); string s = f.R.ReadString(); double x = f.R.ReadDouble(); if (w == City.Wish.Land) { Land(s); return false; } if (double.IsFinite(x)) { _c.Grant(w, s, x); if (w == City.Wish.Wear) _sync.Soon(Sect.Wear); } break; }
         }
         return true;
     }

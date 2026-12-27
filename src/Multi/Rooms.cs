@@ -17,7 +17,11 @@ public static class Rooms
 {
     public sealed record Room(string Code, string City, string Who, int Players, int Most, string Version);
     /// <summary>Something the server said that the player should read.</summary>
-    public sealed class Says : Exception { public Says(string s) : base(s) { } }
+    public class Says : Exception { public Says(string s) : base(s) { } }
+    /// <summary>The server wants its password: none is known here, or it is not the right one.</summary>
+    public sealed class Locked : Says { public readonly bool Wrong; public Locked(bool wrong) : base(wrong ? "That is not the password of the room server" : "The room server needs its password") => Wrong = wrong; }
+    /// <summary>What the password gives, once the player has typed it (RoomServer.SecretOf). The password itself is not kept.</summary>
+    public static volatile byte[] Secret;
     /// <summary>For tests: this server and no other.</summary>
     public static string Use; static string _built;
     /// <summary>The address that came with the game: rooms.txt is put in when the game is exported and is not in the source.</summary>
@@ -38,11 +42,12 @@ public static class Rooms
         catch (Exception e) when (e is SocketException or OperationCanceledException or ArgumentException) { }
         throw new Says("The room server does not answer");
     }
-    /// <summary>Calls the server and says one line.</summary>
+    /// <summary>Calls the server and says one line. Where rooms are concerned the server may ask for its password first.</summary>
     public static async Task<(TcpClient t, NetworkStream s)> Call(string server, string line)
     {
         string host = server.Trim(); int port = RoomServer.Port, k = host.LastIndexOf(':'); if (k > 0 && host.IndexOf(':') == k && int.TryParse(host[(k + 1)..], out int q) && q is > 0 and < 65536) (host, port) = (host[..k], q); if (host == "") throw new Says("No room server is set");
-        var t = await Dial(host, port); try { using var c = new CancellationTokenSource(8000); var s = t.GetStream(); await s.WriteAsync(Encoding.UTF8.GetBytes(RoomServer.Hello + "\t" + line + "\n"), c.Token); return (t, s); }
+        var t = await Dial(host, port); try { using var c = new CancellationTokenSource(8000); var s = t.GetStream(); bool news = line == "NEWEST" || line.StartsWith("GET\t"); string first = (news ? RoomServer.Old : RoomServer.Hello) + "\t" + line; await s.WriteAsync(Encoding.UTF8.GetBytes(first + "\n"), c.Token); if (news || line.StartsWith("TAKE\t")) return (t, s);
+            string l = await RoomServer.ReadLine(s, 400, c.Token) ?? throw new Says("The room server is older than this game. Whoever runs it has to update it"); if (l.StartsWith("ASK\t")) { if (Secret is not { } key) throw new Locked(false); await s.WriteAsync(Encoding.UTF8.GetBytes("KEY\t" + RoomServer.Proof(key, l[4..], first) + "\n"), c.Token); l = await RoomServer.ReadLine(s, 400, c.Token); } if (l == "NO\tPASSWORD") throw new Locked(true); if (l != "WELCOME") throw new Says(l?.StartsWith("NO\t") == true ? Safe(l[3..]) : "The room server gave an odd answer"); return (t, s); }
         catch (Exception e) { t.Dispose(); if (e is Says) throw; throw new Says("The room server does not answer"); }
     }
     public static async Task<string[]> Hear(NetworkStream s, int wait = 8000, int most = 8000)
@@ -65,7 +70,8 @@ public sealed class RoomLine : IDisposable
 {
     readonly CancellationTokenSource _off = new(); readonly string _server, _key = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(20)), _who, _version; readonly int _most; volatile string _city; volatile int _players = 1, _taking; readonly Action<Link> _guest;
     public bool Public { get; } public string Code { get; } /// <summary>Null while all is well, else what is wrong, for the host to read.</summary>
-    public string Trouble => _trouble; volatile string _trouble = "Opening the room"; public bool Up => _trouble == null; /// <summary>Counts up with every change.</summary>
+    public string Trouble => _trouble; volatile string _trouble = "Opening the room"; /// <summary>The server does not take the password that is known here.</summary>
+    public volatile bool Locked, Wrong; public bool Up => _trouble == null; /// <summary>Counts up with every change.</summary>
     public int Changes => _changes; volatile int _changes;
     public RoomLine(string server, bool open, string city, string who, string version, int most, Action<Link> guest) { (_server, Public, _city, _who, _version, _most, _guest) = (server, open, One(city), One(who), version, most, guest); Code = RoomServer.CodeOf(_key); _ = Task.Run(Keep); }
     static string One(string s) => (s ?? "").Replace('\t', ' ').Replace('\n', ' ');
@@ -73,17 +79,17 @@ public sealed class RoomLine : IDisposable
     void Now(string trouble) { if (_trouble == trouble) return; _trouble = trouble; Interlocked.Increment(ref _changes); }
     async Task Keep()
     {
-        int wait = 2; while (!_off.IsCancellationRequested)
+        int wait = 2; while (!_off.IsCancellationRequested) // a room that was cut off opens again
         {
             try
             {
                 var (t, s) = await Rooms.Call(_server, $"OPEN\t{(Public ? "public" : "private")}\t{_key}\t{_city}\t{_who}\t{_version}\t{_most}"); using (t) using (_off.Token.Register(t.Dispose))
                 {
-                    var p = await Rooms.Hear(s); if (p[0] != "OPENED") throw new Rooms.Says(p.Length > 1 ? p[1] : "The room server gave an odd answer"); Now(null); wait = 2; using var end = CancellationTokenSource.CreateLinkedTokenSource(_off.Token); var tell = Tell(s, end.Token);
+                    var p = await Rooms.Hear(s); if (p[0] != "OPENED") throw new Rooms.Says(p.Length > 1 ? p[1] : "The room server gave an odd answer"); Locked = false; Now(null); wait = 2; using var end = CancellationTokenSource.CreateLinkedTokenSource(_off.Token); var tell = Tell(s, end.Token);
                     try { while (true) { p = await Rooms.Hear(s, 30000); if (p[0] == "KNOCK" && p.Length > 1) _ = Take(p[1]); } } finally { end.Cancel(); await tell; }
                 }
             }
-            catch (Exception e) { if (_off.IsCancellationRequested) return; Now((e is Rooms.Says ? e.Message : "The line to the room server was cut") + ". Trying again"); }
+            catch (Exception e) { if (_off.IsCancellationRequested) return; Wrong = e is Rooms.Locked { Wrong: true }; Locked = e is Rooms.Locked; if (Locked) { Now(e.Message); var was = Rooms.Secret; /* nothing to try again before the player types another one */ try { while (Rooms.Secret == was) await Task.Delay(300, _off.Token); } catch (OperationCanceledException) { return; } Locked = false; Now("Checking the password"); wait = 2; continue; } Now((e is Rooms.Says ? e.Message : "The line to the room server was cut") + ". Trying again"); }
             try { await Task.Delay(wait * 1000, _off.Token); } catch (OperationCanceledException) { return; } wait = Math.Min(30, wait * 2);
         }
     }

@@ -17,17 +17,24 @@ namespace CityGame;
 /// The room server: it lists open cities, brings host and guest together and passes on what they send each other, so only this one computer needs an open port. It also offers the newest version of the game.
 /// It knows nothing about cities and runs none. Compiled into the game (for the tests) and into the small program in server/; it uses nothing from the engine.
 ///
-/// A connection starts with one line, fields parted by tabs, first "CityRooms1":
+/// A connection starts with one line, fields parted by tabs, first "CityRooms2" (NEWEST and GET also with "CityRooms1", so that games up to 6.0.1 still get the new version; rooms they do not):
 ///   LIST                                          answer: ROOM code city who players most version, one line each, then END
 ///   OPEN public|private key city who version most answer: OPENED code. The line stays: the host says STATE players city or PING, the server says KNOCK token or PING
 ///   JOIN code                                     answer: GO, and from then on it is the line to the host; or NO reason
 ///   TAKE token                                    the host picks up a guest who knocked. Answer: GO or NO
 ///   NEWEST                                        answer: NEWEST and the signed note about the newest version (base64), or NONE
 ///   GET file offset                               answer: SEND bytes, then the file from there on; or NO reason
+/// LIST, OPEN and JOIN are for those who know the password of the server, if it has one: the server says WELCOME, or ASK and a random word. The visitor then answers KEY and what the password,
+/// that word and the first line give together (Proof), so the password itself never travels. After that WELCOME, or NO PASSWORD, and only then the answer.
 /// </summary>
 public sealed class RoomServer : IDisposable
 {
-    public const string Hello = "CityRooms1"; public const int Port = 27540; const string Letters = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; const int Buffer = 65536;
+    public const string Hello = "CityRooms2", Old = "CityRooms1"; public const int Port = 27540; const string Letters = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; const int Buffer = 65536;
+    /// <summary>What the password gives (SecretOf). Null: everybody may open rooms and join.</summary>
+    public readonly byte[] Secret;
+    /// <summary>The password in the form that both sides work with. Slow on purpose, so that trying out many takes long. Capital letters and spaces around it do not matter.</summary>
+    public static byte[] SecretOf(string password) { string p = (password ?? "").Trim().ToLowerInvariant(); return p == "" ? null : Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(p), Encoding.UTF8.GetBytes("City Game rooms"), 200000, HashAlgorithmName.SHA256, 32); }
+    public static string Proof(byte[] secret, string word, string line) => Convert.ToHexString(HMACSHA256.HashData(secret, Encoding.UTF8.GetBytes(word + (char)10 + line)));
     /// <summary>What one visitor and all of them together may do.</summary>
     public int MostLines = 600, MostFrom = 32, MostRooms = 200, MostRoomsFrom = 5, MostAMinute = 120, MostWrong = 12, MostLoads = 8; /// <summary>Behind some VPNs everybody seems to come from one address: then the limits for one visitor are those for all, or a few players would lock out the rest.</summary>
     public void OneAddress() { MostFrom = MostLines; MostRoomsFrom = MostRooms; MostAMinute = 1500; MostWrong = 60; }
@@ -44,9 +51,9 @@ public sealed class RoomServer : IDisposable
     public volatile Offer Newest; public sealed record Offer(byte[] Note, Dictionary<string, string> Files);
     public int At { get; } public int Rooms => _rooms.Count; public int Lines => Volatile.Read(ref _lines); long _passed; public long Passed => Interlocked.Read(ref _passed);
 
-    public RoomServer(int port = Port, bool home = false, Action<string> log = null)
+    public RoomServer(int port = Port, bool home = false, Action<string> log = null, byte[] secret = null)
     {
-        _log = log ?? (_ => { }); if (home) _door = new TcpListener(IPAddress.Loopback, port); else _door = TcpListener.Create(port); _door.Start(64); At = ((IPEndPoint)_door.LocalEndpoint).Port; _ = Open();
+        _log = log ?? (_ => { }); Secret = secret; if (home) _door = new TcpListener(IPAddress.Loopback, port); else _door = TcpListener.Create(port); _door.Start(64); At = ((IPEndPoint)_door.LocalEndpoint).Port; _ = Open();
     }
     public void Dispose() { _off.Cancel(); _door.Stop(); }
 
@@ -70,7 +77,8 @@ public sealed class RoomServer : IDisposable
         if (Interlocked.Increment(ref _lines) > MostLines || !With(from, v => { v.Lines++; return v.Lines <= MostFrom && ++v.Calls <= MostAMinute; })) { Refused("too many connections from one address"); Leave(); return; } lock (_seen) if (_seen.Count < 10000) _seen.Add(from);
         try
         {
-            t.NoDelay = true; var s = t.GetStream(); string line; using (var c = Until(TimeSpan.FromSeconds(10))) line = await ReadLine(s, 600, c.Token); var p = (line ?? "").Split('\t'); if (p.Length < 2 || p[0] != Hello) return;
+            t.NoDelay = true; var s = t.GetStream(); string line; using (var c = Until(TimeSpan.FromSeconds(10))) line = await ReadLine(s, 600, c.Token); var p = (line ?? "").Split('\t'); if (p.Length < 2 || p[0] != Hello && p[0] != Old) return; bool rooms = p[1] is "LIST" or "OPEN" or "JOIN";
+            if (rooms && p[0] == Old) { await Write(s, p[1] == "LIST" ? "ROOM\tUPDATE\tUpdate the game first\tthe button is on the title screen\t1\t3\tnew\nEND" : "NO\tUpdate the game first, with the button on the title screen"); await Hush(t, s); return; } if (rooms && !await Welcome(t, s, line, from)) return;
             switch (p[1])
             {
                 case "LIST": { var b = new StringBuilder(); foreach (var r in _rooms.Values.Where(r => r.Public).OrderBy(r => r.Players >= r.Most).ThenBy(r => r.City).Take(100)) b.Append($"ROOM\t{r.Code}\t{r.City}\t{r.Who}\t{r.Players}\t{r.Most}\t{r.Version}\n"); await Write(s, b + "END"); await Hush(t, s); break; }
@@ -85,6 +93,12 @@ public sealed class RoomServer : IDisposable
         catch (Exception e) { _log("a connection ended badly: " + e); }
         finally { Leave(); }
         void Leave() { Interlocked.Decrement(ref _lines); With(from, v => v.Lines--); t.Dispose(); }
+    }
+    async Task<bool> Welcome(TcpClient t, NetworkStream s, string line, string from)
+    {
+        if (Secret == null) { await Write(s, "WELCOME"); return true; } async Task<bool> No(string why) { await Write(s, "NO\t" + why); await Hush(t, s); return false; } if (With(from, v => v.Wrong >= MostWrong)) { Refused("too many wrong tries from one address"); return await No("Too many wrong tries. Wait a minute"); }
+        string word = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)), said; await Write(s, "ASK\t" + word); using (var c = Until(TimeSpan.FromSeconds(10))) said = await ReadLine(s, 200, c.Token); if (said == null) return false;
+        if (said.StartsWith("KEY\t") && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(said[4..]), Encoding.UTF8.GetBytes(Proof(Secret, word, line)))) { await Write(s, "WELCOME"); return true; } With(from, v => ++v.Wrong); return await No("PASSWORD");
     }
     CancellationTokenSource Until(TimeSpan t) { var c = CancellationTokenSource.CreateLinkedTokenSource(_off.Token); c.CancelAfter(t); return c; }
     async Task Write(NetworkStream s, string line) { using var c = Until(TimeSpan.FromSeconds(15)); await s.WriteAsync(Encoding.UTF8.GetBytes(line + "\n"), c.Token); }
