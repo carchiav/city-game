@@ -43,6 +43,7 @@ public partial class RoomTest : Node
     /// <summary>A server with a password: who gets in, who does not, and what a game from before 6.1 is told.</summary>
     async Task Password()
     {
+        Check("dev mode does not open with any word", !Settings.Unlock(Settings.DevKey("nothing")) && !Settings.Unlock("")); if (ShotRig.Arg("code") is { Length: > 0 } word) Check("but with its code", Settings.Unlock(Settings.DevKey(word)) && Settings.Dev);
         var kept = Rooms.Secret; var key = RoomServer.SecretOf("Blue Heron"); var sv = new RoomServer(0, true, null, key); string at = $"127.0.0.1:{sv.At}"; try
         {
             async Task<bool?> Locked(Func<Task> f) { try { await f(); return null; } catch (Rooms.Locked e) { return e.Wrong; } }

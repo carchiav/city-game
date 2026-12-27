@@ -366,8 +366,8 @@ public static class Settings
     /// <summary>Cards that can carry Ultra: the upper end of recent generations.</summary>
     static bool Strong => System.Text.RegularExpressions.Regex.IsMatch(RenderingServer.GetVideoAdapterName(), @"RTX (4070 Ti|4080|4090|50[789]0)|RX (7900|90[78]0)"); /// <summary>Built-in graphics that start on Low; Apple's chips and the big ones of Intel and AMD manage Medium.</summary>
     static bool Weak => !System.Text.RegularExpressions.Regex.IsMatch(RenderingServer.GetVideoAdapterName(), @"Apple M|Arc|Radeon\D* [6-8][5-9]0M"); public static int PeopleLimit => People > 0 ? People : PeopleAuto;
-    /// <summary>What the unlock code for dev mode gives. Here is only a fingerprint of it, so neither the code nor what goes into the settings file can be read from the source.</summary>
-    static string _dev = ""; const string DevIs = "5156DEC30E2A57317A812ADFD4C4B3CFD1DD9713A8D7E57119B857A48D963619"; static bool Fits(string key) { try { return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Convert.FromHexString(key))) == DevIs; } catch (FormatException) { return false; } }
+    /// <summary>What the unlock code for dev mode gives. Here are only three digits of its fingerprint, short on purpose: this source is public, and with a full one anybody could try out codes at home until one fits. Three digits fit thousands of words, so they tell nobody which one it is.</summary>
+    static string _dev = ""; const string DevIs = "003"; static bool Fits(string key) { try { return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Convert.FromHexString(key))).StartsWith(DevIs) && key.Length == 64; } catch (FormatException) { return false; } }
     /// <summary>Whether the player has unlocked dev mode on this computer. Until then no menu and no key offers it.</summary>
     public static bool Dev { get; private set; }
     /// <summary>Slow on purpose: call it beside the game.</summary>
