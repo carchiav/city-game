@@ -29,6 +29,7 @@ What was done, when and why, newest first. What is still open is in `OPEN REQUES
 
 | Version | When | GitHub | What |
 |---|---|---|---|
+| 6.1.1 | 27 December 2026 | `v6.1.1` | Watch along with a friend, clear words when versions differ, builder fees in the balance, statistics up to today |
 | 6.1 | 27 December 2026 | `v6.1` | New How to play, password for the room server, updates straight from GitHub, a room server that renews itself |
 | 6.0.1 | 27 December 2026 | `v6.0.1` | Faster joining, selections of other players, clearer room menus |
 | 6 | 27 December 2026 | `v6.0` | Rooms, updates from inside the game, chat, Linux |
@@ -48,6 +49,14 @@ What was done, when and why, newest first. What is still open is in `OPEN REQUES
 | 1 and 2 | until 23 December | tag `v1` | the first finished game |
 
 The old games with their demo cities are in `_engine/backups/version <n> game`.
+
+## New in 6.1.1 (requests 219 and 220, 27 December): watching a friend, versions that differ
+
+The user wanted a version to try the update from GitHub and the server that renews itself, with some real changes in it. The server program is the same as in 6.1 but for its number.
+
+- **219. Improvements of our own choice.** Watch a friend: `Session.Watch` steers the camera (`Rig.Follow`) after what the other one sends, `CameraRig.Touched` counts the player's own moves and ends it, and two who would watch each other are refused (`Circle`). The window calls when somebody knocks or writes (`Session.Call`). One-time fees of builders beside the monthly balance (the account climbed faster than the bar said). The graph in Statistics gets one more point for today (it ended at the last month, the numbers below it did not). A window with what is new and a search for updates (`Hud.OpenVersion`, texts in `Updates.News`, shown once after an update: `Settings.Seen`).
+- **Found on the way:** day and night and moving at the screen edge were saved with the settings but never read again.
+- **220. Different versions** ("please ensure those edge cases are covered"). An older game on a newer server, a newer game on an older server, a server that offers an older version than the game, host and guest of different versions in both directions: each side reads who has to update (`Session.Differ`, `Session.Differs` in the lists), and the host now hears that somebody was turned away. Games before 6.1.1 keep their own words. Tests: `RoomTest --part versions`, `Players --part watch`.
 
 ## New in 6.1 (requests 210 and 212 to 217, 27 December): server password, updates from GitHub, How to play
 

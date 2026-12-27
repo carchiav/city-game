@@ -1,6 +1,6 @@
 # City Game: open requests
 
-Version 6.0.1 (faster joining, selections of other players) was installed on 27 December 2026. It is on GitHub as v6.0.1, with the game for Windows, Mac and Linux and Harbor Mesa as a test city.
+Version 6.1.1 (watching a friend, clear words when versions differ) is on GitHub as v6.1.1 since 27 December 2026, with the game for Windows, Mac and Linux, the room server, and Harbor Mesa as a test city. On this PC 6.1 is still installed, so that the user can try the update from GitHub.
 
 ## How this file works
 
@@ -9,7 +9,7 @@ Version 6.0.1 (faster joining, selections of other players) was installed on 27 
 - **Whoever fixes** keeps the state in the table right, and moves the entry to `HISTORY.md` in a line or two once it is built, tested and in a version the user can play.
 - States: **open**, **in work**, **in the source** (built and checked, not in the installed game yet), **asked** (needs an answer from the user).
 - Lines in quotes are the user's own words. The user's rule: "THE GOAL IS NOT ZERO ISSUES WITH A SPECIFIC GAME ELEMENT, IT IS JUST TO ADDRESS MY SPECIFIC PROBLEM AND FIX IT WELL."
-- Next free number: 219.
+- Next free number: 221.
 
 ## What is open
 
@@ -18,7 +18,7 @@ Version 6.0.1 (faster joining, selections of other players) was installed on 27 
 - **203. The export preset names a folder of this PC** (`export_presets.cfg`, the Windows template). It is in the public repository. Harmless, but it shows the Windows user name. Checked on 27 December 2026: nothing else personal is in the source, no address, port or password.
 - **205. Rooms on the user's own server.** Shipped in 6. The server runs on a Windows PC of the user behind a VPN that forwards a fixed port. The address is in the user's `Room server` folder and in the secret `ROOMS` on GitHub, not in the source. On 27 December 2026 two games on this PC met in a private room there, over the public address: Harbor Mesa in 17 s, chat, building. It starts with Windows and was back 15 seconds after a restart on 27 December 2026; the VPN program connects only once somebody signs in there, so until then nobody can join. Left: somebody in another home network; whether the server sees the visitors' own addresses through the VPN (its log tells; if not, `--one-address`).
 - **209. Friends over the internet.** What was done is in `HISTORY.md` under 6.0.1. Left: what the user's friend saw when it failed, whether it works for them with 6.0.1 and how long they wait after "Let in". If it is still slow, the traffic is the next thing to make smaller (a third of the bytes, and it goes out again after every count). The new `CityRooms.exe` and `Start room server.cmd` in `Room server` are not on the server yet (not urgent, players notice nothing).
-- **218. Left after the release of 6.1 (27 December 2026).** The user's server runs 6.1 and offers it, checked over the internet: a guest with the password gets in, a game without it does not. The user updated a 6.0.1 with the button on another computer ("It worked"). On this PC 6.1 was put in by hand on 27 December 2026 ("Install it"), with Harbor Mesa 6.1 and Harbor Mesa Plus 6.1 in the saves. Not tried yet: the room server renewing itself under the account Local Service. The next release will show it: look into `log\log.txt` on the server about 10 minutes after publishing.
+- **218. Left after the release of 6.1.1 (27 December 2026).** 1. The user wants to try the update from 6.1 on this PC with the button on the title screen; it then comes from GitHub, not from the server. Do not put 6.1.1 in by hand before that. 2. After it, put Harbor Mesa 6.1.1 and Harbor Mesa Plus 6.1.1 with their saves (they wait in `_engine/backups/version 6.1.1 cities`).
 - **206. Updates from inside the game.** Shipped in 6. Every release needs a signed `update.txt` (see "A new version" in `CLAUDE.md`). The signing key was made on this PC on 27 December 2026 with the user's yes: "CityGame updates" in the Windows key store of this user, cannot be copied out; its public half is in `UpdateNote.Key`. **Never make a new one while this one is there**; if this PC is lost, a new key means that one version has to be handed out by hand. Never sign a note for a test with it, only for the files of a release (`--name "CityGame test"` makes another). Since 27 December 2026 the user's server has its own read-only key, fetched 6.0 by itself and offers it (asked over the public address: the signed note comes back). The key has an end date; after it updates stop until the user enters a new one, rooms go on. Left: the first real update of a player's game through this server, with the next version.
 
 - **198. Level in 4.6.1.** - Known: it only sees the piece in hand. A piece that ends right before a hill stays level, and the next one may be too close to climb. After a hill it does not come down by itself: PgDn does that. Where two lanes join a highway and get their merge lane, the last 220 m are drawn anew without Level (`City.Refit`), as before.
@@ -337,7 +337,5 @@ From the notes of 24 and 25 December 2026. Most old ones were not checked again.
 | Harbor Mesa Plus | 35 minutes to work, mood about 50; one street net at (3950,15400) only reaches the rest by freeway |
 | Subway | Raised blocks hide parts of the line downtown; a "No water" label can cover a station's name; a small open ring where tunnel meets platform hall |
 | Undo | Undoing a road across town and a roundabout leaves 1 or 2 plots different (`ToolTest`) |
-| Statistics | The numbers above the graph are last month's, those below are today's |
 | Traffic | A road shows cars a day and cars this hour on two different scales; only explained in the tips. Some ramps in Harbor Mesa stay overloaded, for example (4918,7535) and (4770,234) |
-| Money | The top bar shows the monthly balance without the fees of builders, so the account can climb much faster than it says |
 | Speed | 0.85 s at the very first road click, up to 0.78 s while demolishing several towers in a row |
