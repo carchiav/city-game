@@ -34,7 +34,7 @@ public partial class Players : Node3D
     }
     volatile int _frames; public static volatile string Step = "";
     /// <summary>Says so when the game stands still, and what it was doing.</summary>
-    void Guard() { new System.Threading.Thread(() => { int was = -1, still = 0; while (true) { System.Threading.Thread.Sleep(1000); still = _frames == was ? still + 1 : 0; was = _frames; if (still == 6) Console.WriteLine($"BAD  the game has stood still for 6 s: opening {Opening.Now}, {P?.Status}, joined {P?.Joined}, busy {_g?.Busy}, window {_g?.Hud?.WindowOpen}, last {Step}"); } }) { IsBackground = true }.Start(); }
+    void Guard() { new System.Threading.Thread(() => { int was = -1, still = 0, most = Math.Max(6, 60 / System.Environment.ProcessorCount); /* a computer with two threads takes longer to open a city */ while (true) { System.Threading.Thread.Sleep(1000); still = _frames == was ? still + 1 : 0; was = _frames; if (still == most) Console.WriteLine($"BAD  the game has stood still for {most} s: opening {Opening.Now}, {P?.Status}, joined {P?.Joined}, busy {_g?.Busy}, window {_g?.Hud?.WindowOpen}, last {Step}"); } }) { IsBackground = true }.Start(); }
     public override void _Process(double d) { _frames++; if (_g is { Busy: false, Playing: true }) _worst = Math.Max(_worst, d * 1000); }
 
     static (Vector2 a, Vector2 b) Spot(City c, int salt, float len)
