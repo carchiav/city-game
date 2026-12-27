@@ -15,7 +15,7 @@ namespace CityGame;
 public sealed class UpdateNote
 {
     /// <summary>The public half of the key. It can only check signatures, not make them.</summary>
-    public static string Key = "";
+    public static string Key = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEvtdg+Z6wdZ29t7vOdDQw/oAQ912uOR/mWcFuP/YEYtavMHzzKDC+AglRowWj6qWDx7ujk059hCm11M8yzg/EMg==";
     const string First = "CityGame update 1"; public string Version { get; private set; } public sealed record Item(string Name, long Size, string Sha); public readonly Dictionary<string, Item> Files = new(); /* by system: Windows, Mac */
 
     static int[] Numbers(string v) => v.Split('.').Select(x => int.TryParse(x, NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? n : -1).ToArray();
