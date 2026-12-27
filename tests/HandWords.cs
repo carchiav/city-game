@@ -11,7 +11,8 @@ CITY      new Name MapKind [number] [free] | open file-or-name | save name | cit
 LOOK UP   state | at x z | roads [x z r] | buildings [x z r] | zones [x z r] | lines | hoods | troubles | money | letters | map (all of it into map.txt) | kinds (every name for roads, zones, buildings)
 BUILD     road Kind x z x z ... [curve|free|grid|ring] | upgrade roadId Kind | junction x z 0..3 (by itself, lights, stop signs, ...) | zone Zone x z x z (a box) | place Look x z | line Bus x z x z ... | layout Name x z [quarter turns] | raze x z ... | center Kind x z radius
 RULE      tax Name 0..20 (all: every kind) | fund Name 0.5..1.5 | borrow dollars | answer letter choice (from 1)
-TOGETHER  host [port] | auto on|off (lets in whoever knocks) | let yes|no [name] | find | join address | leave | players | say words
+TOGETHER  host [port] | auto on|off (lets in whoever knocks) | let yes|no [name] | room public|private (on the room server, says the code) | rooms (the public ones) | find | join address or code | leave | players | say words
+  NEW VERSION  update (fetches a newer game from the room server, puts it in place and starts it; this game ends)
 PICTURES  pictures on|off | shot name | look x z distance [pitch yaw] | glide x z distance pitch yaw secs | film name secs [a second] | the pointer on the map: to x z secs | tools: paint ResLow | carry Playground | drop | and by pixel: click x y | rclick x y | double x y | move x y | drag x y x y | wheel x y n | key Name [ctrl|shift] | hold Name secs | type text
 END       quit";
     readonly List<string> _did = new(), _heard = new(); bool _auto, _pictures = true; int _chat; string _hint = ""; static bool NoScreen => DisplayServer.GetName() == "headless"; Session P => _g.Party; City C => _g.City;

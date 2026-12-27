@@ -1,13 +1,25 @@
-CITY GAME, version 5.1 (26 December 2026)
+CITY GAME, version 6 (27 December 2026)
 
-WINDOWS AND MAC
-The same game for both. Players on Windows and Mac can build in one city, and
-a saved city opens on either. Both need the same version.
+NEW IN VERSION 6
+Rooms: play with friends anywhere, nobody has to change a router.
+Updates: the title screen says when there is a new version. One click gets it.
+Chat, smoother cameras of other players, and a version for Linux.
+
+WINDOWS, MAC AND LINUX
+The same game for all three. Players can build in one city together, and a
+saved city opens on each of them. Everybody needs the same version.
 On a Mac: unpack the zip, right-click City Game, Open. It is not signed by Apple,
 so the Mac asks first, or shows Open Anyway under System Settings, Privacy &
 Security. Cmd+Z and Cmd+S work. PgUp and PgDn are Fn+Up and Fn+Down.
 Saved cities are in ~/Library/Application Support/City Game/saves.
 Allow the game to use the local network if the Mac asks.
+On Linux: unpack the zip and start CityGame.x86_64. It needs a graphics chip with
+Vulkan. Saved cities are in ~/.local/share/City Game/saves.
+
+UPDATES
+When there is a new version, the title screen shows a button. The game gets it,
+checks that it is the real one, puts it in its own place and starts again.
+Your cities stay. Keep the game in a folder where you may change files.
 
 TESTS INSIDE THE GAME
 CityGame.exe --headless -- --suite quick --out <folder> tests the game and writes
@@ -32,9 +44,9 @@ The city is saved on the host's computer. When the host closes it, it is
 closed for everybody.
 All players need the same version of the game.
 Windows may ask the host whether the game may use the network: allow it for
-private networks. Over the internet the host's router has to pass port 27520
-(TCP) on to the host's computer. What is sent is not encrypted, so only do
-that with people you trust. Close the city when you are done.
+private networks. Without a room, the host's router has to pass port 27520 (TCP)
+on to the host's computer. What is sent is not encrypted, with or without a room,
+so play with people you trust. Close the city when you are done.
 The host's computer counts the traffic for everybody. In dev mode the host
 can switch on Guests count traffic: less is sent, but each computer works more.
 
