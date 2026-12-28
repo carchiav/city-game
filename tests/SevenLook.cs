@@ -28,6 +28,15 @@ public partial class SevenLook : Node3D
             foreach (var m in _c.Net.Edges.Values.Where(e => Fits(e) && e.Name == road.Name && e.C.At(e.Length / 2).DistanceTo(mid) < 700).Select(e => e.C.At(e.Length / 2)).ToList()) if (_c.Net.Nearest(m, 1.5f, out _) is { } e) _c.SetExtra(e, RoadOpt.RushLane, true, out _); _c.TrafficNow();
             foreach (var (hour, name) in new[] { (12.5f, "noon"), (17.2f, "rush"), (22f, "night") }) { _c.SetHour(hour); _g.HoldHour = hour; await Shot("rush lane " + name, mid, 75, 0.95f, MathF.Atan2(-d.X, -d.Y) + 0.25f, 14); } _c.SetHour(17); _g.HoldHour = 17;
         }
+        if (part.Contains("homes"))
+        {
+            _g.Hud.Visible = false; _c.SetHour(15); _g.HoldHour = 15; var low = _c.Buildings.Values.Where(b => b.IsHome && b.Zone == Zone.ResLow && b.Center.Y > 900).ToList(); var spots = low.GroupBy(b => ((int)(b.Center.X / 120), (int)(b.Center.Y / 120))).Where(g => g.Count() >= 9).Select(g => (at: g.Aggregate(Vector2.Zero, (a, b) => a + b.Center) / g.Count(), wealth: g.Average(b => b.Wealth))).OrderBy(g => g.wealth).ToList();
+            GD.Print($"poorest {spots[0].wealth:0.00}, richest {spots[^1].wealth:0.00}, {spots.Count} spots"); await Shot("street poor", spots[0].at, 62, 0.62f, 0.5f, 6); await Shot("street rich", spots[^1].at, 62, 0.62f, 0.5f, 6);
+        }
+        if (part.Contains("unique"))
+        {
+            _g.Hud.Visible = false; _c.Free = true; _c.SetHour(15); _g.HoldHour = 15; int n = 0; foreach (var look in new[] { Look.UqDonut, Look.UqPainted, Look.UqTwist, Look.UqTerraces }) { var d = Special.Of(look); Building b = null; string no = ""; foreach (var e in _c.Net.Edges.Values.Where(e => e.T.HasWalk && !e.AnyBridge && e.Length > d.W * 8 + 20 && !e.T.Fast).OrderBy(e => (e.Id * 7919) % 10007)) { var at = e.C.At(e.Length / 2); var t = (e.C.At(e.Length / 2 + 2) - e.C.At(e.Length / 2 - 2)).Normalized(); foreach (int s in new[] { 1, -1 }) { var o = new Vector2(-t.Y, t.X) * s; var mid = at + o * (e.T.Half + d.D * 4 + 0.1f); if (_c.Buildings.Values.Any(q => q.Center.DistanceTo(mid) < (d.W + d.D) * 4 + 14)) continue; b = _c.PlaceFree(look, 4, 2, 7, mid, MathF.Atan2(-o.Y, -o.X), d.W, d.D, true); if (b != null) { await Shot($"unique {n++}", b.Center, 40 + d.Height * 1.3f + d.W * 6, 0.45f, MathF.Atan2(-o.X, -o.Y) + MathF.PI + 0.5f, 5); break; } } if (b != null) break; } GD.Print($"{d.Name}: {b != null}"); }
+        }
         _g.Hud.Visible = true;
         if (part.Contains("road")) { var e = _c.Net.Edges.Values.Where(e => !e.T.Fast && e.Length > 70 && e.T.Kind != RoadKind.Ramp).OrderByDescending(e => e.Queue[0] + e.Queue[1]).First(); GD.Print($"busiest {e.Name}: {_c.LoadOf(e)}"); _g.Select(null, e); await Shot("road panel", e.C.At(e.Length / 2), 170, 0.8f, 0.6f, 4); _g.Select(null, null); }
         if (part.Contains("icons")) await Shot("jam icons", _c.Buildings.Values.Aggregate(Vector2.Zero, (a, b) => a + b.FrontMid) / _c.Buildings.Count, 2600, 0.9f, 0, 4);
