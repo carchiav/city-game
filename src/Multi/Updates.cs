@@ -21,13 +21,18 @@ public static class Updates
     public static UpdateNote Found { get; private set; } static bool _asked; /// <summary>Whether GitHub or the room server said anything the last time.</summary>
     public static bool Answered { get; private set; }
     /// <summary>What the player gets to read once after an update, and any time from the title screen. Written anew for every version; RoomTest complains when it was forgotten.</summary>
-    public const string NewsFor = "6.1.3"; public static readonly string[] News =
+    public const string NewsFor = "7.0"; public static readonly string[] News =
     {
-        "Red on the map means cars in the streets: roads are colored by who gets there, not by who would like to.",
-        "The line for an exit stands in the exit lane, and the other lanes drive past it.",
-        "Full merge lanes empty again: drivers let each other in, one at a time.",
-        "Green waves work both ways and fit the speed people drive. Less waiting for green.",
-        "Drivers know which lights take long and which streets have a green wave, and choose their way by it."
+        "Unique buildings: a new tab with 28 of them, from a donut bakery to a twisting tower. Your city can have one of each.",
+        "Exact type, at the right end of the zone tray: say which building may come, for example only cottage courts.",
+        "Homes and small shops look like the wealth of their street, and now and then something odd turns up.",
+        "A rush-hour lane that is parking the rest of the day, a merge lane that runs all the way to the next ramp, and a tree brush.",
+        "Trucks and cars turn side by side, cars get in from merge lanes at any speed, and arrows on the road show what a lane really does.",
+        "Red on the map means cars in the streets. Jam warnings only stand where the jam is, and the road panel says how much a road can take.",
+        "Lights give time to whoever needs it, green waves work both ways, and drivers choose their way by both.",
+        "Drivers also park in the next neighborhood. Without a car, a lift costs money, so more people take the bus.",
+        "A police headquarters for dense centers, and a fourth speed.",
+        "Cities saved with this version do not open in older ones."
     };
     /// <summary>The first start with this version on a computer that had an older one.</summary>
     public static bool JustUpdated => Built && Settings.Seen != Mine;

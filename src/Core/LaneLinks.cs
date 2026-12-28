@@ -170,7 +170,8 @@ public static class LaneRules
     public static int Arrows(RoadEdge e, int way)
     {
         var n = way == 0 ? e.B : e.A; int leg = Array.FindIndex(n.Legs, l => l.E == e && l.Way == way); if (leg < 0) return 0; int m = n.Linked(leg) && n.Own?.Contains(e.Id) != true ? 0x8000 : 0, first = Lanes.Pocket(e, way) ? -1 : 0; if (m == 0 && (n.Shape != JunctionShape.Junction || e.T.Lanes(way) - first < 2 || e.T.Fast)) return 0;
-        foreach (var k in Of(n, leg)) { int at = k.Lane - first; if (at is < 0 or > 4) continue; int t = Turn(n, leg, LegOf(n, k.To, false)); m |= 1 << (at * 3 + t + 1); } return m;
+        foreach (var k in Of(n, leg)) { int at = k.Lane - first; if (at is < 0 or > 4 || k.To == e.Id) continue; int t = Turn(n, leg, LegOf(n, k.To, false)); m |= 1 << (at * 3 + t + 1); }
+        foreach (var k in Of(n, leg)) { int at = k.Lane - first; if (at is >= 0 and <= 4 && k.To == e.Id && (m >> (at * 3) & 7) == 0) m |= 1 << (at * 3); } /* turning around looks like a left turn, so it only gets an arrow where the lane is for nothing else */ return m;
     }
 }
 

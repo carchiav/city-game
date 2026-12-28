@@ -348,26 +348,28 @@ From the notes of 24 and 25 December 2026. Most old ones were not checked again.
 
 ## Wanted for 6.1.3 (231 to 239, 27 December 2026)
 
+**This release is called City Game 7 (the user's wish). Version 7.0 is set in the source since 27 December, 5 pm; the steps left are those under "A new version" in `CLAUDE.md`.**
+
 **Where 6.1.3 stands (27 December, 3 pm; handed to another chat).** A first build of 6.1.3 (commit 6b2f9b59) is on GitHub as a pre-release: not signed, offered to nobody. It is held back until 231 to 239 are in; then everything is built again and that pre-release and its tag are replaced. What it fixed is 227 to 230 above. The table of states:
 
 | # | State |
 |---|---|
-| 231 | in the source. Icons only at the spot that jams: Harbor Mesa 62 to about 10, Plus 95 to 10. Test `JamCount`. Picture to look at |
+| 231 | in the source. Icons only at the spot that jams: Harbor Mesa 62 to about 10, Plus 95 to 10. Test `JamCount` |
 | 232, 251 | in the source. Bends are no turns (`JustBends`); something long goes around a corner with its axles on the line (`OnAxles`), and cars pass beside it where there is room, else the lanes take turns (`TruckTurns`). Tests `CurveJam`, `TruckTurn`: at a double left 129 get through where 112 did, and nobody touches |
-| 233, 235, 236 | in the source, pictures to look at |
+| 233, 235, 236 | in the source, pictures looked at (`SevenLook`). The congestion bar in the road panel now follows this hour as well |
 | 234 | in the source (`City.CheckSite`, `OverBend`, `ClearCorners`, test `Corners`): 7 lots in Harbor Mesa and 19 in Plus stood over the sidewalk of a bend, now none; no building was lost |
 | 237, 239 | in the source. A freeway that flows lets cars in as well (`LetMerge`, `Eases`). `MergeJam` from 1.2 to 27 m/s: 8 of 8 get in at every speed (at 9 m/s it was 3), nobody waits longer than 6 s at speed. `Onramps` good in both cities; 3 cars still braked hard, not looked into |
 | 238 | in the source, but never seen at work: no car turned back in the test |
 | 240 | in the source (`Rush.cs` `ParkFar`, test `ParkFarTest`): where nothing is free within 400 m, every second driver walks up to 650 m, from the streets, lots and garages next door. Drivers who find nothing: 0.33 to 0.17% in Harbor Mesa, 0.39 to 0.20% in Plus; neighborhoods short of places in Plus 41 to 27 |
 | 241 | in the source and measured (`Greens`, `Signals.cs` `Least`) |
-| 242 | in the source (table Core/Special.cs, drawings Buildings/LotUnique.cs, tab `Unique`, key O): 28 buildings, one of each in a city, for real money. Cards show pictures from `assets/unique` (made by `UniqueBake`). Test `UniqueTest` |
+| 242 | in the source (table `Core/Special.cs`, drawings `Buildings/LotUnique.cs`, tab `Unique`, key O): 28 buildings, one of each in a city, for real money. Cards show pictures from `assets/unique` (made by `UniqueBake`). Test `UniqueTest` |
 | 243 | in the source (`ZoneCell.Only`, `Lots.CanAsk`, small button `Exact type` at the right end of the zone tray). Saves are format 13 since then. Test `ExactType` |
 | 246 | in the source: what wealth does to homes and small shops of low and medium zones in `Buildings/LotWealth.cs`, 11 odd buildings in `Buildings/LotRare.cs` (one in 42 tries where none of the kind is near, about one in 140 buildings; `City.OddOne`). They come only where something new is built |
 | 252 | in the source (`Look.PoliceHQ`, `Renew --police 1`): one headquarters takes the place of 52 small stations in Harbor Mesa (51 in Plus), crime goes from 4.2 to 4.4 (4.6 to 4.7). The user's own cities keep their stations until the user says so |
-| 244, 245, 247 | in the source and tested (`TreeBrushTest`, `Weave --part rules`); 245 needs a picture |
-| 248 | in the source (`RushLane.cs`, `Life/RushLanes.cs`, test `FlexLane`), with a step in How to play. Picture to look at |
+| 244, 245, 247 | in the source and tested (`TreeBrushTest`, `Weave --part rules`) |
+| 248 | in the source (`RushLane.cs`, `Life/RushLanes.cs`, test `FlexLane`), with a step in How to play |
 | 249 | in the source (`Traffic.cs` `Fare`, test `LiftFare`): driving falls by 1.6 to 1.8 points in both Harbor Mesas, riding rises by 1.0 to 1.2. Words are in |
-| 250 | in the source (`LaneRules.Shared`, test `ArrowTest`): about 231 false left arrows in Harbor Mesa, now none. Picture to look at |
+| 250 | in the source (`LaneRules.Shared`, test `ArrowTest`): about 231 false left arrows in Harbor Mesa, now none; turning around no longer shows as a left arrow either |
 
 Plan for 231: show the icon only where the jam is, once for each bottleneck, in the neighborhood that holds the spot (or the nearest). Neighborhoods that are only slowed get a line in their panel (trips take 2.0 times as long, most lost on X). What slow trips cost a neighborhood stays as it is. `Needs.cs`, `HoodView.cs`, `Press.cs`, `HudHelp.cs`, `HudTips.cs`; test `Crush` expects the need in a jammed town. `JamCount --city file` counts icons and what they blame.
 
