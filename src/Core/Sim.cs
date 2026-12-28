@@ -155,7 +155,7 @@ public sealed partial class City
         var maps = new[] { CovPolice, CovFire, CovHealth, CovSchool, CovHigh, CovCollege, CovCulture, CovPark, _civicValue }; var marks = maps.Select(_ => new List<(Vector2 at, float radius, float v)>()).ToArray();
         foreach (var b in Buildings.Values)
         {
-            var d = b.Civic; if (d == null || b.State != BuildState.Active) continue;
+            var d = b.Civic; if (d == null && b.Look >= Look.UqStacked && b.State == BuildState.Active && Special.Of(b.Look) is { Value: > 0 } odd) marks[8].Add((b.Center, odd.Radius, odd.Value)); /* people like to live near something special */ if (d == null || b.State != BuildState.Active) continue;
             float f = Fund(d) * (b.Powered || d.Group == "Parks" ? 1 : 0.35f) * Load(b); float room = b.Places > 1 && d.Students > 0 ? Math.Clamp(1.1f * b.Places / Math.Max(1, b.Users), 0.35f, 1) * SchoolStaff : 1;
             void Mark(int map, float v) => marks[map].Add((b.Center, d.Radius, v));
             if (d.Police > 0) Mark(0, d.Police * f); if (d.Fire > 0) Mark(1, d.Fire * f); if (d.Health > 0) Mark(2, d.Health * f); if (d.School > 0) Mark(3, d.School * f * room); if (d.High > 0) Mark(4, d.High * f * room);
@@ -376,7 +376,7 @@ public sealed partial class City
             if (c.B != null && (c.B.Civic != null || c.B.Fixed || c.B.State == BuildState.Construction || (c.B.State == BuildState.Active && (c.B.Age < Settled || c.B.IsHome && Waits(c.B.Count))))) continue;
             float raw = Score(dev, c.C, c.St.E); if (raw < Viable) { if (dev is Dev.ID or Dev.IM) _dear++; continue; } float s = raw + (float)_rng.NextDouble() * StartLuck - (c.B != null && c.B.State == BuildState.Active ? 0.10f : 0);
             // Streets fill up from what already stands, so a district closes in before it spreads.
-            var hd = c.St.E.Hood; if (Lopsided(c.Zone, hd, dev)) continue; if (hd != null && !Boost) { if (hd.Bar[(int)dev] < HoodFull) continue; s += HoodPull * hd.Bar[(int)dev]; } s += Company(c); if (s > StartScore) _plotPicks.Add((c, s));
+            if (c.Asked is { } ask && !Lots.Makes(c.Zone, dev, ask)) continue; /* the player wants one type here, and this builder does not make it */ var hd = c.St.E.Hood; if (Lopsided(c.Zone, hd, dev)) continue; if (hd != null && !Boost) { if (hd.Bar[(int)dev] < HoodFull) continue; s += HoodPull * hd.Bar[(int)dev]; } s += Company(c); if (s > StartScore) _plotPicks.Add((c, s));
         }
         if (_plotPicks.Count == 0) { PlotTried?.Invoke(dev, null, false); return; } _plotPicks.Sort((a, b) => b.s.CompareTo(a.s));
         // A gap of a plot or two between finished lots looks best of all, having neighbors on both sides, but no workshop or warehouse fits in it. An old city is full of such gaps. When nothing can stand
@@ -404,7 +404,7 @@ public sealed partial class City
         // Without parking, transit or fire cover nobody lends money for anything tall. Zones that are only for towers stay empty.
         int roof = Ceiling(st.E.Hood, out _); if (shaped) { if (roof < s0 && zone is Zone.ResTower or Zone.ComTower && roof < s0) return true; if (dev <= Dev.R3 && !HasWater(st.E.Comp)) room = 3; if (_rimAge++ % 400 == 0) Rims(); if (FloorsAt(best.C, PeakOf(Math.Min(room, roof))) is { } fl) { GrowTall(best, dev, zone, fl, FloorsAt(best.C, 0, false) ?? LeastFlats, bs); return true; } } if (roof < stage) { if (roof < s0 && zone is Zone.ResTower or Zone.ComTower) { if (roof < s0) return true; } stage = Math.Max(Math.Min(stage, roof), s0); }
         if (dev <= Dev.R3 && !HasWater(st.E.Comp)) stage = Math.Min(stage, s0);
-        for (; stage >= s0; stage--) if (GrowAt(best, dev, zone, stage, bs)) return true; return false;
+        if (best.Asked is { } ask) stage = Math.Max(stage, s0 = Lots.LeastStage(zone, ask)); for (; stage >= s0; stage--) if (GrowAt(best, dev, zone, stage, bs)) return true; return false;
     }
 
     /// <summary>Being next to finished lots is worth more to a developer than being first on an empty street.</summary>
@@ -422,7 +422,7 @@ public sealed partial class City
         if (r - l > 2) return false;
         foreach (int side in new[] { -1, 1 })
         {
-            var b = st.At(side < 0 ? l - 1 : r + 1, 0)?.B; if (b == null || b.Civic != null || b.Zone != zone || b.State != BuildState.Active || b.Edge != st.E) continue; int c0 = 99, c1 = -1; foreach (var c in b.Cells) if (c.St == st && c.Row == 0) { c0 = Math.Min(c0, c.Col); c1 = Math.Max(c1, c.Col); } if (c1 < 0) continue;
+            var b = st.At(side < 0 ? l - 1 : r + 1, 0)?.B; if (b == null || b.Civic != null || b.Zone != zone || b.State != BuildState.Active || b.Edge != st.E || st.At(l, 0)?.Asked is { } ask && ask != b.Look) continue; int c0 = 99, c1 = -1; foreach (var c in b.Cells) if (c.St == st && c.Row == 0) { c0 = Math.Min(c0, c.Col); c1 = Math.Max(c1, c.Col); } if (c1 < 0) continue;
             c0 = Math.Min(c0, l); c1 = Math.Max(c1, r); int w = c1 - c0 + 1; if (w > Math.Max(5, b.Spec.WidthCells + 2) || w > b.Spec.WidthCells * 2) continue; bool free = true; for (int c = l; c <= r && free; c++) for (int d = 0; d < b.Spec.DepthCells; d++) { var x = st.At(c, d); if (x == null || x.B != null || x.Zone != zone) { free = false; break; } } if (!free || !ZoneGrid.LotQuad(st, c0, c1 + 1, b.Spec.DepthCells, out var q)) continue;
             if (BuildingsIn(Poly.Bounds(q)).Any(o => o != b && Poly.Penetration(o.Ground, q) > 0.4f) || RoadThrough(q)) continue;
             Unregister(b); b.Spec = b.Spec with { WidthCells = (byte)w }; b.SetGround(q); float area = Poly.Area(q); b.Homes = Math.Max(b.Homes, Lots.HomesOf(b.Look, b.Spec.Stage, area, b.Wealth)); b.Capacity = Math.Max(b.Capacity, Lots.CapacityOf(b.Look, b.Dev, b.Spec.Stage, area)); LevelLot(b, null); Attach(b); Register(b); return true;
@@ -442,7 +442,7 @@ public sealed partial class City
             int i = (_infillAt += 7) % n; if (_infillAt > 1 << 28) _infillAt = 0; ZoneCell c = null; foreach (var l in _free) { if (i < l.Count) { c = l[i]; break; } i -= l.Count; } if (c == null || c.St.At(c.Col, c.Row) != c) continue; var st = c.St;
             if (c.B == null) { int a = c.Col, b = c.Col; while (st.At(a - 1, 0) is { B: null } x && x.Zone == c.Zone && c.Col - a < 3) a--; while (st.At(b + 1, 0) is { B: null } y && y.Zone == c.Zone && b - c.Col < 3) b++; if (b - a < 2 && Absorb(st, a, b, c.Zone)) RefreshFree(); continue; }
             var o = c.B; if (o.Civic != null || o.Fixed || o.State != BuildState.Active || o.Edge != st.E || BlazeAt(o) != null) continue; if (Garden(o.Look) && (!_spread.TryGetValue(o.Id, out int next) || _rounds >= next)) { _spread[o.Id] = _rounds + 30 + o.Id % 17; if (Spread(o) is { } wide) { Regrow(o, wide, o.Spec); continue; } } int c0 = 99, c1 = -1, deep = 0; foreach (var q in o.Cells) if (q.St == st) { c0 = Math.Min(c0, q.Col); c1 = Math.Max(c1, q.Col); deep = Math.Max(deep, q.Row + 1); } if (c1 < 0 || deep >= Strip.Rows) continue;
-            int more = deep; for (; more < Strip.Rows; more++) { bool ok = true; for (int x = c0; x <= c1 && ok; x++) ok = st.At(x, more) is { B: null } q && q.Zone == c.Zone; if (!ok) break; } var (_, _, _, d1) = Lots.SizeWish(o.Look, o.Spec.Stage); more = Math.Min(more, Math.Max(deep, d1)); if (more == deep || !ZoneGrid.LotQuad(st, c0, c1 + 1, more, out var quad) || BuildingsIn(Poly.Bounds(quad)).Any(z => z != o && Poly.Penetration(z.Ground, quad) > 0.4f) || RoadThrough(quad)) continue;
+            int more = deep; for (; more < Strip.Rows; more++) { bool ok = true; for (int x = c0; x <= c1 && ok; x++) ok = st.At(x, more) is { B: null } q && q.Like(c); if (!ok) break; } var (_, _, _, d1) = Lots.SizeWish(o.Look, o.Spec.Stage); more = Math.Min(more, Math.Max(deep, d1)); if (more == deep || !ZoneGrid.LotQuad(st, c0, c1 + 1, more, out var quad) || BuildingsIn(Poly.Bounds(quad)).Any(z => z != o && Poly.Penetration(z.Ground, quad) > 0.4f) || RoadThrough(quad)) continue;
             Regrow(o, quad, o.Spec with { DepthCells = (byte)more });
         }
     }
@@ -503,20 +503,28 @@ public sealed partial class City
     /// <summary>Whether a free plot should stay free: the player zoned it for something else or not at all, the lot in front of it may want it, or the smallest building of its zone still fits there.</summary>
     bool Hopeful(Building b, ZoneCell c)
     {
-        if (c.Zone != b.Zone) return true; var st = c.St; if (st.At(c.Col, 0) is not { } front) return false; if (front.B != null) return front.B != b && Garden(front.B.Look); int deep = c.Zone is Zone.ResLow or Zone.ResMed ? 2 : 3;
-        for (int w = 1; w <= 3; w++) for (int x = c.Col - w + 1; x <= c.Col; x++) { bool ok = true; for (int i = x; i < x + w && ok; i++) for (int d = 0; d < deep && ok; d++) ok = st.At(i, d) is { B: null } y && y.Zone == c.Zone; if (ok && ZoneGrid.LotQuad(st, x, x + w, deep, out var q) && !RoadThrough(q) && !BuildingsIn(Poly.Bounds(q)).Any(o => o != b && Poly.Penetration(o.Ground, q) > 0.4f)) return true; } return false;
+        if (c.Zone != b.Zone || c.Asked is { } ask && ask != b.Look) return true; var st = c.St; if (st.At(c.Col, 0) is not { } front) return false; if (front.B != null) return front.B != b && Garden(front.B.Look); int deep = c.Zone is Zone.ResLow or Zone.ResMed ? 2 : 3;
+        for (int w = 1; w <= 3; w++) for (int x = c.Col - w + 1; x <= c.Col; x++) { bool ok = true; for (int i = x; i < x + w && ok; i++) for (int d = 0; d < deep && ok; d++) ok = st.At(i, d) is { B: null } y && y.Like(c); if (ok && ZoneGrid.LotQuad(st, x, x + w, deep, out var q) && !RoadThrough(q) && !BuildingsIn(Poly.Bounds(q)).Any(o => o != b && Poly.Penetration(o.Ground, q) > 0.4f)) return true; } return false;
     }
 
+    /// <summary>Now and then an owner in a low or medium zone builds something odd, or leaves something odd standing. Never the same one twice near by, and never where the player asked for a type.</summary>
+    Look? Odd(ZoneCell at, Dev dev, Zone zone)
+    {
+        if (OddOne <= 0 || zone is not (Zone.ResLow or Zone.ResMed or Zone.ComLow or Zone.ComMed) || _rng.Next(OddOne) != 0) return null; var l = Special.RareFor(zone, dev, LandValue[W.SimIndex(at.C.X, at.C.Y)]); if (l.Length == 0) return null; var k = l[_rng.Next(l.Length)];
+        return BuildingsIn(new Rect2(at.C, Vector2.Zero).Grow(420)).Any(b => b.Look == k) ? null : k;
+    }
+    /// <summary>One in this many buildings is an odd one. 0: none (tests).</summary>
+    public static int OddOne = Special.RareOne;
     bool GrowAt(ZoneCell at, Dev dev, Zone zone, int stage, float score, Look? made = null)
     {
-        var st = at.St; bool core = NearCenter(at.C); var look = made ?? Lots.PickLook(zone, dev, stage, _rng, core); for (int k = 0; k < 3 && look is >= Look.GasStation and <= Look.MedicalPlaza && BuildingsIn(new Rect2(at.C, Vector2.Zero).Grow(230)).Any(o => o.Look == look); k++) look = Lots.PickLook(zone, dev, stage, _rng, core); /* not two of the same next to each other */ stage = Lots.StageFor(look, zone, stage); var (w0, w1, d0, d1) = Lots.SizeWish(look, stage);
-        bool Goes(Building b) => b.Civic == null && !b.Fixed && b.State != BuildState.Construction && (b.State == BuildState.Abandoned || (b.Age >= Settled && (made != null ? BuildingFactory.Floors(b.Look, b.Spec.Stage) < BuildingFactory.Floors(look, stage) : b.Spec.Stage <= stage && (b.Spec.Stage < stage || b.Wealth < Lots.WealthOf(dev)))));
-        bool Usable(ZoneCell c) => c != null && c.Zone == zone && (c.B == null || Goes(c.B));
+        var st = at.St; bool core = NearCenter(at.C), only = at.Only != 0; made ??= at.Asked; var look = made ?? Lots.PickLook(zone, dev, stage, _rng, core); for (int k = 0; made == null && k < 3 && look is >= Look.GasStation and <= Look.MedicalPlaza && BuildingsIn(new Rect2(at.C, Vector2.Zero).Grow(230)).Any(o => o.Look == look); k++) look = Lots.PickLook(zone, dev, stage, _rng, core); /* not two of the same next to each other */ if (made == null && Odd(at, dev, zone) is { } odd) look = odd; stage = Lots.StageFor(look, zone, stage); var (w0, w1, d0, d1) = Lots.SizeWish(look, stage);
+        bool Goes(Building b) => b.Civic == null && !b.Fixed && b.State != BuildState.Construction && (b.State == BuildState.Abandoned || (b.Age >= Settled && (only && b.Look != look || made != null ? BuildingFactory.Floors(b.Look, b.Spec.Stage) <= BuildingFactory.Floors(look, stage) - (only && b.Look != look ? 0 : 1) : b.Spec.Stage <= stage && (b.Spec.Stage < stage || b.Wealth < Lots.WealthOf(dev)))));
+        bool Usable(ZoneCell c) => c != null && c.Zone == zone && c.Only == at.Only && (c.B == null || Goes(c.B));
         // Widen the run of usable front plots around the chosen one.
         int l = at.Col, r = at.Col; while (at.Col - l < w1 && Usable(st.At(l - 1, 0))) l--; while (r - at.Col < w1 && Usable(st.At(r + 1, 0))) r++;
         // Big lots only count plots that reach back far enough, so a corner never spoils the lot beside it. In a logistics park, corners and small blocks get business units: no warehouse would ever fit there.
         int Deep(int col, int rows, out int a, out int b) { a = b = col; if (!Reaches(col)) return 0; while (col - a < 12 && Reaches(a - 1)) a--; while (b - col < 12 && Reaches(b + 1)) b++; return b - a + 1; bool Reaches(int x) { for (int d = 0; d < rows; d++) if (!Usable(st.At(x, d))) return false; return true; } }
-        if (zone == Zone.IndHigh && Deep(at.Col, 5, out _, out _) < 5) { look = Look.FlexIndustrial; (w0, w1, d0, d1) = Lots.SizeWish(look, stage); l = r = at.Col; while (at.Col - l < w1 && Usable(st.At(l - 1, 0)) && Deep(l - 1, 5, out _, out _) < 5) l--; while (r - at.Col < w1 && Usable(st.At(r + 1, 0)) && Deep(r + 1, 5, out _, out _) < 5) r++; }
+        if (zone == Zone.IndHigh && !only && Deep(at.Col, 5, out _, out _) < 5) { look = Look.FlexIndustrial; (w0, w1, d0, d1) = Lots.SizeWish(look, stage); l = r = at.Col; while (at.Col - l < w1 && Usable(st.At(l - 1, 0)) && Deep(l - 1, 5, out _, out _) < 5) l--; while (r - at.Col < w1 && Usable(st.At(r + 1, 0)) && Deep(r + 1, 5, out _, out _) < 5) r++; }
         else if (w0 >= 4 && Deep(at.Col, d0, out int da, out int db) >= w0) { l = Math.Max(l, da); r = Math.Min(r, db); }
         int run = r - l + 1; if (run < w0) { if (Absorb(st, l, r, zone)) return true; if (made != null) return false; if (zone == Zone.ResMed && run > 1) { look = Look.WalkUp; stage = Lots.StageFor(look, zone, stage); } else if (zone is Zone.ResMed or Zone.ResHigh && stage <= 4) look = Look.RowHouse; else if (zone is Zone.ComLow or Zone.ComMed && dev <= Dev.CS3) look = Look.ShopSmall; else if (zone == Zone.ResLow && st.At(l - 1, 0)?.B?.State != BuildState.Construction && st.At(r + 1, 0)?.B?.State != BuildState.Construction) look = Look.SmallHouse; else return false; (w0, w1, d0, d1) = Lots.SizeWish(look, stage); if (run < w0) return false; }
         int want = Math.Min(run, _rng.Next(w0, w1 + 1)); if (run - want > 0 && run - want < Math.Max(2, w0) && w1 > 1) want = run <= w1 + 1 ? run : Math.Max(w0, want - 1);
@@ -526,7 +534,7 @@ public sealed partial class City
         int a0 = Math.Max(l, at.Col - want + 1), a1 = Math.Min(at.Col, r - want + 1); int c0 = (a0 - l) % want == 0 ? a0 : (a1 == r - want + 1 ? a1 : Math.Clamp(l + (at.Col - l) / want * want, a0, a1));
         int depth = 0; Vector2[] quad = null;
         // Where the first choice does not fit, beside a sharp corner or between two lots that stand askew, the same building may still do so a little narrower, shallower or further along. If not, the smallest one of its kind does.
-        if (!Plain() && (made != null || !Fit(look) && (Least() is not { } small || !Fit(small)))) return false;
+        if (!Plain() && (made != null && !only || !Fit(look) && (Least() is not { } small || !Fit(small)))) return false;
         bool Plain()
         {
             for (int d = 0; d < Math.Min(d1, Strip.Rows); d++) { bool ok = true; for (int c = c0; c < c0 + want; c++) if (!Usable(st.At(c, d))) { ok = false; break; } if (!ok) break; depth++; }
@@ -537,12 +545,12 @@ public sealed partial class City
             // On a bend a wide lot would have to stand far back from the street, so it gets narrower. A logistics park puts business units there.
             while (!ZoneGrid.LotQuad(st, c0, c0 + want, depth, out quad))
             {
-                if (!st.E.C.IsArc) return false; if (want > w0) { want--; if (at.Col >= c0 + want) c0++; continue; } if (zone != Zone.IndHigh || look == Look.FlexIndustrial) return false; look = Look.FlexIndustrial; (w0, w1, d0, d1) = Lots.SizeWish(look, stage); if (want > w1) { c0 = Math.Clamp(at.Col - w1 / 2, c0, c0 + want - w1); want = w1; }
+                if (!st.E.C.IsArc) return false; if (want > w0) { want--; if (at.Col >= c0 + want) c0++; continue; } if (zone != Zone.IndHigh || only || look == Look.FlexIndustrial) return false; look = Look.FlexIndustrial; (w0, w1, d0, d1) = Lots.SizeWish(look, stage); if (want > w1) { c0 = Math.Clamp(at.Col - w1 / 2, c0, c0 + want - w1); want = w1; }
             }
             return Clear(quad);
         }
         bool Clear(Vector2[] q) => !RoadThrough(q) && !Treads(q) && !BuildingsIn(Poly.Bounds(q)).Any(b => Poly.Penetration(b.Ground, q) > 0.4f && !Goes(b));
-        Look? Least() => dev > Dev.R3 ? dev <= Dev.CS3 && zone is Zone.ComLow or Zone.ComMed ? Look.ShopSmall : null : zone == Zone.ResLow ? Look.SmallHouse : zone == Zone.ResMed ? Look.LiveWork : null;
+        Look? Least() => only ? null : dev > Dev.R3 ? dev <= Dev.CS3 && zone is Zone.ComLow or Zone.ComMed ? Look.ShopSmall : null : zone == Zone.ResLow ? Look.SmallHouse : zone == Zone.ResMed ? Look.LiveWork : null;
         bool Fit(Look kind)
         {
             var (a0, a1, b0, b1) = Lots.SizeWish(kind, stage); float most = 0; int cc = 0, ww = 0, dd = 0; Vector2[] qq = null;

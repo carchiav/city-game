@@ -121,15 +121,15 @@ public sealed partial class City
                 case Shard.Lot: { if (!_c.Buildings.TryGetValue(k.Id, out var b)) return null; var f = new Wire(); LotOf(f, b); return f.Bytes; } case Shard.Life: { if (!_c.Buildings.TryGetValue(k.Id, out var b)) return null; var f = new Wire(); LifeOf(f, b); return f.Bytes; }
                 case Shard.Zones:
                 {
-                    int s = Squares; var at = new Vector2(k.Id % s, k.Id / s) * Square; List<(short x, short z, byte use)> l = null; foreach (var q in _c.Zones.CellsIn(new Rect2(at, new Vector2(Square, Square)))) if (q.Zone != Zone.None && (int)(q.C.X / Square) == k.Id % s && (int)(q.C.Y / Square) == k.Id / s) (l ??= new()).Add(((short)MathF.Round((q.C.X - at.X) * 8), (short)MathF.Round((q.C.Y - at.Y) * 8), (byte)q.Zone));
-                    if (l == null) return null; l.Sort(); var f = new Wire(); foreach (var (x, z, use) in l) { f.W.Write(x); f.W.Write(z); f.W.Write(use); } return f.Bytes;
+                    int s = Squares; var at = new Vector2(k.Id % s, k.Id / s) * Square; List<(short x, short z, byte use, byte only)> l = null; foreach (var q in _c.Zones.CellsIn(new Rect2(at, new Vector2(Square, Square)))) if (q.Zone != Zone.None && (int)(q.C.X / Square) == k.Id % s && (int)(q.C.Y / Square) == k.Id / s) (l ??= new()).Add(((short)MathF.Round((q.C.X - at.X) * 8), (short)MathF.Round((q.C.Y - at.Y) * 8), (byte)q.Zone, q.Only));
+                    if (l == null) return null; l.Sort(); var f = new Wire(); foreach (var (x, z, use, only) in l) { f.W.Write(x); f.W.Write(z); f.W.Write((byte)(use | (only != 0 ? 128 : 0))); if (only != 0) f.W.Write(only); } return f.Bytes;
                 }
                 case Shard.Trees: { if (k.Id < 0 || k.Id >= _c.Trees.Chunks.Length) return null; Wire f = null; foreach (var t in _c.Trees.Chunks[k.Id]) if (!IsStreetTree(t)) { f ??= new Wire(); f.W.Write(t.X); f.W.Write(t.Z); f.W.Write((Half)t.Height); f.W.Write((Half)t.Rot); f.W.Write(t.Kind); } return f?.Bytes; }
                 case Shard.Line: { var l = _c.MyLines.Find(x => x.Id == k.Id); if (l == null) return null; var f = new Wire(); LineOf(f, l); return f.Bytes; }
                 default: { var f = new Wire(); SectOf(f, (Sect)k.Id); return f.Bytes; }
             }
         }
-        static string Cells(byte[] b) { if (b == null) return "none"; var f = new Wire(b); var l = new List<string>(); while (f.More) l.Add($"{f.R.ReadInt16()},{f.R.ReadInt16()}={f.R.ReadByte()}"); return $"[{l.Count}: {string.Join(" ", l)}]"; }
+        static string Cells(byte[] b) { if (b == null) return "none"; var f = new Wire(b); var l = new List<string>(); while (f.More) { string at = $"{f.R.ReadInt16()},{f.R.ReadInt16()}"; byte use = f.R.ReadByte(); l.Add($"{at}={use & 127}{(use > 127 ? "/" + f.R.ReadByte() : "")}"); } return $"[{l.Count}: {string.Join(" ", l)}]"; }
         static ushort Cm(float h) => (ushort)Math.Clamp(MathF.Round((h + 100) * 100), 0, 65535);
         static byte[] OfNode(NodeRec n) { var f = new Wire(); f.X(ref n.P); f.X(ref n.Y); f.X(ref n.Set); f.W.Write((ushort)n.Links.Length); foreach (var k in n.Links) { f.W.Write(k.From); f.W.Write(k.Lane); f.W.Write(k.To); f.W.Write(k.Into); } return f.Bytes; }
         static NodeRec ToNode(int id, byte[] b) { var f = new Wire(b); var n = new NodeRec { Id = id }; f.X(ref n.P); f.X(ref n.Y); f.X(ref n.Set); n.Links = new LaneLink[f.R.ReadUInt16()]; for (int i = 0; i < n.Links.Length; i++) n.Links[i] = new(f.R.ReadInt32(), f.R.ReadSByte(), f.R.ReadInt32(), f.R.ReadSByte()); return n; }
@@ -276,13 +276,13 @@ public sealed partial class City
         {
             Rect2? all = null; int s = Squares; foreach (var (id, b) in l)
             {
-                var at = new Vector2(id % s, id / s) * Square; var box = new Rect2(at, new Vector2(Square, Square)); var set = new Dictionary<ZoneCell, Zone>(); if (b != null)
+                var at = new Vector2(id % s, id / s) * Square; var box = new Rect2(at, new Vector2(Square, Square)); var set = new Dictionary<ZoneCell, (Zone z, byte only)>(); if (b != null)
                 {
                     // By the middle of each plot: where two streets meet, plots can lie on each other, and a point alone does not say which one is meant.
                     var by = new Dictionary<(int, int), ZoneCell>(); foreach (var q in _c.Zones.CellsIn(box)) by.TryAdd(((int)MathF.Round((q.C.X - at.X) * 8), (int)MathF.Round((q.C.Y - at.Y) * 8)), q); var f = new Wire(b);
-                    while (f.More) { int px = f.R.ReadInt16(), pz = f.R.ReadInt16(); var z = (Zone)f.R.ReadByte(); if (z >= Zone.Count) continue; ZoneCell cell = null; for (int k = 0; k < 9 && cell == null; k++) by.TryGetValue((px + (k + 1) % 3 - 1, pz + (k / 3 + 1) % 3 - 1), out cell); cell ??= _c.Zones.CellAt(at + new Vector2(px, pz) / 8f); if (cell != null) set[cell] = z; }
+                    while (f.More) { int px = f.R.ReadInt16(), pz = f.R.ReadInt16(); byte use = f.R.ReadByte(), only = use > 127 ? f.R.ReadByte() : (byte)0; var z = (Zone)(use & 127); if (z >= Zone.Count || only > (int)Look.Count) continue; ZoneCell cell = null; for (int k = 0; k < 9 && cell == null; k++) by.TryGetValue((px + (k + 1) % 3 - 1, pz + (k / 3 + 1) % 3 - 1), out cell); cell ??= _c.Zones.CellAt(at + new Vector2(px, pz) / 8f); if (cell != null) set[cell] = (z, only); }
                 }
-                bool any = false; foreach (var q in _c.Zones.CellsIn(box)) if ((int)(q.C.X / Square) == id % s && (int)(q.C.Y / Square) == id / s && q.Zone != set.GetValueOrDefault(q)) { q.Zone = set.GetValueOrDefault(q); any = true; } if (any) all = all?.Merge(box) ?? box;
+                bool any = false; foreach (var q in _c.Zones.CellsIn(box)) if ((int)(q.C.X / Square) == id % s && (int)(q.C.Y / Square) == id / s && (q.Zone, q.Only) != set.GetValueOrDefault(q)) { (q.Zone, q.Only) = set.GetValueOrDefault(q); any = true; } if (any) all = all?.Merge(box) ?? box;
             }
             if (all is { } r) _c.Zones.Touch(r);
         }
@@ -334,7 +334,7 @@ public sealed partial class City
         /// <summary>For tests: one number for everything a player can see or change.</summary>
         public string Digest() { var d = new SortedDictionary<Shard, ulong>(); foreach (var k in Everything()) if (k.K != Shard.Sect && Read(k) is { } b) d[k.K] = d.GetValueOrDefault(k.K) + Of(k, k.K == Shard.Zones ? Kinds(b) : b); return string.Join(" ", d.Select(x => $"{x.Key}:{x.Value:x}")); }
         /// <summary>How many plots of each kind: plots of neighboring streets can lie a step apart on two computers, which nobody sees.</summary>
-        static byte[] Kinds(byte[] b) { var n = new int[(int)Zone.Count]; var f = new Wire(b); while (f.More) { f.R.ReadInt32(); n[Math.Min((int)f.R.ReadByte(), n.Length - 1)]++; } var w = new Wire(); foreach (int i in n) w.W.Write(i); return w.Bytes; }
+        static byte[] Kinds(byte[] b) { var n = new int[(int)Zone.Count]; var f = new Wire(b); while (f.More) { f.R.ReadInt32(); byte use = f.R.ReadByte(); if (use > 127) f.R.ReadByte(); n[Math.Min(use & 127, n.Length - 1)]++; } var w = new Wire(); foreach (int i in n) w.W.Write(i); return w.Bytes; }
         /// <summary>For tests: plots of each kind in every square, for finding the squares that differ.</summary>
         public string Plots() => string.Join(";", Everything().Where(k => k.K == Shard.Zones).Select(k => (k.Id, b: Read(k))).Where(q => q.b != null).Select(q => { var f = new Wire(Kinds(q.b)); var l = new List<int>(); while (f.More) l.Add(f.R.ReadInt32()); return $"{q.Id}={string.Join(",", l)}"; }));
         /// <summary>For tests: what comparing had to put right, by kind.</summary>

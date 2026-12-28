@@ -183,6 +183,18 @@ public static class Lots
         Zone.ResLow or Zone.ComLow or Zone.OffLow => (1, 3), Zone.ResMed => (2, 3), Zone.ComMed or Zone.OffMed => (2, 5), Zone.IndAgri => (1, 2), Zone.IndMed => (1, 4), Zone.IndHigh => (2, 7), Zone.ResTower or Zone.ComTower => (5, 8), _ => (3, 8)
     };
     public static bool IsHomeDev(Dev d) => d <= Dev.R3;
+    /// <summary>What a zone can be asked to build and nothing else: for each building type who builds it (a bit for each Dev) and the smallest size it comes in. Worked out from PickLook, so both always agree.</summary>
+    static readonly Lazy<Dictionary<(Zone, Look), (int devs, int stage)>> Askable = new(() =>
+    {
+        var t = new Dictionary<(Zone, Look), (int devs, int stage)>(); var rng = new Random(7); void Add(Zone z, Dev d, int s, Look l) { var (devs, least) = t.GetValueOrDefault((z, l), (0, 99)); t[(z, l)] = (devs | 1 << (int)d, Math.Min(least, s)); }
+        for (var z = Zone.ResLow; z < Zone.Count; z++) { var (a, b) = Stages(z); foreach (var d in ByZone[(int)z]) { for (int s = a; s <= b; s++) for (int n = 0; n < 160; n++) Add(z, d, s, PickLook(z, d, s, rng, n % 2 == 0)); if (z == Zone.ResLow) Add(z, d, a, Look.SmallHouse); if (z == Zone.ResMed) { Add(z, d, a, Look.RowHouse); Add(z, d, a, Look.LiveWork); } if (z == Zone.IndHigh && d != Dev.IHT) Add(z, d, a, Look.FlexIndustrial); } } return t;
+    });
+    /// <summary>The building types a player can choose from for a zone, small ones first.</summary>
+    public static Look[] CanAsk(Zone z) => Askable.Value.Where(k => k.Key.Item1 == z).OrderBy(k => k.Value.stage).ThenBy(k => { var (w0, _, d0, _) = SizeWish(k.Key.Item2, k.Value.stage); return w0 * d0; }).ThenBy(k => k.Key.Item2).Select(k => k.Key.Item2).ToArray();
+    public static bool CanAsk(Zone z, Look l) => Askable.Value.ContainsKey((z, l));
+    /// <summary>Whether builders of a kind put up this type in this zone.</summary>
+    public static bool Makes(Zone z, Dev d, Look l) => Askable.Value.TryGetValue((z, l), out var k) && (k.devs & 1 << (int)d) != 0;
+    public static int LeastStage(Zone z, Look l) => Askable.Value.TryGetValue((z, l), out var k) ? k.stage : Stages(z).min;
     /// <summary>Whether this look still suits the trade or class that moves in; null when either way is fine.</summary>
     public static bool? LookFits(Zone z, Dev d, Look l) => (d, l) switch { (Dev.R1, Look.CottageLow) => true, (_, Look.CottageLow) => false, (Dev.R3, Look.House) when z == Zone.ResLow => null, (Dev.R1, Look.Mansion) => false, _ => null };
     /// <summary>A look of the new kind that fits the lot as it is.</summary>
@@ -231,6 +243,7 @@ public static class Lots
     /// <summary>Homes on a lot. Detached and attached types have a fixed number; flats follow homes per acre for their height.</summary>
     public static int HomesOf(Look look, int stage, float area, int wealth)
     {
+        if (Special.Of(look) is { } odd) return odd.Homes;
         int PerAcre(float u) => Math.Max(4, (int)MathF.Round(area / 4047f * u * (wealth == 1 ? 1.12f : wealth == 3 ? 0.72f : 1f)));
         return look switch
         {
@@ -261,13 +274,13 @@ public static class Lots
     /// <summary>Residents or jobs on a lot of the given area.</summary>
     public static int CapacityOf(Look look, Dev d, int stage, float area)
     {
-        int w = WealthOf(d), homes = HomesOf(look, stage, area, w);
+        int w = WealthOf(d), homes = HomesOf(look, stage, area, w); if (Special.Of(look) is { Homes: 0 } odd) return odd.Jobs;
         if (homes > 0) return Math.Max(2, (int)MathF.Round(homes * Household(look, w)));
         var (far, per) = Workspace(look, stage); return Math.Max(2, (int)(area * far / per));
     }
 
     /// <summary>Preferred lot width and depth in cells.</summary>
-    public static (int w0, int w1, int d0, int d1) SizeWish(Look l, int stage) => l switch
+    public static (int w0, int w1, int d0, int d1) SizeWish(Look l, int stage) => Special.Of(l) is { } odd ? (odd.W, odd.MaxW, odd.D, odd.MaxD) : l switch
     {
         Look.CottageLow => (2, 2, 3, 6), Look.SmallHouse => (1, 3, 2, 6), Look.House => (2, 3, 3, 6), Look.Mansion => (4, 5, 4, 6), Look.RowHouse => (1, 1, 3, 6), Look.LiveWork => (1, 1, 2, 6), Look.Duplex => (2, 3, 3, 6), Look.Triplex => (2, 3, 3, 6), Look.Fourplex => (2, 3, 3, 6), Look.CottageCourt => (4, 6, 4, 6), Look.CourtyardApartment => (4, 6, 4, 6), Look.GardenApartment => (4, 7, 4, 6), Look.OfficeWarehouse => (6, 9, 5, 6), Look.WalkUp => (2, 4, 3, 6),
         Look.ApartmentSlab => (3, 6, 3, 6), Look.ApartmentTower => (4, 6, 4, 6), Look.ApartmentMid or Look.OfficeHigh => (4, 6, 4, 6), Look.MixedTall or Look.OfficeBlock => (3, 5, 3, 6), Look.ShopSmall => (1, 3, 2, 6), Look.Diner => (3, 4, 3, 6), Look.StripMall => (5, 8, 4, 6),

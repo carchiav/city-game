@@ -72,7 +72,7 @@ public sealed partial class City
         RefreshFree(); for (int z = 1; z < (int)Zone.Count; z++)
         {
             var kinds = Lots.ByZone[z]; if (kinds.Length == 0) continue; var least = _leastLots[z] ??= kinds.Select(d => LeastLots((Zone)z, d)).ToArray(); Strip st = null;
-            foreach (var c in _free[z]) { var h = c.St.E.Hood; if (h == null || c.B != null && c.B.State != BuildState.Abandoned) continue; if (c.St != st) { st = c.St; FreeDepths(st, (Zone)z); } for (int k = 0; k < kinds.Length; k++) if (!RealRoom || HasRoom(c.Col, st.Cols, least[k])) h.Room[(int)kinds[k]]++; }
+            foreach (var c in _free[z]) { var h = c.St.E.Hood; if (h == null || c.B != null && c.B.State != BuildState.Abandoned) continue; if (c.St != st) { st = c.St; FreeDepths(st, (Zone)z); } for (int k = 0; k < kinds.Length; k++) if ((c.Asked is not { } ask || Lots.Makes((Zone)z, kinds[k], ask)) && (!RealRoom || HasRoom(c.Col, st.Cols, least[k]))) h.Room[(int)kinds[k]]++; }
         }
     }
     /// <summary>

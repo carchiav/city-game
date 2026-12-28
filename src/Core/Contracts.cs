@@ -96,6 +96,8 @@ public enum Look : byte
     CitySchool, CityHighSchool, CityCollege, PolicePost, FireHouse, HealthCenter, BranchLibrary, // public services on small lots, several floors high
     SmallHouse, // on lots two plots deep or one wide, as they are left over at corners and in bends
     PoliceHQ, // one large police building for a dense center
+    UqStacked, UqTwist, UqTerraces, UqSilos, UqGate, UqPainted, UqContainers, UqMission, UqCapsules, UqForest, UqMarket, UqCarousel, UqRocket, UqPagoda, UqPalace, UqDonut, UqWindmill, UqShip, UqCubes, UqClock, UqPyramid, UqRing, UqWedge, UqEgg, UqBrewery, UqBiodomes, UqInverted, UqDeco, // unique buildings, one of each in a city (Core/Special.cs)
+    RareRuin, RareTrailer, RareBoat, RareTiny, RareDome, RareContainer, RareVictorian, RareSkinny, RareInfill, RareChapel, RareBoarded, // odd ones that turn up now and then in low and medium zones
     Count
 }
 

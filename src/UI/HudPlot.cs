@@ -10,7 +10,7 @@ public partial class Hud
 {
     void PlotInfo(ZoneCell c)
     {
-        var info = ZoneInfo.FirstOrDefault(z => z.z == c.Zone); Head("Empty plot", $"{info.name}, {c.St.E.Name ?? "no street"}", info.icon ?? "homes"); var now = C.WhyEmpty(c);
+        var info = ZoneInfo.FirstOrDefault(z => z.z == c.Zone); Head("Empty plot", $"{info.name}{(c.Asked is { } ask ? $", only {People.Words(ask).ToLowerInvariant()}" : "")}, {c.St.E.Name ?? "no street"}", info.icon ?? "homes"); var now = C.WhyEmpty(c);
         Label Text(Color? col) { var l = L("", 14, col, false, true); l.CustomMinimumSize = new Vector2(320, 0); _infoBox.AddChild(l); return l; }
         Section("Why it is empty"); var what = Text(null); _infoBox.AddChild(L("What helps", 13, Theme_.Dim)); var help = Text(null); double told = C.Day;
         // Looking at it again takes a moment in a big city, so that happens every few days and not all the time.

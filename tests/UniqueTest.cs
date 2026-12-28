@@ -1,0 +1,45 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+
+namespace CityGame;
+
+/// <summary>Unique buildings: every one can be put up beside a street once, costs what it says, is full of people or jobs after a while, survives saving and undo and lifts the land around. Odd ones: they turn up by themselves in low and medium zones, seldom, and never where a type was asked for.</summary>
+public partial class UniqueTest : Node3D
+{
+    int _bad; void Check(string n, bool ok, string more = "") { if (!ok) _bad++; GD.Print($"{(ok ? "ok  " : "BAD ")} {n}   {more}"); }
+    public override void _Ready() { try { All(); } catch (Exception e) { _bad++; GD.Print("BAD  stopped: " + e); } GD.Print(_bad == 0 ? "UNIQUE GOOD" : $"{_bad} PROBLEMS"); GetTree().Quit(); }
+    const float X = 4096, Z = 4096;
+    void All()
+    {
+        BuildingFactory.Init(); string part = ShotRig.Arg("part", ""); if (part is "" or "put") Put(); if (part is "" or "odd") Rare();
+    }
+    static Building Set(City c, SpecialDef d, float x, float z) => c.PlaceFree(d.Look, 4, 2, 7, new Vector2(x, z + RoadType.Of(RoadKind.Road).Half + d.D * 4 + 0.05f), -MathF.PI / 2, d.W, d.D, true);
+    void Put()
+    {
+        var c = Checks.Flat(); c.NameMaker = Names.Make; c.Free = false; c.Money = 9e9; for (int i = 0; i < 4; i++) SimTest.Road(c, RoadKind.Road, new Vector2(X - 420, Z + i * 150), new Vector2(X + 420, Z + i * 150)); SimTest.Road(c, RoadKind.Road, new Vector2(X - 420, Z), new Vector2(X - 420, Z + 450));
+        float x = X - 390, z = Z; int n = 0; var wrong = new List<string>(); foreach (var d in Special.Unique)
+        {
+            if (x + d.W * 8 > X + 400) { x = X - 390; z += 150; } double was = c.Money; double says = c.PlaceCost(d.Look, 4, 2, 7, new Vector2(x, z), d.W, d.D); var b = Set(c, d, x + d.W * 4, z); x += d.W * 8 + 6; if (b == null) { wrong.Add($"{d.Name} not built"); continue; } n++;
+            if (Math.Abs(was - c.Money - says) > 1 || says < 1e6) wrong.Add($"{d.Name} cost {was - c.Money:N0} instead of {says:N0}"); if (b.Homes != d.Homes || b.IsHome != d.Homes > 0 || d.Homes == 0 && b.Capacity != d.Jobs || b.Capacity <= 0) wrong.Add($"{d.Name}: {b.Homes} homes, room for {b.Capacity}"); if (b.Edge == null) wrong.Add($"{d.Name} has no street"); if (b.Civic != null || !b.Fixed) wrong.Add($"{d.Name} counts as a service"); if (Set(c, d, X, Z - 60) != null) wrong.Add($"{d.Name} twice"); if (!c.HasUnique(d.Look)) wrong.Add($"{d.Name} not known");
+            if (Names.Make(b.Spec) != d.Name || People.Words(d.Look) != d.Name) wrong.Add($"{d.Name} is called {Names.Make(b.Spec)}");
+        }
+        Check("every unique building once", n == Special.Unique.Count() && wrong.Count == 0, $"{n} of {Special.Unique.Count()}. {string.Join("; ", wrong)}"); GD.Print($"   {Special.Unique.Sum(d => d.Homes)} homes, {Special.Unique.Sum(d => d.Jobs):N0} jobs, together ${Special.Unique.Sum(d => d.Cost) / 1e6:N0} million");
+        var again = SaveGame.FromBytes(SaveGame.Bytes(c)); Check("saved with the city", Special.Unique.All(d => again.Buildings.Values.Count(b => b.Look == d.Look && b.Fixed) == 1)); var last = Special.Unique.Last(); double m = c.Money; c.Undo(); Check("undo takes it away and gives the money back", !c.HasUnique(last.Look) && c.Money > m + last.Cost * 0.9, $"{(c.Money - m) / 1e6:0} million back"); Check("then it can be built again", Set(c, last, x - 20, z) != null);
+        var one = Checks.Flat(); one.NameMaker = Names.Make; one.Free = true; SimTest.Road(one, RoadKind.Road, new Vector2(X - 200, Z), new Vector2(X + 200, Z)); int at = W.SimIndex(X + 60, Z + 60); for (int i = 0; i < 40; i++) one.QaServe(); float before = one.LandValue[at]; Set(one, Special.Of(Look.UqClock), X, Z); for (int i = 0; i < 40; i++) one.QaServe(); Check("the land around is worth more", one.LandValue[at] > before + 0.02f, $"{before:0.000} to {one.LandValue[at]:0.000}");
+        var l = one.CopyLayout(new Vector2(X, Z + 20), 0, new Vector2(150, 80)); Check("a copied piece of city leaves it out", l == null || l.Lots.All(o => Special.Of(o.Look) is not { Rare: false }));
+    }
+    void Rare()
+    {
+        var seen = new Dictionary<Look, int>(); int all = 0, odd = 0; foreach (var z in new[] { Zone.ResLow, Zone.ResMed, Zone.ComLow, Zone.ComMed }) foreach (int one in new[] { 2, Special.RareOne }) foreach (float land in new[] { 0.3f, 0.6f })
+        {
+            City.OddOne = one; var c = Checks.Flat(); c.NameMaker = Names.Make; c.Free = true; for (int i = 0; i < 6; i++) SimTest.Road(c, RoadKind.Road, new Vector2(X - 900, Z + i * 104), new Vector2(X + 900, Z + i * 104)); for (int i = 0; i < c.LandValue.Length; i++) c.LandValue[i] = land; for (int i = 0; i < c.Demand.Length; i++) c.Demand[i] = 90000; var cells = c.Zones.CellsIn(new Rect2(X - 950, Z - 60, 1900, 700)).ToList(); c.PaintZone(cells, z); var devs = Lots.ByZone[(int)z]; int k = 0; foreach (var q in cells.Where(q => q.Row == 0)) if (q.B == null) c.QaBuild(q, devs[k++ % devs.Length]);
+            var l = c.Buildings.Values.Where(b => Special.Of(b.Look) != null).ToList(); if (one == Special.RareOne) { all += c.Buildings.Count; odd += l.Count; } foreach (var b in l) { seen[b.Look] = seen.GetValueOrDefault(b.Look) + 1; if (!Special.Of(b.Look).Rare) Check($"{b.Look} grew by itself", false); var d = Special.Of(b.Look); if (b.Homes != d.Homes || b.Capacity <= 0) Check($"{d.Name} has {b.Homes} homes, room for {b.Capacity}", false); }
+            foreach (var a in l) foreach (var b in l) if (a.Id < b.Id && a.Look == b.Look && a.Center.DistanceTo(b.Center) < 380) { Check($"two of {People.Words(a.Look)} close together", false, $"{a.Center.DistanceTo(b.Center):0} m"); }
+        }
+        City.OddOne = 1; { var c = Checks.Flat(); c.NameMaker = Names.Make; c.Free = true; SimTest.Road(c, RoadKind.Road, new Vector2(X - 900, Z), new Vector2(X + 900, Z)); for (int i = 0; i < c.Demand.Length; i++) c.Demand[i] = 90000; var cells = c.Zones.CellsIn(new Rect2(X - 950, Z - 60, 1900, 120)).ToList(); c.PaintZone(cells, Zone.ResLow, (byte)((int)Look.Duplex + 1)); foreach (var q in cells.Where(q => q.Row == 0)) if (q.B == null) c.QaBuild(q, Dev.R1); Check("none where a type was asked for", c.Buildings.Count > 10 && c.Buildings.Values.All(b => b.Look == Look.Duplex)); } City.OddOne = Special.RareOne;
+        Check("every odd building turns up", Special.All.Where(d => d.Rare).All(d => seen.ContainsKey(d.Look)), string.Join(", ", Special.All.Where(d => d.Rare).Select(d => $"{d.Name} {seen.GetValueOrDefault(d.Look)}"))); Check("but seldom", odd > 0 && odd < all / 25, $"{odd} of {all} buildings");
+        foreach (var z in Enum.GetValues<Zone>()) if (z < Zone.Count && Lots.CanAsk(z).Any(k => Special.Of(k) != null)) Check($"{z}: an odd one is in the list of types", false);
+    }
+}

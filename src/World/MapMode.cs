@@ -151,7 +151,7 @@ public sealed partial class MapMode : Node3D
     }
 
     /// <summary>What the map tints a building as: 0 homes, 1 shops, 2 offices, 3 industry, 4 civic, 5 school, 6 health, 7 park, 8 parking, 9 transit, 10 utilities, 11 farm. The colours stand in map_bld.gdshader.</summary>
-    public static int UseOf(Look l) => l switch
+    public static int UseOf(Look l) => Special.Of(l) is { } odd ? odd.Homes > 0 ? 0 : odd.Dev >= Dev.CO2 ? 2 : 1 : l switch
     {
         Look.ShopSmall or Look.Diner or Look.StripMall or Look.MixedUse or Look.MixedTall or Look.Hotel or (>= Look.GasStation and <= Look.SelfStorage) => 1, Look.MedicalPlaza or Look.Clinic or Look.Hospital or Look.HealthCenter => 6, Look.OfficeLow or Look.OfficeMid or Look.OfficeTower or Look.OfficeSmall or Look.OfficePark or Look.TechCampus or Look.OfficeBlock or Look.OfficeHigh => 2,
         Look.Farm => 11, Look.Workshop or Look.Factory or Look.Warehouse or Look.Refinery or Look.LightFactory or Look.FlexIndustrial or Look.Distribution or Look.OfficeWarehouse => 3, (>= Look.CoalPlant and <= Look.Incinerator) => 10, Look.ElementarySchool or Look.HighSchool or Look.College or Look.CitySchool or Look.CityHighSchool or Look.CityCollege => 5,

@@ -14,7 +14,7 @@ public sealed class Layout
         public Vector2 A, B; public float[] H; public float MergeA, MergeB; }
     public sealed class Lot { public Look Look; public byte Stage, Wealth, W, D; public int Seed; public Vector2 P, Front; public bool Service; }
     public string Name = "Layout"; public Vector2 Half; public bool Ready;
-    public readonly List<Road> Roads = new(); public readonly List<(Vector2 p, Zone z)> Zones = new(); public readonly List<Lot> Lots = new(); public readonly List<(Vector2 p, byte set)> Signs = new();
+    public readonly List<Road> Roads = new(); public readonly List<(Vector2 p, Zone z, byte only)> Zones = new(); public readonly List<Lot> Lots = new(); public readonly List<(Vector2 p, byte set)> Signs = new();
     public string About => $"{Roads.Count} {(Roads.Count == 1 ? "road" : "roads")}" + (Zones.Count > 0 ? $", {Zones.Count} zoned plots" : "") + (Lots.Count > 0 ? $", {Lots.Count} {(Lots.Count == 1 ? "building" : "buildings")}" : "");
 
     /// <summary>A piece of town follows the land. Anything with a highway in it keeps to one even slope.</summary>
@@ -36,7 +36,7 @@ public sealed class Layout
     {
         var o = new StringBuilder(); o.Append("layout ").Append(F(Half.X)).Append(' ').Append(F(Half.Y)).Append(' ').Append(Name.Replace('\n', ' ').Replace('\r', ' ')).Append('\n');
         foreach (var r in Roads) { o.Append($"r {(int)r.Kind} {r.Opt} {F(r.A.X)} {F(r.A.Y)} {F(r.B.X)} {F(r.B.Y)} {F(r.MergeA)} {F(r.MergeB)} "); o.Append(r.C.IsArc ? $"a {F(r.C.C.X)} {F(r.C.C.Y)} {F(r.C.R)} {r.C.A0.ToString("0.######", CultureInfo.InvariantCulture)} {r.C.Sweep.ToString("0.######", CultureInfo.InvariantCulture)}" : $"l {F(r.C.A.X)} {F(r.C.A.Y)} {F(r.C.B.X)} {F(r.C.B.Y)} 0"); foreach (float h in r.H) o.Append(' ').Append(h.ToString("0.##", CultureInfo.InvariantCulture)); o.Append('\n'); }
-        foreach (var (p, z) in Zones) o.Append($"z {(int)z} {F(p.X)} {F(p.Y)}\n");
+        foreach (var (p, z, only) in Zones) o.Append($"z {(int)z} {F(p.X)} {F(p.Y)}{(only != 0 ? $" {only}" : "")}\n");
         foreach (var l in Lots) o.Append($"b {(int)l.Look} {l.Stage} {l.Wealth} {l.W} {l.D} {l.Seed} {F(l.P.X)} {F(l.P.Y)} {F(l.Front.X)} {F(l.Front.Y)} {(l.Service ? 1 : 0)}\n");
         foreach (var (p, s) in Signs) o.Append($"c {s} {F(p.X)} {F(p.Y)}\n"); return o.ToString();
     }
@@ -51,7 +51,7 @@ public sealed class Layout
                 {
                     case "layout": at = new Layout { Half = new(P(w[1]), P(w[2])), Name = string.Join(" ", w.Skip(3)) }; all.Add(at); break;
                     case "r": { var r = new Road { Kind = (RoadKind)int.Parse(w[1]), Opt = ushort.Parse(w[2]), A = new(P(w[3]), P(w[4])), B = new(P(w[5]), P(w[6])), MergeA = P(w[7]), MergeB = P(w[8]) }; if (r.Kind >= RoadKind.Count) throw new FormatException(); r.C = w[9] == "a" ? Curve2.Arc(new(P(w[10]), P(w[11])), P(w[12]), P(w[13]), P(w[14])) : Curve2.Line(new(P(w[10]), P(w[11])), new(P(w[12]), P(w[13]))); r.H = w.Skip(15).Select(P).ToArray(); if (r.H.Length < 2) throw new FormatException(); at?.Roads.Add(r); break; }
-                    case "z": at?.Zones.Add((new(P(w[2]), P(w[3])), (Zone)int.Parse(w[1]))); break;
+                    case "z": at?.Zones.Add((new(P(w[2]), P(w[3])), (Zone)int.Parse(w[1]), w.Length > 4 ? byte.Parse(w[4]) : (byte)0)); break;
                     case "b": at?.Lots.Add(new Lot { Look = (Look)int.Parse(w[1]), Stage = byte.Parse(w[2]), Wealth = byte.Parse(w[3]), W = byte.Parse(w[4]), D = byte.Parse(w[5]), Seed = int.Parse(w[6]), P = new(P(w[7]), P(w[8])), Front = new(P(w[9]), P(w[10])), Service = w[11] == "1" }); break;
                     case "c": at?.Signs.Add((new(P(w[2]), P(w[3])), byte.Parse(w[1]))); break;
                 }
@@ -131,8 +131,8 @@ public sealed partial class City
         }
         if (l.Flows) { var f = new Spot(Hf, at, turn, half, true); foreach (var r in l.Roads) for (int i = 0; i < r.H.Length; i++) { var q = r.C.At(r.C.Length * i / (r.H.Length - 1)); r.H[i] += s.Height(q) - f.Height(q); } }
         foreach (var n in Net.Edges.Values.Where(e => whole.Contains(e.Id)).SelectMany(e => new[] { e.A, e.B }).Distinct()) if (n.Set != 0) l.Signs.Add((s.In(n.P), n.Set));
-        if (zones) foreach (var c in Zones.CellsIn(box)) if (c.Zone != Zone.None && c.Zone != Zone.Civic && Inside(c.C)) l.Zones.Add((s.In(c.C), c.Zone));
-        if (lots) foreach (var b in BuildingsIn(box)) if ((b.Civic != null || b.Fixed) && b.Civic?.Stop == null && Inside(b.Center)) l.Lots.Add(new Layout.Lot { Look = b.Spec.Look, Stage = b.Spec.Stage, Wealth = b.Spec.Wealth, W = b.Spec.WidthCells, D = b.Spec.DepthCells, Seed = b.Spec.Seed, P = s.In(b.Center), Front = s.In(s.At + b.Front), Service = b.Civic != null && !b.Fixed });
+        if (zones) foreach (var c in Zones.CellsIn(box)) if (c.Zone != Zone.None && c.Zone != Zone.Civic && Inside(c.C)) l.Zones.Add((s.In(c.C), c.Zone, c.Only));
+        if (lots) foreach (var b in BuildingsIn(box)) if ((b.Civic != null || b.Fixed) && b.Civic?.Stop == null && Special.Of(b.Look) is not { Rare: false } /* there is only one of those */ && Inside(b.Center)) l.Lots.Add(new Layout.Lot { Look = b.Spec.Look, Stage = b.Spec.Stage, Wealth = b.Spec.Wealth, W = b.Spec.WidthCells, D = b.Spec.DepthCells, Seed = b.Spec.Seed, P = s.In(b.Center), Front = s.In(s.At + b.Front), Service = b.Civic != null && !b.Fixed });
         return l;
     }
 
@@ -152,7 +152,7 @@ public sealed partial class City
     {
         var o = new Stamping { At = new Spot(Hf, at, turn, l.Half, l.Flows, !l.Flows && !CityGame.Spot.Stiff) }; bool round = Planner.RoundCorners; Planner.RoundCorners = false;
         try { foreach (var r in InOrder(l)) { if (Lies(o.At, r)) continue; var p = PlanRoad(r, o.At); o.Plans.Add((r, p)); if (!p.Ok) o.Error ??= p.Error; o.Cost += p.Cost + (MergeCost(r.MergeA + r.MergeB)); o.Lost += p.Demolished; } } finally { Planner.RoundCorners = round; }
-        foreach (var (_, z) in l.Zones) o.Cost += ZoneCost[(int)z]; foreach (var b in l.Lots) o.Cost += b.Service ? CivicDef.Of(b.Look) is { } d ? PriceOf(d) : 0 : PlaceCost(b.Look, b.Stage, b.Wealth, b.Seed, o.At.Out(b.P), b.W, b.D);
+        foreach (var (_, z, _) in l.Zones) o.Cost += ZoneCost[(int)z]; foreach (var b in l.Lots) o.Cost += b.Service ? CivicDef.Of(b.Look) is { } d ? PriceOf(d) : 0 : PlaceCost(b.Look, b.Stage, b.Wealth, b.Seed, o.At.Out(b.P), b.W, b.D);
         if (o.Plans.Count == 0) o.Error ??= "These roads lie there already"; if (Purse < o.Cost) o.Error ??= "Not enough money"; return o;
     }
 
@@ -169,7 +169,7 @@ public sealed partial class City
             }
             foreach (var r in ramps) foreach (var (p, len, hand) in new[] { (r.A, r.MergeA, ((RoadOpt)r.Opt & RoadOpt.TurnA) != 0), (r.B, r.MergeB, ((RoadOpt)r.Opt & RoadOpt.TurnB) != 0) }) if (len > 1 && Net.NearestNode(at.Out(p), 2, x => x.Legs.Length > 2) is { } n) foreach (var e in RampsAt(n).ToArray()) if (e.T.IsRamp && Net.Edges.ContainsKey(e.Id) && MergeLane.Length(n, e) < 1) SetMergeLane(n, e, len, hand);
             foreach (var (p, set) in l.Signs) if (Net.NearestNode(at.Out(p), 2, x => x.Legs.Length > 2) is { } n && !n.Legs.Any(q => q.E.T.Merges) && n.Set != set) Net.SetControl(n, set); Net.Commit();
-            foreach (var g in l.Zones.GroupBy(z => z.z)) PaintZone(g.Select(z => Zones.CellAt(at.Out(z.p))).Where(c => c != null && c.B?.Civic == null).Distinct().ToList(), g.Key);
+            foreach (var g in l.Zones.GroupBy(z => (z.z, z.only))) PaintZone(g.Select(z => Zones.CellAt(at.Out(z.p))).Where(c => c != null && c.B?.Civic == null).Distinct().ToList(), g.Key.z, g.Key.only);
             foreach (var b in l.Lots)
             {
                 if (b.Service) { if (CivicDef.Of(b.Look) is { } d) { var pl = PlanCivic(d, at.Out(b.P)); if (pl.Error == null) PlaceCivic(pl); } }

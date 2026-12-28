@@ -36,16 +36,16 @@ public sealed partial class City
         if (!e.T.Zonable) return Plot("Nothing can be built along this kind of road.", "Zone along an ordinary street instead."); var f = st.At(c.Col, 0);
         if (f == null) return Plot("There is no plot between this one and the street, and every lot starts at the street.", "It can only become part of the lot beside it. A street that runs past it would give it a front of its own.");
         if (f.B != null) return Plot($"A building has the whole front towards {street} here, and every lot starts at the street.", "If the zone is the same, that lot may take this plot in later. A street on this side would give it a front of its own.");
-        if (f.Zone != c.Zone) return Plot($"The plot in front of it, on {street}, {(f.Zone == Zone.None ? "has no zone" : "is zoned for something else")}. Every lot starts at the street.", "Give the plots from the street to here the same zone.");
+        if (f.Zone == c.Zone && f.Only != c.Only) return Plot($"The plot in front of it, on {street}, is zoned for another building type. A lot takes only plots that ask for the same.", "Give the plots from the street to here the same type."); if (f.Zone != c.Zone) return Plot($"The plot in front of it, on {street}, {(f.Zone == Zone.None ? "has no zone" : "is zoned for something else")}. Every lot starts at the street.", "Give the plots from the street to here the same zone.");
         if (Asleep(f.Zone, f.C)) return Plot("This high-rise plot lies outside the circle of every city center, so it waits.", "Draw a city center over it, under Zones, or zone it for something lower.");
         if (!HasPower(e.Comp)) return Plot("The streets here have no power, or less than half of what they need.", "Build a power plant, or a road that joins this part to one.");
-        var devs = Lots.ByZone[(int)f.Zone]; var kinds = devs.Select(d => AskBuilders(d, f)).ToArray(); var fits = devs.Select(d => Fitting(f, d)).ToArray(); var h = e.Hood;
+        var devs = f.Asked is { } ask ? Lots.ByZone[(int)f.Zone].Where(d => Lots.Makes(f.Zone, d, ask)).ToArray() : Lots.ByZone[(int)f.Zone]; var kinds = devs.Select(d => AskBuilders(d, f)).ToArray(); var fits = devs.Select(d => Fitting(f, d)).ToArray(); var h = e.Hood;
         // Something that can start leads. After that a kind the neighborhood itself still wants, and only then one it has enough of: what stops the first is what keeps the plot empty.
         int Rank(PlotKind x) => x.Bar switch { PlotBar.Open => 5, PlotBar.Rebuild or PlotBar.Low => 4, PlotBar.EmptyRooms => 1, PlotBar.NoDemand => 0, _ => h == null || Boost || h.Bar[(int)x.Dev] > 0.1f ? 3 : 2 };
         var k = kinds.OrderByDescending(Rank).ThenByDescending(x => x.Bar).ThenByDescending(x => x.Top).First(); var a = new PlotAnswer { Dev = k.Dev, Bar = k.Bar, Kinds = kinds, Facts = kinds.Select((x, q) => PlotFacts(x, f, fits[q])).ToArray() };
         if (!fits.Contains(true) && !devs.Any(d => OldLotNear(f, d)))
         {
-            bool joins = LotTakes(f); a.Dev = null; a.Bar = joins ? PlotBar.Joins : PlotBar.NoFit; int run = 1; while (FreeFor(f, f.Col - run)) run++; int right = 1; while (FreeFor(f, f.Col + right)) right++; run += right - 1; var sizes = devs.SelectMany(d => Sizes(f.Zone, d)).OrderBy(x => x.w0 * x.d0).ToArray(); var least = sizes[0]; int deep = 0; while (deep < Strip.Rows && st.At(f.Col, deep) is { B: null } x && x.Zone == f.Zone) deep++;
+            bool joins = LotTakes(f); a.Dev = null; a.Bar = joins ? PlotBar.Joins : PlotBar.NoFit; int run = 1; while (FreeFor(f, f.Col - run)) run++; int right = 1; while (FreeFor(f, f.Col + right)) right++; run += right - 1; var sizes = devs.SelectMany(d => Sizes(f, d)).OrderBy(x => x.w0 * x.d0).ToArray(); var least = sizes[0]; int deep = 0; while (deep < Strip.Rows && st.At(f.Col, deep) is { B: null } x && x.Like(f)) deep++;
             bool small = !sizes.Any(x => x.w0 <= run && x.d0 <= deep); a.What = (small ? $"There are only {run} free plot{(run == 1 ? "" : "s")} side by side here, {deep} deep. The smallest building for this zone needs {least.w0} side by side, {least.d0} deep." : "The free ground here is too crooked for any building of this zone, or a road or a building next door cuts into it.") + (joins ? " The lot next door may take it in." : "");
             a.Help = joins ? "You can leave it as it is. To get a building of its own here, give the plots beside and behind it the same zone, if they are free." : small ? "Give the plots beside and behind it the same zone. If there is no room, zone it for something that needs less room, like local shops or houses." : "Zone more of the row the same way, or put a small park here."; return a;
         }
@@ -58,7 +58,7 @@ public sealed partial class City
             // A kind that likes the spot and only waits for its neighborhood is the other way to fill the plot.
             for (int q = 0; q < kinds.Length && k.Bar != PlotBar.HoodFull; q++) if (kinds[q] is { Bar: PlotBar.HoodFull } x && fits[q] && !Lots.IsHomeDev(x.Dev) && x.Score + StartLuck + Company(f) > StartScore) { help += $" {Lots.DevName[(int)x.Dev]} may come once this neighborhood wants more of it: more people who live near by, or a quicker way here, help."; break; }
         }
-        a.What = what; a.Help = help; return a;
+        if (f.Asked is { } type) { what += $" Only one building type may come here: {People.Words(type)}."; if (k.Bar != PlotBar.Open) help += " Zoning it without a type, under Exact type, lets others build here too."; } a.What = what; a.Help = help; return a;
     }
 
     static string PlotUnit(Dev d) => Lots.IsHomeDev(d) ? "people" : "jobs";
@@ -83,7 +83,7 @@ public sealed partial class City
             case PlotBar.Spot: case PlotBar.Weak: return Lacking(k, f, Lots.DevName[i], low);
             case PlotBar.Low: Ceiling(h, out string why); return ($"There is demand, but nobody builds towers in this neighborhood{(why != null ? $", because {why}" : "")}.", "Put that right first. The icon over the neighborhood says how.", "nobody builds towers in this neighborhood");
             case PlotBar.NoFit:
-                var room = Sizes(f.Zone, k.Dev).OrderBy(x => x.w0 * x.d0).First(); return ($"The city wants more {low}, but its buildings do not fit on the free ground here. The smallest needs {room.w0} plots side by side, {room.d0} deep, on straight ground.", "Give the plots beside and behind it the same zone, if they are free.", $"it does not fit, the smallest building needs {room.w0} plots side by side, {room.d0} deep");
+                var room = Sizes(f, k.Dev).OrderBy(x => x.w0 * x.d0).First(); return ($"The city wants more {low}, but its buildings do not fit on the free ground here. The smallest needs {room.w0} plots side by side, {room.d0} deep, on straight ground.", "Give the plots beside and behind it the same zone, if they are free.", $"it does not fit, the smallest building needs {room.w0} plots side by side, {room.d0} deep");
             case PlotBar.Joins: return ($"The free ground here is too small for {low}, but the lot next door may take it in.", "You can leave it as it is. To get a building of its own here, give the plots beside and behind it the same zone, if they are free.", "too little free ground for a building of its own");
             case PlotBar.Rebuild: return ($"There is not enough free ground here for {low}, but an older building next door may make way for one that uses both lots.", "That is up to the builders. It may take long or not happen at all. With more free plots of the same zone beside and behind it, something can start without waiting for that.", "only if an older building next door makes way");
             default:
@@ -95,7 +95,7 @@ public sealed partial class City
     /// <summary>The numbers behind one kind on this plot: what its neighborhood wants, how the spot rates, and the room it needs.</summary>
     string PlotFacts(PlotKind k, ZoneCell f, bool fits)
     {
-        int i = (int)k.Dev; var h = f.St.E.Hood; float rates = Math.Max(0, k.Score) * 100; var least = Sizes(f.Zone, k.Dev).OrderBy(x => x.w0 * x.d0).First();
+        int i = (int)k.Dev; var h = f.St.E.Hood; float rates = Math.Max(0, k.Score) * 100; var least = Sizes(f, k.Dev).OrderBy(x => x.w0 * x.d0).First();
         string spot = k.Score < Viable ? $"The spot rates {rates:0} of 100, it takes {MathF.Ceiling(Viable * 100):0}." : k.Top <= StartScore ? $"The spot rates {rates:0} of 100. With neighbors and demand counted it gets to {Math.Max(0, k.Top) * 100:0} at best, and it takes more than {StartScore * 100:0}." : $"The spot rates {rates:0} of 100, good enough.";
         return (h == null ? "" : $"This neighborhood wants about {h.Want[i]:N0} {PlotUnit(k.Dev)}, has {h.Supply[i]:N0}. ") + spot + $" Smallest lot {least.w0} plots wide, {least.d0} deep{(fits ? "" : ": no free room for it here")}.";
     }
@@ -157,13 +157,14 @@ public sealed partial class City
     }
     /// <summary>The lots those buildings ask for.</summary>
     static (int w0, int w1, int d0, int d1)[] Sizes(Zone z, Dev d) { if (_plotSizes.TryGetValue((z, d), out var known)) return known; int s = Lots.Stages(z).min; return _plotSizes[(z, d)] = PlotLooks(z, d).Select(x => Lots.SizeWish(x, s)).Distinct().ToArray(); }
-    static bool FreeFor(ZoneCell f, int col) => f.St.At(col, 0) is { B: null } x && x.Zone == f.Zone;
+    static (int w0, int w1, int d0, int d1)[] Sizes(ZoneCell f, Dev d) => f.Asked is { } ask ? new[] { Lots.SizeWish(ask, Lots.LeastStage(f.Zone, ask)) } : Sizes(f.Zone, d);
+    static bool FreeFor(ZoneCell f, int col) => f.St.At(col, 0) is { B: null } x && x.Like(f);
     /// <summary>Whether some building of a kind has room on free plots around this one, by the rules of GrowAt. With a zone: if these plots were zoned for that.</summary>
     public bool Fitting(ZoneCell f, Dev d, Zone zone = Zone.None)
     {
-        var st = f.St; foreach (var (w0, w1, d0, d1) in Sizes(zone == Zone.None ? f.Zone : zone, d)) for (int w = w0; w <= w1; w++) for (int x = f.Col - w + 1; x <= f.Col; x++)
+        var st = f.St; foreach (var (w0, w1, d0, d1) in zone == Zone.None ? Sizes(f, d) : Sizes(zone, d)) for (int w = w0; w <= w1; w++) for (int x = f.Col - w + 1; x <= f.Col; x++)
         {
-            bool ok = true; for (int c = x; c < x + w && ok; c++) for (int r = 0; r < d0 && ok; r++) ok = st.At(c, r) is { B: null } y && y.Zone == f.Zone; if (!ok) continue;
+            bool ok = true; for (int c = x; c < x + w && ok; c++) for (int r = 0; r < d0 && ok; r++) ok = st.At(c, r) is { B: null } y && y.Like(f); if (!ok) continue;
             if (ZoneGrid.LotQuad(st, x, x + w, d0, out var q) && !RoadThrough(q) && !Treads(q) && !BuildingsIn(Poly.Bounds(q)).Any(b => Poly.Penetration(b.Ground, q) > 0.4f)) return true;
         }
         return false;
@@ -176,13 +177,13 @@ public sealed partial class City
     {
         var st = f.St; var z = f.Zone; int wealth = Lots.WealthOf(d); var (s0, s1) = Lots.Stages(z); int top = HighRise(z) || z == Zone.ResHigh ? s1 : Math.Clamp(1 + (int)((Score(d, f.C, st.E) + StartLuck - 0.38f) * 15f), s0, Math.Max(s0, Math.Min(s1, StageCap(Population)))); // as in BuildOn
         bool Goes(Building b) => b.Civic == null && !b.Fixed && b.State != BuildState.Construction && (b.State == BuildState.Abandoned || b.Age >= Settled && (b.Spec.Stage < top || b.Spec.Stage == top && b.Wealth < wealth));
-        bool Row(int x, int w, int r) { for (int c = x; c < x + w; c++) if (st.At(c, r) is not { } y || y.Zone != z || y.B != null && !Goes(y.B)) return false; return true; }
+        bool Row(int x, int w, int r) { for (int c = x; c < x + w; c++) if (st.At(c, r) is not { } y || !y.Like(f) || y.B != null && !Goes(y.B)) return false; return true; }
         (float area, int had, bool poor)? Ground(int x, int w, int n)
         {
             if (!ZoneGrid.LotQuad(st, x, x + w, n, out var q)) return null; var old = BuildingsIn(Poly.Bounds(q)).Where(b => Poly.Penetration(b.Ground, q) > 0.4f).ToList(); if (old.Any(b => !Goes(b)) || RoadThrough(q) || Treads(q)) return null;
             return (Poly.Area(q), old.Where(b => b.State == BuildState.Active).Sum(b => b.Capacity), old.All(b => b.State == BuildState.Abandoned || b.Wealth < wealth));
         }
-        var seen = new Dictionary<(int, int, int), (float area, int had, bool poor)?>(); foreach (var look in PlotLooks(z, d))
+        var seen = new Dictionary<(int, int, int), (float area, int had, bool poor)?>(); foreach (var look in f.Asked is { } ask ? new[] { ask } : PlotLooks(z, d))
         {
             var (w0, w1, d0, d1) = Lots.SizeWish(look, top); for (int w = w0; w <= w1; w++) for (int x = f.Col - w + 1; x <= f.Col; x++)
             {
@@ -202,8 +203,8 @@ public sealed partial class City
         var st = f.St; int l = f.Col, r = f.Col; while (r - l < 4 && FreeFor(f, l - 1)) l--; while (r - l < 4 && FreeFor(f, r + 1)) r++; if (r - l > 2) return false;
         foreach (var b in new[] { st.At(l - 1, 0)?.B, st.At(r + 1, 0)?.B })
         {
-            if (b == null || b.Civic != null || b.Zone != f.Zone || b.State != BuildState.Active || b.Edge != st.E) continue; int c0 = 99, c1 = -1; foreach (var c in b.Cells) if (c.St == st && c.Row == 0) { c0 = Math.Min(c0, c.Col); c1 = Math.Max(c1, c.Col); } if (c1 < 0) continue;
-            c0 = Math.Min(c0, l); c1 = Math.Max(c1, r); int w = c1 - c0 + 1; if (w > Math.Max(5, b.Spec.WidthCells + 2) || w > b.Spec.WidthCells * 2) continue; bool free = true; for (int c = l; c <= r && free; c++) for (int n = 0; n < b.Spec.DepthCells && free; n++) free = st.At(c, n) is { B: null } x && x.Zone == f.Zone;
+            if (b == null || b.Civic != null || b.Zone != f.Zone || b.State != BuildState.Active || b.Edge != st.E || f.Asked is { } ask && ask != b.Look) continue; int c0 = 99, c1 = -1; foreach (var c in b.Cells) if (c.St == st && c.Row == 0) { c0 = Math.Min(c0, c.Col); c1 = Math.Max(c1, c.Col); } if (c1 < 0) continue;
+            c0 = Math.Min(c0, l); c1 = Math.Max(c1, r); int w = c1 - c0 + 1; if (w > Math.Max(5, b.Spec.WidthCells + 2) || w > b.Spec.WidthCells * 2) continue; bool free = true; for (int c = l; c <= r && free; c++) for (int n = 0; n < b.Spec.DepthCells && free; n++) free = st.At(c, n) is { B: null } x && x.Like(f);
             if (free && ZoneGrid.LotQuad(st, c0, c1 + 1, b.Spec.DepthCells, out var q) && !BuildingsIn(Poly.Bounds(q)).Any(o => o != b && Poly.Penetration(o.Ground, q) > 0.4f) && !RoadThrough(q)) return true;
         }
         return false;

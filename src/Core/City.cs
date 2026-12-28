@@ -397,17 +397,17 @@ public sealed partial class City
 
     public static readonly int[] ZoneCost = { 0, 300, 500, 900, 350, 600, 1100, 150, 450, 800, 0, 2200, 2600, 400, 900 };
 
-    /// <summary>Zones or dezones cells. Buildings that no longer fit their zone are left until bulldozed or outgrown.</summary>
-    public int PaintZone(IEnumerable<ZoneCell> cells, Zone z)
+    /// <summary>Zones or dezones cells. Buildings that no longer fit their zone are left until bulldozed or outgrown. only: the one building type that may come here (Look + 1); asking for another type on land that has the zone already costs nothing.</summary>
+    public int PaintZone(IEnumerable<ZoneCell> cells, Zone z, byte only = 0)
     {
-        var list = cells.Where(c => c.Zone != z && (c.B == null || c.B.Civic == null)).ToList();
+        if (only != 0 && !Lots.CanAsk(z, (Look)(only - 1))) only = 0; var list = cells.Where(c => (c.Zone != z || c.Only != only) && (c.B == null || c.B.Civic == null)).ToList();
         if (HighRise(z) && list.Count > 0 && list.RemoveAll(c => !TownAllowed(c.C)) > 0 && list.Count == 0) return -2;
         if (list.Count == 0) return 0;
-        float cost = z == Zone.None ? 0 : list.Count * ZoneCost[(int)z];
+        float cost = z == Zone.None ? 0 : list.Count(c => c.Zone != z) * ZoneCost[(int)z];
         if (Purse < cost) return -1;
         var r = new Rect2(list[0].C, Vector2.Zero); foreach (var c in list) r = r.Expand(c.C);
         var u = Begin("zone", r.Grow(20), false); Spend(u, cost);
-        foreach (var c in list) { u.Zoned.Add((c.C, c.Zone)); c.Zone = z; }
+        foreach (var c in list) { u.Zoned.Add((c.C, c.Zone, c.Only)); (c.Zone, c.Only) = (z, only); }
         Zones.Touch(r.Grow(12));
         return list.Count;
     }
@@ -568,10 +568,10 @@ public sealed partial class City
     public sealed class UndoStep
     {
         public string What; public Rect2 Area; public double Cost, Paid; public RoadNetwork.Snapshot Roads, Tracks; public readonly HeightPatch Heights = new();
-        public readonly List<Building> Removed = new(), Added = new(); public readonly List<TreeInst> Trees = new(); public readonly List<Vector2> Planted = new(); public readonly List<(Vector2 c, Zone z)> Zoned = new();
+        public readonly List<Building> Removed = new(), Added = new(); public readonly List<TreeInst> Trees = new(); public readonly List<Vector2> Planted = new(); public readonly List<(Vector2 c, Zone z, byte only)> Zoned = new();
         public (Vector2 p, float r)? Island; public List<Center> Centers; /// <summary>Something was done in it, even if it was free, like turning a one-way road around.</summary>
         public bool Any; /// <summary>With several players: only what this step itself changed (SealUndo).</summary>
-        public readonly List<RoadDelta> RoadParts = new(), TrackParts = new(); public bool Sealed; public readonly Dictionary<Vector2, Zone> ZonedNow = new();
+        public readonly List<RoadDelta> RoadParts = new(), TrackParts = new(); public bool Sealed; public readonly Dictionary<Vector2, (Zone z, byte only)> ZonedNow = new();
     }
     readonly List<UndoStep> _undo = new();
     public bool CanUndo => _undo.Count > 0;
@@ -591,11 +591,11 @@ public sealed partial class City
         if (_group != null)
         {
             _group.Area = _group.Cost > 0 || _group.Any ? _group.Area.Merge(area) : area; _group.Any = true;
-            foreach (var c in Zones.CellsIn(area.Grow(60))) if (c.Zone != Zone.None) _group.Zoned.Add((c.C, c.Zone));
+            foreach (var c in Zones.CellsIn(area.Grow(60))) if (c.Zone != Zone.None) _group.Zoned.Add((c.C, c.Zone, c.Only));
             return _group;
         }
         var u = new UndoStep { What = what, Area = area, Roads = what is "road" or "upgrade" or "bulldoze" or "roundabout" ? Net.Take() : null, Tracks = what is "rail" or "building" or "bulldoze" or "move" ? Rail.Take() : null };
-        if (zones) foreach (var c in Zones.CellsIn(area.Grow(60))) if (c.Zone != Zone.None) u.Zoned.Add((c.C, c.Zone));
+        if (zones) foreach (var c in Zones.CellsIn(area.Grow(60))) if (c.Zone != Zone.None) u.Zoned.Add((c.C, c.Zone, c.Only));
         Keep(u);
         return u;
     }
@@ -629,7 +629,7 @@ public sealed partial class City
         if (roads) foreach (var b in BuildingsIn(u.Area.Grow(40)).ToList()) { if (b.Civic == null && !b.Fixed && RoadThrough(b.Ground, b.Y, true)) { Unregister(b); continue; } /* it grew where the road comes back */ if (b.Edge == null || Net.Edges.GetValueOrDefault(b.Edge.Id) != b.Edge) { Attach(b); if (b.Edge == null && b.Civic == null && !b.Fixed) Unregister(b); } }
         foreach (var b in u.Removed) { if (Buildings.TryGetValue(b.Id, out var other)) Unregister(other); b.Cells.Clear(); Attach(b); Register(b); }
         // Oldest last, so the first record of a plot wins.
-        for (int i = u.Zoned.Count - 1; i >= 0; i--) { var (c, z) = u.Zoned[i]; var cell = Zones.CellAt(c); if (cell != null && cell.B?.Civic == null && (!u.Sealed || cell.Zone == u.ZonedNow.GetValueOrDefault(c))) cell.Zone = z; }
+        for (int i = u.Zoned.Count - 1; i >= 0; i--) { var (c, z, only) = u.Zoned[i]; var cell = Zones.CellAt(c); if (cell != null && cell.B?.Civic == null && (!u.Sealed || (cell.Zone, cell.Only) == u.ZonedNow.GetValueOrDefault(c))) (cell.Zone, cell.Only) = (z, only); }
         Zones.Touch(u.Area.Grow(60)); Money += u.Paid; ServicesDirty = true;
         return u.What;
     }

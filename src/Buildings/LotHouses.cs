@@ -27,7 +27,7 @@ sealed partial class Lot
     {
         HouseLook h = default; bool brick = R.Chance(Dry ? 0.03f : wealth == 1 ? 0.2f : 0.35f), render = !brick && R.Chance(Dry ? (wealth == 1 ? 0.6f : 0.74f) : wealth == 1 ? 0.15f : 0.3f);
         h.Wall = brick ? M(Tex.Brick, R.Pick(Bricks), true) : render ? M(Tex.Plaster, R.Pick(Dry ? Sunny : Renders), true) : M(Tex.Siding, R.Pick(Sidings), true);
-        if (wealth == 1) h.Wall = h.Wall.Mul(0.86f);
+        if (wealth == 1) h.Wall = h.Wall.Mul(0.8f);
         h.Roof = render && R.Chance(Dry ? 0.72f : 0.6f) ? M(Tex.ClayTile, R.Pick(Clays), true) : wealth == 1 && R.Chance(0.25f) ? M(Tex.SeamRoof, R.Pick<uint>(0x7A7F80, 0x6E4A3C, 0x5C6B66), true) : M(Tex.Shingle, R.Pick(Shingles), true);
         h.Trim = wealth == 1 ? M(Tex.Plain, R.Pick<uint>(0xB9B4A6, 0xC4C0B4, 0x9A958A)) : render || R.Chance(0.75f) ? White : M(Tex.Plain, R.Pick<uint>(0x3B4146, 0xC9BFA8, 0x4A3A2C));
         h.Casing = h.Trim; h.Win = wealth == 3 ? R.Pick(Fac.WinColonial, Fac.WinSash, Fac.WinCasement) : R.Pick(Fac.WinSash, Fac.WinSash, Fac.WinCasement); h.Frame = h.Trim.R < 0x70 ? Trim.DarkGrey : Trim.White;
@@ -46,7 +46,7 @@ sealed partial class Lot
     void HouseVol(List<Vol> vols, int self, in HouseLook h)
     {
         var v = vols[self]; var wall = v.Wall ?? h.Wall; float y0 = h.Y0, ye = v.Eaves(y0);
-        var fp = Rect(v.X0, v.Z0, v.X1, v.Z1); var lod = To;
+        var fp = Rect(v.X0, v.Z0, v.X1, v.Z1); var lod = To; Faced(v.X0, v.X1, v.Z1, ye);
         for (int side = 0; side < 4; side++)
         {
             Vector3 a = new(fp[side].X, 0, fp[side].Y), b = new(fp[(side + 1) % 4].X, 0, fp[(side + 1) % 4].Y); float len = (b - a).Length(); Stop(a, b, ye);
@@ -86,10 +86,10 @@ sealed partial class Lot
         if (v.Roof == 'G')
         {
             GableRoof(v.X0, v.X1, v.Z0, v.Z1, ye, v.Pitch, v.RidgeX, h.Roof, h.Trim, wall.Tex == Tex.Brick && R.Chance(0.4f) ? M(Tex.Siding, 0xD2C9B4, true) : wall, h.Eave, 0.35f);
-            // attic window in gables facing the street
+            if (v.RidgeX) Mended(v.X0, v.X1, v.Z0, v.Z1, ye, v.Pitch, false); // attic window in gables facing the street
             float half = (v.X1 - v.X0) / 2; if (!v.RidgeX && half * v.Pitch > 1.7f) { Push((v.X0 + v.X1) / 2, 0, v.Z1); Window(0, ye + 0.35f, 0.8f, MathF.Min(1f, half * v.Pitch * 0.45f), Fac.WinSmall, h.Frame, h.Casing); Pop(); }
         }
-        else if (v.Roof == 'H') HipRoof(v.X0, v.X1, v.Z0, v.Z1, ye, v.Pitch, h.Roof, h.Trim, h.Eave);
+        else if (v.Roof == 'H') { HipRoof(v.X0, v.X1, v.Z0, v.Z1, ye, v.Pitch, h.Roof, h.Trim, h.Eave); if (v.X1 - v.X0 > v.Z1 - v.Z0 + 1) Mended(v.X0, v.X1, v.Z0, v.Z1, ye, v.Pitch, true); }
         else if (v.Roof == 'F') FlatRoof(fp, ye, 0.35f, Roofing, wall, h.Trim, 0.2f);
     }
 

@@ -7,7 +7,7 @@ sealed partial class Lot
 
     /// <summary>For the test only: leaves surfaces that lie on each other as they are.</summary>
     internal static bool NoParting;
-    public void Build() { Draw(); if (NoParting) return; Stacks.Part(Near); Stacks.Part(Far); }
+    public void Build() { Draw(); Standing(); if (NoParting) return; Stacks.Part(Near); Stacks.Part(Far); }
 
     void Draw()
     {
@@ -121,6 +121,7 @@ sealed partial class Lot
             case Look.FireHouse: FireHouse(); break;
             case Look.HealthCenter: HealthCenter(); break;
             case Look.BranchLibrary: BranchLibrary(); break;
+            case Look.UqStacked: UqStacked(); break; case Look.UqTwist: UqTwist(); break; case Look.UqTerraces: UqTerraces(); break; case Look.UqSilos: UqSilos(); break; case Look.UqGate: UqGate(); break; case Look.UqPainted: UqPainted(); break; case Look.UqContainers: UqContainers(); break; case Look.UqMission: UqMission(); break; case Look.UqCapsules: UqCapsules(); break; case Look.UqForest: UqForest(); break; case Look.UqMarket: UqMarket(); break; case Look.UqCarousel: UqCarousel(); break; case Look.UqRocket: UqRocket(); break; case Look.UqPagoda: UqPagoda(); break; case Look.UqPalace: UqPalace(); break; case Look.UqDonut: UqDonut(); break; case Look.UqWindmill: UqWindmill(); break; case Look.UqShip: UqShip(); break; case Look.UqCubes: UqCubes(); break; case Look.UqClock: UqClock(); break; case Look.UqPyramid: UqPyramid(); break; case Look.UqRing: UqRing(); break; case Look.UqWedge: UqWedge(); break; case Look.UqEgg: UqEgg(); break; case Look.UqBrewery: UqBrewery(); break; case Look.UqBiodomes: UqBiodomes(); break; case Look.UqInverted: UqInverted(); break; case Look.UqDeco: UqDeco(); break; case Look.RareRuin: RareRuin(); break; case Look.RareTrailer: RareTrailer(); break; case Look.RareBoat: RareBoat(); break; case Look.RareTiny: RareTiny(); break; case Look.RareDome: RareDome(); break; case Look.RareContainer: RareContainer(); break; case Look.RareVictorian: RareVictorian(); break; case Look.RareSkinny: RareSkinny(); break; case Look.RareInfill: RareInfill(); break; case Look.RareChapel: RareChapel(); break; case Look.RareBoarded: RareBoarded(); break;
             default: throw new System.ArgumentOutOfRangeException(nameof(S), S.Look, "no model for this look");
         }
     }

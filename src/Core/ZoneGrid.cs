@@ -98,7 +98,9 @@ public static class Poly
 public sealed class ZoneCell
 {
     public Strip St; public int Col, Row; public Vector2[] P; public Vector2 C; public float Area;
-    public Zone Zone; public Building B;
+    public Zone Zone; public Building B; /// <summary>The one building type the player asked for here (Look + 1), or 0 for whatever suits the zone.</summary>
+    public byte Only; public Look? Asked => Only == 0 ? null : (Look)(Only - 1); /// <summary>Whether two plots can go into one lot.</summary>
+    public bool Like(ZoneCell o) => Zone == o.Zone && Only == o.Only;
     /// <summary>1 when the cell kept its full shape.</summary>
     public float Fullness;
     /// <summary>How far its corners lie from its middle at most.</summary>
@@ -165,10 +167,10 @@ public sealed class ZoneGrid
     /// Zones from a saved city. Corners and bends may be divided differently than when it was saved: a zone whose plot is gone, or shares its new plot with another,
     /// goes to the free one right beside it. In a city saved with the same plots every zone finds its own again.
     /// </summary>
-    public void Zoned(List<(Vector2 c, Zone z)> saved)
+    public void Zoned(List<(Vector2 c, Zone z, byte only)> saved)
     {
-        var left = new List<(Vector2 c, Zone z)>(); var got = new HashSet<ZoneCell>(); var at = new ZoneCell[saved.Count]; Each(at.Length, i => at[i] = CellAt(saved[i].c)); for (int i = 0; i < at.Length; i++) if (at[i] is { } cell && got.Add(cell)) cell.Zone = saved[i].z; else left.Add(saved[i]);
-        foreach (var (p, z) in left) { ZoneCell best = null; float most = 6; foreach (var c in CellsIn(new Rect2(p, Vector2.Zero).Grow(6))) if (c.Zone == Zone.None && c.B == null && c.C.DistanceTo(p) is var d && d < most) (best, most) = (c, d); if (best != null) best.Zone = z; }
+        var left = new List<(Vector2 c, Zone z, byte only)>(); var got = new HashSet<ZoneCell>(); var at = new ZoneCell[saved.Count]; Each(at.Length, i => at[i] = CellAt(saved[i].c)); for (int i = 0; i < at.Length; i++) if (at[i] is { } cell && got.Add(cell)) (cell.Zone, cell.Only) = (saved[i].z, saved[i].only); else left.Add(saved[i]);
+        foreach (var (p, z, only) in left) { ZoneCell best = null; float most = 6; foreach (var c in CellsIn(new Rect2(p, Vector2.Zero).Grow(6))) if (c.Zone == Zone.None && c.B == null && c.C.DistanceTo(p) is var d && d < most) (best, most) = (c, d); if (best != null) (best.Zone, best.Only) = (z, only); }
     }
     /// <summary>The same work for each number, on all cores when there is a lot of it: a whole city that is being opened.</summary>
     static void Each(int n, Action<int> f) { if (n > 1500) Parallel.For(0, n, f); else for (int i = 0; i < n; i++) f(i); }
@@ -254,10 +256,10 @@ public sealed class ZoneGrid
             var byHash = old.GroupBy(o => HashOf(o.C)).ToDictionary(g => g.Key, g => g.ToList());
             foreach (var c in cand)
             {
-                if (c.St.At(c.Col, c.Row) != c || c.B != null) continue;
+                if (c.St.At(c.Col, c.Row) != c || c.B != null && c.B.Zone == Zone.Civic) continue;
                 ZoneCell best = null; float bd = 6f;
                 Range(new Rect2(c.C, Vector2.Zero).Grow(6), i => { if (byHash.TryGetValue(i, out var l)) foreach (var o in l) { float d = o.C.DistanceTo(c.C); if (d < bd) { bd = d; best = o; } } });
-                if (best != null && best.Zone != Zone.Civic) c.Zone = best.Zone;
+                if (best == null || best.Zone == Zone.Civic) continue; if (c.B == null) (c.Zone, c.Only) = (best.Zone, best.Only); else if (best.Zone == c.Zone) c.Only = best.Only;
             }
         }
         Inherit(gone, edges, cand); Touch(area);
@@ -270,7 +272,7 @@ public sealed class ZoneGrid
         var free = cand.Where(c => c.St.At(c.Col, c.Row) == c && c.B == null && c.Zone == Zone.None && gone.Any(o => { o.C.Closest(c.C, out float d); return d < o.T.Half - 0.3f; })).ToHashSet();
         for (int pass = 0; pass < 2; pass++) foreach (var c in free.OrderByDescending(c => c.Row).ToList()) foreach (var (dc, dr) in new[] { (0, 1), (0, 2), (1, 0), (-1, 0), (2, 0), (-2, 0) })
         {
-            if (c.St.At(c.Col + dc, c.Row + dr) is not { } x || free.Contains(x)) continue; if (x.Zone != Zone.None || x.B == null) { c.Zone = x.Zone; free.Remove(c); break; }
+            if (c.St.At(c.Col + dc, c.Row + dr) is not { } x || free.Contains(x)) continue; if (x.Zone != Zone.None || x.B == null) { (c.Zone, c.Only) = (x.Zone, x.Only); free.Remove(c); break; }
         }
     }
 
@@ -279,7 +281,7 @@ public sealed class ZoneGrid
     {
         var ss = Strips.GetValueOrDefault(edge) ?? Array.Empty<Strip>(); w.Write((byte)ss.Length); foreach (var st in ss)
         {
-            w.Write((sbyte)st.Side); w.Write((ushort)st.Cols); foreach (float s in st.S) w.Write(s); var l = st.Cells.Where(c => c != null).ToList(); w.Write((ushort)l.Count); foreach (var c in l) { w.Write((ushort)c.Col); w.Write((byte)c.Row); w.Write((byte)c.Zone); w.Write(c.Fullness); w.Write((byte)c.P.Length); foreach (var p in c.P) { w.Write(p.X); w.Write(p.Y); } }
+            w.Write((sbyte)st.Side); w.Write((ushort)st.Cols); foreach (float s in st.S) w.Write(s); var l = st.Cells.Where(c => c != null).ToList(); w.Write((ushort)l.Count); foreach (var c in l) { w.Write((ushort)c.Col); w.Write((byte)c.Row); w.Write((byte)c.Zone); w.Write(c.Only); w.Write(c.Fullness); w.Write((byte)c.P.Length); foreach (var p in c.P) { w.Write(p.X); w.Write(p.Y); } }
         }
     }
     /// <summary>Takes over such plots. Buildings stay where they are and get the plots under them.</summary>
@@ -288,7 +290,7 @@ public sealed class ZoneGrid
         static float Num(float f) => float.IsFinite(f) ? f : throw new System.IO.InvalidDataException("odd plot"); int n = r.ReadByte(); if (n > 2) throw new System.IO.InvalidDataException("odd plots"); var now = new List<Strip>(); for (int i = 0; i < n; i++)
         {
             var st = new Strip { E = e, Side = r.ReadSByte() < 0 ? -1 : 1, Cols = r.ReadUInt16() }; st.Cells = new ZoneCell[st.Cols * Strip.Rows]; st.S = new float[st.Cols == 0 ? 1 : st.Cols + 1]; for (int k = 0; k < st.S.Length; k++) st.S[k] = Num(r.ReadSingle());
-            for (int m = r.ReadUInt16(); m > 0; m--) { var c = new ZoneCell { St = st, Col = r.ReadUInt16(), Row = r.ReadByte(), Zone = (Zone)r.ReadByte(), Fullness = Num(r.ReadSingle()) }; var p = new Vector2[r.ReadByte()]; for (int k = 0; k < p.Length; k++) p[k] = new(Num(r.ReadSingle()), Num(r.ReadSingle())); if (p.Length < 3 || c.Col >= st.Cols || c.Row >= Strip.Rows || c.Zone >= Zone.Count) throw new System.IO.InvalidDataException("odd plot"); c.P = p; c.C = Poly.Centroid(p); c.Area = Poly.Area(p); c.Far = ZoneCell.FarOf(p, c.C); st.Cells[c.Col * Strip.Rows + c.Row] = c; }
+            for (int m = r.ReadUInt16(); m > 0; m--) { var c = new ZoneCell { St = st, Col = r.ReadUInt16(), Row = r.ReadByte(), Zone = (Zone)r.ReadByte(), Only = r.ReadByte(), Fullness = Num(r.ReadSingle()) }; var p = new Vector2[r.ReadByte()]; for (int k = 0; k < p.Length; k++) p[k] = new(Num(r.ReadSingle()), Num(r.ReadSingle())); if (p.Length < 3 || c.Col >= st.Cols || c.Row >= Strip.Rows || c.Zone >= Zone.Count || c.Only > (int)Look.Count) throw new System.IO.InvalidDataException("odd plot"); c.P = p; c.C = Poly.Centroid(p); c.Area = Poly.Area(p); c.Far = ZoneCell.FarOf(p, c.C); st.Cells[c.Col * Strip.Rows + c.Row] = c; }
             now.Add(st);
         }
         if (Strips.Remove(e.Id, out var old)) foreach (var s in old) foreach (var c in s.Cells) if (c != null) { _hash[HashOf(c.C)].Remove(c); c.B?.Cells.Remove(c); }

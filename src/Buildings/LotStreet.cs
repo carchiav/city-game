@@ -39,7 +39,7 @@ sealed partial class Lot
             case Idiom.Panel: f.Wall = M(Tex.Panel, R.Pick(Panels), true); f.Base = R.Chance(0.5f) ? M(Tex.Brick, R.Pick(DarkBricks)) : M(Tex.Ashlar, 0x6E6A64); f.Crown = R.Chance(0.5f) ? M(Tex.Plank, R.Pick<uint>(0x8B6A4C, 0x765A42, 0x9A7C5C)) : M(Tex.Panel, R.Pick(Panels)); f.Low = Fac.TowerPunched; f.Mid = f.High = Fac.PanelShift; f.Frame = Trim.DarkGrey; f.Bay = 3.5f; f.Trim = M(Tex.Plain, 0x3E4346); f.Party = M(Tex.Panel, 0x8F908B); break;
             default: f.Wall = Dry ? M(Tex.Plaster, R.Pick<uint>(0xD6D1C6, 0xC9C2B4, 0x8E8A82, 0xB8A890, 0x6E6C68), true) : M(Tex.Brick, R.Pick<uint>(0x58504C, 0x6F4740, 0xB3ABA0, 0x7D6E66, 0x4C4846), true); f.Base = f.Wall.Mul(0.9f); f.Low = f.Mid = f.High = Fac.TowerFull; f.Frame = Trim.DarkGrey; f.Bay = 3.9f; f.Trim = M(Tex.Plain, 0x34383B); break;
         }
-        if (S.Wealth == 1) { f.Wall = f.Wall.Mul(0.87f); f.Base = f.Base.Mul(0.9f); }
+        if (S.Wealth == 1) { f.Wall = f.Wall.Mul(0.78f); f.Base = f.Base.Mul(0.82f); }
         if (id != Idiom.Panel) f.Crown = f.Wall; return f;
     }
 

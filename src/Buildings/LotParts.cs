@@ -37,7 +37,7 @@ sealed partial class Lot
         Quad(new(x0 - c, y, 0), new(x0 - c, y, depth), new(x0 - c, y + h + 0.12f, depth), new(x0 - c, y + h + 0.12f, 0), casing);
         Quad(new(x1 + c, y, depth), new(x1 + c, y, 0), new(x1 + c, y + h + 0.12f, 0), new(x1 + c, y + h + 0.12f, depth), casing);
         Quad(new(x0 - c, y + h + 0.12f, depth), new(x1 + c, y + h + 0.12f, depth), new(x1 + c, y + h + 0.12f, 0), new(x0 - c, y + h + 0.12f, 0), casing);
-        Box(x0 - c - 0.05f, y - 0.09f, 0, x1 + c + 0.05f, y, depth + 0.07f, casing, Side.Front | Side.Top | Side.Left | Side.Right | Side.Bottom);
+        Box(x0 - c - 0.05f, y - 0.09f, 0, x1 + c + 0.05f, y, depth + 0.07f, casing, Side.Front | Side.Top | Side.Left | Side.Right | Side.Bottom); Dressed(cx, y, w, h, depth);
         if (shutters)
         {
             var sm = M(Tex.Siding, shutterCol, true); float sw = w * 0.36f;
@@ -260,7 +260,7 @@ sealed partial class Lot
     /// <summary>Covered porch on a wall frame from x0 to x1, depth d, deck height y, eaves height h.</summary>
     void Porch(float x0, float x1, float d, float y, float h, Mat deck, Mat post, Mat roof, Mat trim, bool rail, float doorX, bool hip = false, float postW = 0.16f, bool brickBase = false)
     {
-        Box(x0, 0, 0, x1, y, d, deck, Side.Front | Side.Left | Side.Right | Side.Top); Stop(x0, 0, x1, d);
+        Box(x0, 0, 0, x1, y, d, deck, Side.Front | Side.Left | Side.Right | Side.Top); Stop(x0, 0, x1, d); Faced(x0, x1, d, h);
         ShedRoof(x0 - 0.25f, x1 + 0.25f, 0, d + 0.3f, h, h + (d + 0.3f) * 0.3f, roof, trim);
         var s = To; To &= Lod.Near;
         Box(x0, h - 0.22f, d - 0.24f, x1, h + 0.02f, d - 0.06f, trim, Side.Front | Side.Back | Side.Bottom); // beam
@@ -410,12 +410,12 @@ sealed partial class Lot
         bool snug = _snug; _snug = false; Warped(); Flat(-hw, -hd, hw, hd, Ground, ground); var m = M(Tex.Concrete, skirt);
         Box(-hw, -16, -hd, hw, Ground, hd, m, Side.Ring); /* deep enough for a neighbor on the next terrace */ _snug = snug; _lawn = ground.Kind == Kind.Lawn; if (snug && !_lawn) SideLawns(-hd, hd);
     }
-    void Pave(float x0, float z0, float x1, float z1, Mat m, float y = 0.075f, float ao = 1) => Flat(x0, z0, x1, z1, y, m, ao);
+    void Pave(float x0, float z0, float x1, float z1, Mat m, float y = 0.075f, float ao = 1) { Flat(x0, z0, x1, z1, y, m, ao); if (m.Tex != Tex.Grass) Mouth(x0, x1, z1); }
 
     /// <summary>Strip from the road (warped) to a rigid object, so paths still meet doors on bent lots.</summary>
     void Path(float x0, float x1, float zRoad, float xh0, float xh1, float zHouse, Vector2 pivot, Mat m, float y = 0.08f)
     {
-        var n = Vector3.Up; Span<Vector3> p = stackalloc[] { new(x0, y, zRoad), new Vector3(x1, y, zRoad), new(xh1, y, zHouse), new(xh0, y, zHouse) };
+        Mouth(x0, x1, zRoad); var n = Vector3.Up; Span<Vector3> p = stackalloc[] { new(x0, y, zRoad), new Vector3(x1, y, zRoad), new(xh1, y, zHouse), new(xh0, y, zHouse) };
         for (int l = 0; l < 2; l++)
         {
             if ((To & (Lod)(1 << l)) == 0) continue;
@@ -444,7 +444,7 @@ sealed partial class Lot
     /// <summary>Clipped hedge with a slightly uneven outline.</summary>
     void Hedge(float ax, float az, float bx, float bz, float w, float h, uint col = 0x47592C)
     {
-        var s = Save(); To &= Lod.Near; _prop = true; int from = Near.Verts; var a = new Vector3(ax, 0, az); var b = new Vector3(bx, 0, bz); float len = (b - a).Length(); if (len < 0.3f) { Load(s); return; }
+        Fenced(az, bz); var s = Save(); To &= Lod.Near; _prop = true; int from = Near.Verts; var a = new Vector3(ax, 0, az); var b = new Vector3(bx, 0, bz); float len = (b - a).Length(); if (len < 0.3f) { Load(s); return; }
         int n = Math.Max(1, (int)(len / 1.4f)); var f = (b - a) / len; var r = f.Cross(Vector3.Up); var m = M(Tex.Leaves, col);
         Span<Vector2> prof = stackalloc Vector2[] { new(-0.5f, 0.02f), new(-0.52f, 0.72f), new(-0.3f, 1f), new(0.3f, 1f), new(0.52f, 0.72f), new(0.5f, 0.02f) };
         Span<Vector3> prev = stackalloc Vector3[6], cur = stackalloc Vector3[6], e = stackalloc Vector3[6];
@@ -468,7 +468,7 @@ sealed partial class Lot
 
     void FenceWood(float ax, float az, float bx, float bz, float h, uint col, float baseY = 0)
     {
-        var s = Save(); To &= Lod.Near; _prop = true; int from = Near.Verts; var a = new Vector3(ax, 0, az); var b = new Vector3(bx, 0, bz); float len = (b - a).Length(); if (len < 0.3f) { Load(s); return; }
+        Fenced(az, bz); var s = Save(); To &= Lod.Near; _prop = true; int from = Near.Verts; var a = new Vector3(ax, 0, az); var b = new Vector3(bx, 0, bz); float len = (b - a).Length(); if (len < 0.3f) { Load(s); return; }
         Push(OnWall(a, b)); var m = M(Tex.Plank, col, true); int n = Math.Max(1, (int)MathF.Round(len / 2.4f));
         Box(0, 0.06f, -0.03f, len, h, 0.03f, m, Side.Front | Side.Back | Side.Top, m, 0.7f);
         for (int i = 0; i <= n; i++) BoxC(len * i / n, 0, 0, 0.12f, h + 0.08f, 0.12f, m.Mul(0.9f), Side.Open);
@@ -476,7 +476,7 @@ sealed partial class Lot
     }
     void FencePicket(float ax, float az, float bx, float bz, uint col = 0xD8D5CC)
     {
-        var s = Save(); To &= Lod.Near; _prop = true; var a = new Vector3(ax, 0, az); var b = new Vector3(bx, 0, bz); float len = (b - a).Length(); if (len < 0.5f) { Load(s); return; }
+        Fenced(az, bz); var s = Save(); To &= Lod.Near; _prop = true; var a = new Vector3(ax, 0, az); var b = new Vector3(bx, 0, bz); float len = (b - a).Length(); if (len < 0.5f) { Load(s); return; }
         Push(OnWall(a, b)); var m = M(Tex.Plain, col); int n = (int)(len / 0.2f);
         Box(0, 0.25f, -0.02f, len, 0.33f, 0.02f, m, Side.Front | Side.Back | Side.Top); Box(0, 0.68f, -0.02f, len, 0.76f, 0.02f, m, Side.Front | Side.Back | Side.Top);
         for (int i = 0; i < n; i++) { float x = (i + 0.5f) * len / n; Quad(new(x - 0.045f, 0.08f, 0.03f), new(x + 0.045f, 0.08f, 0.03f), new(x + 0.045f, 0.95f, 0.03f), new(x - 0.045f, 0.95f, 0.03f), m); Quad(new(x + 0.045f, 0.08f, -0.03f), new(x - 0.045f, 0.08f, -0.03f), new(x - 0.045f, 0.95f, -0.03f), new(x + 0.045f, 0.95f, -0.03f), m); }
@@ -485,7 +485,7 @@ sealed partial class Lot
     /// <summary>Steel mesh fence drawn as posts, rails and sparse uprights.</summary>
     void FenceSteel(float ax, float az, float bx, float bz, float h, uint col = 0x6E7476, float gap = 0.45f)
     {
-        var s = Save(); To &= Lod.Near; _prop = true; var a = new Vector3(ax, 0, az); var b = new Vector3(bx, 0, bz); float len = (b - a).Length(); if (len < 0.5f) { Load(s); return; }
+        Fenced(az, bz); var s = Save(); To &= Lod.Near; _prop = true; var a = new Vector3(ax, 0, az); var b = new Vector3(bx, 0, bz); float len = (b - a).Length(); if (len < 0.5f) { Load(s); return; }
         Push(OnWall(a, b)); var m = M(Tex.Plain, col); int n = Math.Max(1, (int)MathF.Round(len / 3f));
         Box(0, h - 0.06f, -0.025f, len, h, 0.025f, m, Side.Front | Side.Back | Side.Top); Box(0, 0.15f, -0.025f, len, 0.2f, 0.025f, m, Side.Front | Side.Back | Side.Top);
         for (int i = 0; i <= n; i++) BoxC(len * i / n, 0, 0, 0.08f, h + 0.05f, 0.08f, m, Side.Open);
@@ -495,7 +495,7 @@ sealed partial class Lot
     /// <summary>Low masonry wall with a coping.</summary>
     void GardenWall(float ax, float az, float bx, float bz, float h, Mat m, Mat coping, float t = 0.24f)
     {
-        var s = Save(); To &= Lod.Near; _prop = true; int from = Near.Verts; var a = new Vector3(ax, 0, az); var b = new Vector3(bx, 0, bz); float len = (b - a).Length(); if (len < 0.3f) { Load(s); return; }
+        Fenced(az, bz); var s = Save(); To &= Lod.Near; _prop = true; int from = Near.Verts; var a = new Vector3(ax, 0, az); var b = new Vector3(bx, 0, bz); float len = (b - a).Length(); if (len < 0.3f) { Load(s); return; }
         Push(OnWall(a, b)); Box(0, 0, -t / 2, len, h, t / 2, m, Side.Ring); Box(-0.04f, h, -t / 2 - 0.04f, len + 0.04f, h + 0.07f, t / 2 + 0.04f, coping, Side.All); Pop(); Note(Stay.Line, from, 0, ax, az, bx, bz); Load(s);
     }
 

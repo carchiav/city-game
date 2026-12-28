@@ -9,7 +9,7 @@ public static class Names
     static readonly string[] A = { "Alder", "Birch", "Copper", "Dover", "Elm", "Fairway", "Granite", "Harbor", "Iris", "Juniper", "Kestrel", "Laurel", "Maple", "North Star", "Orchard", "Prairie", "Quarry", "Redwood", "Summit", "Tidewater", "Union", "Valley", "Willow", "Yarrow", "Blue Door", "Corner", "Lantern", "Marigold", "Old Mill", "Pepper", "Riverside", "Silver", "Sunrise", "Three Oaks", "Walnut", "Westgate" };
     public static string Make(BuildingSpec s)
     {
-        var l = s.Look; int seed = s.Seed; if (Brands.Has(l) && l is not Look.ApartmentTower) return BuildingFactory.MakeName(l, seed, s.Wealth); /* the name on the sign */ var r = new Random(seed * 31 + (int)l); string a = A[r.Next(A.Length)];
+        var l = s.Look; int seed = s.Seed; if (Special.Of(l) is { } odd) return odd.Name; if (Brands.Has(l) && l is not Look.ApartmentTower) return BuildingFactory.MakeName(l, seed, s.Wealth); /* the name on the sign */ var r = new Random(seed * 31 + (int)l); string a = A[r.Next(A.Length)];
         return a + " " + l switch
         {
             Look.Farm => "Farm",

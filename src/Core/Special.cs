@@ -1,0 +1,80 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace CityGame;
+
+/// <summary>A building there is only one kind of. Unique ones are put up by the player, one of each in a city; rare ones turn up by themselves now and then between ordinary buildings of low and medium zones.</summary>
+public sealed record SpecialDef(Look Look, string Name, string Blurb, string Group, Dev Dev, int W, int D, float Height, int Homes, int Jobs, double Cost)
+{
+    public bool Rare; public int W1, D1; /* rare ones fit lots from W by D up to W1 by D1 */ public int MaxW => Math.Max(W, W1); public int MaxD => Math.Max(D, D1);
+    /// <summary>How much people like to live near it: added to the land value around, like a landmark of the city but smaller.</summary>
+    public float Value => Rare ? 0 : 0.16f; public float Radius => 420;
+}
+
+public static class Special
+{
+    static SpecialDef U(Look l, string name, string blurb, string group, Dev d, int w, int dp, float h, int homes, int jobs, double millions) => new(l, name, blurb, group, d, w, dp, h, homes, jobs, millions * 1e6);
+    static SpecialDef Odd(Look l, string name, string blurb, Dev d, int w0, int w1, int d0, float h, int homes, int jobs) => new(l, name, blurb, "Rare", d, w0, d0, h, homes, jobs, homes * 520000 + jobs * 60000) { Rare = true, W1 = w1, D1 = 6 };
+
+    public static readonly SpecialDef[] All =
+    {
+        U(Look.UqStacked, "Stacked boxes", "Seven colored boxes piled up like toys, each turned a little, with a garden on every roof.", "Apartments", Dev.R2, 5, 5, 50, 68, 0, 44),
+        U(Look.UqTwist, "Twisting tower", "Every floor is turned a little further than the one below. The top looks the other way than the front door.", "Apartments", Dev.R3, 4, 4, 86, 96, 0, 98),
+        U(Look.UqTerraces, "Terrace gardens", "A hill of homes. Every one has a garden on the roof of the neighbors below.", "Apartments", Dev.R3, 6, 5, 27, 52, 0, 47),
+        U(Look.UqSilos, "Grain silo lofts", "Four old silos with windows cut into them. The rooms are round, the furniture is not.", "Apartments", Dev.R2, 5, 4, 36, 48, 0, 27),
+        U(Look.UqGate, "The Gate", "Two towers that hold four floors and a roof garden between them, high over the street.", "Apartments", Dev.R3, 7, 4, 62, 190, 0, 150),
+        U(Look.UqPainted, "Painted row", "Narrow houses in seven colors, wall to wall. Everybody stops for a picture.", "Apartments", Dev.R3, 6, 4, 15, 14, 0, 16),
+        U(Look.UqContainers, "Container village", "Homes made of shipping containers, stacked four high. Cheap, quick and cheerful.", "Apartments", Dev.R1, 5, 4, 14, 38, 0, 11),
+        U(Look.UqMission, "Mission court", "White walls, clay roofs, palms and a fountain, with a bell tower at the corner.", "Apartments", Dev.R2, 6, 5, 21, 40, 0, 24),
+        U(Look.UqCapsules, "Capsule tower", "Small white capsules bolted to a core, each with one round window and one tenant.", "Apartments", Dev.R1, 3, 3, 50, 104, 0, 32),
+        U(Look.UqForest, "Vertical forest", "More trees than tenants. Its balconies hold as much green as a small wood.", "Apartments", Dev.R3, 4, 4, 72, 88, 0, 92),
+
+        U(Look.UqMarket, "Iron market hall", "A hall of iron and glass, a hundred stalls and the smell of fresh bread.", "Shops and food", Dev.CS2, 8, 5, 20, 0, 150, 31),
+        U(Look.UqCarousel, "Grand carousel", "Painted horses under a striped roof, with music until late.", "Shops and food", Dev.CS2, 4, 4, 13, 0, 14, 5.5),
+        U(Look.UqRocket, "Rocket diner", "Burgers under a rocket that never took off.", "Shops and food", Dev.CS1, 5, 5, 23, 0, 32, 7),
+        U(Look.UqPagoda, "Pagoda tea house", "Five curved roofs, one above the other, over a pond and a quiet garden.", "Shops and food", Dev.CS3, 4, 4, 29, 0, 26, 12),
+        U(Look.UqPalace, "Movie palace", "A thousand lights around the door and one very big screen.", "Shops and food", Dev.CS2, 5, 5, 25, 0, 60, 22),
+        U(Look.UqDonut, "The Big Donut", "You can see it from the freeway. That is the idea.", "Shops and food", Dev.CS1, 3, 4, 17, 0, 12, 3.2),
+        U(Look.UqWindmill, "Windmill bakery", "It still grinds its own flour when the sea breeze comes in.", "Shops and food", Dev.CS2, 4, 4, 25, 0, 18, 6),
+        U(Look.UqShip, "The Stranded Ship", "A restaurant that looks like an ocean liner, a good way from the water.", "Shops and food", Dev.CS3, 7, 3, 24, 0, 74, 18),
+        U(Look.UqCubes, "Cube store", "Glass and golden cubes with a few left out. Nobody knows where the stairs are.", "Shops and food", Dev.CS3, 4, 4, 23, 0, 110, 38),
+        U(Look.UqClock, "Clock tower arcade", "Two floors of small shops under a clock that the whole district goes by.", "Shops and food", Dev.CS2, 5, 4, 40, 0, 84, 26),
+
+        U(Look.UqPyramid, "Glass pyramid", "Fifteen floors of offices. The boss has the smallest one, at the very top.", "Offices", Dev.CO3, 6, 6, 62, 0, 780, 240),
+        U(Look.UqRing, "The Ring", "One round building with a park inside. The way to a meeting is always the same length.", "Offices", Dev.CO3, 9, 9, 19, 0, 1150, 310),
+        U(Look.UqWedge, "The Wedge", "Thirteen floors that come to a point at the corner, as narrow there as a doorway.", "Offices", Dev.CO2, 4, 5, 52, 0, 420, 88),
+        U(Look.UqEgg, "The Pinecone", "A round glass tower that is widest in the middle, with a spiral of darker glass.", "Offices", Dev.CO3, 5, 5, 104, 0, 1500, 420),
+        U(Look.UqBrewery, "Old brewery", "A brick castle that once brewed beer. Small firms moved in, and the chimney stayed.", "Offices", Dev.CO2, 7, 5, 36, 0, 260, 44),
+        U(Look.UqBiodomes, "Garden domes", "Desks between palms under three glass domes. The meeting room has frogs.", "Offices", Dev.CO3, 8, 6, 15, 0, 300, 86),
+        U(Look.UqInverted, "Upside-down pyramid", "Wider with every floor, and in its own shade all day.", "Offices", Dev.CO2, 5, 5, 41, 0, 460, 118),
+        U(Look.UqDeco, "Golden spire", "Thirty-one floors in steps, with a golden crown and a needle on top.", "Offices", Dev.CO3, 5, 5, 138, 0, 1350, 360),
+
+        Odd(Look.RareRuin, "Half-collapsed house", "One half fell down years ago. Somebody still lives in the other.", Dev.R1, 2, 3, 3, 7, 1, 0),
+        Odd(Look.RareTrailer, "Trailer on a lot", "A silver trailer, an awning and a family of plastic flamingos.", Dev.R1, 2, 3, 3, 4, 1, 0),
+        Odd(Look.RareBoat, "Upside-down boat house", "Its roof went to sea for forty years.", Dev.R2, 2, 3, 3, 8, 1, 0),
+        Odd(Look.RareTiny, "Tiny house village", "Six little cabins around one path and one picnic table.", Dev.R1, 3, 4, 4, 5, 6, 0),
+        Odd(Look.RareDome, "Dome house", "Made from a kit in the seventies. No picture hangs straight.", Dev.R2, 2, 3, 3, 8, 1, 0),
+        Odd(Look.RareContainer, "Container house", "Two shipping containers, one across the other, with a deck on top.", Dev.R2, 2, 3, 3, 7, 1, 0),
+        Odd(Look.RareVictorian, "Painted Victorian", "Five colors of paint, a round tower and a porch with a swing.", Dev.R3, 2, 3, 4, 16, 1, 0),
+        Odd(Look.RareSkinny, "Skinny house", "Four floors on the width of a driveway.", Dev.R3, 1, 2, 3, 15, 1, 0),
+        Odd(Look.RareInfill, "Crooked infill", "Eight flats in a gap where a garage stood, every floor shifted a little.", Dev.R2, 2, 3, 3, 16, 8, 0),
+        Odd(Look.RareChapel, "Chapel flats", "Seven flats in an old chapel. The one in the steeple has the best view.", Dev.R2, 3, 4, 4, 22, 7, 0),
+        Odd(Look.RareBoarded, "Boarded-up shops", "Two of three doors are nailed shut and covered in murals. The deli in the last one holds out.", Dev.CS1, 2, 4, 3, 6, 0, 4),
+    };
+
+    static readonly Dictionary<Look, SpecialDef> ByLook = All.ToDictionary(d => d.Look);
+    public static SpecialDef Of(Look l) => l >= Look.UqStacked ? ByLook.GetValueOrDefault(l) : null;
+    public static IEnumerable<SpecialDef> Unique => All.Where(d => !d.Rare);
+    public static bool IsHome(Look l) => Of(l) is { Homes: > 0 };
+
+    /// <summary>One building in this many is an odd one, where a low or medium zone has any for that crowd.</summary>
+    public const int RareOne = 42;
+    /// <summary>Odd buildings for a zone and a crowd. A ruin or boarded-up shops only where land is cheap.</summary>
+    public static Look[] RareFor(Zone z, Dev d, float land) => (z, d) switch
+    {
+        (Zone.ResLow, Dev.R1) => land < 0.42f ? new[] { Look.RareRuin, Look.RareTrailer, Look.RareTiny } : new[] { Look.RareTrailer, Look.RareTiny }, (Zone.ResLow, Dev.R2) => new[] { Look.RareBoat, Look.RareDome, Look.RareContainer }, (Zone.ResLow, Dev.R3) => new[] { Look.RareVictorian, Look.RareSkinny },
+        (Zone.ResMed, Dev.R1) => new[] { Look.RareTiny }, (Zone.ResMed, Dev.R2) => new[] { Look.RareInfill, Look.RareChapel }, (Zone.ResMed, Dev.R3) => new[] { Look.RareSkinny, Look.RareVictorian },
+        (Zone.ComLow or Zone.ComMed, Dev.CS1) when land < 0.45f => new[] { Look.RareBoarded }, _ => Array.Empty<Look>()
+    };
+}

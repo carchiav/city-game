@@ -280,7 +280,7 @@ sealed partial class Lot
     /// <summary>One wall from a to b (left to right seen from outside). Returns the number of bays.</summary>
     int Wall(Vector3 a, Vector3 b, float y1, Mat m, float bayWidth = 0, int floors = 1, bool regrid = false, float aoTop = 1)
     {
-        float len = new Vector2(b.X - a.X, b.Z - a.Z).Length(); Stop(a, b, y1);
+        float len = new Vector2(b.X - a.X, b.Z - a.Z).Length(); Stop(a, b, y1); if (b.X - a.X > 1 && MathF.Abs(b.Z - a.Z) < 0.3f) Faced(a.X, b.X, a.Z, y1);
         Vector3 c = new(b.X, y1, b.Z), d = new(a.X, y1, a.Z);
         if (bayWidth <= 0 || len < bayWidth * 0.55f || m.Kind != Kind.Facade) { if (m.Kind == Kind.Facade) m.Kind = Kind.Surface; Quad(a, b, c, d, m, 1, aoTop); return 0; }
         int n = Math.Max(1, (int)MathF.Round(len / bayWidth));

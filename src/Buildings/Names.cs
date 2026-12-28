@@ -14,7 +14,7 @@ public static partial class BuildingFactory
     /// <summary>A believable invented name for a building. The same look, seed and wealth always give the same name, and it is the one on the first sign.</summary>
     public static string MakeName(Look look, int seed, int wealth = 2)
     {
-        uint h = (uint)seed * 2246822519u + (uint)look * 3266489917u; h ^= h >> 13; h *= 1274126177u; h ^= h >> 16; uint step = 0;
+        if (Special.Of(look) is { } odd) return odd.Name; uint h = (uint)seed * 2246822519u + (uint)look * 3266489917u; h ^= h >> 13; h *= 1274126177u; h ^= h >> 16; uint step = 0;
         int I(int n) { h = h * 1664525u + 1013904223u + step++; return (int)((h >> 8) % (uint)n); }
         string P(string[] a) => a[I(a.Length)];
         int v = Reduce(new BuildingSpec(look, 1, 1, 1, 1, seed)).Seed; string name = P(Surnames), street = P(Streets), word = P(Words); int number = 2 + I(180), k = I(4);

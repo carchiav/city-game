@@ -39,7 +39,7 @@ public partial class ZoneView : Node3D
     {
         var o = new Vector3(c % N * Chunk, 0, c / N * Chunk); var r = new Rect2(o.X, o.Z, Chunk, Chunk);
         var cells = _z.CellsIn(r).Where(x => r.HasPoint(x.C) && (x.B == null || _full));
-        var mesh = Mesh(cells, x => x.B != null ? new Color(Col[(int)x.Zone], 0.18f) : _z.Asleep?.Invoke(x.Zone, x.C) == true ? new Color(Col[(int)x.Zone].Lerp(new Color(0.5f, 0.5f, 0.5f), 0.6f), Col[(int)x.Zone].A * 0.45f) : Col[(int)x.Zone], o, 0.30f);
+        var mesh = Mesh(cells, x => x.B != null ? new Color(Col[(int)x.Zone], 0.18f) : x.Only != 0 && _z.Asleep?.Invoke(x.Zone, x.C) != true ? new Color(Col[(int)x.Zone].Lerp(Colors.White, 0.45f), Col[(int)x.Zone].A) /* paler: zoned for one building type */ : _z.Asleep?.Invoke(x.Zone, x.C) == true ? new Color(Col[(int)x.Zone].Lerp(new Color(0.5f, 0.5f, 0.5f), 0.6f), Col[(int)x.Zone].A * 0.45f) : Col[(int)x.Zone], o, 0.30f);
         if (!_m.TryGetValue(c, out var mi)) { if (mesh == null) return; mi = new MeshInstance3D { Position = o, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off }; AddChild(mi); _m[c] = mi; }
         mi.Mesh = mesh;
     }

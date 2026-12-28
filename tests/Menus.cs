@@ -24,10 +24,12 @@ public partial class Menus : Node3D
     {
         _dir = ProjectSettings.GlobalizePath(ShotRig.Arg("out", "user://menus")); System.IO.Directory.CreateDirectory(_dir); int w = int.Parse(ShotRig.Arg("wide", "1600")); DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.NoFocus, true); DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed); DisplayServer.WindowSetSize(new Vector2I(w, w * 9 / 16));
         string file = ShotRig.Arg("city"); Game.TestCity = () => SaveGame.Load(file); _g = new Game(); AddChild(_g); while (_g.Life == null || _g.Busy) await Frame(); _c = _g.City; while (_c.Current is { } m) _c.Answer(m, 0); _c.Paused = true; for (int i = 0; i < 40; i++) await Frame();
-        foreach (string g in new[] { "Roads", "Zones", "Utilities", "Services", "Parks", "Transit" })
+        foreach (string g in new[] { "Roads", "Zones", "Utilities", "Services", "Parks", "Transit", "Unique" })
         {
             await Click(g); await Look_(g);
             if (g == "Roads") foreach (string t in new[] { "One-way and angled", "Highways", "Extras", "Junctions", "Parking", "Streets" }) { await Click(t); await Look_("Roads " + t); if (t != "Parking" && t != "Extras" && t != "Junctions") { bool high = _g.RoadT.Kind is RoadKind.Ramp or RoadKind.Highway or RoadKind.HighwayWide or RoadKind.Highway1 or RoadKind.Highway2; Check(t + " holds the right road", high == (t == "Highways"), $"{_g.RoadT.Kind}"); } }
+            if (g == "Unique") { foreach (string t in new[] { "Shops and food", "Offices", "Apartments" }) { await Click(t); await Look_("Unique " + t); } Check("every unique building has a card", Special.Unique.All(d => _cards.Contains(d.Name))); await Click("Stacked boxes"); Check("a unique building is in hand", _g.Tool == _g.AssetT && _g.AssetT.Look == Look.UqStacked); }
+            if (g == "Zones") { await Click("Exact type"); await Look_("Zones exact"); await Click("Middle density"); await Look_("Zones exact medium"); await Click("Exact type"); }
             if (g == "Services") { await Click("City lots"); await Look_("Services city"); await Click("City elementary school"); Check("the city school is in hand", _g.CivicT.Def?.Look == Look.CitySchool); await Click("Roomy lots"); Check("roomy lots swaps it for the ordinary one", _g.CivicT.Def?.Look == Look.ElementarySchool, $"{_g.CivicT.Def?.Name}"); }
         }
         var lost = CivicDef.All.Where(d => !_cards.Contains(d.Name) && (d.Look != Look.CoalPlant || _c.Here.Coal || _c.Free)).Select(d => d.Name).ToList(); Check("every service, park, station and garage has a card", lost.Count == 0, string.Join(", ", lost));

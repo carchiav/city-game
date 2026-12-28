@@ -10,7 +10,8 @@ public enum ZoneBrush { Box, Brush, Fill }
 /// <summary>Paints zones: drag a box, brush along a road, or fill a block. Hold Shift to clear.</summary>
 public sealed class ZoneTool : ITool
 {
-    readonly City _c; readonly ZoneView _v; readonly Action<string, int> _toast; public Zone Zone = Zone.ResLow; public ZoneBrush Brush = ZoneBrush.Box; Vector2? _a; Vector2 _p; List<ZoneCell> _hit = new(); bool _down; public Func<float> Yaw = () => 0;
+    readonly City _c; readonly ZoneView _v; readonly Action<string, int> _toast; public Zone Zone = Zone.ResLow; /// <summary>Exact type: the one building type to ask for (Look + 1), 0 for any. Kept only as long as the zone can build it.</summary>
+    public byte Only { get => _only != 0 && Lots.CanAsk(Zone, (Look)(_only - 1)) ? _only : (byte)0; set => _only = value; } byte _only; byte Ask => Use == Zone.None ? (byte)0 : Only; public ZoneBrush Brush = ZoneBrush.Box; Vector2? _a; Vector2 _p; List<ZoneCell> _hit = new(); bool _down; public Func<float> Yaw = () => 0;
     /// <summary>The box follows the street grid it starts on: origin on a plot corner, one side along the street, whole plots both ways.</summary>
     Vector2 _o, _u, _w; float _x0, _x1, _y0, _y1; const float C8 = W.Cell;
     public ZoneTool(City c, ZoneView v, Action<string, int> toast) { _c = c; _v = v; _toast = toast; }
@@ -52,15 +53,15 @@ public sealed class ZoneTool : ITool
         var near = _c.Net.Nearest(p, 260, out float s); _u = near != null ? near.C.Dir(s) : Curve2.Unit(-MathF.Round(Yaw() / (MathF.PI / 4)) * MathF.PI / 4); _w = Curve2.RightOf(_u); _o = near != null ? near.C.At(s) + _w * near.T.Half : p;
     }
     /// <summary>What zoning these plots would do, for the label at the pointer: the count and price first, then anything the player should know before letting go. Nothing here changes the city.</summary>
-    public static List<(string text, bool warn)> Tell(City c, IReadOnlyList<ZoneCell> hit, Zone z)
+    public static List<(string text, bool warn)> Tell(City c, IReadOnlyList<ZoneCell> hit, Zone z, byte only = 0)
     {
-        string Plots(int k) => $"{k:N0} plot{(k == 1 ? "" : "s")}"; var l = new List<(string, bool)>(); var change = hit.Where(x => x.Zone != z).ToList(); int outside = City.HighRise(z) ? change.RemoveAll(x => !c.TownAllowed(x.C)) : 0, n = change.Count; string name = z == Zone.None ? "" : Hud.ZoneInfo.FirstOrDefault(i => i.z == z).name ?? "";
-        double cost = z == Zone.None ? 0 : (double)n * City.ZoneCost[(int)z]; if (n == 0) l.Add((outside > 0 ? "Only inside the circle of a city center" : z == Zone.None ? "Nothing to clear here" : $"Already {name}", outside > 0)); else l.Add((z == Zone.None ? $"Clear {Plots(n)}" : $"{name}    {Plots(n)}    {City.Usd(cost)}", false));
+        string Plots(int k) => $"{k:N0} plot{(k == 1 ? "" : "s")}"; var l = new List<(string, bool)>(); var change = hit.Where(x => x.Zone != z || x.Only != only).ToList(); int outside = City.HighRise(z) ? change.RemoveAll(x => !c.TownAllowed(x.C)) : 0, n = change.Count; string name = z == Zone.None ? "" : (Hud.ZoneInfo.FirstOrDefault(i => i.z == z).name ?? "") + (only != 0 ? $", only {People.Words((Look)(only - 1)).ToLowerInvariant()}" : "");
+        double cost = z == Zone.None ? 0 : (double)change.Count(x => x.Zone != z) * City.ZoneCost[(int)z]; if (n == 0) l.Add((outside > 0 ? "Only inside the circle of a city center" : z == Zone.None ? "Nothing to clear here" : $"Already {name}", outside > 0)); else l.Add((z == Zone.None ? $"Clear {Plots(n)}" : $"{name}    {Plots(n)}    {City.Usd(cost)}", false));
         if (n == 0) return l; if (c.CenterHere(z, change[0].C) is { } heart) l.Add((heart, false)); if (cost > c.Purse) l.Add(($"{City.Usd(cost - c.Purse)} more than you have", true)); if (outside > 0) l.Add(($"{Plots(outside)} outside a city center stay as they are", true));
-        int other = z == Zone.None ? 0 : change.Count(x => x.Zone != Zone.None), stand = change.Where(x => x.B != null).Select(x => x.B).Distinct().Count(); if (other > 0) l.Add(($"{Plots(other)} change from another zone", true)); if (stand > 0) l.Add(($"{stand:N0} building{(stand == 1 ? " stays" : "s stay")} until demolished or outgrown", false)); return l;
+        int other = z == Zone.None ? 0 : change.Count(x => x.Zone != Zone.None && x.Zone != z), stand = change.Where(x => x.B != null).Select(x => x.B).Distinct().Count(); if (other > 0) l.Add(($"{Plots(other)} change from another zone", true)); if (stand > 0) l.Add(($"{stand:N0} building{(stand == 1 ? " stays" : "s stay")} until demolished or outgrown", false)); return l;
     }
     bool Free(ZoneCell c) => c.B?.Civic == null;
-    void Paint() { var z = Use; int n = _c.PaintZone(_hit, z); if (n > 0) { Sfx.Play("zone"); _c.WatchZone(_hit, z, (Hud.ZoneInfo.FirstOrDefault(i => i.z == z).name ?? "").ToLowerInvariant()); } else if (n < 0) { _toast(n == -2 ? "High-rises can only be zoned inside the circle of a city center" : "Not enough money", 2); Sfx.Play("deny"); } }
+    void Paint() { var z = Use; int n = _c.PaintZone(_hit, z, Ask); if (n > 0) { Sfx.Play("zone"); _c.WatchZone(_hit, z, (Hud.ZoneInfo.FirstOrDefault(i => i.z == z).name ?? "").ToLowerInvariant()); } else if (n < 0) { _toast(n == -2 ? "High-rises can only be zoned inside the circle of a city center" : "Not enough money", 2); Sfx.Play("deny"); } }
     public void Click(Vector2 p, bool pressed)
     {
         if (pressed) { _down = true; if (Brush == ZoneBrush.Box) Align(p); _a = Brush == ZoneBrush.Box ? p : null; Hover(p, false); if (Brush != ZoneBrush.Box) Paint(); }
@@ -68,8 +69,8 @@ public sealed class ZoneTool : ITool
     }
     public void DrawOverlay(Overlay o)
     {
-        if (City.HighRise(Zone)) CenterTool.Circles(o, _c, -1); if (_hit.Count == 0) return; var z = Use; int n = _hit.Count(c => c.Zone != z); if (n == 0 && !_down) return; float y = Math.Max(_c.Hf.Sample(_p.X, _p.Y), 0) + 1;
-        int row = 0; foreach (var (text, warn) in Tell(_c, _hit, z)) o.Label(new Vector3(_p.X, y, _p.Y), text, warn ? new Color(1, 0.72f, 0.42f) : Colors.White, new Vector2(18, -26 - 29 * row++), row == 1 ? 15 : 13);
+        if (City.HighRise(Zone)) CenterTool.Circles(o, _c, -1); if (_hit.Count == 0) return; var z = Use; int n = _hit.Count(c => c.Zone != z || c.Only != Ask); if (n == 0 && !_down) return; float y = Math.Max(_c.Hf.Sample(_p.X, _p.Y), 0) + 1;
+        int row = 0; foreach (var (text, warn) in Tell(_c, _hit, z, Ask)) o.Label(new Vector3(_p.X, y, _p.Y), text, warn ? new Color(1, 0.72f, 0.42f) : Colors.White, new Vector2(18, -26 - 29 * row++), row == 1 ? 15 : 13);
         if (_a != null && _x1 > _x0) { Vector3 V(Vector2 q) => new(q.X, Math.Max(_c.Hf.Sample(q.X, q.Y), 0) + 0.6f, q.Y); var k = new[] { At(_x0, _y0), At(_x1, _y0), At(_x1, _y1), At(_x0, _y1) }; for (int i = 0; i < 4; i++) { var s = k[i]; var t = k[(i + 1) % 4]; var l = new List<Vector3>(); for (int q = 0; q <= 8; q++) l.Add(V(s.Lerp(t, q / 8f))); o.Poly3(l, new Color(1, 1, 1, 0.8f), 1.6f); } }
     }
 }
@@ -171,7 +172,9 @@ public sealed class AssetTool : ITool
     readonly City _c; readonly BuildingView _v; Vector2 _p; bool _down, _ok; Vector2 _last; float _snapped; bool _near;
     public Kind What = Kind.Building; public Look Look = Look.House; public int Type, Stage = 2, Wealth = 2, Seed = 1; public float Turn; public bool Snap = true, Level = true; public int W_ = 0, D_ = 0;
     public AssetTool(City c, BuildingView v) { _c = c; _v = v; }
-    string _why; double _cost; (RoadEdge e, float s, float side)? _on, _row; public string Hint => What == Kind.Building ? "Click to place, or hold and pull along a street for a row     [ ]  turn     , .  size     Tab  another version" + (_c.Free ? "     Shift  anywhere" : "") : What == Kind.Tree ? "Hold to plant     , .  height" : "Click to place     [ ]  turn     Tab  another one";
+    /// <summary>One of the unique buildings in the hand.</summary>
+    public void Take(Look l) { What = Kind.Building; Look = l; Stage = 4; Wealth = 2; Turn = 0; W_ = D_ = 0; Snap = Level = true; } bool Only => Special.Of(Look) != null;
+    string _why; double _cost; (RoadEdge e, float s, float side)? _on, _row; public string Hint => What == Kind.Building && Only ? "Click beside a street to put it up     [ ]  turn     Right click  done" : What == Kind.Building ? "Click to place, or hold and pull along a street for a row     [ ]  turn     , .  size     Tab  another version" + (_c.Free ? "     Shift  anywhere" : "") : What == Kind.Tree ? "Hold to plant     , .  height" : "Click to place     [ ]  turn     Tab  another one";
     public (int w, int d) Size() { if (CivicDef.Of(Look) != null) return _c.CivicSize(Look); var (w0, w1, d0, d1) = Lots.SizeWish(Look, Stage); return (Math.Clamp((w0 + w1 + 1) / 2 + W_, w0, w1), Math.Clamp(Math.Min(d1, d0 + 1) + D_, d0, d1)); }
     public void Enter() { } public void Exit() { _v.GhostAny(null, 0, null, 0); Drop(); } public bool Cancel() => false;
     public bool Key(Key k)
@@ -190,7 +193,7 @@ public sealed class AssetTool : ITool
                 var e = _c.Net.Nearest(p, d * W.Cell * 0.5f + 26, out float s, x => x.T.Zonable);
                 if (e != null) { var r = e.C.Right(s); float side = (p - e.C.At(s)).Dot(r) >= 0 ? 1 : -1; s = Math.Clamp(s, 0, e.Length); Line(e, s, side, d); }
             }
-            var q = City.FreeQuad(_p, _snapped, w, d); _cost = _c.Free ? 0 : _c.PlaceCost(Look, Stage, Wealth, Seed, _p, w, d); _why = any ? null : Error(q) ?? (!_c.Free && !_near ? "Needs a street next to it" : _c.Purse < _cost ? "Not enough money" : null); _v.GhostAny(new BuildingSpec(Look, (byte)w, (byte)d, (byte)Stage, (byte)Wealth, Seed), _c.FreeHeight(q), q, 1);
+            var q = City.FreeQuad(_p, _snapped, w, d); _cost = _c.Free ? 0 : _c.PlaceCost(Look, Stage, Wealth, Seed, _p, w, d); _why = _c.HasUnique(Look) ? "Your city has this one already. There is only one of each" : any ? null : Error(q) ?? (!_c.Free && !_near ? "Needs a street next to it" : _c.Purse < _cost ? "Not enough money" : null); _v.GhostAny(new BuildingSpec(Look, (byte)w, (byte)d, (byte)Stage, (byte)Wealth, Seed), _c.FreeHeight(q), q, 1);
         }
         else { _v.GhostAny(null, 0, null, 0); if (_down && What == Kind.Tree && _p.DistanceTo(_last) > TreeHeight * 0.45f) Put(); }
     }
@@ -226,7 +229,7 @@ public sealed class AssetTool : ITool
     {
         if (!pressed) { if (_down && What == Kind.Building && _made > 0) _quiet = p; Drop(); return; } if (!_ok) return; Drop(); _steps = 0; _made = 0; _paid = 0; _first = false;
         if (What != Kind.Building) { Put(); _down = true; return; } _c.BeginGroup("asset"); _down = true;
-        if (_why != null) { Say(_why + (_c.Free ? ". Hold Shift to build it anyway" : ""), 2); Sfx.Play("deny"); _first = true; /* taken here, but a pull goes on to the free spots further along */ } else Put(); _row = _on;
+        if (_why != null) { Say(_why + (_c.Free && !Only ? ". Hold Shift to build it anyway" : ""), 2); Sfx.Play("deny"); _first = true; /* taken here, but a pull goes on to the free spots further along */ } else Put(); _row = Only ? null : _on;
     }
     /// <summary>The button is up: everything placed in one pull is one step to undo.</summary>
     void Drop() { if (_down && What == Kind.Building) _c.EndGroup(); _down = false; _row = null; }

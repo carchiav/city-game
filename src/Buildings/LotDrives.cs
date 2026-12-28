@@ -88,7 +88,7 @@ sealed partial class Lot
 {    /// <summary>The ways cars take from the street to the bays, for whoever moves them.</summary>
     public readonly List<Way> Ways = new();
     /// <summary>Records where cars drive: from the front edge of the lot to the end of an aisle, down the middle of the lane. The ground has to be paved and free.</summary>
-    void Route(params (float x, float z)[] p) { var at = new Vector3[p.Length]; for (int i = 0; i < at.Length; i++) at[i] = new(p[i].x + X.Origin.X, 0.08f, p[i].z + X.Origin.Z); Vector2[] with = null; if (_fit != Fit.Warp) Array.Fill(with = new Vector2[p.Length], _pivot); Ways.Add(new Way(at, _snug, with, _lane == 0)); }
+    void Route(params (float x, float z)[] p) { foreach (var (rx, rz) in p) if (rz > hd - 0.7f) Mouth(rx - 1.7f, rx + 1.7f, rz); var at = new Vector3[p.Length]; for (int i = 0; i < at.Length; i++) at[i] = new(p[i].x + X.Origin.X, 0.08f, p[i].z + X.Origin.Z); Vector2[] with = null; if (_fit != Fit.Warp) Array.Fill(with = new Vector2[p.Length], _pivot); Ways.Add(new Way(at, _snug, with, _lane == 0)); }
     /// <summary>The same for a way that climbs.</summary>
     void RouteUp(List<Vector3> p) => Ways.Add(new Way(p.ToArray(), _snug));
 

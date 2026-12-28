@@ -153,7 +153,7 @@ public static partial class BuildingFactory
     // ------------------------------------------------------------ variants
 
     /// <summary>How many different models one look has per size, stage and wealth.</summary>
-    public static int Variants(Look look) => look switch
+    public static int Variants(Look look) => look >= Look.UqStacked ? Special.Of(look)?.Rare == true ? 3 : 1 : look switch
     {
         Look.CottageLow or Look.House or Look.SmallHouse or Look.RowHouse or Look.ShopSmall or Look.MixedUse or Look.WalkUp or Look.ApartmentSlab or Look.OfficeLow => 8,
         >= Look.Duplex and <= Look.LiveWork or Look.GardenApartment => 8,
@@ -200,7 +200,7 @@ public static partial class BuildingFactory
     /// Lot sizes that look right, in 8 m cells. Buildings keep a sensible depth; what is left becomes a yard, garden or parking court.
     /// Sizes up to two cells beyond these limits are also built without errors (see the "sizes" test).
     /// </summary>
-    public static (int minW, int maxW, int minD, int maxD) SizeRange(Look look) => look switch
+    public static (int minW, int maxW, int minD, int maxD) SizeRange(Look look) => Special.Of(look) is { } odd ? (odd.W, odd.MaxW, odd.D, odd.MaxD) : look switch
     {
         Look.CottageLow => (2, 3, 3, 6), Look.SmallHouse => (1, 3, 2, 6),
         Look.House => (2, 3, 3, 6),
@@ -261,7 +261,7 @@ public static partial class BuildingFactory
     }
 
     /// <summary>Typical height in metres, for planning views and shadows.</summary>
-    public static float HeightFor(Look look, int stage) => look switch
+    public static float HeightFor(Look look, int stage) => Special.Of(look) is { } odd ? odd.Height : look switch
     {
         Look.CottageLow => 6.5f, Look.SmallHouse => 7f, Look.House => stage < 4 ? 7f : 9.5f, Look.Mansion => 13f,
         Look.RowHouse => Floors(look, stage) * 3.1f + 3f,
