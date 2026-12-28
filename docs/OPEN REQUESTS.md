@@ -1,6 +1,6 @@
 # City Game: open requests
 
-Version 7.1 (parking map, parked cars leave the rush-hour lane, office lots fill in the morning; project number 0.7.1) is in the source on GitHub since 27 December 2026. The game for Windows is built, tried once (a town grew and was drawn) and lies in `City Game 7.1 for Windows`; `City Game for Windows` is still 7.0, with a copy in `_engine/backups/version 7.0 game`. It is not a release yet: friends and the room server still get v7.0, and whoever plays together needs the same version.
+Version 7.1 (parking map, parked cars leave the rush-hour lane, office lots fill in the morning; project number 0.7.1) is in the source on GitHub since 27 December 2026. The game for Windows is built, tried once (a town grew and was drawn) and lies in `City Game 7.1 for Windows`; `City Game for Windows` is still 7.0 (the copy in `_engine/backups` is gone, GitHub has it). It is not a release yet; it waits for San Diego (260 to 264): friends and the room server still get v7.0, and whoever plays together needs the same version.
 
 ## How this file works
 
@@ -9,7 +9,7 @@ Version 7.1 (parking map, parked cars leave the rush-hour lane, office lots fill
 - **Whoever fixes** keeps the state in the table right, and moves the entry to `HISTORY.md` in a line or two once it is built, tested and in a version the user can play.
 - States: **open**, **in work**, **in the source** (built and checked, not in the installed game yet), **asked** (needs an answer from the user).
 - Lines in quotes are the user's own words. The user's rule: "THE GOAL IS NOT ZERO ISSUES WITH A SPECIFIC GAME ELEMENT, IT IS JUST TO ADDRESS MY SPECIFIC PROBLEM AND FIX IT WELL."
-- Next free number: 260.
+- Next free number: 266.
 
 ## What is open
 
@@ -291,6 +291,17 @@ There are good textures in `assets/textures` already, so no downloads are needed
 
 - **253. Left over from version 7.** Turning around only beside the median (238) is in, but nobody was ever seen doing it. In `Onramps` 3 cars braked hard, not looked into. `LaneTest --part cars`: about 13 of 80 cars at a big junction with lanes joined by hand give up on their lane and drive straight on (the same in 6.1.2). `ToolTest`: undo of a circle leaves 3 more zone squares. Harbor Mesa Plus has six freeway ends that lead nowhere, around (14272, 6500), (15312, 6500) and (12300, 16384), with 0 buildings on them. The user's own cities still have their many small police stations: `Renew --police 1` would put one headquarters there; ask first.
 
+## San Diego County (260 to 264, 28 December)
+
+The user, passed on by the other Claude session: "implement a 1:1 recreation of San Diego county? Both as a complete city and as a base terrain map. Pull terrain, road, and zoning data, from relevant web sources. Buildings don't have to be the exact model, just utilize the city center feature as best as you can. Implement a fourth city center that is a "custom city center" that can have a unique hand-drawn shape and a custom max height in meters and a custom curve for height drop off, then use this city center to help you build San Diego. Landmarks like the hotel Del, midway, etc etc should be modeled as custom buildings and added to the base game. If the game's allowed map size is not large enough, increase it." On the release: "Yes release 7.1 bundled with harbor mesa normal and San diego". So nothing is published before San Diego is in it. Questions go through the other session.
+
+- **260. Custom city center.** A shape drawn by hand, a height in meters, a curve for how it falls off. New kind at the end of `CenterKind`; shape, height and curve also in `SaveGame.cs` (format 14) and `Sync.cs`. Needs no data. State: not begun
+- **261. Landmarks** as unique buildings (`Core/Special.cs`): Hotel del Coronado, USS Midway and others. State: not begun
+- **262. Bigger map.** `W.Most` is 16 tiles (65 km); its comment says 60 MB a tile, but land costs about 10 MB (measured without a window: 12 x 12 tiles 1.8 GB in all, 20 x 20 tiles 5.7 GB in 18 s). 35 x 35 tiles stops with an index outside its bounds in `FarLand.Plant` (`FarEdge.cs:85`)
+- **263. The county as a terrain map.** The county is about 143 by 110 km. Idea: a new `MapKind` whose land beyond the first map (`FarLand.At`) comes from real heights in one small file, so the whole county is there to buy tile by tile without lying in memory. State: waits for the user's OK to the data
+- **264. The county as a city.** Harbor Mesa Plus (576,000 people, 58,800 buildings, 18,700 roads, 8 x 8 tiles) needs 2.6 GB, 9 to 10 s for a traffic count and 0.9 s for a day. The county has over 3 million people, so it has to grow in stages and be measured at each. State: waits for the user's OK to the data
+- **Data, nothing downloaded yet.** Elevation: USGS, public domain, asks for a credit. Roads: OpenStreetMap (ODbL: credit in the game, a changed copy of the data stays under ODbL) or the US Census (free, credit, but no lanes and no one-way). Land use: SANDAG 2025, 125,585 areas (SanGIS terms: redistribution discouraged but not prohibited, changed data must be called changed)
+- **265. Lots at normal speed.** `LotDay --speed 2 --from 7.6 --to 8.1` complains: the lots began too full (44% where the equations said 31%) and stayed level. To be looked at before the release
 ## Found in testing
 
 | # | What | Details |
