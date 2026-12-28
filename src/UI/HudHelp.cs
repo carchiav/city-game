@@ -102,7 +102,7 @@ public partial class Hud
                 Step("down", "In the red", "Below zero for too long and the state takes over: 6 months on Normal, 14 on Relaxed, 4 on Hard. Close what nobody needs, raise a tax a little, or borrow while the city is still sound."); break;
             case "tall":
                 Intro("High-rises need three things: a city center, a zone for them, and a city that wants them.");
-                Step("center", "City center", "Under Zones, City center. Towers grow only inside its circle. A main downtown goes all the way up, a satellite hub about half as high, a suburban center about a third.", Tray("Zones"));
+                Step("center", "City center", "Under Zones, City center. Towers grow only inside its circle. A main downtown goes all the way up, a satellite hub about half as high, a suburban center about a third. For a custom center you draw the shape by hand and choose its height and curve.", Tray("Zones"));
                 Step("tower", "High density inside it", "Zone high density homes and offices in the circle. In the dashed ring around it there are no towers, but apartments grow taller.", Tray("Zones"));
                 Step("train", "A way to get there", "Without transit and parking nobody builds above a few floors. Click the name of a neighborhood to read what holds it down there.", MapOf("Neighborhoods", DataView.Hoods));
                 Step("move", "Changing it", "Drag a center to resize it, Ctrl and drag for its ring. Towers left outside stay but do not grow."); break;

@@ -6,13 +6,15 @@ using Godot;
 namespace CityGame;
 
 /// <summary>What the player made a city center into. Saves store the number.</summary>
-public enum CenterKind : byte { Downtown, Hub, Suburban }
+public enum CenterKind : byte { Downtown, Hub, Suburban, Custom }
 /// <summary>The heart of a skyline: where it peaks, how far it reaches, and how tall it may get.</summary>
-public readonly record struct Center(Vector2 P, float R, CenterKind Kind = CenterKind.Downtown, float Ring = City.Ring)
+public readonly record struct Center(Vector2 P, float R, CenterKind Kind = CenterKind.Downtown, float Ring = City.Ring, CenterForm Form = null)
 {
     public void Deconstruct(out Vector2 p, out float r) { p = P; r = R; }
+    /// <summary>0 in the middle, 1 at the edge of the circle or on the outline drawn by hand, more outside.</summary>
+    public float Away(Vector2 q) => Form == null ? P.DistanceTo(q) / R : Form.Away(q - P);
     public static implicit operator Center((Vector2 p, float r) t) => new(t.p, t.r);
-    public static string Name(CenterKind k) => k switch { CenterKind.Hub => "Satellite hub", CenterKind.Suburban => "Suburban center", _ => "Main downtown" };
+    public static string Name(CenterKind k) => k switch { CenterKind.Hub => "Satellite hub", CenterKind.Suburban => "Suburban center", CenterKind.Custom => "Custom center", _ => "Main downtown" };
 }
 
 /// <summary>Fires that start, grow, spread and have to be put out by somebody who gets there in time.</summary>
@@ -116,7 +118,7 @@ public sealed partial class City
     void SetLevel(Building b, int level)
     {
         int was = b.Level; b.Level = (byte)level; bool stands = Lots.Stands(b.Look, b.Zone, b.Stage0); int top = stands ? 5 : Lots.Stages(b.Zone).max, stage = Math.Clamp(b.Stage0 + (level - 1) / 2, 1, Math.Max(b.Stage0, Math.Min(top, 8))); if (!stands) stage = Lots.StageFor(b.Look, b.Zone, stage); float area = Poly.Area(b.Ground); b.Capacity = Math.Max(2, (int)MathF.Round(Lots.CapacityOf(b.Look, b.Dev, stage, area) * (1 + 0.03f * (level - 1)))); if (b.Homes > 0) b.Homes = Lots.HomesOf(b.Look, stage, area, b.Wealth);
-        if (Asleep(b.Zone, b.Center)) stage = b.Spec.Stage; /* left outside the circles: it gets better or worse, never taller */ if (stage != b.Spec.Stage) Rebuild(b, b.Spec with { Stage = (byte)stage }); else BuildingChanged?.Invoke(b); Levelled?.Invoke(b, level - was);
+        if (Asleep(b.Zone, b.Center)) stage = b.Spec.Stage; /* left outside the circles: it gets better or worse, never taller */ if (stage > b.Spec.Stage && TooTall(b, b.Look, stage)) stage = b.Spec.Stage; if (stage != b.Spec.Stage) Rebuild(b, b.Spec with { Stage = (byte)stage }); else BuildingChanged?.Invoke(b); Levelled?.Invoke(b, level - was);
     }
 
     /// <summary>The next class up or down moves in, if there is one that wants this spot.</summary>
@@ -124,7 +126,7 @@ public sealed partial class City
     {
         Dev to = (b.Dev, way) switch { (Dev.R1, 1) => Dev.R2, (Dev.R2, 1) => Dev.R3, (Dev.CS1, 1) => Dev.CS2, (Dev.CS2, 1) => Dev.CS3, (Dev.CO2, 1) => Dev.CO3, (Dev.ID, 1) => Dev.IM, (Dev.IM, 1) => Dev.IHT, (Dev.R3, -1) => Dev.R2, (Dev.R2, -1) => Dev.R1, (Dev.CS3, -1) => Dev.CS2, (Dev.CS2, -1) => Dev.CS1, (Dev.CO3, -1) => Dev.CO2, (Dev.IHT, -1) => Dev.IM, (Dev.IM, -1) => Dev.ID, _ => Dev.Count }; if (to == Dev.Count || !Lots.ByZone[(int)b.Zone].Contains(to)) return;
         var h = HoodOf(b); float bar = 0.4f * DemandBar[(int)to] + 0.6f * (h?.Bar[(int)to] ?? 0); if (way > 0 && (Score(to, b.Center, b.Edge) < 0.50f || bar < 0.35f || Demand[(int)to] < b.Capacity || Capped[(int)to])) return;
-        int wealth = Lots.WealthOf(to); var look = b.Look; if (Lots.LookFits(b.Zone, to, b.Look) == false && Asleep(b.Zone, b.Center)) return; /* a tower left outside the circles stays what it is */ if (Lots.LookFits(b.Zone, to, b.Look) == false && !b.Cells.Any(c => c.Asked == b.Look) /* what the player asked for stays that */) look = Lots.Successor(b.Zone, to, b.Stage0, b.Spec.WidthCells, b.Spec.DepthCells, _rng, NearCenter(b.Center)) ?? b.Look; b.Stage0 = (byte)(Asleep(b.Zone, b.Center) ? b.Spec.Stage : Lots.Stands(look, b.Zone, b.Stage0) ? b.Stage0 : Lots.StageFor(look, b.Zone, b.Stage0));
+        int wealth = Lots.WealthOf(to); var look = b.Look; if (Lots.LookFits(b.Zone, to, b.Look) == false && Asleep(b.Zone, b.Center)) return; /* a tower left outside the circles stays what it is */ if (Lots.LookFits(b.Zone, to, b.Look) == false && !b.Cells.Any(c => c.Asked == b.Look) /* what the player asked for stays that */) look = Lots.Successor(b.Zone, to, b.Stage0, b.Spec.WidthCells, b.Spec.DepthCells, _rng, NearCenter(b.Center)) ?? b.Look; if (TooTall(b, look, Lots.StageFor(look, b.Zone, b.Stage0))) return; b.Stage0 = (byte)(Asleep(b.Zone, b.Center) ? b.Spec.Stage : Lots.Stands(look, b.Zone, b.Stage0) ? b.Stage0 : Lots.StageFor(look, b.Zone, b.Stage0));
         b.Dev = to; b.Level = (byte)(way > 0 ? 2 : 1); float area = Poly.Area(b.Ground); b.Homes = Lots.HomesOf(look, b.Stage0, area, wealth); b.Capacity = Lots.CapacityOf(look, to, b.Stage0, area); Rebuild(b, b.Spec with { Look = look, Wealth = (byte)wealth, Stage = b.Stage0 }); if (!b.IsHome) b.Name = NameMaker(b.Spec); Levelled?.Invoke(b, way * 5);
     }
     /// <summary>The same lot with another building on it. People and plots stay.</summary>
@@ -146,11 +148,22 @@ public sealed partial class City
     /// </summary>
     public float? FloorsAt(Vector2 p, float peak = 60, bool rough = true)
     {
-        if (Centers.Count == 0) return null; float away = 99; int near = 0; for (int i = 0; i < Centers.Count; i++) { float d = Centers[i].P.DistanceTo(p) / Centers[i].R; if (d < away) { away = d; near = i; } } if (away > 1) return null; float edge = Rim(near), x = 1 - away, much = Height(Centers[near].Kind), top = Math.Max(Math.Min(Peak, peak) * much, edge); /* half or a third of what the main downtown can reach today, also while the city is still small */ if (much < 1) peak = Math.Min(Peak, peak) * much * 1.15f; p += W.Origin;
+        if (Centers.Count == 0) return null; float away = 99; int near = 0; for (int i = 0; i < Centers.Count; i++) { float d = Centers[i].Away(p); if (d < away) { away = d; near = i; } } if (away > 1) return null; if (Centers[near].Form is { } form) return Shaped(form, away, p, peak, rough); float edge = Rim(near), x = 1 - away, much = Height(Centers[near].Kind), top = Math.Max(Math.Min(Peak, peak) * much, edge); /* half or a third of what the main downtown can reach today, also while the city is still small */ if (much < 1) peak = Math.Min(Peak, peak) * much * 1.15f; p += W.Origin;
         float line = edge + (top - edge) * x; if (!rough) return line;
         float block = Math.Clamp(EnvNoise.Fbm(p.X / 95, p.Y / 95, 41, 2) * 1.7f, -1, 1), lot = Hash(MathF.Floor(p.X / 30), MathF.Floor(p.Y / 30)) * 2 - 1, wild = 0.5f + 0.5f * Math.Clamp(x * 2.5f, 0, 1); float f = line * MathF.Exp(wild * (0.24f * block + 0.27f * lot)); if (x > 0.12f && Hash(MathF.Floor(p.Y / 30) + 311, MathF.Floor(p.X / 30)) < 0.09f) f *= 1.28f; return Math.Clamp(f, edge, Math.Max(peak, edge));
         static float Hash(float a, float b) { uint h = (uint)(int)a * 374761393u + (uint)(int)b * 668265263u; h = (h ^ (h >> 13)) * 1274126177u; return ((h ^ (h >> 16)) & 0xffff) / 65535f; }
     }
+    /// <summary>Floors for a number of meters: a roof with its machines, and storeys of 3.5 m.</summary>
+    static float Storeys(float meters) => Math.Max(2, (meters - 5) / 3.5f);
+    /// <summary>Whether a building that stands would grow over the limit of a custom center by becoming this. One that is over it already stays as it is.</summary>
+    bool TooTall(Building b, Look look, int stage) => (HighRise(b.Zone) || b.Zone == Zone.ResHigh) && BuildingFactory.HeightFor(look, stage) is var h && h > BuildingFactory.HeightFor(b.Look, b.Spec.Stage) + 0.5f && h > Roof(b.Center);
+    /// <summary>Floors in a custom center: as many as its curve leaves room for, or as many as the city can carry yet. The limit holds for every single building (Roof), so blocks and lots only go under it.</summary>
+    static float Shaped(CenterForm form, float away, Vector2 p, float peak, bool rough)
+    {
+        float most = Storeys(form.Roof(away)); if (peak <= 0) return Math.Max(2, most * 0.4f); float line = Math.Min(most, Math.Max(peak, 2)); if (!rough) return line; p += W.Origin; float block = Math.Clamp(EnvNoise.Fbm(p.X / 95, p.Y / 95, 41, 2) * 1.7f, -1, 1); uint h = (uint)(int)MathF.Floor(p.X / 30) * 374761393u + (uint)(int)MathF.Floor(p.Y / 30) * 668265263u; h = (h ^ (h >> 13)) * 1274126177u; float lot = ((h ^ (h >> 16)) & 0xffff) / 65535f * 2 - 1; return Math.Clamp(line * MathF.Exp(0.16f * block + 0.20f * lot - 0.12f), 2, most);
+    }
+    /// <summary>The meters nobody may build above at a spot. No limit where no custom center rules.</summary>
+    public float Roof(Vector2 p) { float away = 1.0001f, roof = float.MaxValue; foreach (var c in Centers) { float d = c.Away(p); if (d < away) { away = d; roof = c.Form?.Roof(d) ?? float.MaxValue; } } return roof; }
     /// <summary>The smallest building the Apartments zone makes, in floors.</summary>
     public static int LeastFlats => BuildingFactory.Floors(Look.WalkUp, Lots.Stages(Zone.ResHigh).min);
     float[] _rim = Array.Empty<float>(); int _rimAge;
@@ -158,7 +171,7 @@ public sealed partial class City
     public float Rim(int center) { if (_rim.Length != Centers.Count) Rims(); return _rim[center]; }
     void Rims()
     {
-        var sum = new (float f, int n)[Centers.Count]; foreach (var b in Buildings.Values) if (b.Zone == Zone.ResHigh && b.State != BuildState.Abandoned && b.Look is Look.WalkUp or Look.ApartmentSlab or Look.ApartmentMid) for (int i = 0; i < sum.Length; i++) { float d = Centers[i].P.DistanceTo(b.Center), r = Centers[i].R; if (d > r * 0.88f && d < r + Math.Max(120, r * 0.3f)) sum[i] = (sum[i].f + BuildingFactory.Floors(b.Look, b.Spec.Stage), sum[i].n + 1); }
+        var sum = new (float f, int n)[Centers.Count]; foreach (var b in Buildings.Values) if (b.Zone == Zone.ResHigh && b.State != BuildState.Abandoned && b.Look is Look.WalkUp or Look.ApartmentSlab or Look.ApartmentMid) for (int i = 0; i < sum.Length; i++) { float r = Centers[i].R, d = Centers[i].Away(b.Center) * r; if (d > r * 0.88f && d < r + Math.Max(120, r * 0.3f)) sum[i] = (sum[i].f + BuildingFactory.Floors(b.Look, b.Spec.Stage), sum[i].n + 1); }
         _rim = sum.Select(s => s.n == 0 ? LeastFlats : s.f / s.n).ToArray();
     }
     /// <summary>The tallest anybody builds for a size limit of 1 to 8.</summary>
@@ -170,7 +183,8 @@ public sealed partial class City
     bool GrowTall(ZoneCell at, Dev dev, Zone zone, float floors, float least, float score)
     {
 
-        if (_rng.Next(6) > 0) least = Math.Max(least, floors * 0.6f); var tried = new HashSet<(Look, int)>(); var kinds = TallKinds(zone, dev); if (at.Asked is { } ask) { kinds = kinds.Where(k => k.look == ask).ToArray(); if (kinds.Length == 0) { int s0 = Lots.LeastStage(zone, ask); for (int s = Math.Min(s0 + 1, 8); s >= s0; s--) if (GrowAt(at, dev, zone, s, score, ask)) return true; return false; } } bool small = Centers.Any(c => c.Kind != CenterKind.Downtown && c.P.DistanceTo(at.C) < c.R) && !Centers.Any(c => c.Kind == CenterKind.Downtown && c.P.DistanceTo(at.C) < c.R); float most = Math.Max(floors * (small ? 1.06f : 1.25f) + 1, kinds.Min(k => BuildingFactory.Floors(k.look, k.s0)) + 0.1f); // when nothing fits the plot, not something far too tall instead
+        if (_rng.Next(6) > 0) least = Math.Max(least, floors * 0.6f); var tried = new HashSet<(Look, int)>(); var kinds = TallKinds(zone, dev); if (at.Asked is { } ask) { kinds = kinds.Where(k => k.look == ask).ToArray(); if (kinds.Length == 0) { int s0 = Lots.LeastStage(zone, ask); for (int s = Math.Min(s0 + 1, 8); s >= s0; s--) if (GrowAt(at, dev, zone, s, score, ask)) return true; return false; } } float roof = Roof(at.C); if (roof < 1e6f) foreach (var (i, j) in new[] { (0, 3), (-3, 2), (3, 2) }) if (at.St?.At(at.Col + i, at.Row + j) is { } o) roof = Math.Min(roof, Roof(o.C)); /* the middle of the lot lies behind the front plot, or beside it */ if (roof < 1e6f) { var fit = kinds.SelectMany(k => Enumerable.Range(k.s0, k.s1 - k.s0 + 1).Select(s => (k.look, s0: s, s1: s))).Where(k => BuildingFactory.HeightFor(k.look, k.s0) <= roof).ToArray(); if (fit.Length > 0) kinds = fit; else { var low = kinds.MinBy(k => BuildingFactory.HeightFor(k.look, k.s0)); kinds = new[] { (low.look, low.s0, low.s0) }; } /* nothing this zone knows is that low: the lowest it has */ }
+        bool small = Centers.Any(c => c.Kind != CenterKind.Downtown && c.Away(at.C) < 1) && !Centers.Any(c => c.Kind == CenterKind.Downtown && c.Away(at.C) < 1); float most = Math.Max(floors * (small ? 1.06f : 1.25f) + 1, kinds.Min(k => BuildingFactory.Floors(k.look, k.s0)) + 0.1f); // when nothing fits the plot, not something far too tall instead
         for (float f = floors; ; f = Math.Max(f * 0.84f, least))
         {
             (Look look, int stage) best = default; float off = 99; foreach (var (l, a, b) in kinds) for (int s = a; s <= b; s++) { if (BuildingFactory.Floors(l, s) > most) continue; float o = MathF.Abs(MathF.Log(BuildingFactory.Floors(l, s) / f)) + (BuildingFactory.Floors(l, s) < least - 0.6f ? 5 : 0) + 0.13f * _rng.NextSingle(); if (o < off && !tried.Contains((l, s))) { off = o; best = (l, s); } }
@@ -180,12 +194,12 @@ public sealed partial class City
     /// <summary>How far the ring around a new center reaches, in radii; each center has its own, and at RingMin there is none. No high-rises there, but Apartments build taller towards the circle and middle density parks underground.</summary>
     public const float Ring = 1.6f, RingMin = 1, RingMax = 3;
     /// <summary>Distance from the nearest center in radii of its circle: below 1 inside, up to Ring in the ring around it. Large without centers.</summary>
-    public float FromCenter(Vector2 p) { float best = 99; foreach (var (c, r) in Centers) best = Math.Min(best, c.DistanceTo(p) / r); return best; }
-    public bool NearCenter(Vector2 p) { foreach (var c in Centers) if (c.P.DistanceTo(p) <= c.R * c.Ring) return true; return false; }
+    public float FromCenter(Vector2 p) { float best = 99; foreach (var c in Centers) best = Math.Min(best, c.Away(p)); return best; }
+    public bool NearCenter(Vector2 p) { foreach (var c in Centers) if (c.Away(p) <= c.Ring) return true; return false; }
     /// <summary>Whether a spot lies in the inner half of the ring of a center.</summary>
-    public bool InnerRing(Vector2 p) { foreach (var c in Centers) if (c.P.DistanceTo(p) / c.R is var d && d > 1 && d < 1 + (c.Ring - 1) / 2) return true; return false; }
+    public bool InnerRing(Vector2 p) { foreach (var c in Centers) if (c.Away(p) is var d && d > 1 && d < 1 + (c.Ring - 1) / 2) return true; return false; }
     /// <summary>Whether a spot lies in the circle of a Main downtown. Where circles overlap, the center that rules the height there decides (FloorsAt), so hubs and suburban centers keep their own look.</summary>
-    public bool MainDowntown(Vector2 p) { float best = 99; var kind = CenterKind.Hub; foreach (var c in Centers) { float d = c.P.DistanceTo(p) / c.R; if (d < best) { best = d; kind = c.Kind; } } return best <= 1 && kind == CenterKind.Downtown; }
+    public bool MainDowntown(Vector2 p) { float best = 99; Center at = default; foreach (var c in Centers) { float d = c.Away(p); if (d < best) { best = d; at = c; } } return best <= 1 && (at.Kind == CenterKind.Downtown || at.Form?.Top >= CenterForm.Glass); }
     /// <summary>Zones for apartments and towers: their cars go into a garage below.</summary>
     public static bool Dense(Zone z) => z == Zone.ResHigh || HighRise(z);
     /// <summary>After a center changed: which buildings now have their cars underground.</summary>
@@ -193,7 +207,7 @@ public sealed partial class City
     /// <summary>The zones that follow the city centers.</summary>
     public static bool HighRise(Zone z) => z is Zone.ComHigh or Zone.ResTower or Zone.ComTower;
     /// <summary>Whether high-rises may be zoned here: anywhere without a center, otherwise only inside a circle.</summary>
-    public bool TownAllowed(Vector2 p) { if (Centers.Count == 0) return true; foreach (var (c, r) in Centers) if (c.DistanceTo(p) <= r) return true; return false; }
+    public bool TownAllowed(Vector2 p) { if (Centers.Count == 0) return true; foreach (var c in Centers) if (c.Away(p) <= 1) return true; return false; }
     /// <summary>A high-rise plot that no circle covers any more. It keeps its zoning, but nothing new goes up on it, and it wakes when a circle covers it again. A tower that stands there stays as it is.</summary>
     public bool Asleep(Zone z, Vector2 p) => Centers.Count > 0 && HighRise(z) && !TownAllowed(p);
     /// <summary>Towers that stand outside every circle, and empty high-rise plots that wait there.</summary>

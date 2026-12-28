@@ -11,8 +11,8 @@ namespace CityGame;
 /// <summary>Saved cities: one compressed file each in the user folder.</summary>
 public static class SaveGame
 {
-    /// <summary>Cities saved by the first version (4) and by the second (5) still open. 6 knows lanes that are joined by hand, 7 has no lines that run by themselves, 8 has land bought by the tile, kinds of city centers and traffic that only passes through, 9 has crosswalks between junctions, 10 has the narrow highway and ramps that remember the merge lane they asked for, 11 has a clock that runs apart from the calendar, 13 has plots zoned for one building type.</summary>
-    const int Version = 13, Oldest = 4; public static string Dir => ProjectSettings.GlobalizePath("user://saves");
+    /// <summary>Cities saved by the first version (4) and by the second (5) still open. 6 knows lanes that are joined by hand, 7 has no lines that run by themselves, 8 has land bought by the tile, kinds of city centers and traffic that only passes through, 9 has crosswalks between junctions, 10 has the narrow highway and ramps that remember the merge lane they asked for, 11 has a clock that runs apart from the calendar, 13 has plots zoned for one building type, 14 has custom city centers.</summary>
+    const int Version = 14, Oldest = 4; public static string Dir => ProjectSettings.GlobalizePath("user://saves");
     public readonly record struct Info(string File, string Name, int Pop, double Money, string Date, DateTime When);
     /* the same signs on every computer: a Mac would take names that Windows cannot open */ static string Safe(string n) { n = new string(n.Select(c => c < 32 || "<>:\"/\\|?*".Contains(c) ? '_' : c).ToArray()).TrimEnd('.', ' '); return n.Trim().Length == 0 ? "City" : n.Trim(); }
 
@@ -176,7 +176,7 @@ public sealed partial class City
     /// <summary>What version 2 of the game added: levels, damage, ages by five years, centers, fires, and how the queues stand.</summary>
     internal void WriteNew(BinaryWriter w)
     {
-        foreach (var b in Buildings.Values) { w.Write(b.Level); w.Write(b.Stage0); w.Write(b.Growth); w.Write(b.Burnt); } Put(w, Cohort); w.Write(Born); w.Write(Died); w.Write(Centers.Count); foreach (var c in Centers) { w.Write(c.P.X); w.Write(c.P.Y); w.Write(c.R); w.Write((byte)c.Kind); w.Write(c.Ring); } w.Write(ThroughShare);
+        foreach (var b in Buildings.Values) { w.Write(b.Level); w.Write(b.Stage0); w.Write(b.Growth); w.Write(b.Burnt); } Put(w, Cohort); w.Write(Born); w.Write(Died); w.Write(Centers.Count); foreach (var c in Centers) { w.Write(c.P.X); w.Write(c.P.Y); w.Write(c.R); w.Write((byte)c.Kind); w.Write(c.Ring); CenterForm.Put(w, c.Form); } w.Write(ThroughShare);
         w.Write(Net.Edges.Count); foreach (var e in Net.Edges.Values) { w.Write(e.Id); Put(w, e.Queue); Put(w, e.Fill); Put(w, e.Inflow); Put(w, e.Blocked); w.Write(e.ParkDay); w.Write(e.ParkNight); w.Write(e.ParkSearch); } w.Write(Net.Nodes.Count); foreach (var n in Net.Nodes.Values) { w.Write(n.Id); w.Write(n.Green); w.Write(n.Turn.Length); Put(w, n.Turn); } w.Write(_beat); w.Write(Clock); WriteLines(w); WriteState(w);
     }
     /// <summary>Everything that moves slowly and would otherwise start over: needs, habits, crowding, signal timing, crashes.</summary>
@@ -192,7 +192,7 @@ public sealed partial class City
     }
     internal void ReadNew(BinaryReader r, List<Building> blds, int ver)
     {
-        foreach (var b in blds) { b.Level = r.ReadByte(); b.Stage0 = r.ReadByte(); b.Growth = r.ReadSingle(); b.Burnt = r.ReadSingle(); } Get(r, Cohort); Born = r.ReadSingle(); Died = r.ReadSingle(); for (int n = r.ReadInt32(); n > 0; n--) Centers.Add(new(new Vector2(r.ReadSingle(), r.ReadSingle()) + SaveGame.Move, r.ReadSingle(), ver >= 8 ? (CenterKind)r.ReadByte() : CenterKind.Downtown, ver >= 12 ? Math.Clamp(r.ReadSingle(), City.RingMin, City.RingMax) : City.Ring)); if (ver >= 8) ThroughShare = r.ReadSingle();
+        foreach (var b in blds) { b.Level = r.ReadByte(); b.Stage0 = r.ReadByte(); b.Growth = r.ReadSingle(); b.Burnt = r.ReadSingle(); } Get(r, Cohort); Born = r.ReadSingle(); Died = r.ReadSingle(); for (int n = r.ReadInt32(); n > 0; n--) Centers.Add(new(new Vector2(r.ReadSingle(), r.ReadSingle()) + SaveGame.Move, r.ReadSingle(), ver >= 8 ? (CenterKind)r.ReadByte() : CenterKind.Downtown, ver >= 12 ? Math.Clamp(r.ReadSingle(), City.RingMin, City.RingMax) : City.Ring, ver >= 14 ? CenterForm.Get(r) : null)); if (ver >= 8) ThroughShare = r.ReadSingle();
         var skip = new RoadEdge(); for (int n = r.ReadInt32(); n > 0; n--) { var e = Net.Edges.GetValueOrDefault(r.ReadInt32()) ?? skip; Get(r, e.Queue); Get(r, e.Fill); Get(r, e.Inflow); Get(r, e.Blocked); e.ParkDay = r.ReadSingle(); e.ParkNight = r.ReadSingle(); e.ParkSearch = r.ReadSingle(); } for (int n = r.ReadInt32(); n > 0; n--) { var x = Net.Nodes.GetValueOrDefault(r.ReadInt32()); float g = r.ReadSingle(); var t = new float[r.ReadInt32()]; Get(r, t); if (x != null) { x.Green = x.GreenWant = g; if (t.Length == x.Legs.Length * x.Legs.Length) x.Turn = t; } } _beat = r.ReadInt32(); Clock = ver >= 11 ? r.ReadDouble() : (Date.Year * 12 + Date.Month) * 24 + PlanHour; ReadLines(r); ReadState(r); ReadAges();
     }
     /// <summary>A city from the first version: people keep their ages, and what has stood for a while counts as well kept.</summary>

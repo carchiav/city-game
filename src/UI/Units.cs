@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Text.RegularExpressions;
 
 namespace CityGame;
@@ -15,6 +15,8 @@ public static class Units
     public static string Size(float m) => Metric ? $"{m:0.#} m" : $"{m * 3.28084f:0} ft";
     /// <summary>Two sides of a plot.</summary>
     public static string Size(float w, float d) => Metric ? $"{w:0} x {d:0} m" : $"{w * 3.28084f:0} x {d * 3.28084f:0} ft";
+    /// <summary>A height the player sets in meters, whatever units the rest is in.</summary>
+    public static string Meters(float m) => Metric ? $"{m:0} m" : $"{m:0} m ({m * 3.28084f:0} ft)";
     public static string Speed(float kmh) => Metric ? $"{MathF.Round(kmh / 5) * 5:0} km/h" : $"{MathF.Round(kmh * 0.62137f / 5) * 5:0} mph";
     /// <summary>What a stretch of road costs.</summary>
     public static string Price(double perMetre) => Metric ? $"{City.Usd(perMetre * 100)} / 100 m" : $"{City.Usd(perMetre * 30.48)} / 100 ft";

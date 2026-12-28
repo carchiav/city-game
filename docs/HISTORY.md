@@ -56,7 +56,7 @@ The old games with their demo cities are in `_engine/backups/version <n> game`.
 
 ## New in 7.1 (requests 254 to 259, 27 December): parking you can see
 
-Saves stay format 13, so 7.0 and 7.1 read each other's cities.
+The first build of 7.1 (27 December, never released) wrote format 13. Since the custom city center (28 December) 7.1 writes format 14, which 7.0 cannot open.
 
 - **254.** "why are there still cars in the rush hour lane during rush hour parked. at 7:23 am". In sight a car left only when a trip happened to begin at the building beside it on a road that was not crowded, and the last one before a corner had no room to pull out and shut in all behind it; near the camera they were left until 8:12. Now each has its time to go between 6:09 and 6:54 (2:09 to 2:54 pm for the second one), drivers let the late ones in, and whoever is left 5 minutes after the lane opens fades out (`Life.StepLeaving`). In the test 34 of 34 in sight drove off, none was towed. Nobody parks there any more in the last 45 minutes
 - **255.** "if a rush hour lane is the right turn lane will the cars stop parking way before the intersection to allow right turns". It stopped only 11 m before the corner. Now up to 45 m are free wherever somebody can turn right (`RushLane.RightRoom`), and whoever turns right drives there at any hour (`Life.RightOpen`)

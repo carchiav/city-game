@@ -25,6 +25,7 @@ public static class Updates
     {
         "New in 7.1: a parking map (City maps, Free parking) that shows how many places are free in every street, lot and garage at this hour.",
         "Also new: parked cars drive out of a rush-hour lane before it opens, and nobody parks where that lane is needed for turning right.",
+        "Custom city center: draw its shape by hand, set how many meters tall it may get, and pull at a curve for how the height falls off.",
         "Unique buildings: a new tab with 28 of them, from a donut bakery to a twisting tower. Your city can have one of each.",
         "Exact type, at the right end of the zone tray: say which building may come, for example only cottage courts.",
         "Homes and small shops look like the wealth of their street, and now and then something odd turns up.",
