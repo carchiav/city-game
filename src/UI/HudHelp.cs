@@ -81,7 +81,7 @@ public partial class Hud
                 Step("signal", "3. Lights or a roundabout", "Where two busy roads meet, lights do better than signs. A roundabout is good where the streets are about equally busy.", RoadsAt("Junctions"));
                 Step("road", "4. A second way", "One bridge or one road to the industry carries everything. A second one helps more than two more lanes.", MapOf("Where people travel", DataView.Flows));
                 Step("bus", "5. Fewer cars", "Shops and jobs near homes make trips short enough to walk. Where many live close together, buses and trains take over.", Tray("Transit"));
-                Step("parking", "6. Parking", "Drivers who find no place circle, and fill the street doing it. Lots and garages end that.", RoadsAt("Parking")); break;
+                Step("parking", "6. Parking", "Drivers who find no place circle, and fill the street doing it. Lots and garages end that. The parking map shows where places are free at this hour.", RoadsAt("Parking"), MapOf("Parking map", DataView.Parking)); break;
             case "transit":
                 Intro("No line starts by itself. You place the stops and say which way a line goes. Below about 4,000 people cars are enough.");
                 Step("bus", "Buses", "Place a bus depot first. Then draw a line stop by stop: along homes, past shops and jobs, and back. Ten minutes between buses is a good start.", Tray("Transit"));

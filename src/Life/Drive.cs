@@ -36,7 +36,8 @@ public sealed class Car : Actor
 }
 
 /// <summary>One marked place where a car can stand: at a kerb, on a driveway or in a car park.</summary>
-public sealed class Bay { public long Id; public Vector3 P, D; public RoadEdge E; public float S; public int Way; public bool Taken; public VehicleKind Kind; public byte Paint; public double Since; /// <summary>For a place on a lot: the driveway from the street, how far along it the place is, and whose lot it is.</summary>
+public sealed class Bay { public long Id; public Vector3 P, D; public RoadEdge E; public float S; public int Way; public bool Taken; public VehicleKind Kind; public byte Paint; public double Since; /// <summary>Seconds its driver has waited for a gap, and how far it has faded when it is towed out of a rush-hour lane.</summary>
+    public float Ask, Fade; /// <summary>For a place on a lot: the driveway from the street, how far along it the place is, and whose lot it is.</summary>
     public Vector3[] Lane; public float LaneAt; public int LotId; }
 
 /// <summary>
@@ -460,7 +461,7 @@ public partial class Life
     /// <summary>The same on the road before and behind the junction, while one of the axles is in it.</summary>
     void OnAxles(Car v, RoadEdge e, float line)
     {
-        float fore = Axle(v), aft = Axle(v), over = v.S + fore - line, back = CutIn(e, v.Way) - (v.S - aft); bool from = back > 0 && v.Swung == v.Edge && v.L > 3, to = over > 0 && MathF.Abs(v.Turn) > 0.3f && MathF.Abs(v.Turn) < 3; if (to) v.Inner = v.Turn > 0 ? v.Lane >= LanesNow(e, v.Way) - 1 : v.Lane <= 0; if (!from && !to) return;
+        float fore = Axle(v), aft = Axle(v), over = v.S + fore - line, back = CutIn(e, v.Way) - (v.S - aft); bool from = back > 0 && v.Swung == v.Edge && v.L > 3, to = over > 0 && MathF.Abs(v.Turn) > 0.3f && MathF.Abs(v.Turn) < 3; if (to) v.Inner = v.Turn > 0 ? v.Lane >= (RightOpen(e, v.Way) ? e.T.Lanes(v.Way) : LanesNow(e, v.Way)) - 1 : v.Lane <= 0; if (!from && !to) return;
         Vector3 front = v.Pos + v.Dir * fore, rear = v.Pos - v.Dir * aft; if (from) rear = Along(v.A, v.B, v.C, v.D, v.L, v.L - back);
         if (to && v.I + 1 < v.T.Edges.Length && _c.Net.Edges.TryGetValue(v.T.Edges[v.I + 1], out var f)) { int w2 = v.T.Dirs[v.I + 1]; WayOver(v, e, f, w2, LaneInto(f, w2, v), out var a, out _, out var b, out var c, out var d, out _); float l = 0; var q = a; for (int i = 1; i <= 10; i++) { var p = Bez(a, b, c, d, i / 10f); l += p.DistanceTo(q); q = p; } if (l > 3) front = Along(a, b, c, d, l, over); }
         OnAxles(v, front, rear);
@@ -473,9 +474,9 @@ public partial class Life
         WayOver(v, e, f, w2, LaneInto(f, w2, v), out var a, out _, out var b, out var c, out var d, out _); float round = (a.DistanceTo(b) + b.DistanceTo(c) + c.DistanceTo(d) + a.DistanceTo(d)) * 0.5f / MathF.Abs(v.Turn); bool Tight(Car x) => x.Len > 9 && x.Len * x.Len * 0.061f / round > (v.Turn > 0 ? 0.65f : 0.85f); /* how far its middle or its ends leave the lane: up to that much there is room beside it, less around the short corner to the right */
         bool big = Tight(v); foreach (var o in InNode(n.Id)) if (o != v && o.From == leg && o.To == outLeg && o.Lane != v.Lane && (big || Tight(o)) && !o.Creep && o.U - o.Len * 0.5f < 1) { v.By = o; v.Broad = big ? _tick : v.Broad; return true; }
         // Its nose is over the line already: it goes first.
-        float line = e.Length - CutOut(e, v.Way); if (v.Nose < line + 0.3f) for (int i = -1; i < CarLanes(e, v.Way); i++) if (i != v.Lane) { var q = Queue(e.Id, v.Way, i); if (q.Count > 0 && q[^1] is var o && o.Nose > line + 0.5f && (big || Tight(o)) && o.I + 1 < o.T.Edges.Length && o.T.Edges[o.I + 1] == f.Id) { v.By = o; v.Broad = big ? _tick : v.Broad; return true; } }
+        float line = e.Length - CutOut(e, v.Way); if (v.Nose < line + 0.3f) for (int i = -1; i < (e.Flex ? e.T.Lanes(v.Way) : CarLanes(e, v.Way)); i++) if (i != v.Lane) { var q = Queue(e.Id, v.Way, i); if (q.Count > 0 && q[^1] is var o && o.Nose > line + 0.5f && (big || Tight(o)) && o.I + 1 < o.T.Edges.Length && o.T.Edges[o.I + 1] == f.Id) { v.By = o; v.Broad = big ? _tick : v.Broad; return true; } }
         // Its turn comes after one car from the lane beside it, not after all of them.
-        if (!big) for (int i = -1; i < CarLanes(e, v.Way); i++) if (i != v.Lane) { var q = Queue(e.Id, v.Way, i); if (q.Count > 0 && q[^1] is { Wait: > 3 } o && o.Broad >= _tick - 3 && o.Broad > 0 && o.I + 1 < o.T.Edges.Length && o.T.Edges[o.I + 1] == f.Id) { v.By = o; return true; } }
+        if (!big) for (int i = -1; i < (e.Flex ? e.T.Lanes(v.Way) : CarLanes(e, v.Way)); i++) if (i != v.Lane) { var q = Queue(e.Id, v.Way, i); if (q.Count > 0 && q[^1] is { Wait: > 3 } o && o.Broad >= _tick - 3 && o.Broad > 0 && o.I + 1 < o.T.Edges.Length && o.T.Edges[o.I + 1] == f.Id) { v.By = o; return true; } }
         return false;
     }
     /// <summary>Turning back goes from the lane beside the median only, or from the turn lane where there is one. Everybody else has to go on another way: see GiveUp.</summary>
@@ -485,7 +486,7 @@ public partial class Life
     /// <summary>The lane this car needs at the next junction. Turn pockets count as lane -1; the outer lane is closed where only buses may use it.</summary>
     int PickLane(Car v, RoadEdge e)
     {
-        int n = LanesNow(e, v.Way), open = CarLanes(e, v.Way); v.Turn = TurnAhead(v); float turn = JustBends(v, e) ? 0 : v.Turn; if (v.Line is { Kind: TransitKind.Streetcar }) return 0; if (LanesOn(v) is var mine && mine != ~0u) return Best(v, e, mine); if (e.T.TakesMergeLane && MathF.Abs(turn) < 0.6f && HighwayLane(v, e) is >= 0 and var hw) return hw; if (v.Line != null && MathF.Abs(turn) < 0.6f) return n - 1; /* buses keep to the kerb */ if (turn < -0.6f && Lanes.Pocket(e, v.Way)) return -1; if (n <= 1) return 0; bool bus = v.Kind == VehicleKind.Bus || v.Urgent; if (bus && open < n) return n - 1;
+        int n = LanesNow(e, v.Way), open = CarLanes(e, v.Way); v.Turn = TurnAhead(v); float turn = JustBends(v, e) ? 0 : v.Turn; if (v.Line is { Kind: TransitKind.Streetcar }) return 0; if (LanesOn(v) is var mine && mine != ~0u) return Best(v, e, mine); if (e.T.TakesMergeLane && MathF.Abs(turn) < 0.6f && HighwayLane(v, e) is >= 0 and var hw) return hw; if (v.Line != null && MathF.Abs(turn) < 0.6f) return n - 1; /* buses keep to the kerb */ if (turn < -0.6f && Lanes.Pocket(e, v.Way)) return -1; if (turn > 0.6f && RightOpen(e, v.Way)) return e.T.Lanes(v.Way) - 1; /* the end of the rush-hour lane */ if (n <= 1) return 0; bool bus = v.Kind == VehicleKind.Bus || v.Urgent; if (bus && open < n) return n - 1;
         if (turn > 0.6f) return n - 1; if (turn < -0.6f) return 0; if (Arrives(v, e)) return open - 1;
         if (!e.T.Fast && v.I + 1 < v.T.Edges.Length && _c.Net.Edges.TryGetValue(v.T.Edges[v.I + 1], out var on) && on.T.Kind == RoadKind.Ramp && (v.Way == 0 ? e.B : e.A) is { Legs.Length: > 2 } at) return RampRight(at, on, e) ? open - 1 : 0; // on to a ramp from the lane beside it
  if (Junctions.Ring(e)) return v.I + 2 < v.T.Edges.Length && _c.Net.Edges.TryGetValue(v.T.Edges[v.I + 1], out var f) && Junctions.Ring(f) ? 0 : n - 1;
@@ -501,7 +502,7 @@ public partial class Life
     /// <summary>The emptiest of these lanes, the one it is in if that is as good. A bus lane only for buses, unless it is the only way.</summary>
     int Best(Car v, RoadEdge e, uint can)
     {
-        int all = LanesNow(e, v.Way), open = CarLanes(e, v.Way); if (e.Flex && all < e.T.Lanes(v.Way) && (can & ~(1u << e.T.Lanes(v.Way))) != 0) can &= ~(1u << e.T.Lanes(v.Way)); /* cars are parked there */ if (can == 0) return Math.Clamp(v.Lane, 0, all - 1); bool bus = v.Kind == VehicleKind.Bus || v.Urgent; if (!bus && open < all && (can & ~(1u << all)) != 0) can &= ~(1u << all); if (v.Line != null) return 30 - System.Numerics.BitOperations.LeadingZeroCount(can);
+        int all = LanesNow(e, v.Way), open = CarLanes(e, v.Way); if (e.Flex && all < e.T.Lanes(v.Way) && !(v.Turn > 0.6f && RightOpen(e, v.Way)) && (can & ~(1u << e.T.Lanes(v.Way))) != 0) can &= ~(1u << e.T.Lanes(v.Way)); /* cars are parked there */ if (can == 0) return Math.Clamp(v.Lane, 0, all - 1); bool bus = v.Kind == VehicleKind.Bus || v.Urgent; if (!bus && open < all && (can & ~(1u << all)) != 0) can &= ~(1u << all); if (v.Line != null) return 30 - System.Numerics.BitOperations.LeadingZeroCount(can);
         int best = 0, load = int.MaxValue, side = OldLanes ? 0 : NextSide(v, e); for (int b = 0; b <= e.Lanes(v.Way) /* the merge lane too */; b++) { if ((can >> b & 1) == 0) continue; int ln = b - 1, c = Queue(e.Id, v.Way, ln).Count * 3 + Math.Abs(ln - v.Lane) + ((v.P.Seed + b) % 3 == 0 ? 0 : 1) + (side > 0 ? (all - 1 - ln) * 5 : side < 0 ? Math.Max(0, ln) * 5 : 0); if (c < load) { load = c; best = ln; } } return best;
     }
     /// <summary>Metres of standing cars at the end of a lane.</summary>
@@ -524,7 +525,7 @@ public partial class Life
     bool WrongLane(Car v, RoadEdge e, RoadNode n)
     {
         if (v.I + 1 >= v.T.Edges.Length || !_c.Net.Edges.TryGetValue(v.T.Edges[v.I + 1], out var f)) return false; int leg = LegOf(n, e, v.Way == 1); if (leg < 0) return false; if (n.Linked(leg)) return (LaneRules.LanesTo(n, leg, LegOf(n, f, v.T.Dirs[v.I + 1] == 0)) >> (v.Lane + 1) & 1) == 0;
-        if (v.Turn > 0.6f) return v.Lane < CarLanes(e, v.Way) - 1; if (v.Turn < -0.6f) return v.Lane != (Lanes.Pocket(e, v.Way) ? -1 : 0); return f.T.Kind == RoadKind.Ramp && v.Lane != v.Want;
+        if (v.Turn > 0.6f) return v.Lane < (RightOpen(e, v.Way) ? e.T.Lanes(v.Way) : CarLanes(e, v.Way)) - 1; if (v.Turn < -0.6f) return v.Lane != (Lanes.Pocket(e, v.Way) ? -1 : 0); return f.T.Kind == RoadKind.Ramp && v.Lane != v.Want;
     }
     /// <summary>In the wrong lane, close enough to the junction that it matters: falls in behind whoever is ahead in the lane it needs. Nothing to do when nobody is there, or after a few seconds of waiting.</summary>
     (float room, float speed)? DropIn(Car v, RoadEdge e, float d, ref float v0)
@@ -559,7 +560,7 @@ public partial class Life
     /// <summary>Moves over one lane when there is room beside us. Nobody squeezes in.</summary>
     void Shift(Car v, RoadEdge e, int want)
     {
-        float left = e.Length - CutOut(e, v.Way) - v.S; int to = v.Lane + Math.Sign(want - v.Lane); if (to == -1 && left > Lanes.PocketLength + Lanes.Taper - v.Len * 0.5f) return; if (to == -1 && v.Lane == 0 && left < 4) return; if (to >= e.T.Lanes(v.Way) && (!e.Merge(v.Way) || e.MergeOpen(v.Way, v.S - v.Len * 0.5f) < 0.9f) || e.Flex && to > v.Lane && to >= LanesNow(e, v.Way)) return; /* not open yet */ if (v.Between) return; // one lane at a time
+        float left = e.Length - CutOut(e, v.Way) - v.S; int to = v.Lane + Math.Sign(want - v.Lane); if (to == -1 && left > Lanes.PocketLength + Lanes.Taper - v.Len * 0.5f) return; if (to == -1 && v.Lane == 0 && left < 4) return; if (to >= e.T.Lanes(v.Way) && (!e.Merge(v.Way) || e.MergeOpen(v.Way, v.S - v.Len * 0.5f) < 0.9f) || e.Flex && to > v.Lane && to >= LanesNow(e, v.Way) && !MayRight(v, e)) return; /* not open yet */ if (v.Between) return; // one lane at a time
         // Nobody moves in front of somebody who would have to brake hard for it, or behind somebody they would have to brake hard for themselves. The closer they are to where they have to be over there, the less picky.
         // And nobody cuts across in the last metres before a junction: what a car can't finish before the line it does not begin.
         bool street = !OldLanes && !e.T.Fast && v.Line == null && v.I + 1 < v.T.Edges.Length && (v.Way == 0 ? e.B : e.A).Legs.Length > 2; if (street && left - v.Len * 0.5f < 3 + v.V * 1.2f) return; float reach = street ? LaneRoom(v, e) : 120;
@@ -682,7 +683,7 @@ public partial class Life
             // From a ramp into the merge lane, or the lane beside it; never straight across to the far side of the highway. Along the highway everybody stays where they are.
             if (on.T.Kind == RoadKind.Ramp) { var at0 = v.Way == 0 ? on.B : on.A; if (at0.Legs.Length == 2) return v.P.Seed % n; /* the ramp opens into several lanes */ return !OnRight(at0, on) || MergeLane.Fork(at0, on) < 0 ? 0 : f.Merge(way) ? n : n - 1; } if (v.Lane >= n && f.Merge(way) && on.Merge(v.Way)) return n; if (on.T.TakesMergeLane && MathF.Abs(v.Turn) < 0.6f) return Math.Clamp(v.Lane, 0, n - 1);
         }
-        if (v.Line is { Kind: TransitKind.Streetcar } || n <= 1) return 0; if (_c.Net.ByHand && Joined(f, way, v, v.Lane, open) is >= 0 and var to) return to; if (_c.Net.Edges.TryGetValue(v.Edge, out var was) && JustBends(v, was, f, v.Way == 0 ? was.B : was.A)) return Math.Clamp(v.Lane, 0, open - 1); if (v.Turn > 0.6f || f.Id == v.Edge) return open - 1; if (v.Turn < -0.6f) return 0;
+        if (v.Line is { Kind: TransitKind.Streetcar } || n <= 1) return 0; if (_c.Net.ByHand && Joined(f, way, v, v.Lane, open) is >= 0 and var to) return f.Flex ? Math.Min(to, n - 1) : to; /* a lane joined by hand to one where cars are parked now: the one beside it */ if (_c.Net.Edges.TryGetValue(v.Edge, out var was) && JustBends(v, was, f, v.Way == 0 ? was.B : was.A)) return Math.Clamp(v.Lane, 0, open - 1); if (v.Turn > 0.6f || f.Id == v.Edge) return open - 1; if (v.Turn < -0.6f) return 0;
         // Off a ramp that flows into a street: into the lane it lies beside, never across all of them to the median.
         if (!f.T.Fast && _c.Net.Edges.GetValueOrDefault(v.Edge) is { } off && off.T.Kind == RoadKind.Ramp && (v.Way == 0 ? off.B : off.A) is { Legs.Length: > 2 } at) return RampRight(at, off, f) ? open - 1 : 0; return Math.Clamp(v.Lane, 0, open - 1);
     }
@@ -925,11 +926,11 @@ public partial class Life
     /// <summary>A way on by any other arm that this lane can reach and that has room. "strict" is for a car that missed its lane: only where its lane really leads, or it would swap one wrong turn for another, and if need be where it has to wait for room.</summary>
     Trip OtherWay(Car v, RoadEdge e, RoadNode n, int leg, bool strict = false)
     {
-        if (leg < 0) return null; int now = v.I + 1 < v.T.Edges.Length ? v.T.Edges[v.I + 1] : -1, inner = strict && Lanes.Pocket(e, v.Way) ? -1 : 0; var into = -n.Legs[leg].Dir(0); int lanes = LanesNow(e, v.Way); return _c.Onward(e, v.Way, v.S, v.T, true, false, (x, d) =>
+        if (leg < 0) return null; int now = v.I + 1 < v.T.Edges.Length ? v.T.Edges[v.I + 1] : -1, inner = strict && Lanes.Pocket(e, v.Way) ? -1 : 0; var into = -n.Legs[leg].Dir(0); int open = LanesNow(e, v.Way), lanes = RightOpen(e, v.Way) ? e.T.Lanes(v.Way) : open; return _c.Onward(e, v.Way, v.S, v.T, true, false, (x, d) =>
         {
             int j = LegOf(n, x, d == 0); if (j < 0 || x.Id == now) return float.PositiveInfinity; bool hand = n.Linked(leg); if (hand && (LaneRules.LanesTo(n, leg, j) >> (v.Lane + 1) & 1) == 0) return float.PositiveInfinity; if (j == leg) return v.Lane > inner && !hand || v.Len > 6.5f || RoomIn(x, d, CarLanes(x, d) - 1, n, v) < v.Len + Gap + 0.4f ? float.PositiveInfinity : 30;
             var o = n.Legs[j].Dir(0); float ahead = into.Dot(o); bool right = into.X * o.Y - into.Y * o.X > 0; if (hand) return RoomIn(x, d, Math.Max(0, Joined(x, d, v, v.Lane, CarLanes(x, d))), n, v) < v.Len + Gap + 0.4f && _why != 6 ? float.PositiveInfinity : ahead >= 0.82f ? 0 : 4; if (ahead < 0.82f && (right ? v.Lane < lanes - 1 : v.Lane > inner)) return float.PositiveInfinity; int ln = ahead >= 0.82f ? Math.Clamp(v.Lane, 0, CarLanes(x, d) - 1) : right ? CarLanes(x, d) - 1 : 0;
-            if (strict && ahead >= 0.82f && (v.Lane < 0 || x.T.Kind == RoadKind.Ramp && v.Lane != (RampRight(n, x, e) ? CarLanes(e, v.Way) - 1 : 0))) return float.PositiveInfinity; // straight on from a turn lane, or on to a ramp from the far side
+            if (strict && ahead >= 0.82f && (v.Lane < 0 || v.Lane >= open && !e.Merge(v.Way) || x.T.Kind == RoadKind.Ramp && v.Lane != (RampRight(n, x, e) ? CarLanes(e, v.Way) - 1 : 0))) return float.PositiveInfinity; // straight on from a turn lane, or on to a ramp from the far side
             bool full = RoomIn(x, d, ln, n, v) < v.Len + Gap + 0.4f; return full && !strict ? float.PositiveInfinity : (ahead >= 0.82f ? 0 : right ? 4 : 15) + (full ? 20 : 0);
         });
     }

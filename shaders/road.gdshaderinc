@@ -349,11 +349,11 @@ void fragment() {
 	}
 
 	if (v_surf.y >= 0.0) {
-		if (traffic_view > 0.0 && surf == 0) { vec3 c = heat(rd.r * 1.5); alb = mix(alb, c, 0.85 * traffic_view); emit = mix(emit, c * 0.35, traffic_view); }
+		if (traffic_view > 0.0 && surf == 0) { float tv = min(traffic_view, 1.0); vec3 c = traffic_view > 1.5 && rd.r > 0.98 ? vec3(0.30, 0.31, 0.33) : heat(rd.r * 1.5); alb = mix(alb, c, 0.85 * tv); emit = mix(emit, c * 0.35, tv); } // 2 is the parking map: the top value is a road where nobody can park
 		float hi = rd.b > 0.0 ? 1.0 : 0.0; vec3 sel = rd.b > 0.8 ? vec3(0.35, 0.75, 1.0) : players[clamp(int(rd.b * 10.2 + 0.5) - 1, 0, 7)]; // Game.Glow
 		alb = mix(alb, sel, hi * (rd.b > 0.8 ? 0.45 : 0.38)); emit += (rd.b > 0.8 ? vec3(0.08, 0.22, 0.35) : sel * 0.07) * hi;
 	}
-	float dv = data_view * (1.0 - ((surf == 0) ? traffic_view : 0.0));
+	float dv = data_view * (1.0 - ((surf == 0) ? min(traffic_view, 1.0) : 0.0));
 	alb = mix(alb, vec3(dot(alb, vec3(0.4)) * 0.4 + 0.5), 0.85 * dv); emit *= 1.0 - dv;
 
 	ALBEDO = alb; ROUGHNESS = rough; SPECULAR = spec; EMISSION = emit;

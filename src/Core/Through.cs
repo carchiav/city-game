@@ -82,6 +82,11 @@ public sealed partial class City
     }
     /// <summary>How ready this road is for waves: 0 while there is room to spare, 1 when it carries all it can. One driver who brakes a little is enough then, and everybody behind brakes a little more.</summary>
     public float Wavy(RoadEdge e, int w) { if (!e.T.Fast || e.T.Kind == RoadKind.Ramp) return 0; float load = Reaches(e, w) / (Junctions.Sat * Math.Max(1, e.CarLanes(w))); return Mathf.SmoothStep(0.55f, 0.95f, load); }
+    /// <summary>How much longer a drive takes on a road with such waves than without, on average: some waves are small and some nearly stop everybody.</summary>
+    public float WaveDrag(RoadEdge e, int w)
+    {
+        float g = Wavy(e, w); if (g < 0.03f) return 1; float wide = 0.05f + 0.13f * g, sum = 0; const int Sizes = 12, Steps = 24; for (int i = 0; i < Sizes; i++) { float deep = Math.Clamp(g * 1.25f - (i + 0.5f) / Sizes * 0.75f, 0, 0.93f); for (int k = 0; k < Steps; k++) sum += 1 / (1 - (deep < 0.05f ? 0 : deep) * (1 - Mathf.SmoothStep(wide * 0.45f, wide, (k + 0.5f) / Steps * 0.5f))); } return sum / (Sizes * Steps);
+    }
     /// <summary>The share of their speed people drive at here because of a wave: 1 between the waves. It follows from the place and the time alone, so a wave is there before anybody looks, and still there, further back, when they look again.</summary>
     public float WaveAt(RoadEdge e, int w, float s, double time)
     {

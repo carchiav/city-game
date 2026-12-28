@@ -34,7 +34,7 @@ public sealed partial class MapMode : Node3D
     public bool Traffic { get => _traffic; set { _traffic = value; _bTraffic?.SetPressedNoSignal(value); if (_on) Overlays(); } }
     /// <summary>Shows the transit lines in their colours, with every stop.</summary>
     public bool Transit { get => _transit; set { _transit = value; _bTransit?.SetPressedNoSignal(value); if (!value) DropStop(); if (_on) Overlays(); } }
-    bool _jams; /* the traffic data map means the same thing here */ void Overlays() { bool jams = _traffic || _g.View == DataView.Traffic; if (jams != _jams) _tick = 0; _jams = jams; _roads.Traffic = jams; _roads.Transit = _transit; if (_names.Stops != _transit) { _names.Stops = _transit; _names.Stale(); } }
+    bool _jams, _parks; /* the traffic data map means the same thing here */ bool Jams => _traffic || _g.View is DataView.Traffic or DataView.Parking; void Overlays() { bool jams = Jams, parks = _g.View == DataView.Parking; if (jams != _jams || parks != _parks) _tick = 0; _jams = jams; _parks = parks; _roads.Parking = parks; _roads.Traffic = jams; _roads.Transit = _transit; if (_names.Stops != _transit) { _names.Stops = _transit; _names.Stale(); } }
     /// <summary>Squares of buildings that are still being made, for tests.</summary>
     internal int Waiting => _blds?.Waiting ?? 0;
     /// <summary>Another city is about to open.</summary>
@@ -61,8 +61,8 @@ public sealed partial class MapMode : Node3D
     public override void _Process(double delta)
     {
         if (_left > 0) { _left -= Math.Min((float)delta, 1 / 30f); float t = Math.Clamp(_left / Fade, 0, 1); _veil.Modulate = new Color(1, 1, 1, t * t * (3 - 2 * t)); if (_left <= 0) { _veil.Visible = false; _veil.Texture = null; } }
-        if (!_on || _g.City == null || _g.Busy) return; if (_jams != (_traffic || _g.View == DataView.Traffic)) Overlays(); _low = Mathf.MoveToward(_low, _jams || _transit ? 0.22f : 1, (float)delta * 3); Follow(); Sharp(); _blds.Step(delta, _g.Blds.Lit);
-        if (_jams && (_tick -= delta) <= 0) { _tick = 1; _roads.PushTraffic(); }
+        if (!_on || _g.City == null || _g.Busy) return; if (_jams != Jams || _parks != (_g.View == DataView.Parking)) Overlays(); _low = Mathf.MoveToward(_low, _jams || _transit ? 0.22f : 1, (float)delta * 3); Follow(); Sharp(); _blds.Step(delta, _g.Blds.Lit);
+        if (_jams && (_tick -= delta) <= 0) { _tick = 1; if (_parks) _roads.PushParking(); else _roads.PushTraffic(); }
         if ((_check -= delta) <= 0) { _check = 0.4; _roads.Refresh(); if (_stop != null) ShowStop(); } PutCard();
         if (_landOld && _making == null) { _landOld = false; _making = Land(_g.City); } else if (_making is { IsCompleted: true } m) { _making = null; Take(m.Result); }
     }

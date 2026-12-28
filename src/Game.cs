@@ -6,7 +6,7 @@ using Godot;
 
 namespace CityGame;
 
-public enum DataView { None, Land, Air, Noise, Crime, Police, Fire, Health, School, Parks, Traffic, Zones, Jobs, Education, Flows, Transit, Hoods, Under }
+public enum DataView { None, Land, Air, Noise, Crime, Police, Fire, Health, School, Parks, Traffic, Zones, Jobs, Education, Flows, Transit, Hoods, Under, Parking }
 
 /// <summary>The running game: owns the city, everything that draws it, the tools and the interface.</summary>
 public partial class Game : Node3D
@@ -170,21 +170,21 @@ public partial class Game : Node3D
     readonly byte[] _arrows = new byte[RoadView.DataW * RoadView.DataW * 4]; readonly byte[] _marks = new byte[RoadView.KerbW * RoadView.KerbH];
     void PushRoads()
     {
-        foreach (var e in City.Net.Edges.Values) Roads.SetData(e.Slot, City.Looks(e, City.Busy(e)), MathF.Min(1, e.TotalCars / 9000f), Glow(e.Slot)); Roads.PushData(); City.KerbMarks(_marks); Roads.PushKerb(_marks); City.LaneMarks(_arrows); Roads.PushLanes(_arrows);
+        foreach (var e in City.Net.Edges.Values) Roads.SetData(e.Slot, View == DataView.Parking ? City.ParkLook(e) : City.Looks(e, City.Busy(e)), MathF.Min(1, e.TotalCars / 9000f), Glow(e.Slot)); Roads.PushData(); City.KerbMarks(_marks); Roads.PushKerb(_marks); City.LaneMarks(_arrows); Roads.PushLanes(_arrows);
     }
 
     // ------------------------------------------------------------ data maps
 
     public void SetView(DataView v)
     {
-        View = v; Sky.DataView = v is DataView.None or DataView.Zones ? 0 : 1; Roads?.SetTrafficView(v == DataView.Traffic ? 1 : 0); if (Tool is not (ZoneTool or CenterTool)) Zones?.Show(v == DataView.Zones || Tool is RoadTool, v == DataView.Zones); _dataT = 0; if (v is DataView.None or DataView.Traffic or DataView.Zones or DataView.Flows or DataView.Transit or DataView.Under) _terrain?.SetOverlay(null, 0); _tintFor = -1; Hud.RefreshView(); if (DozeT != null) { DozeT.Glass = v == DataView.Transit; if (Tool == DozeT) Hud.RefreshTool(); /* what it takes first depends on the view */ }
+        View = v; Sky.DataView = v is DataView.None or DataView.Zones ? 0 : 1; Roads?.SetTrafficView(v == DataView.Traffic ? 1 : v == DataView.Parking ? 2 : 0); _push = 0; if (Tool is not (ZoneTool or CenterTool)) Zones?.Show(v == DataView.Zones || Tool is RoadTool, v == DataView.Zones); _dataT = 0; if (v is DataView.None or DataView.Traffic or DataView.Zones or DataView.Flows or DataView.Transit or DataView.Under) _terrain?.SetOverlay(null, 0); _tintFor = -1; Hud.RefreshView(); if (DozeT != null) { DozeT.Glass = v == DataView.Transit; if (Tool == DozeT) Hud.RefreshTool(); /* what it takes first depends on the view */ }
     }
     public static Color Ramp(float v, bool goodHigh) { v = Math.Clamp(v, 0, 1); if (!goodHigh) v = 1 - v; var a = new Color(0.82f, 0.16f, 0.13f); var b = new Color(0.97f, 0.78f, 0.24f); var c = new Color(0.17f, 0.66f, 0.33f); return v < 0.5f ? a.Lerp(b, v * 2) : b.Lerp(c, v * 2 - 1); }
     void PaintData()
     {
-        var (map, good) = View switch { DataView.Land => (City.LandValue, true), DataView.Air => (City.Air, false), DataView.Noise => (City.Noise, false), DataView.Crime => (City.Crime, false), DataView.Police => (City.CovPolice, true), DataView.Fire => (City.CovFire, true), DataView.Health => (City.CovHealth, true), DataView.School => (City.CovSchool, true), DataView.Parks => (City.CovPark, true), DataView.Jobs => (People_(b => Math.Min(1, (b.Edge?.Jobless ?? 0) * 3.5f)), false), DataView.Education => (People_(b => b.Education / 130f), true), _ => (null, true) }; if (map == null) return;
+        var (map, good) = View switch { DataView.Land => (City.LandValue, true), DataView.Air => (City.Air, false), DataView.Noise => (City.Noise, false), DataView.Crime => (City.Crime, false), DataView.Police => (City.CovPolice, true), DataView.Fire => (City.CovFire, true), DataView.Health => (City.CovHealth, true), DataView.School => (City.CovSchool, true), DataView.Parks => (City.CovPark, true), DataView.Jobs => (People_(b => Math.Min(1, (b.Edge?.Jobless ?? 0) * 3.5f)), false), DataView.Education => (People_(b => b.Education / 130f), true), DataView.Parking => (ParkField(), true), _ => (null, true) }; if (map == null) return;
         bool homes = View is DataView.Jobs or DataView.Education, cover = View is >= DataView.Police and <= DataView.Parks, high = View == DataView.School;
-        Parallel.For(0, W.SimN, z => { for (int x = 0; x < W.SimN; x++) { int i = z * W.SimN + x; float v = high ? Math.Max(map[i], City.CovHigh[i]) : map[i], a = homes ? Math.Min(0.88f, _mapW[i] * 3) : cover ? Math.Min(0.86f, v * 6) : View == DataView.Land ? 0.8f : Math.Min(0.86f, 0.12f + v * 5); var c = Ramp(v, good); int k = i * 4; _dataPx[k] = (byte)(c.R * 255); _dataPx[k + 1] = (byte)(c.G * 255); _dataPx[k + 2] = (byte)(c.B * 255); _dataPx[k + 3] = (byte)(a * 255); } });
+        Parallel.For(0, W.SimN, z => { for (int x = 0; x < W.SimN; x++) { int i = z * W.SimN + x; float v = high ? Math.Max(map[i], City.CovHigh[i]) : map[i], a = View == DataView.Parking ? Math.Min(0.5f, _mapW[i] * 0.25f) : homes ? Math.Min(0.88f, _mapW[i] * 3) : cover ? Math.Min(0.86f, v * 6) : View == DataView.Land ? 0.8f : Math.Min(0.86f, 0.12f + v * 5); var c = Ramp(v, good); int k = i * 4; _dataPx[k] = (byte)(c.R * 255); _dataPx[k + 1] = (byte)(c.G * 255); _dataPx[k + 2] = (byte)(c.B * 255); _dataPx[k + 3] = (byte)(a * 255); } });
         var img = Image.CreateFromData(W.SimN, W.SimN, false, Image.Format.Rgba8, _dataPx); if (_dataTex == null) _dataTex = ImageTexture.CreateFromImage(img); else _dataTex.Update(img); _terrain.SetOverlay(_dataTex, 0.9f);
     }
 
@@ -313,7 +313,7 @@ public partial class Game : Node3D
         if (SelT != null) { _line.Clear(); int q = SelT.C.IsArc ? 16 : 2; for (int i = 0; i <= q; i++) _line.Add(SelT.Pos(SelT.Length * i / q) + Vector3.Up * 0.8f); o.Poly3(_line, new Color(0.45f, 0.80f, 1f), 4); }
         if (SelC != null) { _line.Clear(); for (int i = 0; i <= SelC.P.Length; i++) { var p = SelC.P[i % SelC.P.Length]; _line.Add(new Vector3(p.X, Math.Max(City.Hf.Sample(p.X, p.Y), 0) + 0.6f, p.Y)); } o.Poly3(_line, new Color(0.45f, 0.80f, 1f), 3); }
         if (View == DataView.Traffic || Tool is RoadTool { Mode: RoadMode.Junction }) Jams(o); if (View == DataView.Transit || Tool is LineTool || Tool is RoadTool { Kind: RoadKind.Rail or RoadKind.Subway } || Tool is CivicTool { Def: { Stop: not null } or { Look: Look.TramDepot or Look.BusDepot } }) LinesMap(o);
-        if (View == DataView.Under) UnderLabels(o); if (View == DataView.Flows) Flows(o); PaintHoods(o); PaintDev(o); if (Tool == null && Rig.Shown < 1400 && !Map.On /* MAP */) Troubles(o);
+        if (View == DataView.Parking) Parks(o); if (View == DataView.Under) UnderLabels(o); if (View == DataView.Flows) Flows(o); PaintHoods(o); PaintDev(o); if (Tool == null && Rig.Shown < 1400 && !Map.On /* MAP */) Troubles(o);
     }
 
     /// <summary>Who uses this road, and where they come from and go to.</summary>

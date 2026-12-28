@@ -1,6 +1,6 @@
 # City Game: open requests
 
-Version 7 (unique buildings, exact building types, rush-hour lanes, traffic that flows; project number 0.7.0) is on GitHub as v7.0 since 27 December 2026, with the game for Windows, Mac and Linux, the room server, and Harbor Mesa as a test city. It is installed on this PC.
+Version 7.1 (parking map, parked cars leave the rush-hour lane, office lots fill in the morning; project number 0.7.1) is in the source on GitHub since 27 December 2026. It is not a release yet: friends and the room server still get v7.0, and whoever plays together needs the same version.
 
 ## How this file works
 
@@ -9,7 +9,7 @@ Version 7 (unique buildings, exact building types, rush-hour lanes, traffic that
 - **Whoever fixes** keeps the state in the table right, and moves the entry to `HISTORY.md` in a line or two once it is built, tested and in a version the user can play.
 - States: **open**, **in work**, **in the source** (built and checked, not in the installed game yet), **asked** (needs an answer from the user).
 - Lines in quotes are the user's own words. The user's rule: "THE GOAL IS NOT ZERO ISSUES WITH A SPECIFIC GAME ELEMENT, IT IS JUST TO ADDRESS MY SPECIFIC PROBLEM AND FIX IT WELL."
-- Next free number: 254.
+- Next free number: 260.
 
 ## What is open
 

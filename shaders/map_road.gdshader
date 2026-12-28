@@ -10,6 +10,7 @@ global uniform vec3 env_cam;
 
 uniform int part = 1;             // 0 casing, 1 fill
 uniform float traffic = 0.0;      // 1 shows live traffic
+uniform float parking = 0.0;      // 1: these are not cars that drive but places that are taken (City.ParkLook)
 uniform int lit_slot = -1;        // the selected road
 uniform sampler2D road_state : filter_nearest, repeat_disable; // 128 x 128: how busy each direction is (halved), share of the length its queue covers
 
@@ -69,8 +70,8 @@ void fragment() {
 			float busy, line;
 			if (one || px < 3.4) { busy = max(v.x, v.y); line = px < 2.4 ? 1.0 : clamp((hw * 0.60 - abs(x)) / fw + 0.5, 0.0, 1.0); }
 			else { busy = x > 0.0 ? v.x : v.y; line = clamp((hw * 0.27 - abs(abs(x) - hw * 0.46)) / fw + 0.5, 0.0, 1.0); }
-			if (cls == 0) line *= max(smoothstep(0.95, 1.4, upm), smoothstep(0.50, 0.58, busy)); // side streets only close up, or when they are busy
-			shown = line * traffic * (past > 0.0 ? 0.0 : 1.0); c = mix(c, jam(busy), bands ? 1.0 : shown);
+			if (cls == 0 && parking < 0.5) line *= max(smoothstep(0.95, 1.4, upm), smoothstep(0.50, 0.58, busy)); // side streets only close up, or when they are busy
+			shown = line * traffic * (past > 0.0 ? 0.0 : 1.0); c = mix(c, parking > 0.5 && busy > 1.4 ? map_rgb(0xB4B6BA) : jam(busy), bands ? 1.0 : shown);
 		}
 		if (one && upm > 1.3) {
 			float size = min(15.0 / upm, hw * 1.7), y = mod(s - 14.0, 46.0) / size, ax = abs(x) / size, e = fw / size, shaft = min(0.075 - ax, min(y - 0.05, 0.62 - y)), head = min(y - 0.52, (1.0 - y) * 0.62 - ax);

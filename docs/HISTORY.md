@@ -30,6 +30,7 @@ What was done, when and why, newest first. What is still open is in `OPEN REQUES
 
 | Version | When | GitHub | What |
 |---|---|---|---|
+| 7.1 | 27 December 2026 | see OPEN REQUESTS | Parking map, parked cars really leave a rush-hour lane, that lane is the turn lane at a corner, office lots fill in the morning, honest drive time on highways |
 | 7 | 27 December 2026 | `v7.0` | Unique buildings, exact building types, wealth in the looks, rush-hour lanes, longer merge lanes, tree brush, trucks and cars side by side, red on the map means cars, green waves, parking next door |
 | 6.1.2 | 27 December 2026 | `v6.1.2` | The room server sets how many play in one city (up to eight), chat history, colors that come back, clearer joining |
 | 6.1.1 | 27 December 2026 | `v6.1.1` | Watch along with a friend, clear words when versions differ, builder fees in the balance, statistics up to today |
@@ -53,6 +54,18 @@ What was done, when and why, newest first. What is still open is in `OPEN REQUES
 
 The old games with their demo cities are in `_engine/backups/version <n> game`.
 
+## New in 7.1 (requests 254 to 259, 27 December): parking you can see
+
+Saves stay format 13, so 7.0 and 7.1 read each other's cities.
+
+- **254.** "why are there still cars in the rush hour lane during rush hour parked. at 7:23 am". In sight a car left only when a trip happened to begin at the building beside it on a road that was not crowded, and the last one before a corner had no room to pull out and shut in all behind it; near the camera they were left until 8:12. Now each has its time to go between 6:09 and 6:54 (2:09 to 2:54 pm for the second one), drivers let the late ones in, and whoever is left 5 minutes after the lane opens fades out (`Life.StepLeaving`). In the test 34 of 34 in sight drove off, none was towed. Nobody parks there any more in the last 45 minutes
+- **255.** "if a rush hour lane is the right turn lane will the cars stop parking way before the intersection to allow right turns". It stopped only 11 m before the corner. Now up to 45 m are free wherever somebody can turn right (`RushLane.RightRoom`), and whoever turns right drives there at any hour (`Life.RightOpen`)
+- **256.** "some of the simulated trips should be assigned to cars parked in rush hour lane. if i click on one right after it leaves then the probability collapses so to speak onto the car". A car that sets out gets one of the counted trips that begin within a walk of it: of somebody who lives there in the morning, of a visitor in the afternoon (`Life.TripFrom`)
+- **257.** "add a parking availability overlay". City maps, Free parking: `Core/ParkMap.cs` (places and free ones at this hour), `ParkView.cs` (ground, numbers), also on the web map. Gray: nobody can park there
+- **258.** "why does it say about as long as when empty" on a jammed highway. `LoadOf` left out stop-and-go waves (`City.WaveDrag`) and did not say that the 124 cars waiting stood in the exit lane
+- **259.** "can you check that office lots gradually get empty as people leave work and fill in during morning rush". Evenings were right, mornings were not: a lot in sight had 20% of its places taken at 7:54 where the equations said 41%, because as many left by chance as came. Now whoever is missing is sent out from the nearest street out of sight on a trip that ends there, and nobody leaves a lot that should be fuller (`Life/Arrivals.cs`). Test `LotDay`
+
+Found on the way: a lane joined by hand could lead into a rush-hour lane while cars were parked in it.
 ## New in 7 (requests 163 and 227 to 252, 27 December): unique buildings, streets that change with the hour
 
 It began as 6.1.3 (a pre-release that nobody was offered). The user: "theres so many changes that we should name this release citygame 7". Saves are format 13. **163** (many police posts downtown) is 252.

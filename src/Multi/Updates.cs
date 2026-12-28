@@ -21,8 +21,10 @@ public static class Updates
     public static UpdateNote Found { get; private set; } static bool _asked; /// <summary>Whether GitHub or the room server said anything the last time.</summary>
     public static bool Answered { get; private set; }
     /// <summary>What the player gets to read once after an update, and any time from the title screen. Written anew for every version; RoomTest complains when it was forgotten.</summary>
-    public const string NewsFor = "7.0"; public static readonly string[] News =
+    public const string NewsFor = "7.1"; public static readonly string[] News =
     {
+        "New in 7.1: a parking map (City maps, Free parking) that shows how many places are free in every street, lot and garage at this hour.",
+        "Also new: parked cars drive out of a rush-hour lane before it opens, and nobody parks where that lane is needed for turning right.",
         "Unique buildings: a new tab with 28 of them, from a donut bakery to a twisting tower. Your city can have one of each.",
         "Exact type, at the right end of the zone tray: say which building may come, for example only cottage courts.",
         "Homes and small shops look like the wealth of their street, and now and then something odd turns up.",

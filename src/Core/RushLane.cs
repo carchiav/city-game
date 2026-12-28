@@ -23,7 +23,18 @@ public static class RushLane
     {
         if (Rush(hour)) return 0; float to = Mathf.PosMod((hour < From1 || hour >= To2 ? From1 : From2) - hour, 24), since = Mathf.PosMod(hour - (hour < From1 || hour >= To2 ? To2 : To1), 24); return Math.Clamp((to - 0.1f) / Clear, 0, 1) * Math.Clamp(since / 0.5f, 0, 1);
     }
+    /// <summary>Clock hours until the lane opens next.</summary>
+    public static float Until(float hour) => Mathf.PosMod((hour < From1 || hour >= To2 ? From1 : From2) - hour, 24);
+    /// <summary>Whether anybody still parks there: not once the others are leaving, and not right after rush hour.</summary>
+    public static bool Takes(float hour) => !Rush(hour) && Until(hour) > Clear && Room(hour) > 0.4f;
     public const string Hours = "7 to 10 am and 3 to 7 pm";
+    /// <summary>Metres before the stop line where nobody may park in the lane, because whoever turns right there needs it, at any hour. 0 where nobody can turn right, or the road is too short.</summary>
+    public static float RightRoom(RoadEdge e, int way)
+    {
+        if (!e.Flex || way == 1 && e.T.OneWay) return 0; var n = way == 0 ? e.B : e.A; if (n == null || n.Legs.Length < 3 || n.Shape != JunctionShape.Junction) return 0; float len = e.Length - e.CutA - e.CutB; if (len < 55) return 0;
+        var L = n.Legs; int leg = -1; for (int i = 0; i < L.Length; i++) if (L[i].E == e && L[i].AtStart == (way == 1)) leg = i; if (leg < 0) return 0; var into = -L[leg].Dir(0);
+        for (int j = 0; j < L.Length; j++) { if (j == leg || !L[j].CanLeave || !n.May(leg, j)) continue; var o = L[j].Dir(0); if (into.Dot(o) < 0.82f && into.X * o.Y - into.Y * o.X > 0) return Math.Min(45, len * 0.4f); } return 0;
+    }
 }
 
 public sealed partial class City

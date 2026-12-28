@@ -45,6 +45,12 @@ public sealed partial class MapRoads : Node3D
     // ------------------------------------------------------------ what the map asks for
 
     public bool Traffic { set { foreach (var m in _mat) m.SetShaderParameter("traffic", value ? 1f : 0f); } }
+    public bool Parking { set { foreach (var m in _mat) m.SetShaderParameter("parking", value ? 1f : 0f); } }
+    /// <summary>How full the places along every road are now, both sides alike.</summary>
+    public void PushParking()
+    {
+        foreach (var e in _c.Net.Edges.Values) { int k = e.Slot * 4; if (k < 0 || k + 3 >= _state.Length) continue; _state[k] = _state[k + 1] = (byte)(Math.Clamp(_c.ParkLook(e) / 2, 0, 1) * 255); _state[k + 2] = _state[k + 3] = 0; } _img.SetData(RoadView.DataW, RoadView.DataW, false, Image.Format.Rgba8, _state); _tex.Update(_img);
+    }
     public bool Transit { set { foreach (var l in _lines) l.Visible = value; } }
     public void Highlight(RoadEdge e) { foreach (var m in _mat) m.SetShaderParameter("lit_slot", e?.Slot ?? -1); }
 
