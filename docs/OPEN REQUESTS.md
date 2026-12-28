@@ -1,6 +1,6 @@
 # City Game: open requests
 
-Version 7.1 (parking map, parked cars leave the rush-hour lane, office lots fill in the morning; project number 0.7.1) is in the source on GitHub since 27 December 2026. It is not a release yet: friends and the room server still get v7.0, and whoever plays together needs the same version.
+Version 7.1 (parking map, parked cars leave the rush-hour lane, office lots fill in the morning; project number 0.7.1) is in the source on GitHub since 27 December 2026. The game for Windows is built, tried once (a town grew and was drawn) and lies in `City Game 7.1 for Windows`; `City Game for Windows` is still 7.0, with a copy in `_engine/backups/version 7.0 game`. It is not a release yet: friends and the room server still get v7.0, and whoever plays together needs the same version.
 
 ## How this file works
 
