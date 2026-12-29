@@ -1,4 +1,16 @@
-CITY GAME, version 7.1 (29 December 2026)
+CITY GAME, version 7.2 (29 December 2026)
+
+NEW IN VERSION 7.2
+Cars turn left into a lot, and out of it, from the lane beside the middle of the
+road. Fewer cars get in each other's way at driveways and disappear.
+Cars that turn around wait within one lane.
+Intersections share out their lanes better: where a wide road meets a small street
+straight ahead, one lane goes straight on and the others turn. Lanes you joined by
+hand stay as they are.
+A new landmark: the offices of McParlane & Associates on Viewridge Avenue. In the
+finished San Diego it stands at its real place. That is a new file on GitHub,
+San.Diego.7.2.city; your own San Diego stays as it is and opens too.
+Cities saved with version 7.2 do not open in older versions.
 
 NEW IN VERSION 7.1
 The real San Diego, as land to build on: New city, San Diego, then The real San

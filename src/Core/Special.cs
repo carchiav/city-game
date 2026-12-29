@@ -76,6 +76,7 @@ public static class Special
         U(Look.LmObelisk, "One America Plaza", "The tallest tower of San Diego, folded to a point at the top. The trolley stops at its foot.", Landmarks, Dev.CO3, 7, 7, 153, 0, 2300, 430),
         U(Look.LmEmerald, "Emerald Plaza", "Seven hexagons of different heights with slanted tops that glow green at night.", Landmarks, Dev.CO3, 8, 8, 135, 0, 1900, 360),
         U(Look.LmHarborHotels, "Harbor towers", "Two hotel towers with green roofs, right on the bay.", Landmarks, Dev.CS3, 14, 9, 158, 0, 1500, 640),
+        U(Look.LmMcParlane, "McParlane & Associates", "Mechanical engineers in a low, pale building on Viewridge Avenue, behind a bank full of trees.", Landmarks, Dev.CO2, 9, 9, 6, 0, 60, 9.5),
 
         // The university on the mesa (Buildings/LotCampus.cs). The last four may be built as often as one likes.
         U(Look.UcUnion, "Student center", "A square with a fountain, terraces to sit on, and food on every side of it.", Campus, Dev.CS2, 14, 23, 20, 0, 520, 190),

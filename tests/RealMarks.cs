@@ -42,6 +42,8 @@ public partial class RealCity
             if (!Enum.TryParse<Look>(m.Kind[5..], out var look) || Special.Of(look) is not { } def) continue; float a = m.Angle * MathF.PI / 180; var p = m.P; bool known = Turned.TryGetValue(look, out var t); if (!known) { yield return new(m, look, def, p, def.W >= def.D ? a + MathF.PI / 2 : a, false); continue; }
             float front = t.Front * MathF.PI / 180; if (t.X != 0) p = new Vector2(t.X, t.Z) - new Vector2(W.TX, W.TZ) * W.Tile; if (t.Snap) { float best = 9; for (int k = 0; k < 4; k++) { float off = MathF.Abs(Mathf.AngleDifference(a + k * MathF.PI / 2, front)); if (off < best) { best = off; a += 0; front = off < MathF.PI / 4 ? a + k * MathF.PI / 2 : front; } } } yield return new(m, look, def, p, front, true);
         }
+		// the map data has no name for this one: the offices of McParlane & Associates, 4830 Viewridge Avenue
+		if (!_places.Any(p => p.Kind == "mark:LmMcParlane")) { var p = new Vector2(8981, -7697) - new Vector2(W.TX, W.TZ) * W.Tile; var def = Special.Of(Look.LmMcParlane); if (W.Inside(p.X, p.Y, 40)) yield return new(new("mark:LmMcParlane", def.Name, p, 0, 50, 34), Look.LmMcParlane, def, p, 0, true); }
     }
 
     /// <summary>The map draws the drives on the grounds of a landmark as streets. Dead ends that reach into its lot stop at its edge; a little street that lies in it for the most part goes, if one gets around without it.</summary>

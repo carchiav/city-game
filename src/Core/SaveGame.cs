@@ -11,8 +11,8 @@ namespace CityGame;
 /// <summary>Saved cities: one compressed file each in the user folder.</summary>
 public static class SaveGame
 {
-    /// <summary>Cities saved by the first version (4) and by the second (5) still open. 6 knows lanes that are joined by hand, 7 has no lines that run by themselves, 8 has land bought by the tile, kinds of city centers and traffic that only passes through, 9 has crosswalks between junctions, 10 has the narrow highway and ramps that remember the merge lane they asked for, 11 has a clock that runs apart from the calendar, 13 has plots zoned for one building type, 14 has custom city centers.</summary>
-    const int Version = 14, Oldest = 4; public static string Dir => ProjectSettings.GlobalizePath("user://saves");
+    /// <summary>Cities saved by the first version (4) and by the second (5) still open. 6 knows lanes that are joined by hand, 7 has no lines that run by themselves, 8 has land bought by the tile, kinds of city centers and traffic that only passes through, 9 has crosswalks between junctions, 10 has the narrow highway and ramps that remember the merge lane they asked for, 11 has a clock that runs apart from the calendar, 13 has plots zoned for one building type, 14 has custom city centers, 15 may hold a building that 7.1 does not know.</summary>
+    const int Version = 15, Oldest = 4; public static string Dir => ProjectSettings.GlobalizePath("user://saves");
     public readonly record struct Info(string File, string Name, int Pop, double Money, string Date, DateTime When);
     /* the same signs on every computer: a Mac would take names that Windows cannot open */ static string Safe(string n) { n = new string(n.Select(c => c < 32 || "<>:\"/\\|?*".Contains(c) ? '_' : c).ToArray()).TrimEnd('.', ' '); return n.Trim().Length == 0 ? "City" : n.Trim(); }
 
