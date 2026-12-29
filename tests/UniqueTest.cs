@@ -13,15 +13,15 @@ public partial class UniqueTest : Node3D
     const float X = 4096, Z = 4096;
     void All()
     {
-        BuildingFactory.Init(); string part = ShotRig.Arg("part", ""); if (part is "" or "put") Put(); if (part is "" or "odd") Rare();
+        BuildingFactory.Init(); string part = ShotRig.Arg("part", ""); if (part is "" or "put") Put(); if (part is "" or "odd") Rare(); if (part == "water") Shore();
     }
     static Building Set(City c, SpecialDef d, float x, float z) => c.PlaceFree(d.Look, 4, 2, 7, new Vector2(x, z + RoadType.Of(RoadKind.Road).Half + d.D * 4 + 0.05f), -MathF.PI / 2, d.W, d.D, true);
     void Put()
     {
-        var c = Checks.Flat(); c.NameMaker = Names.Make; c.Free = false; c.Money = 9e9; for (int i = 0; i < 4; i++) SimTest.Road(c, RoadKind.Road, new Vector2(X - 420, Z + i * 150), new Vector2(X + 420, Z + i * 150)); SimTest.Road(c, RoadKind.Road, new Vector2(X - 420, Z), new Vector2(X - 420, Z + 450));
+        var c = Checks.Flat(); c.NameMaker = Names.Make; c.Free = false; c.Money = 9e9; const float Row = 350; for (int i = 0; i < 6; i++) SimTest.Road(c, RoadKind.Road, new Vector2(X - 420, Z + i * Row), new Vector2(X + 420, Z + i * Row)); SimTest.Road(c, RoadKind.Road, new Vector2(X - 420, Z), new Vector2(X - 420, Z + 5 * Row));
         float x = X - 390, z = Z; int n = 0; var wrong = new List<string>(); foreach (var d in Special.Unique)
         {
-            if (x + d.W * 8 > X + 400) { x = X - 390; z += 150; } double was = c.Money; double says = c.PlaceCost(d.Look, 4, 2, 7, new Vector2(x, z), d.W, d.D); var b = Set(c, d, x + d.W * 4, z); x += d.W * 8 + 6; if (b == null) { wrong.Add($"{d.Name} not built"); continue; } n++;
+            if (x + d.W * 8 > X + 400) { x = X - 390; z += Row; } double was = c.Money; double says = c.PlaceCost(d.Look, 4, 2, 7, new Vector2(x, z), d.W, d.D); var b = Set(c, d, x + d.W * 4, z); x += d.W * 8 + 6; if (b == null) { wrong.Add($"{d.Name} not built"); continue; } n++;
             if (Math.Abs(was - c.Money - says) > 1 || says < 1e6) wrong.Add($"{d.Name} cost {was - c.Money:N0} instead of {says:N0}"); if (b.Homes != d.Homes || b.IsHome != d.Homes > 0 || d.Homes == 0 && b.Capacity != d.Jobs || b.Capacity <= 0) wrong.Add($"{d.Name}: {b.Homes} homes, room for {b.Capacity}"); if (b.Edge == null) wrong.Add($"{d.Name} has no street"); if (b.Civic != null || !b.Fixed) wrong.Add($"{d.Name} counts as a service"); if (Set(c, d, X, Z - 60) != null) wrong.Add($"{d.Name} twice"); if (!c.HasUnique(d.Look)) wrong.Add($"{d.Name} not known");
             if (Names.Make(b.Spec) != d.Name || People.Words(d.Look) != d.Name) wrong.Add($"{d.Name} is called {Names.Make(b.Spec)}");
         }
@@ -29,6 +29,15 @@ public partial class UniqueTest : Node3D
         var again = SaveGame.FromBytes(SaveGame.Bytes(c)); Check("saved with the city", Special.Unique.All(d => again.Buildings.Values.Count(b => b.Look == d.Look && b.Fixed) == 1)); var last = Special.Unique.Last(); double m = c.Money; c.Undo(); Check("undo takes it away and gives the money back", !c.HasUnique(last.Look) && c.Money > m + last.Cost * 0.9, $"{(c.Money - m) / 1e6:0} million back"); Check("then it can be built again", Set(c, last, x - 20, z) != null);
         var one = Checks.Flat(); one.NameMaker = Names.Make; one.Free = true; SimTest.Road(one, RoadKind.Road, new Vector2(X - 200, Z), new Vector2(X + 200, Z)); int at = W.SimIndex(X + 60, Z + 60); for (int i = 0; i < 40; i++) one.QaServe(); float before = one.LandValue[at]; Set(one, Special.Of(Look.UqClock), X, Z); for (int i = 0; i < 40; i++) one.QaServe(); Check("the land around is worth more", one.LandValue[at] > before + 0.02f, $"{before:0.000} to {one.LandValue[at]:0.000}");
         var l = one.CopyLayout(new Vector2(X, Z + 20), 0, new Vector2(150, 80)); Check("a copied piece of city leaves it out", l == null || l.Lots.All(o => Special.Of(o.Look) is not { Rare: false }));
+    }
+    /// <summary>Those that stand in the water, along the shore streets of --city file.</summary>
+    void Shore()
+    {
+        var c = SaveGame.Load(Qa.City); c.CivicSize = BuildingFactory.CivicSize; c.NameMaker = Names.Make; c.Free = true; foreach (var d in Special.Unique.Where(d => d.Water))
+        {
+            var bed = c.Hf.H.ToArray(); var tool = new AssetTool(c, null); int spots = 0; Building b = null; var why = new Dictionary<string, int>(); foreach (var e in c.Net.Edges.Values.Where(e => e.T.Zonable)) { for (float s = 20; s < e.Length - 20 && b == null; s += 20) foreach (float side in new[] { -1f, 1f }) foreach (float gap in new[] { 0.05f, 25, 50, 68 }) { if (e.BridgeAt(s) || b != null) continue; var o = e.C.Right(s) * side; var at = e.C.At(s) + o * (e.T.Half + d.D * 4 + gap); float a = MathF.Atan2(-o.Y, -o.X); if (c.PlaceError(City.FreeQuad(at, a, d.W, d.D), d.Look) is { } no) { why[no] = why.GetValueOrDefault(no) + 1; continue; } spots++; b = c.PlaceFree(d.Look, 4, 2, 7, at, a, d.W, d.D, true); break; } if (b != null) break; }
+            Check($"{d.Name} finds a shore", b != null, b == null ? string.Join(", ", why.Select(q => $"{q.Key} {q.Value}")) : $"at {b.Center.X:0}, {b.Center.Y:0}, {b.Y:0.0} m over the water, street {b.Edge?.Name}"); if (b != null) { Check("   the bed of the water stays as it was", bed.AsSpan().SequenceEqual(c.Hf.H)); Check("   an ordinary house may not stand there", c.PlaceError(City.FreeQuad(b.Center, 0, 2, 3)) != null); }
+        }
     }
     void Rare()
     {

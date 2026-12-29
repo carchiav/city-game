@@ -7,14 +7,14 @@ namespace CityGame;
 /// <summary>A building there is only one kind of. Unique ones are put up by the player, one of each in a city; rare ones turn up by themselves now and then between ordinary buildings of low and medium zones.</summary>
 public sealed record SpecialDef(Look Look, string Name, string Blurb, string Group, Dev Dev, int W, int D, float Height, int Homes, int Jobs, double Cost)
 {
-    public bool Rare; public int W1, D1; /* rare ones fit lots from W by D up to W1 by D1 */ public int MaxW => Math.Max(W, W1); public int MaxD => Math.Max(D, D1);
+    public bool Rare; /* stands in the water with its front at a street on the shore */ public bool Water; public int W1, D1; /* rare ones fit lots from W by D up to W1 by D1 */ public int MaxW => Math.Max(W, W1); public int MaxD => Math.Max(D, D1);
     /// <summary>How much people like to live near it: added to the land value around, like a landmark of the city but smaller.</summary>
     public float Value => Rare ? 0 : 0.16f; public float Radius => 420;
 }
 
 public static class Special
 {
-    static SpecialDef U(Look l, string name, string blurb, string group, Dev d, int w, int dp, float h, int homes, int jobs, double millions) => new(l, name, blurb, group, d, w, dp, h, homes, jobs, millions * 1e6);
+    public const string Landmarks = "Landmarks"; static SpecialDef U(Look l, string name, string blurb, string group, Dev d, int w, int dp, float h, int homes, int jobs, double millions) => new(l, name, blurb, group, d, w, dp, h, homes, jobs, millions * 1e6);
     static SpecialDef Odd(Look l, string name, string blurb, Dev d, int w0, int w1, int d0, float h, int homes, int jobs) => new(l, name, blurb, "Rare", d, w0, d0, h, homes, jobs, homes * 520000 + jobs * 60000) { Rare = true, W1 = w1, D1 = 6 };
 
     public static readonly SpecialDef[] All =
@@ -49,6 +49,31 @@ public static class Special
         U(Look.UqBiodomes, "Garden domes", "Desks between palms under three glass domes. The meeting room has frogs.", "Offices", Dev.CO3, 8, 6, 15, 0, 300, 86),
         U(Look.UqInverted, "Upside-down pyramid", "Wider with every floor, and in its own shade all day.", "Offices", Dev.CO2, 5, 5, 41, 0, 460, 118),
         U(Look.UqDeco, "Golden spire", "Thirty-one floors in steps, with a golden crown and a needle on top.", "Offices", Dev.CO3, 5, 5, 138, 0, 1350, 360),
+
+        // Landmarks of San Diego, drawn after the real ones; sizes from maps, prices are my estimates of what it would cost to build them today.
+        U(Look.LmHotelDel, "Hotel del Coronado", "White walls, red roofs and a ballroom like a circus tent. When it opened in 1888 it was the biggest resort in the world.", Landmarks, Dev.CS3, 22, 18, 51, 0, 1300, 780),
+        U(Look.LmMidway, "USS Midway", "An aircraft carrier that sailed for 47 years and is a museum now. Needs a street along the shore, with water behind.", Landmarks, Dev.CS2, 15, 40, 57, 0, 290, 520) with { Water = true },
+        U(Look.LmStarOfIndia, "Star of India", "An iron sailing ship from 1863 that still puts to sea now and then. Needs a street along the shore, with water behind.", Landmarks, Dev.CS2, 5, 12, 38, 0, 24, 28) with { Water = true },
+        U(Look.LmCrystalPier, "Crystal Pier", "White cottages on a wooden pier. Guests fall asleep over the surf. Needs a street along the shore, with water behind.", Landmarks, Dev.CS3, 5, 32, 12, 0, 22, 34) with { Water = true },
+        U(Look.LmCalifornia, "California Tower", "A bell tower and a tiled dome, built for the exposition of 1915. A museum about people lives below.", Landmarks, Dev.CS3, 9, 9, 63, 0, 110, 165),
+        U(Look.LmBotanical, "Botanical Building", "Ferns and orchids under a dome of thin wooden strips, with a lily pond in front.", Landmarks, Dev.CS2, 12, 14, 19, 0, 16, 32),
+        U(Look.LmOrgan, "Organ Pavilion", "A pipe organ outdoors, with columns on both sides. There is a free concert every Sunday.", Landmarks, Dev.CS2, 12, 11, 22, 0, 9, 21),
+        U(Look.LmMission, "Mission San Diego de Alcala", "The first of the Californian missions. Five bells hang in its wall.", Landmarks, Dev.CS2, 9, 9, 18, 0, 14, 24),
+        U(Look.LmLighthouse, "Old Point Loma Lighthouse", "It stood so high that fog often hid the lamp, so a new one was built further down.", Landmarks, Dev.CS1, 4, 4, 15, 0, 5, 3.4),
+        U(Look.LmPalomar, "Palomar Observatory", "The dome turns with the sky. For decades it held the largest telescope there was.", Landmarks, Dev.CO3, 7, 7, 41, 0, 45, 230),
+        U(Look.LmCabrillo, "Cabrillo Monument", "The captain who sailed into the bay in 1542 looks out over it.", Landmarks, Dev.CS1, 4, 4, 9, 0, 3, 2.8),
+        U(Look.LmSalk, "Salk Institute", "Two rows of laboratories, a bare court between them and a thread of water that points at the ocean.", Landmarks, Dev.CO3, 14, 18, 18, 0, 1000, 310),
+        U(Look.LmGeisel, "Geisel Library", "Eight floors of books held up by concrete arms, wider in the middle than at the foot.", Landmarks, Dev.CO3, 10, 10, 40, 0, 310, 270),
+        U(Look.LmTemple, "San Diego Temple", "White spires beside the freeway, lit all night.", Landmarks, Dev.CS2, 10, 9, 58, 0, 50, 140),
+        U(Look.LmCoaster, "Giant Dipper", "A wooden roller coaster by the beach, from 1925. You hear it before you see it.", Landmarks, Dev.CS1, 18, 8, 23, 0, 70, 26),
+        U(Look.LmDepot, "Santa Fe Depot", "Tiled domes and a hall with wooden beams. Trains have stopped here since 1915.", Landmarks, Dev.CS2, 14, 8, 26, 0, 130, 72),
+        U(Look.LmBallpark, "Downtown ballpark", "Forty thousand seats, a lawn behind center field and an old brick warehouse for a foul pole.", Landmarks, Dev.CS3, 27, 26, 45, 0, 1400, 960),
+        U(Look.LmConvention, "Convention center", "White sails on the roof and a glass hall as long as three blocks.", Landmarks, Dev.CO2, 40, 14, 38, 0, 1700, 880),
+        U(Look.LmCounty, "County building", "Palms in front, the bay behind and a tower with a tiled cap in the middle.", Landmarks, Dev.CO2, 16, 10, 52, 0, 760, 190),
+        U(Look.LmElCortez, "El Cortez", "Once the hotel with the best view in town, now apartments. The red sign on the roof stayed.", Landmarks, Dev.R3, 6, 6, 62, 85, 0, 82),
+        U(Look.LmObelisk, "One America Plaza", "The tallest tower of San Diego, folded to a point at the top. The trolley stops at its foot.", Landmarks, Dev.CO3, 7, 7, 153, 0, 2300, 430),
+        U(Look.LmEmerald, "Emerald Plaza", "Seven hexagons of different heights with slanted tops that glow green at night.", Landmarks, Dev.CO3, 8, 8, 135, 0, 1900, 360),
+        U(Look.LmHarborHotels, "Harbor towers", "Two hotel towers with green roofs, right on the bay.", Landmarks, Dev.CS3, 14, 9, 158, 0, 1500, 640),
 
         Odd(Look.RareRuin, "Half-collapsed house", "One half fell down years ago. Somebody still lives in the other.", Dev.R1, 2, 3, 3, 7, 1, 0),
         Odd(Look.RareTrailer, "Trailer on a lot", "A silver trailer, an awning and a family of plastic flamingos.", Dev.R1, 2, 3, 3, 4, 1, 0),

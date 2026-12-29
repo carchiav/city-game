@@ -97,6 +97,7 @@ public sealed partial class City
         b.Edge = Net.Nearest(f, 22f, out float s, e => Fronts(b.Civic, e) && !e.BridgeAt(e.C.Closest(f, out _)) && FacesRoad(b, e, f, 6.5f)) ?? Net.Nearest(f, 34f, out s, e => Fronts(b.Civic, e) && !e.BridgeAt(e.C.Closest(f, out _)) && FacesRoad(b, e, f, 6.5f));
         // Where a street got narrower or was laid anew a little further off, a longer front yard still leads to it, as long as nothing stands in the way.
         b.Edge ??= Net.Nearest(f, 44f, out s, e => Fronts(b.Civic, e) && !e.BridgeAt(e.C.Closest(f, out _)) && FacesRoad(b, e, f, FarFront) && WayOut(b, e, f));
+        if (b.Edge == null && Special.Of(b.Look) is { Water: true }) b.Edge = Net.Nearest(f, ShoreReach + 14, out s, e => Fronts(b.Civic, e) && !e.BridgeAt(e.C.Closest(f, out _)));
         b.EdgeS = s; if (b.Edge != null) b.EdgeSide = (f - b.Edge.C.At(s)).Dot(b.Edge.C.Right(s)) >= 0 ? 1 : -1;
     }
     /// <summary>The longest way from the front of a lot to the pavement of its street.</summary>

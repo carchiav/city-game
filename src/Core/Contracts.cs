@@ -98,6 +98,7 @@ public enum Look : byte
     PoliceHQ, // one large police building for a dense center
     UqStacked, UqTwist, UqTerraces, UqSilos, UqGate, UqPainted, UqContainers, UqMission, UqCapsules, UqForest, UqMarket, UqCarousel, UqRocket, UqPagoda, UqPalace, UqDonut, UqWindmill, UqShip, UqCubes, UqClock, UqPyramid, UqRing, UqWedge, UqEgg, UqBrewery, UqBiodomes, UqInverted, UqDeco, // unique buildings, one of each in a city (Core/Special.cs)
     RareRuin, RareTrailer, RareBoat, RareTiny, RareDome, RareContainer, RareVictorian, RareSkinny, RareInfill, RareChapel, RareBoarded, // odd ones that turn up now and then in low and medium zones
+    LmHotelDel, LmMidway, LmStarOfIndia, LmCrystalPier, LmCalifornia, LmBotanical, LmOrgan, LmMission, LmLighthouse, LmPalomar, LmCabrillo, LmSalk, LmGeisel, LmTemple, LmCoaster, LmDepot, LmBallpark, LmConvention, LmCounty, LmElCortez, LmObelisk, LmEmerald, LmHarborHotels, // landmarks of San Diego, one of each (Core/Special.cs, Buildings/LotLandmark.cs)
     Count
 }
 

@@ -205,7 +205,7 @@ public sealed class AssetTool : ITool
     public AssetTool(City c, BuildingView v) { _c = c; _v = v; }
     /// <summary>One of the unique buildings in the hand.</summary>
     public void Take(Look l) { What = Kind.Building; Look = l; Stage = 4; Wealth = 2; Turn = 0; W_ = D_ = 0; Snap = Level = true; } bool Only => Special.Of(Look) != null;
-    string _why; double _cost; (RoadEdge e, float s, float side)? _on, _row; public string Hint => What == Kind.Building && Only ? "Click beside a street to put it up     [ ]  turn     Right click  done" : What == Kind.Building ? "Click to place, or hold and pull along a street for a row     [ ]  turn     , .  size     Tab  another version" + (_c.Free ? "     Shift  anywhere" : "") : What == Kind.Tree ? "Hold to plant     , .  height" : "Click to place     [ ]  turn     Tab  another one";
+    string _why; double _cost; (RoadEdge e, float s, float side)? _on, _row; public string Hint => What == Kind.Building && Special.Of(Look) is { Water: true } ? "Click in the water off a street along the shore     Right click  done" : What == Kind.Building && Only ? "Click beside a street to put it up     [ ]  turn     Right click  done" : What == Kind.Building ? "Click to place, or hold and pull along a street for a row     [ ]  turn     , .  size     Tab  another version" + (_c.Free ? "     Shift  anywhere" : "") : What == Kind.Tree ? "Hold to plant     , .  height" : "Click to place     [ ]  turn     Tab  another one";
     public (int w, int d) Size() { if (CivicDef.Of(Look) != null) return _c.CivicSize(Look); var (w0, w1, d0, d1) = Lots.SizeWish(Look, Stage); return (Math.Clamp((w0 + w1 + 1) / 2 + W_, w0, w1), Math.Clamp(Math.Min(d1, d0 + 1) + D_, d0, d1)); }
     public void Enter() { } public void Exit() { _v.GhostAny(null, 0, null, 0); Drop(); } public bool Cancel() => false;
     public bool Key(Key k)
@@ -222,13 +222,14 @@ public sealed class AssetTool : ITool
             {
                 // Beside a road the lot turns to face it and lines up with the pavement.
                 var e = _c.Net.Nearest(p, d * W.Cell * 0.5f + 26, out float s, x => x.T.Zonable);
-                if (e != null) { var r = e.C.Right(s); float side = (p - e.C.At(s)).Dot(r) >= 0 ? 1 : -1; s = Math.Clamp(s, 0, e.Length); Line(e, s, side, d); }
+                if (Special.Of(Look) is { Water: true }) { /* out from the shore, its front to the nearest street */ e = _c.Net.Nearest(p, d * W.Cell * 0.5f + City.ShoreReach + 30, out s, x => x.T.Zonable); if (e != null) { var to = e.C.At(s) - p; float gap = to.Length() - d * W.Cell * 0.5f - e.T.Half; if (to.Length() > 1) { to = to.Normalized(); if (gap < 4) _p = e.C.At(s) - to * (d * W.Cell * 0.5f + e.T.Half + 0.05f); _snapped = MathF.Atan2(to.Y, to.X); } _near = gap <= City.ShoreReach; _on = (e, s, 1); } }
+                else if (e != null) { var r = e.C.Right(s); float side = (p - e.C.At(s)).Dot(r) >= 0 ? 1 : -1; s = Math.Clamp(s, 0, e.Length); Line(e, s, side, d); }
             }
             var q = City.FreeQuad(_p, _snapped, w, d); _cost = _c.Free ? 0 : _c.PlaceCost(Look, Stage, Wealth, Seed, _p, w, d); _why = _c.HasUnique(Look) ? "Your city has this one already. There is only one of each" : any ? null : Error(q) ?? (!_c.Free && !_near ? "Needs a street next to it" : _c.Purse < _cost ? "Not enough money" : null); _v.GhostAny(new BuildingSpec(Look, (byte)w, (byte)d, (byte)Stage, (byte)Wealth, Seed), _c.FreeHeight(q), q, 1);
         }
         else { _v.GhostAny(null, 0, null, 0); if (_down && What == Kind.Tree && _p.DistanceTo(_last) > TreeHeight * 0.45f) Put(); }
     }
-    string Error(Vector2[] q) => _c.PlaceError(q) ?? (_on is { } o && o.e.BridgeAt(o.s) ? "The street is a bridge here" : null);
+    string Error(Vector2[] q) => _c.PlaceError(q, Look) ?? (_on is { } o && o.e.BridgeAt(o.s) ? "The street is a bridge here" : null);
     /// <summary>Beside this street, facing it.</summary>
     void Line(RoadEdge e, float s, float side, int d) { _on = (e, s, side); var o = e.C.Right(s) * side; _p = e.C.At(s) + o * (e.T.Half + d * W.Cell * 0.5f + 0.05f); _snapped = MathF.Atan2(-o.Y, -o.X) + MathF.Round(Turn / (MathF.PI / 2)) * MathF.PI / 2; _near = true; }
     /// <summary>A row pulled along a street: one lot beside the other as far as the mouse has come, leaving out what is taken. It goes round corners with the mouse.</summary>
