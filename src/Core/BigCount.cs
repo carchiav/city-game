@@ -16,6 +16,10 @@ public sealed partial class City
 {
     /// <summary>From how many pieces of road on a city is counted this way. Tests change it.</summary>
     public static int BigFrom = 25000;
+    /// <summary>A town of this game stands for a region made small: three vehicles on the road for every trip counted, a minute at the wheel counts as 2.2, and nobody looks for work farther off than some minutes. A map as large as the real place needs none of that: with it all of San Diego stood in a jam three times slower than empty roads, 67 minutes to work, and lost a third of its people in 16 days. So it fades from 25,000 to 40,000 pieces of road: 1.5 vehicles a trip, minutes as they are, 450 seconds instead of 210 (24 minutes to work; the real one about 25).</summary>
+    public static float Patience = 210, Minute = 2.2f;
+    void ToScale() { float real = Math.Clamp((Net.Edges.Count - BigFrom) / 15000f, 0, 1); Patience = Godot.Mathf.Lerp(210, 450, real); Minute = Godot.Mathf.Lerp(2.2f, 1, real); Junctions.Bustle = Godot.Mathf.Lerp(3, 1.5f, real); }
+    static float BigPull(float t) => MathF.Exp(-t / Patience) + 0.025f * MathF.Exp(-t / (Patience * 5.24f));
     /// <summary>Trips in one portion, unless a street has so many that it would be more than Portions, or so few that there would be next to none; and the share of the work in reach that is too far away to look for.</summary>
     const float Portion = 0.05f; const int Portions = 600; const float TooFar = 0.01f;
 
@@ -72,7 +76,7 @@ public sealed partial class City
                     }
                     int u = (int)(uint)x; float t = BitConverter.UInt32BitsToSingle((uint)(x >> 32)); if (t != l[u].T) continue; order[count++] = u;
                     if (need != null) { if (need[u] != 0 && --left == 0) break; }
-                    else { int p = l[u].Pred; if (p >= 0) dist[u] = dist[link[p].From] + link[p].Len; if (work != null) { lately += work[u]; if (count == look) { look += 512; seen += lately; float pull = Pull(t); found += lately * pull; lately = 0; if (!way) foreach (int e in exits) if (l[e].T <= t) way = true; if (t > 600 && (allWork - seen) * pull < TooFar * found && (way || outside * MathF.Exp(-(t + 60) / 420f) < TooFar * found)) break; } } }
+                    else { int p = l[u].Pred; if (p >= 0) dist[u] = dist[link[p].From] + link[p].Len; if (work != null) { lately += work[u]; if (count == look) { look += 512; seen += lately; float pull = BigPull(t); found += lately * pull; lately = 0; if (!way) foreach (int e in exits) if (l[e].T <= t) way = true; if (t > 600 && (allWork - seen) * pull < TooFar * found && (way || outside * MathF.Exp(-(t + 60) / 420f) < TooFar * found)) break; } } }
                     for (int k = fi[u], end = fi[u + 1]; k < end; k++)
                     {
                         int v = arm[k].To; float tv = t + arm[k].Cost; if (!(tv < l[v].T)) continue; l[v].T = tv; l[v].Pred = k;
@@ -172,7 +176,7 @@ public sealed partial class City
                 var near0 = s.Near[o]; Array.Fill(q.Best, 1e9f); for (int z = 0; z < near0.Length; z++) { int a = near0[z]; float t0 = s.NearFeet[o][z] / 1.35f + s.Stops.Wait[a]; var row = s.Stops.Time.AsSpan(a * S, S); for (int j = 0; j < S; j++) { float t = t0 + row[j]; if (t < q.Best[j] && j != a) { q.Best[j] = t; q.From[j] = a; } } }
                 foreach (int k in goals.Near) { if (k == self) continue; int d = goals.Road[k]; var nd = s.Near[d]; var nf = s.NearFeet[d]; for (int z = 0; z < nd.Length; z++) { float t = q.Best[nd[z]] + nf[z] / 1.35f; if (t < ride[k]) { ride[k] = t; on[k] = q.From[nd[z]]; off[k] = nd[z]; } } }
             }
-            r.JobsNear[o] = Draws(time, draw, goals.Jobs); if (rail) foreach (int k in goals.Near) if (ride[k] < 2400) draw[k] += time[k] < 1e8f ? 0.5f * Pull(ride[k] - 45) : 0;
+            r.JobsNear[o] = Draws(time, draw, goals.Jobs); if (rail) foreach (int k in goals.Near) if (ride[k] < 2400) draw[k] += time[k] < 1e8f ? 0.5f * BigPull(ride[k] - 45) : 0;
             double comT = 0, comN = 0, idle = 0, force = 0; int ex = -1; float te = float.MaxValue; foreach (int x in web.Exits) if (l[x].T < te) { te = l[x].T; ex = x; } float exits = 0; q.Asked.Clear(); q.Cars.Clear(); q.Walks.Clear(); q.Needs.Clear();
             // Work, by wealth: jobs pull in proportion to how many there are and how close they are, by car or by train.
             for (int w = 1; w <= 3; w++)
@@ -191,7 +195,7 @@ public sealed partial class City
                 foreach (var (k, many) in q.Picks) { float f = part * many; flow[od * H + goals.Hood[k]] += f; Split(k, b == 2 ? 1 : 2, f, b == 2 ? 0.4f : s.HasCar[o * 4], out float fw, out float fr, out float fc, b != 2 /* a parent drives, that is no taxi */); How(k, fr, fc); Walks(k, fw); Drives(k, fc / 1.15f, false); if (b < 2) p.Arr[1 + b][k] += fc / 1.15f; if (fr > 0) Board(k, fr); }
                 Sample(0, b == 0 ? Purpose.Shop : b == 1 ? Purpose.Leisure : Purpose.School, ppl, b == 0 ? 2 : 1);
             }
-            if (force > 0.5) r.Jobless[o] = (float)(idle / force); r.Commute[o] = comN > 0 ? 3 + (float)(comT / comN) / 60f * 2.2f : 10;
+            if (force > 0.5) r.Jobless[o] = (float)(idle / force); r.Commute[o] = comN > 0 ? 3 + (float)(comT / comN) / 60f * Minute : 10;
             // Home again: only as far as anybody went.
             int left = 0; void Must(int n) { if (n != none && q.Need[n] == 0) { q.Need[n] = 1; q.Needs.Add(n); left++; } } foreach (int k in q.Cars) if (k != self) { Must(goals.In0[k]); Must(goals.In1[k]); } if (ex >= 0 && exits > 0) Must(ex);
             back.Clear(); back.Seed(web.A0[o], s.P0[o] * 0.5f, olen); if (!one) back.Seed(web.B1[o], s.P1[o] * 0.5f, olen); back.Run(web.First[1], q.In, web.Links[1], null, 0, 0, null, q.Need, left); foreach (int n in q.Needs) q.Need[n] = 0;
@@ -300,8 +304,8 @@ public sealed partial class City
     /// <summary>How much every goal pulls by car (Pull), and the sum of the jobs in reach.</summary>
     static float Draws(float[] time, float[] draw, float[] jobs)
     {
-        int n = time.Length, i = 0, v = Vector<float>.Count; var sum = Vector<float>.Zero; var a = new Vector<float>(-1 / 210f); var b = new Vector<float>(-1 / 1100f); var c = new Vector<float>(0.025f); var most = new Vector<float>(1e5f);
-        for (; i <= n - v; i += v) { var t = Vector.Min(new Vector<float>(time, i), most); var e = Vector.Exp(t * a); (e + c * Vector.Exp(t * b)).CopyTo(draw, i); sum += e * new Vector<float>(jobs, i); } float near = Vector.Sum(sum); for (; i < n; i++) { float e = MathF.Exp(-time[i] / 210f); draw[i] = e + 0.025f * MathF.Exp(-time[i] / 1100f); near += e * jobs[i]; } return near;
+        int n = time.Length, i = 0, v = Vector<float>.Count; var sum = Vector<float>.Zero; float far = Patience * 5.24f; var a = new Vector<float>(-1 / Patience); var b = new Vector<float>(-1 / far); var c = new Vector<float>(0.025f); var most = new Vector<float>(1e5f);
+        for (; i <= n - v; i += v) { var t = Vector.Min(new Vector<float>(time, i), most); var e = Vector.Exp(t * a); (e + c * Vector.Exp(t * b)).CopyTo(draw, i); sum += e * new Vector<float>(jobs, i); } float near = Vector.Sum(sum); for (; i < n; i++) { float e = MathF.Exp(-time[i] / Patience); draw[i] = e + 0.025f * MathF.Exp(-time[i] / far); near += e * jobs[i]; } return near;
     }
     /// <summary>What everybody wants (work x draw), what of it is left after the places are full, added up in blocks of 64 for Share.</summary>
     static (float all, float kept) Weigh(float[] work, float[] draw, float[] fill, float[] wgt, float[] block)

@@ -133,7 +133,7 @@ public sealed partial class City
         // Where lanes were set by hand, every road has a place of its own to arrive at and one to leave from, and only what is allowed lies between.
         var hand = new Dictionary<int, int>(); int joins = 0; foreach (var n in nodes) if (n.Exits.Length > 0) { hand[n.Index] = all; int k = n.Legs.Length; all += k * 2; joins += k * (k - 1); }
         int At(RoadNode n, RoadEdge e, bool atStart, bool leaving) => hand.TryGetValue(n.Index, out int own) ? own + Math.Max(0, Array.FindIndex(n.Legs, l => l.E == e && l.AtStart == atStart)) * 2 + (leaving ? 1 : 0) : n.Half(e, atStart, leaving) == 1 && twin.TryGetValue(n.Index, out int q) ? q : n.Index;
-        var s = new Snap
+        ToScale(); var s = new Snap
         {
             Nodes = all, Edges = m, A = new int[m], B = new int[m], A0 = new int[m], A1 = new int[m], B0 = new int[m], B1 = new int[m], Id = new int[m], Around = new float[m], Len = new float[m], T0 = new float[m], T1 = new float[m], P0 = new float[m], P1 = new float[m], CapA0 = new float[m], CapA1 = new float[m], CapP0 = new float[m], CapP1 = new float[m], Search = new float[m], NoTruck = new bool[m], LegA = new int[m], LegB = new int[m], Bays = new float[m], BaysDay = new float[m], Own = new float[m], Cars_ = new float[m], BusV = new float[m], NodeAt = new int[all], NodeLegs = new int[all], NodeId = nodes.Select(n => n.Id).ToArray(), OneWay = new bool[m], Bus = new bool[m], Walk = new bool[m], Path = new bool[m], WHead = new int[all], WNext = new int[m * 2], WTo = new int[m * 2], WEdge = new int[m * 2], WDir = new byte[m * 2], Mid = new Vector2[m],
             Work = new[] { null, new float[m], new float[m], new float[m] }, JobsW = new[] { null, new float[m], new float[m], new float[m] }, Shop = new float[m], Park = new float[m], Goods = new float[m], Res = new float[m],
@@ -271,7 +271,7 @@ public sealed partial class City
         float[] outShare = { 0, .55f, .37f, .08f };
         // Current total by reason and road: take one wave out, let it choose again, put it back.
         var sum = new float[6][]; for (int c = 0; c < 6; c++) { sum[c] = new float[m]; for (int b = 0; b < Waves; b++) { var w = s.Wave[c][b]; for (int i = 0; i < m; i++) sum[c][i] += w[i]; } } for (int i = 0; i < m; i++) { sum[4][i] += s.Pass[0][i]; sum[5][i] += s.Pass[1][i]; }
-        const float K = Junctions.Bustle; float oa = K * Junctions.Out[Junctions.Am], ha = K * Junctions.Home[Junctions.Am], xa = K * Junctions.Other[Junctions.Am], la = K * Junctions.Lorry[Junctions.Am], op = K * Junctions.Out[Junctions.Pm], hp = K * Junctions.Home[Junctions.Pm], xp = K * Junctions.Other[Junctions.Pm], lp = K * Junctions.Lorry[Junctions.Pm];
+        float K = Junctions.Bustle; float oa = K * Junctions.Out[Junctions.Am], ha = K * Junctions.Home[Junctions.Am], xa = K * Junctions.Other[Junctions.Am], la = K * Junctions.Lorry[Junctions.Am], op = K * Junctions.Out[Junctions.Pm], hp = K * Junctions.Home[Junctions.Pm], xp = K * Junctions.Other[Junctions.Pm], lp = K * Junctions.Lorry[Junctions.Pm];
         var bus0 = new float[m]; var bus1 = new float[m];
         // Seconds along every road in the morning (T) and in the evening (P): the drive itself, then the wait at its end.
         void Times()

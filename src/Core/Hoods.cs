@@ -41,7 +41,7 @@ public sealed partial class City
     public Hood HoodOf(Building b) => b.Edge?.Hood; public Hood HoodById(int id) => _hoodById.GetValueOrDefault(id);
 
     /// <summary>How well a job far away still counts as one you could take. Rather a long trip than no work at all.</summary>
-    static float Reach(float t) => MathF.Exp(-t / 210f) + 0.10f * MathF.Exp(-t / 1500f);
+    static float Reach(float t, float far) => MathF.Exp(-t / far) + 0.10f * MathF.Exp(-t / (far * 7.14f));
 
     /// <summary>Seconds by road from one neighborhood to another, from the last traffic run, or a guess for new ones.</summary>
     float HoodTime(Hood a, Hood b)
@@ -143,7 +143,7 @@ public sealed partial class City
     float[] Access()
     {
         int H = Hoods.Count; if (_accessOf == (object)Traffic && _accessFor == HoodVersion && _access.Length == H * H) return _access;
-        var a = new float[H * H]; var s = new float[H * H]; var w = new float[H * H]; Fast.InParts(H, (_, from, to) => { for (int i = from; i < to; i++) for (int j = 0; j < H; j++) { float x = Reach(HoodTime(Hoods[i], Hoods[j])); a[i * H + j] = x; s[i * H + j] = MathF.Pow(x, 2.2f); w[i * H + j] = MathF.Pow(x, 0.9f); } });
+        float far = Patience; var a = new float[H * H]; var s = new float[H * H]; var w = new float[H * H]; Fast.InParts(H, (_, from, to) => { for (int i = from; i < to; i++) for (int j = 0; j < H; j++) { float x = Reach(HoodTime(Hoods[i], Hoods[j]), far); a[i * H + j] = x; s[i * H + j] = MathF.Pow(x, 2.2f); w[i * H + j] = MathF.Pow(x, 0.9f); } });
         (_accessOf, _accessFor, _shopping, _hiring) = (Traffic, HoodVersion, s, w); return _access = a;
     }
 

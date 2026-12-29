@@ -98,7 +98,7 @@ public sealed partial class City
     /// <summary>One-off maps that depend only on the land.</summary>
     public void Prepare()
     {
-        Parallel.For(0, N, z =>
+        ToScale(); Parallel.For(0, N, z =>
         {
             for (int x = 0; x < N; x++)
             {

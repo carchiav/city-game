@@ -16,7 +16,7 @@ public static class Junctions
     public const float Room = 7.2f;
 
     /// <summary>Vehicles in traffic for each trip the routes count: errands, visits and deliveries that nobody lists one by one. The routes, the hourly queues and the cars on screen all use it, so they agree.</summary>
-    public const float Bustle = 3;
+    public static float Bustle = 3;
 
     // What share of a day's trips is under way in each hour: out to work, home from work, everything else, lorries.
     public static readonly float[] Out = Norm(.4f, .3f, .3f, .5f, 1.4f, 3.6f, 9.5f, 19.5f, 21.5f, 11.5f, 5, 3.6f, 4, 4.4f, 4.2f, 3, 2, 1.6f, 1.1f, .9f, .8f, .8f, .7f, .5f);

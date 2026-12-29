@@ -52,7 +52,7 @@ public sealed partial class City
     /// <summary>Files of format 14 from before this end here.</summary>
     internal static void ReadPlaces(BinaryReader r, City c)
     {
-        c.RealPlaces.Clear(); if (r.PeekChar() < 0 || r.ReadByte() == 0) return; int n = r.ReadUInt16(); if (n > 5000) throw new InvalidDataException("Too many places"); for (; n > 0; n--) { string name = r.ReadString(); var p = new Vector2(r.ReadSingle(), r.ReadSingle()); if (p.IsFinite()) c.RealPlaces.Add((name.Length > 40 ? name[..40] : name, p)); }
+        c.RealPlaces.Clear(); if (More(r) <= 0) return; int n = r.ReadUInt16(); if (n > 5000) throw new InvalidDataException("Too many places"); for (; n > 0; n--) { string name = r.ReadString(); var p = new Vector2(r.ReadSingle(), r.ReadSingle()); if (p.IsFinite()) c.RealPlaces.Add((name.Length > 40 ? name[..40] : name, p)); }
     }
 
     string NameHood(Hood h)

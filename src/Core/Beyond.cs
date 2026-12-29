@@ -66,10 +66,12 @@ public sealed partial class City
     // ------------------------------------------------------------ in files and over the wire
 
     internal static void WriteAreas(BinaryWriter w, City c) { w.Write((byte)c.Areas.Count); foreach (var a in c.Areas) { w.Write(a.Name); w.Write(a.Workers); w.Write(a.Jobs); w.Write(a.Minutes); w.Write((ushort)a.Ways.Count); foreach (var p in a.Ways) { w.Write(p.X); w.Write(p.Y); } } }
+    /// <summary>The next byte, or -1 at the end. Not PeekChar: a packed file cannot be looked ahead in, and that always says it ends.</summary>
+    static int More(BinaryReader r) { try { return r.ReadByte(); } catch (EndOfStreamException) { return -1; } }
     /// <summary>Files of format 14 from before there were areas end here.</summary>
     internal static void ReadAreas(BinaryReader r, City c)
     {
-        c.Areas.Clear(); if (r.PeekChar() < 0) return; int n = r.ReadByte(); if (n > MostAreas) throw new InvalidDataException("Too many areas"); for (; n > 0; n--) { string name = r.ReadString(); var a = new Beyond { Name = name.Length > 40 ? name[..40] : name, Workers = Sane(r.ReadSingle(), Beyond.Most), Jobs = Sane(r.ReadSingle(), Beyond.Most), Minutes = Sane(r.ReadSingle(), Beyond.Farthest) }; int k = r.ReadUInt16(); if (k > 4000) throw new InvalidDataException("Too many ways out"); for (; k > 0; k--) { var p = new Vector2(r.ReadSingle(), r.ReadSingle()); if (p.IsFinite()) a.Ways.Add(p); } c.Areas.Add(a); } c.AreasVersion++;
+        c.Areas.Clear(); int n = More(r); if (n < 0) return; if (n > MostAreas) throw new InvalidDataException("Too many areas"); for (; n > 0; n--) { string name = r.ReadString(); var a = new Beyond { Name = name.Length > 40 ? name[..40] : name, Workers = Sane(r.ReadSingle(), Beyond.Most), Jobs = Sane(r.ReadSingle(), Beyond.Most), Minutes = Sane(r.ReadSingle(), Beyond.Farthest) }; int k = r.ReadUInt16(); if (k > 4000) throw new InvalidDataException("Too many ways out"); for (; k > 0; k--) { var p = new Vector2(r.ReadSingle(), r.ReadSingle()); if (p.IsFinite()) a.Ways.Add(p); } c.Areas.Add(a); } c.AreasVersion++;
         static float Sane(float x, float most) => float.IsFinite(x) ? Math.Clamp(x, 0, most) : 0;
     }
 
