@@ -97,7 +97,7 @@ public sealed partial class City
     void Labour()
     {
         int H = Hoods.Count; float away = OutsideJobs(); Array.Clear(Workers); Array.Clear(Offered); Array.Clear(Filled); OutCommuters = InCommuters = Employed = 0; foreach (var h in Hoods) h.Away = 0; if (H == 0) { LabourForce = Unemployment = OpenJobs = 0; return; }
-        var A = Access(); var ex = new float[H]; for (int i = 0; i < H; i++) ex[i] = Connections > 0 ? MathF.Exp(-Hoods[i].Exit / 420f) : 0;
+        var A = Access(); var ex = new float[H]; for (int i = 0; i < H; i++) ex[i] = Connections <= 0 ? 0 : Areas.Count > 0 ? ToAreas(Hoods[i], false) : MathF.Exp(-Hoods[i].Exit / 420f);
         var left = new float[H, 3]; var got = new float[H]; var pay = new float[H, 3]; var paid = new float[H, 3]; var job = new float[H]; var app = new float[H * H]; var ask = new float[H]; var rem = new float[H]; var toOut = new float[H]; var takes = new float[H]; var pays = new float[H]; var sums = new float[H]; var seeks = new bool[H];
         foreach (var h in Hoods) { h.Employed = 0; Array.Clear(h.Filled); }
         // Even in good times some people are between two jobs, a few more when the region is doing badly.
@@ -122,7 +122,7 @@ public sealed partial class City
             for (int i = 0; i < H; i++) { float keep = got[i] > 0 ? Math.Clamp(rem[i] / got[i], 0, 1) : 0; Hoods[i].Employed += got[i] - rem[i]; for (int q = k; q < 3; q++) left[i, q] *= keep; }
         }
         // People from beyond the map take part of what stays open, where the roads bring them.
-        float inn = OutsideWorkers(); for (int k = 0; k < 3; k++) { float sum = 0; foreach (var h in Hoods) sum += Math.Max(0, h.Offered[k] - h.Filled[k]) * ex[h.Index]; if (sum <= 0) continue; float take = Math.Min(1, inn * NeedsAway[k] / sum); foreach (var h in Hoods) { float t = Math.Max(0, h.Offered[k] - h.Filled[k]) * Math.Min(0.75f, ex[h.Index] * take); h.Filled[k] += t; InCommuters += t; } }
+        if (Areas.Count > 0 && Connections > 0) for (int i = 0; i < H; i++) ex[i] = ToAreas(Hoods[i], true); float inn = OutsideWorkers(); for (int k = 0; k < 3; k++) { float sum = 0; foreach (var h in Hoods) sum += Math.Max(0, h.Offered[k] - h.Filled[k]) * ex[h.Index]; if (sum <= 0) continue; float take = Math.Min(1, inn * NeedsAway[k] / sum); foreach (var h in Hoods) { float t = Math.Max(0, h.Offered[k] - h.Filled[k]) * Math.Min(0.75f, ex[h.Index] * take); h.Filled[k] += t; InCommuters += t; } }
 
         for (int i = 0; i < H; i++) for (int k = 0; k < 3; k++) left[i, k] += Hoods[i].Workers[k] * between;
         OpenJobs = 0; float idle = 0; var lost = new float[3]; foreach (var h in Hoods)

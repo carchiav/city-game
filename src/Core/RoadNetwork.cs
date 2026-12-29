@@ -274,8 +274,10 @@ public sealed partial class RoadNetwork
     public readonly Dictionary<int, RoadNode> Nodes = new();
     public readonly Dictionary<int, RoadEdge> Edges = new();
     int _nextNode = 1, _nextEdge = 1;
-    readonly Stack<int> _freeSlots = new(); int _slotTop;
-    public const int MaxSlots = 16384;
+    readonly Stack<int> _freeSlots = new(); int _slotTop = FirstSlot;
+    /// <summary>How many slots the pictures behind the shaders need (SlotTexture): all that were ever in use at once.</summary>
+    public int Slots => _slotTop; /// <summary>For tests: a small city that numbers its roads like a huge one.</summary>
+    public static int FirstSlot;
     public int Version { get; private set; } /// <summary>Whether lanes were joined by hand at any junction.</summary>
     public bool ByHand { get; private set; }
 

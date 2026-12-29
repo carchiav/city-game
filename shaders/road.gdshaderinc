@@ -11,10 +11,10 @@ uniform sampler2D asphalt_col : source_color, filter_linear_mipmap_anisotropic, 
 uniform sampler2D asphalt_nrm : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D concrete_col : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D grass_col : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D road_data : filter_nearest, repeat_disable; // 128 x 128: congestion, volume, highlight
+uniform sampler2DArray road_data : filter_nearest, repeat_disable; // 128 x 128 for every 16,384 roads (SlotTexture): congestion, volume, highlight
 uniform vec3 players[8]; // the colors of the players, for the roads they have selected (Session.Lights)
-uniform sampler2D kerb_data : filter_nearest, repeat_disable, hint_default_black; // 512 x 1024: one bit for each parking place in front of a driveway (City.KerbMarks)
-uniform sampler2D lane_data : filter_nearest, repeat_disable, hint_default_transparent; // 128 x 128: the arrows of the lanes, red and green for the end of the road, blue and alpha for its start (LaneRules.Arrows)
+uniform sampler2DArray kerb_data : filter_nearest, repeat_disable, hint_default_black; // 512 x 1024 for every 16,384 roads: one bit for each parking place in front of a driveway (City.KerbMarks)
+uniform sampler2DArray lane_data : filter_nearest, repeat_disable, hint_default_black; // 128 x 128 for every 16,384 roads: the arrows of the lanes, red and green for the end of the road, blue and alpha for its start (LaneRules.Arrows)
 uniform float traffic_view = 0.0;
 #ifdef GHOST
 uniform vec4 ghost_color : source_color = vec4(0.25, 0.65, 1.0, 0.75);
@@ -122,8 +122,8 @@ float swap_track(float c, float x, float y, float run, bool both) {
 
 // Whether parking place i of this road lies in front of a driveway.
 bool shut(int slot, bool right, int i) {
-	if (slot < 0 || slot >= 16384 || i < 0 || i > 127) return false;
-	int b = int(texelFetch(kerb_data, ivec2(slot % 16 * 32 + (right ? 16 : 0) + i / 8, slot / 16), 0).r * 255.0 + 0.5);
+	if (slot < 0 || slot >> 14 >= textureSize(kerb_data, 0).z || i < 0 || i > 127) return false;
+	int b = int(texelFetch(kerb_data, ivec3((slot & 15) * 32 + (right ? 16 : 0) + i / 8, slot >> 4 & 1023, slot >> 14), 0).r * 255.0 + 0.5);
 	return ((b >> (i % 8)) & 1) != 0;
 }
 
@@ -158,7 +158,10 @@ void paint(int t, float x, float s, float d0, float d1, int fl, int slot, out fl
 	bool loopA = (fl & F_LOOP_A) != 0, loopB = (fl & F_LOOP_B) != 0;
 	if (MEDH[t] > 0.0) yellow = stripe(ax, MEDH[t] + 0.28, 0.055, fx) * (loopA && d0 > OPEN_FROM && d0 < OPEN_TO || loopB && d1 > OPEN_FROM && d1 < OPEN_TO ? 0.0 : 1.0);
 	else if (!one && gone < 0.02) yellow = t == 0 ? stripe(x, 0.0, 0.05, fx) * dashes(s, 3.0, 9.0, fs) * 0.8 : max(stripe(x, -0.13, 0.05, fx), stripe(x, 0.13, 0.05, fx));
-	int marksA = 0, marksB = 0; if (slot >= 0 && min(d0, d1) < 10.0) { ivec4 h = ivec4(texelFetch(lane_data, ivec2(slot % 128, slot / 128), 0) * 255.0 + 0.5); marksB = h.r + h.g * 256; marksA = h.b + h.a * 256; }
+	int marksA = 0, marksB = 0;
+#ifndef GHOST
+	if (slot >= 0 && min(d0, d1) < 10.0) { ivec4 h = ivec4(texelFetch(lane_data, ivec3(slot & 127, slot >> 7 & 127, slot >> 14), 0) * 255.0 + 0.5); marksB = h.r + h.g * 256; marksA = h.b + h.a * 256; }
+#endif
 	if (one) approach(t, x, s, d1, fx, fs, stopB, pocketB, (fl & F_RIGHT_B) != 0, marksB, white, yellow);
 	else {
 		// Each half belongs to the traffic arriving at its end, except where a pocket reaches across the middle.
@@ -221,7 +224,7 @@ void fragment() {
 	vec2 w = v_w.xz;
 	vec3 alb; float rough = 0.85, spec = 0.4; vec3 nrm = vec3(0.5, 0.5, 1.0); float nd = 0.0;
 	float macro = gc_noise(w * 0.05) * 0.6 + gc_noise(w * 0.31) * 0.4, px = max(max(length(dFdx(w)), length(dFdy(w))), 0.0005);
-	int row = v_surf.y >= 0.0 ? int(v_surf.y + 0.5) : -1; vec4 rd = row >= 0 ? texelFetch(road_data, ivec2(row % 128, row / 128), 0) : vec4(0.0);
+	int row = v_surf.y >= 0.0 ? int(v_surf.y + 0.5) : -1; vec4 rd = row >= 0 ? texelFetch(road_data, ivec3(row & 127, row >> 7 & 127, row >> 14), 0) : vec4(0.0);
 
 	if (surf == 0 || surf == 1 || surf == 7 || surf == 11) {
 		// The green of the texture leaves out its red specks. The same stones again, turned and six times as large, so that nothing repeats.

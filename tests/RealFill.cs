@@ -22,7 +22,16 @@ public partial class RealCity
 
     void Fill(string file)
     {
-        ReadUses(file); Green(); Landmarks(); Civics(); Zones(); Houses(); Live(int.Parse(ShotRig.Arg("days", "12")));
+        ReadUses(file); Green(); Landmarks(); Civics(); Zones(); Houses(); Around(); Live(int.Parse(ShotRig.Arg("days", "12"))); if (_c.MyLines.Count > 0) { TransitReport("after some days"); CheckTracks(); }
+    }
+
+    /// <summary>Who lives and works beyond the outline, as it really is: workers a day in both directions and minutes from the edge. Worked out from the 2023 job and home counts for each city around, county surveys of 2016 to 2020 and a border survey of 2020; the parts inside the outline are estimates. Counted for about 1.5 million people inside, so it shrinks with the city.</summary>
+    void Around()
+    {
+        float f = Math.Clamp(_c.Population / 1.5e6f, 0.02f, 1); _c.Areas.Clear();
+        foreach (var (name, come, go, min) in new[] { ("Chula Vista and South Bay", 100000f, 28500f, 11f), ("Tijuana", 18000f, 1500f, 60f), ("El Cajon and East County", 94000f, 30000f, 12f), ("Escondido and North County", 103000f, 51000f, 15f), ("Riverside County", 21000f, 3000f, 45f), ("Orange County and Los Angeles", 14000f, 18000f, 32f) }) _c.Areas.Add(new Beyond { Name = name, Workers = MathF.Round(come * f), Jobs = MathF.Round(go * f), Minutes = min });
+        foreach (var (n, road, spot) in _c.WaysOut()) { int to = spot.Y < -46000 ? 5 : spot.Y > 11000 ? n.Legs[0].E.T.Fast && spot.X < 9000 ? 1 : 0 : spot.Y > -15000 ? 2 : n.Legs[0].E.T.Fast && spot.X > 8000 ? 4 : 3; _c.Areas[to].Ways.Add(spot); } _c.AreasChanged();
+        foreach (var a in _c.Areas) Say($"beyond: {a.Name}: {a.Workers:N0} would come, {a.Jobs:N0} jobs, {a.Minutes:0} min, {a.Ways.Count} roads"); foreach (var (n, road, spot) in _c.WaysOut().Where(w => w.n.Legs[0].E.T.Rank >= 3)) Say($"  {road} ({n.Legs[0].E.T.Name}) at ({spot.X:0}, {spot.Y:0}) to {_c.Areas[_c.AreaAt(spot)].Name}");
     }
 
     /// <summary>Trees in the parks and woods of the map, a few on the golf courses.</summary>

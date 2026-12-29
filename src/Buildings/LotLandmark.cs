@@ -234,14 +234,62 @@ sealed partial class Lot
         Warped(); for (int i = 0; i < 9; i++) { PavedTree(-92 + i * 23, hd - 4, 8, 12); if (i is < 3 or > 5) Tree(-92 + i * 23, -hd + 7, 8, 13); } Pave(26, -hd + 4, 100, -hd + 16, Lawn, 0.1f); Top = 45;
     }
 
+    /// <summary>An upright plate across the building with a round hole: o is its convex outline as (z, y), starting at the outer foot and going up; the first rim edges get a face.</summary>
+    void Fin(float x, float w, Vector2[] o, Vector2 c, float r, int rim, Mat m)
+    {
+        var lod = To; w /= 2; Vector3 V(float s, Vector2 p) => new(x + s, p.Y, p.X); for (int e = 0; e < rim; e++) Quad(V(-w, o[e]), V(w, o[e]), V(w, o[(e + 1) % o.Length]), V(-w, o[(e + 1) % o.Length]), m);
+        for (int l = 0; l < 2; l++)
+        {
+            To = lod & (l == 0 ? Lod.Near : Lod.Far); if (To == 0) continue; int seg = l == 0 ? 16 : 6; var a = new System.Collections.Generic.List<float>(); for (int i = 0; i < seg; i++) a.Add(MathF.Tau * i / seg); foreach (var q in o) a.Add(Mathf.PosMod((q - c).Angle(), MathF.Tau)); a.Sort();
+            Vector2 Edge(float t) { var d = Vector2.FromAngle(t); float best = 1e9f; for (int e = 0; e < o.Length; e++) { var p = o[e] - c; var s = o[(e + 1) % o.Length] - o[e]; float k = d.Cross(s); if (MathF.Abs(k) < 1e-5f) continue; float far = p.Cross(s) / k; if (far > 0) best = MathF.Min(best, far); } return c + d * best; }
+            for (int i = 0; i < a.Count; i++) { float t0 = a[i], t1 = i + 1 < a.Count ? a[i + 1] : a[0] + MathF.Tau; if (t1 - t0 < 1e-3f) continue; Vector2 p = Edge(t0), q = Edge(t1), u = c + Vector2.FromAngle(t0) * r, v = c + Vector2.FromAngle(t1) * r; Quad(V(w, q), V(w, p), V(w, u), V(w, v), m); Quad(V(-w, p), V(-w, q), V(-w, v), V(-w, u), m); if (l == 0) Quad(V(w, u), V(-w, u), V(-w, v), V(w, v), m.Mul(0.86f)); }
+        }
+        To = lod;
+    }
+    /// <summary>A smooth curved sheet: f gives the place for u and v from 0 to 1, seen from the side where u runs to the right and v up. grid: cells of a facade. under: how light the other side is, 0 leaves it out.</summary>
+    void Skin(Func<float, float, Vector3> f, int nu, int nv, Mat m, Vector2 grid = default, float under = 0)
+    {
+        for (int l = 0; l < 2; l++) for (int s = 0; s < (under > 0 ? 2 : 1); s++)
+            {
+                if ((To & (Lod)(1 << l)) == 0) continue; var buf = l == 0 ? Near : Far; int a = l == 0 ? nu : Math.Max(1, nu / 2), b = l == 0 ? nv : Math.Max(1, nv / 2), i0 = buf.Verts; var mm = s == 0 ? m : m.Mul(under);
+                for (int j = 0; j <= b; j++) for (int i = 0; i <= a; i++) { float u = i / (float)a, v = j / (float)b; const float e = 0.02f; var n = (X.Basis * (f(u + e, v) - f(u - e, v)).Cross(f(u, v + e) - f(u, v - e))).Normalized(); if (s == 1) n = -n; var p = X * f(u, v); Vert(buf, p, n, AutoUv(p, n), new Vector2(u, v) * grid, mm, 1, 0); }
+                for (int j = 0; j < b; j++) for (int i = 0; i < a; i++) { int k = i0 + j * (a + 1) + i, t = k + a + 1; if (s == 0) { buf.Tri(k, k + 1, t + 1); buf.Tri(k, t + 1, t); } else { buf.Tri(k, t + 1, k + 1); buf.Tri(k, t, t + 1); } }
+            }
+    }
+
     void LmConvention()
     {
-        Base(Paving, 0x86827A); Rigid(0, 0); var conc = M(Tex.Concrete, 0xCBC5B8); var glass = M(Tex.Panel, 0xA9BFC6); var white = M(Tex.Plain, 0xF2F1EC); float zf = hd - 22, zb = -hd + 8, len = hw - 6; Storeys(Rect(-len, zb, len, zf - 9), 0, 7.4f, 2, conc, Fac.OfficeRibbon, Trim.DarkGrey, RoofLight, 1.6f);
-        // the long glass vault along the street
-        for (int i = 0; i < 6; i++) { float a = i * MathF.PI / 12, b = (i + 1) * MathF.PI / 12; Vector3 P(float x, float t) => new(x, 4 + MathF.Sin(t) * 13, zf - 11 + MathF.Cos(t) * 11); Quad(P(-len, a), P(len, a), P(len, b), P(-len, b), glass.Facade(Fac.OfficeGlass, Trim.SpandrelWhite), Vector2.Zero, new Vector2(96, 1), 0); } Walls(Rect(-len, zf - 11, len, zf), 0, 4, glass.Facade(Fac.Lobby, Trim.White), 4, 1); for (float x = -len; x <= len + 0.1f; x += len / 9) { Tri(new(x + 0.8f, 0, zf + 9), new(x + 0.8f, 0, zf - 11), new(x + 0.8f, 18.5f, zf - 11), conc); Tri(new(x - 0.8f, 0, zf - 11), new(x - 0.8f, 0, zf + 9), new(x - 0.8f, 18.5f, zf - 11), conc); Quad(new(x - 0.8f, 0, zf + 9), new(x + 0.8f, 0, zf + 9), new(x + 0.8f, 18.5f, zf - 11), new(x - 0.8f, 18.5f, zf - 11), conc); }
-        // the sails on the roof terrace
-        Box(-46, 14.8f, zb + 3, 46, 16.6f, zf - 14, conc, Side.NoBottom, Slabs); float s0 = zb + 6, s1 = zf - 17, zc = (s0 + s1) / 2; for (int i = 0; i < 5; i++) { float x = -40 + i * 16, xa = x, xb = x + 16, xm = x + 8; Vector3 A = new(xa, 21, s0), B = new(xb, 21, s0), C = new(xb, 21, s1), D_ = new(xa, 21, s1), P = new(xm, 35, zc - 9), Q = new(xm, 35, zc + 9); void Two(Vector3 a, Vector3 b, Vector3 c) { Tri(a, b, c, white); Tri(b, a, c, white.Mul(0.86f)); } Two(D_, C, Q); Two(B, A, P); Two(C, B, P); Two(C, P, Q); Two(A, D_, Q); Two(A, Q, P); foreach (var z in new[] { zc - 9, zc + 9 }) Bar(new(xm, 26, z), new(xm, 37.5f, z), 0.4f, 0.4f, Steel); for (int k = 0; k < 2; k++) Bar(new(xa, 16.6f, k == 0 ? s0 : s1), new(xa, 21, k == 0 ? s0 : s1), 0.6f, 0.6f, conc); } for (int k = 0; k < 2; k++) Bar(new(40, 16.6f, k == 0 ? s0 : s1), new(40, 21, k == 0 ? s0 : s1), 0.6f, 0.6f, conc);
-        for (int s = -1; s <= 1; s += 2) for (int i = 0; i < 4; i++) { float x = s * (62 + i * 25); Vault(x - 11, x + 11, zb + 6, zf - 18, 16, 5, 8, glass, white); } Warped(); Pave(-hw + 4, hd - 11, hw - 4, hd - 5, Tarmac); for (int i = 0; i < 22; i++) if (i is < 10 or > 11) Palm(-hw + 10 + i * (W - 20) / 21, hd - 3, 12 + i % 3); for (int i = -2; i <= 2; i++) Flagpole(i * 6, hd - 13, 12, i % 2 == 0 ? 0x2C4668u : 0xB03A2Au); Top = 37;
+        Base(Paving, 0x86827A); Rigid(0, 0); var conc = M(Tex.Concrete, 0xD6D0C3); var glass = M(Tex.Panel, 0xA9BFC6); var white = M(Tex.Plain, 0xF4F3EE); const float roof = 14.8f, deck = 16.4f, zb = -30, zc = 22, r = 12, spring = 8, terrace = 5.5f;
+        Storeys(Rect(-150, zb, 150, 13), 0, roof / 2, 2, conc, Fac.OfficeRibbon, Trim.DarkGrey, RoofLight, 0.9f);
+        // street side: a half-round glass vault on a glass lobby, from one round corner to the other
+        var pane = glass.Facade(Fac.OfficeGlass, Trim.SpandrelWhite); pane.Bay = 3; pane.Floor = 3.1f; pane = pane.Lit(0.25f); var dome = pane; dome.Bay = 2.2f; Walls(Rect(-132, 12, 132, zc + r), 0, spring, glass.Facade(Fac.Lobby, Trim.White), 4, 2); Band(Rect(-132, 12, 132, zc + r), spring - 0.5f, spring + 0.3f, 0.5f, conc, 0, true, 0); Skin((u, v) => new(-132 + u * 264, spring + MathF.Sin(v * 2.7f) * r, zc + MathF.Cos(v * 2.7f) * r), 1, 12, pane, new Vector2(88, 10));
+        void Round(float x, float z, float q, float h) { const int n = 20; float g = h / 3; Drum(x, z, q, 0, g, 1, glass, Fac.Lobby, Trim.White, n); Drum(x, z, q, g, g / 2, 4, pane, Fac.OfficeGlass, Trim.SpandrelWhite, n); To = Lod.Near; Cyl(x, z, g - 0.4f, g + 0.4f, q + 0.5f, q + 0.5f, n, conc, false); Cyl(x, z, g * 2 - 0.25f, g * 2 + 0.25f, q + 0.3f, q + 0.3f, n, conc, false); To = Lod.Both; Band(Ngon(x, z, q, n, 0.5f), h - 0.6f, h + 0.9f, 0.7f, conc, 1, false); Skin((u, v) => { float a = u * MathF.Tau, e = v * 0.98f; return new(x + MathF.Sin(a) * q * (1 - e), h + q * 0.3f * (1 - (1 - e) * (1 - e)), z + MathF.Cos(a) * q * (1 - e)); }, 20, 3, dome, new Vector2(20, 3)); Cyl(x, z, h + q * 0.28f, h + q * 0.34f, q * 0.16f, q * 0.16f, 8, white); }
+        for (int s = -1; s <= 1; s += 2) { Round(s * 143, 24, 14, 19.5f); Round(s * 49, 32, 9.5f, 19.5f); Round(s * 139, zb - 3, 11, 16.5f); }
+        // the row of concrete fins with round holes, over the vault and down to the terrace
+        Vector2[] front = { new(44, 0), new(44, 8.5f), new(23.5f, 22.4f), new(zc, 22.4f), new(zc, 0) }, back = { new(zb, terrace), new(zb, 18.2f), new(zb - 1.5f, 18.2f), new(-41, 11), new(-41, terrace) };
+        for (int s = -1; s <= 1; s += 2) for (int i = 0; i < 9; i++) { float x = s * (7 + i * 14); if (i != 3) { Fin(x, 1.8f, front, new(38.6f, 6.4f), 3.7f, 3, conc); Stop(x - 0.9f, zc + r, x + 0.9f, 44); } if (i > 1) Fin(x, 1.8f, back, new(-35.4f, 10), 2.9f, 4, conc); }
+        for (int s = -1; s <= 1; s += 2) for (int i = 0; i < 2; i++) Vault(MathF.Min(s * 56, s * 124), MathF.Max(s * 56, s * 124), -21 + i * 16, -13 + i * 16, roof, 3.4f, 6, glass, white);
+        // the sails: five white tents, two peaks each, held up by masts on a deck
+        Box(-48, roof, zb + 1, 48, deck, 9, conc, Side.NoBottom, Slabs); const float t0 = -26, t1 = 8, low = 20.6f, high = 33.5f, wide = 18; var cloth = white.Lit(0.3f);
+        for (int i = 0; i < 5; i++)
+        {
+            float xa = -45 + i * wide; Skin((u, v) => { float a = MathF.Abs(u * 2 - 1), b = v * 2 - 1, d = MathF.Sqrt(a * a + MathF.Pow((MathF.Abs(b) - 0.5f) / 0.72f, 2)), peak = MathF.Pow(MathF.Max(0, 1 - d), 1.35f), ridge = 0.42f * MathF.Pow(MathF.Max(0, 1 - a), 1.3f) * (1 - 0.45f * b * b); float z = Mathf.Lerp(t1, t0, v) + b * -2.6f * (a * a - 0.4f); return new(xa + u * wide, low + (high - low) * (peak + ridge * (1 - peak)), z); }, 8, 8, cloth, default, 0.88f);
+            for (int k = 0; k < 2; k++) { float z = Mathf.Lerp(t0, t1, 0.25f + k * 0.5f); Bar(new(xa + wide / 2, 25, z), new(xa + wide / 2, 37, z), 0.45f, 0.45f, white); }
+        }
+        for (int i = 0; i <= 5; i++) for (int k = -1; k <= 1; k += 2) { float x = -45 + i * wide, z = k < 0 ? t0 - 1.5f : t1 + 1.5f; Bar(new(x, deck - 1.6f, z - k * 1), new(x, low + 0.3f, z), 0.8f, 1.3f, conc); Bar(new(x, deck, z - k * 8), new(x, low, z - k * 0.6f), 0.6f, 0.9f, conc); }
+        // bay side: a terrace and wide stairs, the middle ones all the way up to the sails
+        Walls(Rect(-146, -46, 146, zb), 0, terrace, conc.Facade(Fac.Shopfront, Trim.DarkGrey), 6, 1); Box(-146, terrace - 0.4f, -46.4f, 146, terrace, zb, conc, Side.NoBottom, Slabs);
+        void Flight(float x0, float x1, float z0, float z1, float y0, float y1)
+        {
+            var lod = To; To = lod & Lod.Far; Quad(new(x1, y0, z0), new(x0, y0, z0), new(x0, y1, z1), new(x1, y1, z1), Slabs); To = lod & Lod.Near; int n = (int)MathF.Round((y1 - y0) / 0.42f);
+            for (int i = 0; i < n; i++) { float za = Mathf.Lerp(z0, z1, i / (float)n), zn = Mathf.Lerp(z0, z1, (i + 1) / (float)n), ya = Mathf.Lerp(y0, y1, i / (float)n), yn = Mathf.Lerp(y0, y1, (i + 1) / (float)n); Quad(new(x1, ya, za), new(x0, ya, za), new(x0, yn, za), new(x1, yn, za), conc.Mul(0.93f)); Flat(x0, za, x1, zn, yn, Slabs); }
+            To = lod; Tri(new(x1, y0, z1), new(x1, y0, z0), new(x1, y1, z1), conc); Tri(new(x0, y0, z0), new(x0, y0, z1), new(x0, y1, z1), conc); foreach (float x in new[] { x0, x1 }) Bar(new(x, y0 + 0.5f, z0 - 0.4f), new(x, y1 + 0.5f, z1), 0.9f, 1.3f, conc, true);
+        }
+        Flight(-19, 19, -54.5f, -46, 0, terrace); Flight(-17, 17, -44.5f, zb + 1, terrace, deck); for (int s = -1; s <= 1; s += 2) Flight(s * 84 - 13, s * 84 + 13, -54.5f, -46, 0, terrace);
+        // the main door under a half-round canopy
+        Push(0, 0, 39.5f, 90); Vault(-5.5f, 5.5f, -6, 6, 5, 5.2f, 8, glass, pane); Box(-5.5f, 4.4f, -6, 5.5f, 5, 6, white, Side.All); Pop(); for (int s = -1; s <= 1; s += 2) Cyl(s * 5.2f, 44, 0, 4.4f, 0.35f, 0.35f, 8, white, false); Entrance(0, zc + r, 8, 4, white, 1.5f, 3);
+        Warped(); Pave(-hw + 4, hd - 10, hw - 4, hd - 4, Tarmac); for (int s = -1; s <= 1; s += 2) Pave(s * 114 - 3.6f, hd - 4, s * 114 + 3.6f, hd, Tarmac); for (int i = 0; i < 22; i++) if (i is < 10 or > 11) Palm(-hw + 10 + i * (W - 20) / 21, hd - 2, 12 + i % 3); for (int i = 0; i < 4; i++) Flagpole(i < 2 ? -15 + i * 4 : 3 + i * 4, hd - 2, 12, i % 2 == 0 ? 0x2C4668u : 0xB03A2Au);
+        for (int s = -1; s <= 1; s += 2) { PalmRow(s * 27, -hd + 4, s * 63, -hd + 4, 4, 11); PalmRow(s * 105, -hd + 4, s * 153, -hd + 4, 5, 11); } Top = 37;
     }
 
     void LmCounty()

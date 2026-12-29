@@ -12,7 +12,7 @@ uniform int part = 1;             // 0 casing, 1 fill
 uniform float traffic = 0.0;      // 1 shows live traffic
 uniform float parking = 0.0;      // 1: these are not cars that drive but places that are taken (City.ParkLook)
 uniform int lit_slot = -1;        // the selected road
-uniform sampler2D road_state : filter_nearest, repeat_disable; // 128 x 128: how busy each direction is (halved), share of the length its queue covers
+uniform sampler2DArray road_state : filter_nearest, repeat_disable; // 128 x 128 for every 16,384 roads (SlotTexture): how busy each direction is (halved), share of the length its queue covers
 
 const int F_ONEWAY = 1, F_OPEN_A = 2, F_OPEN_B = 4, F_CUT_A = 8, F_CUT_B = 16; // open: goes on without a joint, so no round casing there; cut: no round end on the fill either, it would cover the traffic of the next stretch
 const int F_JAMMED = 32, F_BANDS = 64; // a road once more on top of a junction it runs on across: whole but only while traffic is shown, or nothing but its traffic
@@ -65,7 +65,7 @@ void fragment() {
 		c = cls == 3 ? map_rgb(0xFBD27C) : cls == 2 ? map_rgb(0xFCDD9A) : cls == 1 ? map_rgb(0xFFF9E9) : vec3(1.0);
 		bool one = (fl & F_ONEWAY) != 0, bands = (fl & F_BANDS) != 0; float px = hw * upm, shown = 0.0;
 		if (traffic > 0.0) {
-			vec4 q = texelFetch(road_state, ivec2(slot & 127, slot >> 7), 0); vec2 v = q.rg * 2.0;
+			vec4 q = texelFetch(road_state, ivec3(slot & 127, slot >> 7 & 127, slot >> 14), 0); vec2 v = q.rg * 2.0;
 			if (q.b > 0.0 && s > len * (1.0 - q.b)) v.x = max(v.x + 0.3, 0.95); if (one) { v.y = 0.0; if (q.a > 0.0 && s > len * (1.0 - q.a) && (px < 5.0 || x > hw * 0.3)) v.x = max(v.x, 0.95); } /* the line in the exit lane: close up only that lane is red */ else if (q.a > 0.0 && s < len * q.a) v.y = max(v.y + 0.3, 0.95); // in the queue it is worse; without one, the bit that overlaps the next stretch keeps its color
 			float busy, line;
 			if (one || px < 3.4) { busy = max(v.x, v.y); line = px < 2.4 ? 1.0 : clamp((hw * 0.60 - abs(x)) / fw + 0.5, 0.0, 1.0); }

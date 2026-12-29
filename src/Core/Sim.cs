@@ -237,6 +237,7 @@ public sealed partial class City
 
     void Census()
     {
+        SideLook();
         Array.Clear(Pop); Array.Clear(JobsBy); Array.Clear(Supply); Jobs = 0; _grown.Clear();
         double edu = 0, hp = 0, land = 0, air = 0, crime = 0, com = 0, happy = 0; int people = 0, blds = 0;
         foreach (var b in Buildings.Values)
@@ -270,7 +271,7 @@ public sealed partial class City
 
     /// <summary>Jobs that residents can reach beyond the map through road connections.</summary>
     /// <summary>Jobs beyond the map that people here would take. More want to leave than a small road carries: what holds them back is the road itself, once it is full.</summary>
-    public float OutsideJobs() => Connections == 0 ? 0 : Math.Min(180 + Connections * 420 + Exits * 1000, 140 + Population * 0.22f);
+    public float OutsideJobs() => Connections == 0 ? 0 : Areas.Count > 0 ? AreaJobs() : Math.Min(180 + Connections * 420 + Exits * 1000, 140 + Population * 0.22f);
 
     // ------------------------------------------------------------ desirability
 

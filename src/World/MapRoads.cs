@@ -20,16 +20,16 @@ public sealed partial class MapRoads : Node3D
     static int N => W.Tiles * 2; const float Square = 2048; const int OneWay = 1, OpenA = 2, OpenB = 4, CutA = 8, CutB = 16, Jammed = 32, Bands = 64;
 
     City _c; readonly bool[] _dirty = new bool[N * N]; readonly MeshInstance3D[,] _mesh = new MeshInstance3D[N * N, (int)Layer.Count * 2]; readonly ShaderMaterial[] _mat = new ShaderMaterial[(int)Layer.Count * 2 + 2]; readonly MeshInstance3D[] _lines = new MeshInstance3D[2];
-    readonly byte[] _state = new byte[RoadView.DataW * RoadView.DataW * 4]; Image _img; ImageTexture _tex; Shader _shader; Dictionary<RoadEdge, Color> _paint = new(); int _linesFor = -1;
+    SlotTexture _slots; Shader _shader; Dictionary<RoadEdge, Color> _paint = new(); int _linesFor = -1;
     /// <summary>A track that no line uses.</summary>
     static readonly Color Idle = new(0.52f, 0.55f, 0.63f);
 
     public void Init(City c)
     {
-        _c = c; _shader = GD.Load<Shader>("res://shaders/map_road.gdshader"); _img = Image.CreateFromData(RoadView.DataW, RoadView.DataW, false, Image.Format.Rgba8, _state); _tex = ImageTexture.CreateFromImage(_img);
+        _c = c; _shader = GD.Load<Shader>("res://shaders/map_road.gdshader");
         // Two numbers for each layer. Casings of the three kinds of road, their fills, traffic across junctions, then tracks, bridges, traffic across junctions on bridges, thin lines and at last the transit lines.
         int[] order = { -22, 0, -21, -18, -20, -17, -19, -16, -15, 0, -14, 0, -13, -12, -11, 0, -10, 0, -9, -8 };
-        for (int i = 0; i < _mat.Length; i++) { _mat[i] = new ShaderMaterial { Shader = _shader, RenderPriority = order[i] }; _mat[i].SetShaderParameter("part", (Cased(i / 2) || i >= _mat.Length - 2) && i % 2 == 0 ? 0 : 1); _mat[i].SetShaderParameter("road_state", _tex); }
+        for (int i = 0; i < _mat.Length; i++) { _mat[i] = new ShaderMaterial { Shader = _shader, RenderPriority = order[i] }; _mat[i].SetShaderParameter("part", (Cased(i / 2) || i >= _mat.Length - 2) && i % 2 == 0 ? 0 : 1); } _slots = new(RoadView.DataW, RoadView.DataW, Image.Format.Rgba8, "road_state", _mat); _slots.Hold(c.Net.Slots);
         for (int i = 0; i < 2; i++) { _lines[i] = new MeshInstance3D { MaterialOverride = _mat[_mat.Length - 2 + i], CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false, ExtraCullMargin = 60 }; AddChild(_lines[i]); }
         c.Net.Changed += Mark; c.Rail.Changed += Mark; Array.Fill(_dirty, true);
     }
@@ -49,7 +49,7 @@ public sealed partial class MapRoads : Node3D
     /// <summary>How full the places along every road are now, both sides alike.</summary>
     public void PushParking()
     {
-        foreach (var e in _c.Net.Edges.Values) { int k = e.Slot * 4; if (k < 0 || k + 3 >= _state.Length) continue; _state[k] = _state[k + 1] = (byte)(Math.Clamp(_c.ParkLook(e) / 2, 0, 1) * 255); _state[k + 2] = _state[k + 3] = 0; } _img.SetData(RoadView.DataW, RoadView.DataW, false, Image.Format.Rgba8, _state); _tex.Update(_img);
+        _slots.Hold(_c.Net.Slots); var _state = _slots.Bits; foreach (var e in _c.Net.Edges.Values) { int k = e.Slot * 4; if (k < 0 || k + 3 >= _state.Length) continue; _state[k] = _state[k + 1] = (byte)(Math.Clamp(_c.ParkLook(e) / 2, 0, 1) * 255); _state[k + 2] = _state[k + 3] = 0; } _slots.Push();
     }
     public bool Transit { set { foreach (var l in _lines) l.Visible = value; } }
     public void Highlight(RoadEdge e) { foreach (var m in _mat) m.SetShaderParameter("lit_slot", e?.Slot ?? -1); }
@@ -57,7 +57,7 @@ public sealed partial class MapRoads : Node3D
     /// <summary>Brings the meshes up to date with the city.</summary>
     public void Refresh()
     {
-        int now = LinesNow(); if (now != _linesFor)
+        _slots.Hold(_c.Net.Slots); int now = LinesNow(); if (now != _linesFor)
         {
             _linesFor = now; var was = _paint; _paint = new(); foreach (var l in _c.Lines) foreach (var w in l.Way) _paint.TryAdd(w.e, RailRenderer.LineColor(l.Paint)); Strings();
             foreach (var e in was.Keys.Concat(_paint.Keys)) if (was.GetValueOrDefault(e) != _paint.GetValueOrDefault(e)) _dirty[SquareOf(e)] = true; // thin tracks carry the colour of their line
@@ -71,7 +71,7 @@ public sealed partial class MapRoads : Node3D
     /// <summary>How busy every road is right now, each direction for itself, and how far its queue reaches back.</summary>
     public void PushTraffic()
     {
-        foreach (var e in _c.Net.Edges.Values)
+        _slots.Hold(_c.Net.Slots); var _state = _slots.Bits; foreach (var e in _c.Net.Edges.Values)
         {
             int k = e.Slot * 4; if (k < 0 || k + 3 >= _state.Length) continue;
             for (int w = 0; w < 2; w++)
@@ -81,7 +81,7 @@ public sealed partial class MapRoads : Node3D
                 _state[k + w] = (byte)(Math.Clamp(City.Looks(e, busy) / 2, 0, 1) * 255); byte Long(float q) => (byte)(q * e.Length < 26 ? 0 : Math.Clamp(q, 0, 1) * 255); _state[k + 2 + w] = Long(e.T.OneWay ? queue : Math.Max(queue, side)); if (e.T.OneWay) _state[k + 3] = Long(side); /* a one-way road has no other direction: its place says how far the line in the exit lane reaches */
             }
         }
-        _img.SetData(RoadView.DataW, RoadView.DataW, false, Image.Format.Rgba8, _state); _tex.Update(_img);
+        _slots.Push();
     }
 
     // ------------------------------------------------------------ ribbons

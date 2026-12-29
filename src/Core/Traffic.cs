@@ -46,6 +46,8 @@ public sealed partial class City
 
     public sealed class TrafficResult
     {
+        /// <summary>Seconds from each neighborhood to the nearest road into each area outside; empty without areas.</summary>
+        public float[] HoodOut = Array.Empty<float>();
         public int[] EdgeId = Array.Empty<int>(); public float[] Cars0, Cars1, Trucks0, Trucks1, Walk0, Walk1, Commute, Freight, Riders, Search, ParkDay, ParkNight; public float[][] Why; public int[] NodeId, NodeAt, NodeLegs; /* seconds along every road, both ways, in the morning and then in the evening rush: what drivers judge by */ public float[] Rush, Lets; public float[] Turn, RailOD, Waits, LotDay, LotNight, StopOn, StopOff, StopFull; public int[] LotId; public int[] StopId;
         public readonly List<Trip> Trips = new();
         public readonly Dictionary<int, List<Trip>> CarTrips = new(), WalkTrips = new(), BusTrips = new(); // by edge id
@@ -60,6 +62,7 @@ public sealed partial class City
 
     sealed class Snap
     {
+        public AreaSnap Areas;
         public float Mix; public int Nodes, Edges; public int[] A, B, Id; /* where each direction of a road leaves from and arrives at. A junction with right turns only counts as two, one for each side of its main road */ public int[] A0, A1, B0, B1; public int Tail(int e, int dir) => dir == 0 ? A0[e] : B1[e]; public int Head_(int e, int dir) => dir == 0 ? B0[e] : A1[e]; public float[] /* basic wait at the end in the evening; D0 and D1 are the morning */ E0, E1; public float[] Len, T0, T1; /* metres of detour to a door across the road */ public float[] Around; public bool[] OneWay, Bus, Walk, Path; public Vector2[] Mid; public float[] Free, Link, D0, D1, Tr0, Tr1, CapA0, CapA1, CapP0, CapP1, P0, P1, Search; public float[][][] Wave; public float[][] Pass; public float Share; public bool[] Fast; public int[] Rank; public Vector2[] At_; public bool Fresh; public bool[] NoTruck;
         public int[] LegA, LegB, NodeAt, NodeLegs, NodeId; public int TurnSize; public float[] Bays, /* the same in the daytime, when a rush-hour lane is mostly not for parking */ BaysDay, Own, Cars_, BusV; public (int id, Vector2 p, float bays)[] Lots; public TransitMap Stops; public int[][] Near; public float[][] NearFeet;
         public int[] WHead, WNext, WTo, WEdge; public byte[] WDir; public int WArcs;    // the same for people on foot, always both ways
@@ -172,6 +175,7 @@ public sealed partial class City
         void Foot(int a, int b, int e, byte d) { int k = s.WArcs++; s.WTo[k] = b; s.WEdge[k] = e; s.WDir[k] = d; s.WNext[k] = s.WHead[a]; s.WHead[a] = k; }
         s.H = Math.Max(1, Hoods.Count); s.HoodPos = Hoods.Select(h => h.Center).ToArray(); if (Traffic.HoodTime != null) { int n0 = Traffic.HoodAt.Count; s.HoodWas = new float[s.H * s.H]; var at0 = Hoods.Select(h => Traffic.HoodAt.TryGetValue(h.Id, out int k) ? k : -1).ToArray(); for (int i = 0; i < Hoods.Count; i++) for (int j = 0; j < Hoods.Count; j++) if (at0[i] >= 0 && at0[j] >= 0) s.HoodWas[i * s.H + j] = Traffic.HoodTime[at0[i] * n0 + at0[j]]; } s.HoodAt = Hoods.ToDictionary(h => h.Id, h => h.Index); s.HoodNode = Hoods.Select(h => { var mid = h.Edges.MinBy(e => (e.T.IsPath ? 1e9f : hand.ContainsKey(e.B.Index) ? 1e8f : 0) + e.C.At(e.Length / 2).DistanceSquaredTo(h.Center)); return hand.ContainsKey(mid.B.Index) && index.TryGetValue(mid.Id, out int me) ? s.B0[me] : mid.B.Index; }).ToArray();
         foreach (var n in nodes) if (n.Outside && n.Legs.Length > 0) s.Exits.Add(n.Index);
+        s.Areas = SnapAreas(s.Exits.Select(x => nodes[x]));
         // What takes long for each building is worked out side by side, then added up in the same order as ever.
         var all_ = Buildings.Values.ToArray(); var on = new int[all_.Length]; var known = new (float cars, float kids, float own, float jobless)[all_.Length]; Fast.InParts(all_.Length, (_, first, end) => { for (int k = first; k < end; k++) { var b = all_[k]; on[k] = -1; if (b.State != BuildState.Active || b.Edge == null || !index.TryGetValue(b.Edge.Id, out int i)) continue; on[k] = i; float kids = 0; if (b.IsHome) for (int lv = 0; lv < 3; lv++) kids += Pupils(b, lv) * b.Schooled[lv]; known[k] = (b.IsHome ? CarsPerHome(b) : 0, kids, OwnBays(b), b.IsHome && HoodOf(b) is { Labour: > 1 } hd ? hd.Unemployed / hd.Labour : 0); } });
         for (int nr = 0; nr < all_.Length; nr++)

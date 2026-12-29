@@ -126,7 +126,7 @@ public sealed partial class City
     public float WageOf(int wealth) => wealth == 1 ? .8f * Wage[0] + .2f * Wage[1] : wealth == 2 ? .7f * Wage[1] + .3f * Wage[2] : Wage[2];
 
     /// <summary>People from beyond the map who would take a job here, by how well the city is connected.</summary>
-    float OutsideWorkers() => Connections * 130;
+    float OutsideWorkers() => Areas.Count > 0 ? AreaWorkers() : Connections * 130;
 
     // ------------------------------------------------------------ the region
 

@@ -46,7 +46,7 @@ public sealed partial class City
     }
     static TrafficResult ReadTraffic(byte[] data)
     {
-        var f = new Wire(data); var t = new TrafficResult(); Numbers(f, t); int[] na = null, nb = null, odd = null; f.Many(ref na); f.Many(ref nb); var fans = Fans(t, na, nb); int n = f.Count(0, 1 << 22); int[] from = null, to = null, len = null, st = null, ot = null; float[] weight = null, met = null, sec = null; f.Many(ref from); f.Many(ref to); f.Many(ref len); f.Many(ref st); f.Many(ref ot); f.Many(ref weight); f.Many(ref met); f.Many(ref sec); var kind = f.R.ReadBytes(n); var more = f.R.ReadBytes(n); int q = f.Count(0, 1 << 26); var b = f.R.ReadBytes(q); f.Many(ref odd); int p = 0, op = 0;
+        var f = new Wire(data); var t = new TrafficResult(); Numbers(f, t); int[] na = null, nb = null, odd = null; f.Many(ref na); f.Many(ref nb); var fans = Fans(t, na, nb); int n = f.Count(0, 1 << 22); int[] from = null, to = null, len = null, st = null, ot = null; float[] weight = null, met = null, sec = null; f.Many(ref from); f.Many(ref to); f.Many(ref len); f.Many(ref st); f.Many(ref ot); f.Many(ref weight); f.Many(ref met); f.Many(ref sec); var kind = f.R.ReadBytes(n); var more = f.R.ReadBytes(n); int q = f.Count(0, 1 << 28); var b = f.R.ReadBytes(q); f.Many(ref odd); int p = 0, op = 0;
         for (int i = 0; i < n; i++)
         {
             var x = new Trip { From = from[i], To = to[i], Station = st[i], Other = ot[i], Weight = weight[i], Meters = met[i], Seconds = sec[i], Mode = (Mode)(kind[i] & 7), Purpose = (Purpose)(kind[i] >> 3 & 7), Wealth = (byte)(kind[i] >> 6), Back = (more[i] & 1) > 0, Ride = (more[i] & 2) > 0, Ends = (more[i] & 4) > 0, Through = (more[i] & 8) > 0, Edges = new int[len[i]], Dirs = new byte[len[i]] };

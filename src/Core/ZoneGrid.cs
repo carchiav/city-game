@@ -11,7 +11,7 @@ public static class Poly
 {
     public static float SignedArea(IReadOnlyList<Vector2> p)
     {
-        float a = 0; for (int i = 0; i < p.Count; i++) { var u = p[i]; var v = p[(i + 1) % p.Count]; a += u.X * v.Y - v.X * u.Y; }
+        float a = 0; var o = p.Count > 0 ? p[0] : default; /* from a corner of its own: far out on a big map the products are too large for a float, and areas came out wrong by a hundred square meters or with the wrong sign */ for (int i = 0; i < p.Count; i++) { var u = p[i] - o; var v = p[(i + 1) % p.Count] - o; a += u.X * v.Y - v.X * u.Y; }
         return a * 0.5f;
     }
     public static float Area(IReadOnlyList<Vector2> p) => MathF.Abs(SignedArea(p));

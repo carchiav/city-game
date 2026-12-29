@@ -97,6 +97,7 @@ public partial class Hud
                 Intro("The city starts with borrowed money. It is meant to last until taxes carry the city, so spend it slowly.");
                 Step("money", "The number at the top left", "What is there now, and below it what comes or goes in a month. A little below zero is normal for the first town.", ("Open the money window", OpenBudget));
                 Step("news", "Why it changed", "The top of the money window says it in words: what grew, what costs the most, and how long the reserves last.", ("Open the money window", OpenBudget));
+                Step("star", "Goals and grants", "Each chapter asks something of the city and pays for it. Now and then a letter offers a side goal as well: a third of the grant at once, the rest when it is done. You can say no. The Goals window says what is missing, how to get there and how long you have.", ("Open the goals", OpenGoals));
                 Step("chart", "Fees come once", "Builders pay for each new home and for the street in front of it. That pays for the first schools. The teachers and repairs have to be paid for every year after, so do not count on fees.");
                 Step("road", "Do not save on roads", "Below 100% streets wear out faster than they are mended, and the bill later is bigger.");
                 Step("down", "In the red", "Below zero for too long and the state takes over: 6 months on Normal, 14 on Relaxed, 4 on Hard. Close what nobody needs, raise a tax a little, or borrow while the city is still sound."); break;

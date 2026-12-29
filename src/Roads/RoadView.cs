@@ -9,13 +9,14 @@ namespace CityGame;
 public partial class RoadView : Node3D
 {
     const float Chunk = 256f; static int N => W.Tiles * 16;
-    public const int DataW = 128, KerbW = 512, KerbH = DataW * DataW / 16; // 32 bytes for each road, see City.KerbMarks
+    public const int DataW = 128, KerbW = 512, KerbH = DataW * DataW / 16; // one square of SlotTexture; the kerbs have 32 bytes for each road, see City.KerbMarks
     RoadNetwork _net; HeightField _hf;
     ShaderMaterial _mat; public ShaderMaterial GhostMat;
     readonly Dictionary<int, MeshInstance3D> _meshes = new();
     readonly Dictionary<(int chunk, int prop), MultiMeshInstance3D> _props = new();
     readonly HashSet<int> _dirty = new();
-    Image _dataImg, _kerbImg, _laneImg; ImageTexture _dataTex, _kerbTex, _laneTex; readonly byte[] _lane = new byte[DataW * DataW * 4]; readonly byte[] _kerb = new byte[KerbW * KerbH]; readonly byte[] _data = new byte[DataW * DataW * 4];
+    /// <summary>What the shader knows about each road: traffic and highlight, parking places in front of driveways, lane arrows.</summary>
+    public SlotTexture Data { get; private set; } public SlotTexture Kerbs { get; private set; } public SlotTexture Arrows { get; private set; }
     Mesh[] _propMesh; Material _signalMat;
     public const float LampStep = 36f;
 
@@ -27,9 +28,7 @@ public partial class RoadView : Node3D
     {
         _net = net; _hf = hf;
         _mat = Make("res://shaders/road.gdshader"); _mat.SetShaderParameter("players", Session.Lights); GhostMat = Make("res://shaders/road_ghost.gdshader");
-        _dataImg = Image.CreateFromData(DataW, DataW, false, Image.Format.Rgba8, _data);
-        _dataTex = ImageTexture.CreateFromImage(_dataImg);
-        _mat.SetShaderParameter("road_data", _dataTex); GhostMat.SetShaderParameter("road_data", _dataTex); _kerbImg = Image.CreateFromData(KerbW, KerbH, false, Image.Format.R8, _kerb); _kerbTex = ImageTexture.CreateFromImage(_kerbImg); _mat.SetShaderParameter("kerb_data", _kerbTex); _laneImg = Image.CreateFromData(DataW, DataW, false, Image.Format.Rgba8, _lane); _laneTex = ImageTexture.CreateFromImage(_laneImg); _mat.SetShaderParameter("lane_data", _laneTex);
+        Data = new(DataW, DataW, Image.Format.Rgba8, "road_data", _mat, GhostMat); Kerbs = new(KerbW, KerbH, Image.Format.R8, "kerb_data", _mat); Arrows = new(DataW, DataW, Image.Format.Rgba8, "lane_data", _mat); Hold();
         BuildPropMeshes();
         net.Changed += OnChanged; net.Repainted += (l, k) => { foreach (var e in l) _dirty.Add(ChunkOf(e.C.At(e.Length / 2))); foreach (var n in k) _dirty.Add(ChunkOf(n.P)); };
         foreach (var e in net.Edges.Values) _dirty.Add(ChunkOf(e.C.At(e.Length / 2)));
@@ -93,20 +92,17 @@ public partial class RoadView : Node3D
     /// <summary>Per-road data for the shader: congestion (0..1.5 mapped to 0..1), volume and highlight.</summary>
     public void SetData(int slot, float congestion, float volume, float highlight)
     {
-        if (slot < 0 || slot >= DataW * DataW) return;
-        int i = slot * 4;
-        _data[i] = (byte)(Math.Clamp(congestion / 1.5f, 0, 1) * 255); _data[i + 1] = (byte)(Math.Clamp(volume, 0, 1) * 255); _data[i + 2] = (byte)(highlight * 255); _data[i + 3] = 255;
+        int i = slot * 4; var d = Data.Bits; if (i < 0 || i >= d.Length) return;
+        d[i] = (byte)(Math.Clamp(congestion / 1.5f, 0, 1) * 255); d[i + 1] = (byte)(Math.Clamp(volume, 0, 1) * 255); d[i + 2] = (byte)(highlight * 255); d[i + 3] = 255;
     }
-    public void SetHighlight(int slot, float h) { if (slot >= 0 && slot < DataW * DataW) _data[slot * 4 + 2] = (byte)(h * 255); }
-    /// <summary>Which painted parking places give way to a driveway.</summary>
-    /// <summary>Arrows of lanes that were joined by hand, see City.LaneMarks.</summary>
-    public void PushLanes(byte[] bits) { if (bits.AsSpan().SequenceEqual(_lane)) return; bits.CopyTo(_lane, 0); _laneImg.SetData(DataW, DataW, false, Image.Format.Rgba8, _lane); _laneTex.Update(_laneImg); }
-    public void PushKerb(byte[] bits) { if (bits.AsSpan().SequenceEqual(_kerb)) return; bits.CopyTo(_kerb, 0); _kerbImg.SetData(KerbW, KerbH, false, Image.Format.R8, _kerb); _kerbTex.Update(_kerbImg); }
-    public void PushData() { _dataImg.SetData(DataW, DataW, false, Image.Format.Rgba8, _data); _dataTex.Update(_dataImg); }
+    public void SetHighlight(int slot, float h) { if (slot >= 0 && slot * 4 < Data.Bits.Length) Data.Bits[slot * 4 + 2] = (byte)(h * 255); }
+    /// <summary>Makes room for every road there is. Before anything is drawn or set, or the shader would look beyond the end.</summary>
+    public void Hold() { int n = _net.Slots; Data.Hold(n); Kerbs.Hold(n); Arrows.Hold(n); }
+    public void PushData() => Data.Push();
 
     void Rebuild(int chunk)
     {
-        _lampOf.Clear(); _rightOf.Clear(); var buf = new RoadBuf(); var far = new RoadBuf { Far = true }; bool shade = false; var props = new List<Transform3D>[(int)Prop.Count]; var custom = new List<Color>();
+        Hold(); _lampOf.Clear(); _rightOf.Clear(); var buf = new RoadBuf(); var far = new RoadBuf { Far = true }; bool shade = false; var props = new List<Transform3D>[(int)Prop.Count]; var custom = new List<Color>();
         for (int i = 0; i < props.Length; i++) props[i] = new();
         var area = new Rect2(chunk % N * Chunk, chunk / N * Chunk, Chunk, Chunk);
         var nodes = new HashSet<RoadNode>();

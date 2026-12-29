@@ -216,6 +216,9 @@ public sealed partial class FarLand
         int n = W.HomeN; Array.Copy(Whole(0, 0, n - 1, n - 1), hf.H, n * n); int side = (int)(W.Home / 128); Parallel.For(0, side * side, c => { var l = trees.Chunks[c]; l.Clear(); Plant(l, c % side, c / side, trees, null, hf.Sample, hf.Normal); });
     }
 
+    /// <summary>One tile exactly as a new map has it, counted from the corner of the first map.</summary>
+    internal float[] Fresh(int tx, int tz) => Whole(tx * W.Tile, tz * W.Tile);
+
     /// <summary>Trees for one tile that was bought, in the city's own coordinates.</summary>
     public int Plant(HeightField hf, TreeField trees, int tx, int tz)
     {

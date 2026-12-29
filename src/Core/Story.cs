@@ -68,6 +68,7 @@ public sealed partial class City
             if (ch.Goals.All(g => { var (n, need) = g.f(this); return n >= need; })) { ch.Win(this); Send("win" + ChapterNo); ChapterNo++; ChapterDay = Day; ChapterTries = 0; if (ChapterNo == 4) { Shock = -0.26f; Prime += 0.01f; } if (ChapterNo < Chapters.Length) Send("ch" + ChapterNo); }
             else if (MonthsLeft <= 0) { ch.Lose(this); Send("lose" + ChapterNo); ChapterTries++; if (ChapterNo is 2 or 4 || ChapterTries >= 2) { ChapterNo++; ChapterTries = 0; if (ChapterNo == 4) { Shock = -0.26f; Prime += 0.01f; } if (ChapterNo < Chapters.Length) Send("ch" + ChapterNo); } ChapterDay = Day; }
         }
+        SideMonth();
         if (Day >= NextEvent && Population > 350 && Desk.Count == 0)
         {
             var can = Events().Where(e => !_used.Contains(e)).ToList(); if (can.Count == 0) { _used.Clear(); can = Events().ToList(); } if (can.Count > 0) { string e = can[_rng.Next(can.Count)]; _used.Add(e); Send(e); } NextEvent = Day + (75 + _rng.Next(75)) / TroubleScale;
@@ -85,6 +86,7 @@ public sealed partial class City
     Letter Write(string id)
     {
         var l = new Letter { Id = id }; void By(string from, string title, string text, bool bad = false) { l.From = from; l.Role = RoleOf(from); l.Title = title; l.Text = text; l.Bad = bad; } void Do(string label, string tip, Action a) => l.Choices.Add((label, tip, a)); double P(double v) => R(v * 330 * Prices * TroubleScale * Here.Build); double R(double v) => Math.Round(v / 1e4) * 1e4;
+        if (id.StartsWith("side ")) return SideLetter(id);
         if (id.StartsWith("ch")) { int k = int.Parse(id[2..]); if (k >= Chapters.Length) return null; var c = Chapters[k]; By(Ines, c.Title, c.Intro + "\n\n" + c.Stake); Do("Let's get to it", null, null); return l; }
         if (id.StartsWith("win")) { By(Ines, "We did it: " + Chapters[int.Parse(id[3..])].Title, Chapters[int.Parse(id[3..])].WinText); Do("Good", null, null); return l; }
         if (id.StartsWith("lose")) { By(int.Parse(id[4..]) % 2 == 0 ? Pike : Ines, "Out of time: " + Chapters[int.Parse(id[4..])].Title, Chapters[int.Parse(id[4..])].LoseText, true); Do("Understood", null, null); return l; }

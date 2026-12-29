@@ -138,7 +138,7 @@ public partial class Game : Node3D
     /// <summary>Bus and streetcar stops on the pavement, in the color of their line.</summary>
     void ShowStops()
     {
-        var l = new List<StopInst>(); foreach (var (id, ks) in City.KerbStops) if (City.Net.Edges.TryGetValue(id, out var e)) foreach (var (s, way, _) in ks) { float at = way == 0 ? s.S : e.Length - s.S; var p = Life.Place(e, way, at, e.T.Asphalt, out var d); float bend = e.C.IsArc ? MathF.Sign(e.C.Sweep) * (way == 0 ? 1 : -1) / Math.Max(12, e.C.R) : 0; l.Add(new StopInst(p, d, s.Kind == TransitKind.Bus ? StreetStop.Bus : StreetStop.Streetcar, s.Line < City.Lines.Count ? City.Lines[s.Line].Paint : (byte)0, e.T.WalkW >= 3.4f, bend)); } StreetStops.SetStops(l.ToArray());
+        var l = new List<StopInst>(); foreach (var (id, ks) in City.KerbStops) if (City.Net.Edges.TryGetValue(id, out var e)) foreach (var (s, way, _) in ks) { float at = way == 0 ? s.S : e.Length - s.S; var p = Life.Place(e, way, at, e.T.Asphalt, out var d); float bend = e.C.IsArc ? MathF.Sign(e.C.Sweep) * (way == 0 ? 1 : -1) / Math.Max(12, e.C.R) : 0; l.Add(new StopInst(p, d, s.Kind == TransitKind.Bus ? StreetStop.Bus : StreetStop.Streetcar, s.Line < City.Lines.Count ? City.Lines[s.Line].Paint : (byte)0, e.T.WalkW >= 3.4f, bend)); } foreach (var (s, paint) in City.TrackStops()) { var t = s.Track; float at = Math.Clamp(s.S, Math.Min(30, t.Length / 2), Math.Max(t.Length - 30, t.Length / 2)); for (int side = -1; side <= 1; side += 2) for (int half = -1; half <= 1; half += 2) { float q = Math.Clamp(at + half * 14, 0, t.Length); var o = t.C.Offset(q, side * 3.1f); var d = t.C.Dir(q) * side; l.Add(new StopInst(new Vector3(o.X, t.HeightAt(q) + 0.35f, o.Y), new Vector3(d.X, 0, d.Y), StreetStop.Streetcar, paint, half > 0, t.C.IsArc ? MathF.Sign(t.C.Sweep) * side / Math.Max(12, t.C.R) : 0)); } } StreetStops.SetStops(l.ToArray());
     }
 
     public TunnelView Tunnels;
@@ -167,10 +167,9 @@ public partial class Game : Node3D
         var p = _hover; for (int i = 0; i < 6; i++) { float t = (City.Hf.Sample(p.X, p.Y) - RoadPlanner.Deep - o.Y) / d.Y; if (t < 0) return; p = new Vector2(Math.Clamp(o.X + d.X * t, 0, W.Size), Math.Clamp(o.Z + d.Z * t, 0, W.Size)); } _hover = p;
     }
 
-    readonly byte[] _arrows = new byte[RoadView.DataW * RoadView.DataW * 4]; readonly byte[] _marks = new byte[RoadView.KerbW * RoadView.KerbH];
     void PushRoads()
     {
-        foreach (var e in City.Net.Edges.Values) Roads.SetData(e.Slot, View == DataView.Parking ? City.ParkLook(e) : City.Looks(e, City.Busy(e)), MathF.Min(1, e.TotalCars / 9000f), Glow(e.Slot)); Roads.PushData(); City.KerbMarks(_marks); Roads.PushKerb(_marks); City.LaneMarks(_arrows); Roads.PushLanes(_arrows);
+        Roads.Hold(); foreach (var e in City.Net.Edges.Values) Roads.SetData(e.Slot, View == DataView.Parking ? City.ParkLook(e) : City.Looks(e, City.Busy(e)), MathF.Min(1, e.TotalCars / 9000f), Glow(e.Slot)); Roads.PushData(); City.KerbMarks(Roads.Kerbs.Bits); Roads.Kerbs.Push(); City.LaneMarks(Roads.Arrows.Bits); Roads.Arrows.Push();
     }
 
     // ------------------------------------------------------------ data maps

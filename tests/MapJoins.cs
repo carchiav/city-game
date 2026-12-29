@@ -10,7 +10,7 @@ namespace CityGame;
 /// #182: the traffic bands of the web map run on without a break where one stretch of road goes over into the next: straight on, in bends, onto and off a bridge, at another width, beside a ramp.
 /// Walks along the middle of every band on the screen and asks whether the color there is that of the traffic or that of the bare road.
 /// The same across local intersections: each road that runs on keeps both its colors up to the middle, one of the two lies whole on top, and the other shows wherever the first leaves room. The stem of a T and a side street that may only turn right stop at the edge of the road they meet.
-/// Needs a window. --out folder (pictures), --only straight,width,ramp,bend,bridge,corner,crossing,angled,avenue,flipped,tee,turns
+/// Needs a window. --out folder (pictures), --only straight,width,ramp,bend,bridge,corner,crossing,angled,avenue,flipped,tee,turns; --slots 90000: roads with the numbers of a huge city
 /// </summary>
 public partial class MapJoins : Node3D
 {
@@ -121,7 +121,7 @@ public partial class MapJoins : Node3D
     async Task All()
     {
         _dir = ProjectSettings.GlobalizePath(ShotRig.Arg("out", "user://mapjoins")); System.IO.Directory.CreateDirectory(_dir); DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed); DisplayServer.WindowSetSize(new Vector2I(1600, 900)); Game.TestMouse = new Vector2(800, 40); string only = ShotRig.Arg("only");
-        Game.TestCity = Make; _g = new Game(); AddChild(_g); await Frame(); while (_g.Life == null || _g.Busy) await Frame(); _c = _g.City; while (_c.Current is { } m) _c.Answer(m, 0); _g.Hud.CloseWindow(); _g.HoldHour = 10; _c.Paused = true; _g.Hud.Visible = false; Fill(); _g.Map.On = true; _g.Map.Traffic = true; foreach (var l in _g.Hud.GetParent().GetChildren().OfType<MapLabels>()) l.Visible = false; // signs would hide the road
+        SlotTest.High(); Game.TestCity = Make; _g = new Game(); AddChild(_g); await Frame(); while (_g.Life == null || _g.Busy) await Frame(); _c = _g.City; while (_c.Current is { } m) _c.Answer(m, 0); _g.Hud.CloseWindow(); _g.HoldHour = 10; _c.Paused = true; _g.Hud.Visible = false; Fill(); _g.Map.On = true; _g.Map.Traffic = true; foreach (var l in _g.Hud.GetParent().GetChildren().OfType<MapLabels>()) l.Visible = false; // signs would hide the road
         var near = new[] { 160f, 400 }; var all = new[] { 160f, 400, 1000, 2500 }; bool Highway(RoadEdge e) => e.T.Fast && !e.T.IsRamp;
         foreach (var (name, at, zooms) in new[] { ("straight", P(-800, -620), all), ("width", P(-100, -620), all), ("ramp", P(300, -600), all), ("bend", P(600, -620), all), ("bend", P(1080, -480), all), ("bridge", P(-500, -1100), all), ("bridge", P(-850, -1100), all), ("bridge", P(550, -1100), all), ("corner", P(-450, 600), near) })
         {
