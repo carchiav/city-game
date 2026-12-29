@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Godot;
 
@@ -35,8 +36,28 @@ public sealed partial class City
         float around = n > 0 ? sum / n : y, dirty = h.Supply[(int)Dev.ID] + h.Supply[(int)Dev.IM], len = Math.Max(1, h.Edges.Sum(e => e.Length)); return (wet > 3, y > around + 9, hi - lo > 26, h.Jobs > h.People && dirty > h.Jobs * 0.35f, h.Jobs > h.People * 1.4f && dirty <= h.Jobs * 0.35f, h.Pop[3] > h.People * 0.45f && h.People > 40, (h.People + h.Jobs) / len > 0.75f);
     }
 
+    /// <summary>Real places of a map that shows a real area: a neighborhood takes the name of the one it is nearest to. Empty on every other map.</summary>
+    public readonly List<(string Name, Vector2 P)> RealPlaces = new();
+
+    /// <summary>The place it really is; beside one that has its name already "North Park East" and the like; else its longest street. Null where the map says nothing.</summary>
+    string RealName(Hood h)
+    {
+        if (RealPlaces.Count == 0) return null; var taken = Hoods.Where(o => o != h && o.Name != null).Select(o => o.Name).ToHashSet(); var near = RealPlaces.Where(p => p.P.DistanceTo(h.Center) < 4000).OrderBy(p => p.P.DistanceSquaredTo(h.Center)).Take(4).ToList();
+        foreach (var p in near) { float d = p.P.DistanceTo(h.Center); if (d < 2500 && !taken.Contains(p.Name) && Hoods.TrueForAll(o => o == h || o.Center.DistanceTo(p.P) >= d)) return p.Name; }
+        foreach (var p in near) { var v = h.Center - p.P; string ns = v.Y < 0 ? "North" : "South", ew = v.X > 0 ? "East" : "West"; foreach (string side in MathF.Abs(v.X) > MathF.Abs(v.Y) ? new[] { ew, ns } : new[] { ns, ew }) { string s = $"{p.Name} {side}"; if (!Side.Contains(p.Name.Split(' ')[^1]) && !taken.Contains(s)) return s; } }
+        return h.Edges.Where(e => !e.T.IsPath && e.T.Zonable && !string.IsNullOrEmpty(e.Name)).GroupBy(e => e.Name).OrderByDescending(g => g.Sum(e => e.Length)).Select(g => g.Key).FirstOrDefault(s => !taken.Contains(s));
+    }
+
+    internal static void WritePlaces(BinaryWriter w, City c) { w.Write((byte)(c.RealPlaces.Count > 0 ? 1 : 0)); if (c.RealPlaces.Count == 0) return; w.Write((ushort)c.RealPlaces.Count); foreach (var (n, p) in c.RealPlaces) { w.Write(n); w.Write(p.X); w.Write(p.Y); } }
+    /// <summary>Files of format 14 from before this end here.</summary>
+    internal static void ReadPlaces(BinaryReader r, City c)
+    {
+        c.RealPlaces.Clear(); if (r.PeekChar() < 0 || r.ReadByte() == 0) return; int n = r.ReadUInt16(); if (n > 5000) throw new InvalidDataException("Too many places"); for (; n > 0; n--) { string name = r.ReadString(); var p = new Vector2(r.ReadSingle(), r.ReadSingle()); if (p.IsFinite()) c.RealPlaces.Add((name.Length > 40 ? name[..40] : name, p)); }
+    }
+
     string NameHood(Hood h)
     {
+        if (RealName(h) is { } real) return real;
         var (shore, high, slope, work, office, rich, dense) = Character(h); bool dry = Here.Climate > 0.4f; var r = new Random(unchecked(Seed * 7919 + h.Id * 104729 + 17)); string P(string[] a) => a[r.Next(a.Length)];
         // Every word of the names there are, so a new one brings new words.
         var taken = new HashSet<string>(); var words = new Dictionary<string, int>(); foreach (var o in Hoods) if (o != h && o.Name != null) { taken.Add(o.Name); foreach (string w in o.Name.Split(' ')) words[w] = words.GetValueOrDefault(w) + 1; }

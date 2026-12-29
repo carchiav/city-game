@@ -22,7 +22,7 @@ public partial class RealCity
 
     void Fill(string file)
     {
-        if (_zone == null) ReadUses(file); Assumed(); Shore(); Green(); Marks(); Skyline(); Services(); Sites(); Zones(); Bases(); NoteFronts(); RealLots(); Houses(); Middles(); Works(); Care(); Leftover("filled"); SayAssumed(); Compare(); Around(); Live(int.Parse(ShotRig.Arg("days", "12"))); SkylineCheck(); SiteWork(); Leftover("after some days"); if (_c.MyLines.Count > 0) { TransitReport("after some days"); CheckTracks(); }
+        if (_zone == null) ReadUses(file); _c.RealPlaces.Clear(); _c.RealPlaces.AddRange(_places.Where(p => p.Kind == "hood").Select(p => (p.Name, p.P))); Assumed(); Shore(); Green(); Marks(); Skyline(); Services(); Sites(); Zones(); Bases(); NoteFronts(); RealLots(); Houses(); Middles(); Works(); Care(); Leftover("filled"); SayAssumed(); Compare(); Around(); Live(int.Parse(ShotRig.Arg("days", "12"))); SkylineCheck(); SiteWork(); Leftover("after some days"); HoodNamesAnew(); if (_c.MyLines.Count > 0) { TransitReport("after some days"); CheckTracks(); }
     }
 
     /// <summary>Who lives and works beyond the outline, as it really is: workers a day in both directions and minutes from the edge. Worked out from the 2023 job and home counts for each city around, county surveys of 2016 to 2020 and a border survey of 2020; the parts inside the outline are estimates. Counted for about 1.5 million people inside, so it shrinks with the city.</summary>
@@ -81,6 +81,13 @@ public partial class RealCity
         }
         Say($"{n} buildings on {tried} tries: " + string.Join(", ", kinds.OrderByDescending(k => k.Value).Select(k => $"{k.Key} {k.Value}"))); Settle(); foreach (var b in _c.Buildings.Values) if (b.State == BuildState.Construction) { b.State = BuildState.Active; b.Progress = 1; b.Occupancy = b.IsHome ? 0.93f : 0.86f; b.Age = 400; }
         // power, water, garbage and what the neighborhoods lack: RealCare.cs
+    }
+
+    /// <summary>The borders of the neighborhoods have settled: each gets the name of the place it really is.</summary>
+    void HoodNamesAnew()
+    {
+        if (_c.RealPlaces.Count == 0) return; _c.RenameHoods(); var l = _c.Hoods.Where(h => h.Name != null).ToList(); var real = _c.RealPlaces.Select(p => p.Name).ToHashSet(); int own = l.Count(h => real.Contains(h.Name)), beside = l.Count(h => !real.Contains(h.Name) && real.Any(n => h.Name.StartsWith(n + " "))), street = l.Count(h => h.Edges.Any(e => e.Name == h.Name) && !real.Contains(h.Name));
+        Say($"names: {l.Count} neighborhoods, {own} with the name of a real place, {beside} beside one, {street} after their street, {l.Count - own - beside - street} invented; {_c.RealPlaces.Count} real places; " + string.Join(", ", l.OrderByDescending(h => h.People).Take(40).Select(h => h.Name)));
     }
 
     void Live(int days)
