@@ -40,11 +40,25 @@ public partial class RealCity
             if (k.Edge || k.S.Any(s => s.Main || s.T.Fast && !s.Link) || !k.S.Any(s => !s.Link)) continue; foreach (var link in k.S.Where(s => s.Link).ToList())
             {
                 if (link.A == link.B || link.T.Kind != RoadKind.Ramp) continue; bool start = link.A == k; float ll = Along(link.P); var go = start ? DirAt(link.P, 10, 10) : -DirAt(link.P, ll - 10, 10); float near = k.S.Where(s => !s.Link).Min(s => MathF.Abs((s.A == k ? DirAt(s.P, 10, 10) : -DirAt(s.P, Along(s.P) - 10, 10)).AngleTo(go)));
-                if (!k.Lights && near < 0.65f) continue; if (ll < 75) { tight++; continue; } float cut = Math.Clamp(ll * 0.45f, 30, 90), at = start ? cut : ll - cut; var m = new Kn { P = At(link.P, at).p }; (List<Vector2>, List<sbyte>) Bit(float a, float b) { var p = Part(link.P, a, b); var l = new List<sbyte>(); float d = a; for (int i = 0; i < p.Count; i++) { float w = i + 1 < p.Count ? p[i].DistanceTo(p[i + 1]) : 0; l.Add((sbyte)Level(link, d + w / 2)); d += w; } return (p, l); }
+                if (!k.Lights && near < 0.65f) continue; if (ll < 48) { tight++; continue; } float cut = Math.Clamp(ll * 0.45f, 21, 90), at = start ? cut : ll - cut; var m = new Kn { P = At(link.P, at).p }; (List<Vector2>, List<sbyte>) Bit(float a, float b) { var p = Part(link.P, a, b); var l = new List<sbyte>(); float d = a; for (int i = 0; i < p.Count; i++) { float w = i + 1 < p.Count ? p[i].DistanceTo(p[i + 1]) : 0; l.Add((sbyte)Level(link, d + w / 2)); d += w; } return (p, l); }
                 var (p1, l1) = Bit(0, at); var (p2, l2) = Bit(at, ll); var end = new St { A = start ? k : m, B = start ? m : k, T = RoadType.Of(RoadKind.OneWay), Rank = 3, Exit = true, Name = link.Name, P = start ? p1 : p2, L = start ? l1 : l2 }; _k.Add(m); _s.Add(end); m.S.Add(end); m.S.Add(link); k.S.Remove(link); k.S.Add(end); link.P = start ? p2 : p1; link.L = start ? l2 : l1; if (start) link.A = m; else link.B = m; n++;
             }
         }
         Say($"{n} ramps end as a one-way street at their junction, {tight} are too short for that");
+    }
+    /// <summary>A bridge goes on until the road below is behind it, also when the crossing lies at the seam of two pieces: a bank there would bury the lower road.</summary>
+    void Over()
+    {
+        var cell = new Dictionary<(int, int), List<Pc>>(); foreach (var p in _p) { var b = p.C.Bounds(p.S.T.Half); for (int x = (int)MathF.Floor(b.Position.X / 64); x <= (int)MathF.Floor(b.End.X / 64); x++) for (int z = (int)MathF.Floor(b.Position.Y / 64); z <= (int)MathF.Floor(b.End.Y / 64); z++) { if (!cell.TryGetValue((x, z), out var l)) cell[(x, z)] = l = new(); l.Add(p); } }
+        int n = 0; System.Threading.Tasks.Parallel.ForEach(_p, p =>
+        {
+            float half = p.S.T.Half; for (int i = 0; i < p.Y.Length; i++)
+            {
+                if (p.Br[i]) continue; var q = p.C.At(Math.Min(p.C.Length, i * p.Ds)); bool under = false; for (int a = 0; a < 4 && !under; a++) if (cell.TryGetValue(((int)MathF.Floor((q.X + (a & 1) * 32 - 16) / 64), (int)MathF.Floor((q.Y + (a >> 1) * 32 - 16) / 64)), out var l)) foreach (var o in l) { if (o == p) continue; float s = o.C.Closest(q, out float d); if (d < half + o.S.T.Half - 0.5f && p.Y[i] - o.Y[o.I(s)] > 2.2f && p.Y[i] - p.G[i] > 1.2f) { under = true; break; } }
+                if (under) { p.Br[i] = true; System.Threading.Interlocked.Increment(ref n); }
+            }
+        });
+        Say($"{n} points of road became a bridge because another road lies under them");
     }
     /// <summary>The game takes two streets that meet at less than 32 degrees for a merge, without signals and crosswalks. The lesser one turns a little in its last meters.</summary>
     void Sharp()
@@ -55,7 +69,7 @@ public partial class RealCity
             {
                 for (int turn = 0; turn < 4; turn++)
                 {
-                    float me = Way(s), len = Along(s.P); var o = k.S.Where(q => q != s).Select(q => Mathf.AngleDifference(me, Way(q))).OrderBy(MathF.Abs).ToArray(); if (MathF.Abs(o[0]) >= least) break; float by = goal - MathF.Abs(o[0]), side = o[0] > 0 ? -1 : 1; if (len < 60 || turn == 3 || o.Skip(1).Any(q => MathF.Sign(q) == (int)side && MathF.Abs(q) < by + least)) { open = true; break; }
+                    float me = Way(s), len = Along(s.P); var o = k.S.Where(q => q != s).Select(q => Mathf.AngleDifference(me, Way(q))).OrderBy(MathF.Abs).ToArray(); if (MathF.Abs(o[0]) >= least) break; float side = o[0] > 0 ? -1 : 1, room = o.Where(q => MathF.Sign(q) == (int)side).Select(MathF.Abs).DefaultIfEmpty(9).Min() - least, by = Math.Min(goal - MathF.Abs(o[0]), room); if (len < 34 || turn == 3 || MathF.Abs(o[0]) + by < least + 0.01f) { open = true; break; }
                     var dir = Vector2.FromAngle(me + side * by); bool start = s.A == k; float reach = Math.Min(24, len * 0.3f), rest = Math.Min(60, len * 0.7f); var p = new List<Vector2> { k.P, k.P + dir * reach * 0.5f, k.P + dir * reach }; var l = new List<sbyte> { (sbyte)Level(s, start ? 1 : len - 1), (sbyte)Level(s, start ? reach : len - reach), (sbyte)Level(s, start ? rest : len - rest) }; var far = start ? Part(s.P, rest, len) : Part(s.P, 0, len - rest); if (!start) far.Reverse(); float d = rest; for (int i = 0; i < far.Count; i++) { if (i > 0) d += far[i].DistanceTo(far[i - 1]); p.Add(far[i]); l.Add((sbyte)Level(s, start ? Math.Min(len - 0.5f, d + 1) : Math.Max(0.5f, len - d - 1))); }
                     if (!start) { p.Reverse(); l.Reverse(); } s.P = p; s.L = l; s.C = Pieces(s.P, s.T) ?? new() { Curve2.Line(s.A.P, s.B.P) }; s.C.RemoveAll(c => c.Length < 0.05f); if (s.C.Count == 0) s.C.Add(Curve2.Line(s.A.P, s.B.P)); if (turn == 0) n++;
                 }
