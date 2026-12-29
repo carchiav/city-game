@@ -14,7 +14,8 @@ public partial class RealCity
     {
         [Look.LmHotelDel] = (315, 3654, 8351, true), [Look.LmMidway] = (0, 3944, 4710, false), [Look.LmStarOfIndia] = (0, 4078, 3995, false), [Look.LmCrystalPier] = (344.4f, -3813, -4415, false), [Look.LmCalifornia] = (90, 6086, 2726, false), [Look.LmBotanical] = (90, 6383, 2682, false), [Look.LmOrgan] = (270, 6271, 2955, false),
         [Look.LmMission] = (135, 0, 0, true), [Look.LmCabrillo] = (90, -2043, 9121, false), [Look.LmSalk] = (0, 0, 0, false), [Look.LmGeisel] = (90, 0, 0, false), [Look.LmCoaster] = (0, -3278, -1592, false), [Look.LmDepot] = (0, 0, 0, false), [Look.LmBallpark] = (90, 0, 0, false), [Look.LmConvention] = (303, 0, 0, true),
-        [Look.LmCounty] = (0, 0, 0, false), [Look.LmElCortez] = (90, 0, 0, false), [Look.LmObelisk] = (90, 4551, 4444, false), [Look.LmEmerald] = (90, 0, 0, false), [Look.LmHarborHotels] = (302, 0, 0, true)
+        [Look.LmCounty] = (0, 0, 0, false), [Look.LmElCortez] = (90, 0, 0, false), [Look.LmObelisk] = (90, 4551, 4444, false), [Look.LmEmerald] = (90, 0, 0, false), [Look.LmHarborHotels] = (302, 0, 0, true),
+        [Look.UcUnion] = (180, -1756, -13702, false), [Look.UcPortal] = (136, 0, 0, true), [Look.UcArena] = (90, 0, 0, true), [Look.UcHospital] = (280, 0, 0, true), [Look.UcTheater] = (60, 0, 0, true), [Look.UcSunBird] = (0, -2063, -13554, false)
     };
     readonly record struct MarkSite(Place M, Look Look, SpecialDef Def, Vector2 P, float Angle, bool Known);
     IEnumerable<MarkSite> MarkSites()

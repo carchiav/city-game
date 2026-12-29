@@ -201,7 +201,7 @@ public static partial class BuildingFactory
     /// Lot sizes that look right, in 8 m cells. Buildings keep a sensible depth; what is left becomes a yard, garden or parking court.
     /// Sizes up to two cells beyond these limits are also built without errors (see the "sizes" test).
     /// </summary>
-    public static (int minW, int maxW, int minD, int maxD) SizeRange(Look look) => Special.Of(look) is { } odd ? (odd.W, odd.MaxW, odd.D, odd.MaxD) : look switch
+    public static (int minW, int maxW, int minD, int maxD) SizeRange(Look look) => Special.Of(look) is { } odd ? (odd.MinW, odd.MaxW, odd.MinD, odd.MaxD) : look switch
     {
         Look.CottageLow => (2, 3, 3, 6), Look.SmallHouse => (1, 3, 2, 6),
         Look.House => (2, 3, 3, 6),

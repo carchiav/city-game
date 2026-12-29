@@ -281,7 +281,7 @@ public static class Lots
     }
 
     /// <summary>Preferred lot width and depth in cells.</summary>
-    public static (int w0, int w1, int d0, int d1) SizeWish(Look l, int stage) => Special.Of(l) is { } odd ? (odd.W, odd.MaxW, odd.D, odd.MaxD) : l switch
+    public static (int w0, int w1, int d0, int d1) SizeWish(Look l, int stage) => Special.Of(l) is { } odd ? (odd.MinW, odd.MaxW, odd.MinD, odd.MaxD) : l switch
     {
         Look.CottageLow => (2, 2, 3, 6), Look.SmallHouse => (1, 3, 2, 6), Look.House => (2, 3, 3, 6), Look.Mansion => (4, 5, 4, 6), Look.RowHouse => (1, 1, 3, 6), Look.LiveWork => (1, 1, 2, 6), Look.Duplex => (2, 3, 3, 6), Look.Triplex => (2, 3, 3, 6), Look.Fourplex => (2, 3, 3, 6), Look.CottageCourt => (4, 6, 4, 6), Look.CourtyardApartment => (4, 6, 4, 6), Look.GardenApartment => (4, 7, 4, 6), Look.OfficeWarehouse => (6, 9, 5, 6), Look.WalkUp => (2, 4, 3, 6),
         Look.ApartmentSlab => (3, 6, 3, 6), Look.ApartmentTower => (4, 6, 4, 6), Look.ApartmentMid or Look.OfficeHigh => (4, 6, 4, 6), Look.MixedTall or Look.OfficeBlock => (3, 5, 3, 6), Look.ShopSmall => (1, 3, 2, 6), Look.Diner => (3, 4, 3, 6), Look.StripMall => (5, 8, 4, 6),

@@ -215,7 +215,7 @@ float repairs(float x, float s, float old, float seed, float px) {
 
 void fragment() {
 	int surf = int(v_surf.x + 0.5);
-	int type = clamp(int(v_c.x + 0.5), 0, 21);
+	int type = clamp(int(v_c.x + 0.5), 0, 22);
 	int fl = int(v_c.w + 0.5);
 	// What the player chose for the strip beside the kerb: grass where there was paving, or paving where there was grass.
 	if (surf == 2 && (fl & F_GRASS) != 0 && abs(UV.x) < ASPH[type] + 1.45) surf = 4; if (surf == 4 && (fl & F_PAVED) != 0) surf = 2;

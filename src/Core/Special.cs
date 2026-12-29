@@ -7,7 +7,7 @@ namespace CityGame;
 /// <summary>A building there is only one kind of. Unique ones are put up by the player, one of each in a city; rare ones turn up by themselves now and then between ordinary buildings of low and medium zones.</summary>
 public sealed record SpecialDef(Look Look, string Name, string Blurb, string Group, Dev Dev, int W, int D, float Height, int Homes, int Jobs, double Cost)
 {
-    public bool Rare; /* may be built again and again, in any size and with more or fewer floors */ public bool Many; /* stands in the water with its front at a street on the shore */ public bool Water; public int W1, D1; /* rare ones fit lots from W by D up to W1 by D1 */ public int MaxW => Math.Max(W, W1); public int MaxD => Math.Max(D, D1);
+    public bool Rare; /* may be built again and again, in any size and with more or fewer floors */ public bool Many; /* stands in the water with its front at a street on the shore */ public bool Water; public int W1, D1; /* rare ones fit lots from W by D up to W1 by D1 */ public int MaxW => Math.Max(W, W1); public int MaxD => Math.Max(D, D1); /* smaller than the usual size W by D, for those that come in many */ public int W0, D0; public int MinW => W0 > 0 ? W0 : W; public int MinD => D0 > 0 ? D0 : D;
     /// <summary>How much people like to live near it: added to the land value around, like a landmark of the city but smaller.</summary>
     public float Value => Rare || Many ? 0 : 0.16f; public float Radius => 420;
     /// <summary>How much of the homes, jobs and price of the usual size a building has. Only those that come in many sizes differ.</summary>
@@ -84,9 +84,9 @@ public static class Special
         U(Look.UcArena, "Campus arena", "Five thousand seats under steel trusses. On the days between, everybody comes to the gym.", Campus, Dev.CS2, 21, 13, 24, 0, 240, 145),
         U(Look.UcHospital, "Blue glass hospital", "Ten floors in two long curves, with a pad for the helicopter. A place to work: it does not count as a hospital of the city.", Campus, Dev.CO3, 13, 12, 50, 0, 2100, 940),
         U(Look.UcSunBird, "Bird on the arch", "All the colors there are, and a golden crown. Students hang things on it.", Campus, Dev.CS1, 3, 3, 12, 0, 2, 1.6),
-        U(Look.UcConcrete, "Concrete hall", "Lecture halls of the seventies: columns below, deep windows above. Comes in any size.", Campus, Dev.CO2, 7, 5, 26, 0, 260, 58) with { Many = true, W1 = 14, D1 = 12 },
-        U(Look.UcScience, "Science hall", "Laboratories behind ribbons of glass, with more machines on the roof than anywhere else.", Campus, Dev.CO3, 9, 7, 31, 0, 480, 145) with { Many = true, W1 = 17, D1 = 16 },
-        U(Look.UcHall, "Residence hall", "Long wings with stripes of color around a lawn. Quiet hours begin at eleven.", Campus, Dev.R1, 8, 6, 25, 120, 0, 52) with { Many = true, W1 = 16, D1 = 14 },
+        U(Look.UcConcrete, "Concrete hall", "Lecture halls of the seventies: columns below, deep windows above. Comes in any size.", Campus, Dev.CO2, 7, 5, 26, 0, 260, 58) with { Many = true, W0 = 4, D0 = 3, W1 = 14, D1 = 12 },
+        U(Look.UcScience, "Science hall", "Laboratories behind ribbons of glass, with more machines on the roof than anywhere else.", Campus, Dev.CO3, 9, 7, 31, 0, 480, 145) with { Many = true, W0 = 5, D0 = 4, W1 = 17, D1 = 16 },
+        U(Look.UcHall, "Residence hall", "Long wings with stripes of color around a lawn. Quiet hours begin at eleven.", Campus, Dev.R1, 8, 6, 25, 120, 0, 52) with { Many = true, W0 = 4, D0 = 3, W1 = 16, D1 = 14 },
         U(Look.UcTower, "Residence tower", "Fifteen floors of students, and an ocean view for whoever studies longest.", Campus, Dev.R1, 5, 4, 50, 130, 0, 60) with { Many = true, W1 = 12, D1 = 12 },
 
         Odd(Look.RareRuin, "Half-collapsed house", "One half fell down years ago. Somebody still lives in the other.", Dev.R1, 2, 3, 3, 7, 1, 0),

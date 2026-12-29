@@ -63,7 +63,7 @@ public partial class ToolTest : Node3D
         Try("grid", () => Go(RoadKind.Street, RoadMode.Grid, P(-600, 300), P(-376, 524)));
         Try("bulldoze", () => _c.Bulldoze(_c.Net.Nearest(P(0, 100), 5, out _)));
         Try("upgrade", () => _c.UpgradeRoad(_c.Net.Nearest(P(-250, 0), 5, out _), RoadType.Of(RoadKind.Avenue), false, out _));
-        Try("path", () => Go(RoadKind.Path, RoadMode.Straight, P(40, 0), P(40, -90)));
+        Try("path", () => Go(RoadKind.Path, RoadMode.Straight, P(40, 0), P(40, -90))); Try("promenade", () => Go(RoadKind.Promenade, RoadMode.Straight, P(40, 0), P(40, -90)));
         Try("park on path", () => { var pl = _c.PlanCivic(CivicDef.Of(Look.SmallPark), P(95, -60)); GD.Print($"   park on path: {pl.Error ?? "ok"} edge {pl.Edge?.T.Name}"); _c.PlaceCivic(pl); });
     }
 }
