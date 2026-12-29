@@ -18,7 +18,9 @@ public sealed partial class City
     public static int BigFrom = 25000;
     /// <summary>A town of this game stands for a region made small: three vehicles on the road for every trip counted, a minute at the wheel counts as 2.2, and nobody looks for work farther off than some minutes. A map as large as the real place needs none of that: with it all of San Diego stood in a jam three times slower than empty roads, 67 minutes to work, and lost a third of its people in 16 days. So it fades from 25,000 to 40,000 pieces of road: 1.5 vehicles a trip, minutes as they are, 450 seconds instead of 210 (24 minutes to work; the real one about 25).</summary>
     public static float Patience = 210, Minute = 2.2f;
-    void ToScale() { float real = Math.Clamp((Net.Edges.Count - BigFrom) / 15000f, 0, 1); Patience = Godot.Mathf.Lerp(210, 450, real); Minute = Godot.Mathf.Lerp(2.2f, 1, real); Junctions.Bustle = Godot.Mathf.Lerp(3, 1.5f, real); }
+    /// <summary>Minutes to work that take nothing from the appeal of a home: 14 in a town, 24 where they are real minutes.</summary>
+    public static float EasyTrip = 14;
+    void ToScale() { float real = Math.Clamp((Net.Edges.Count - BigFrom) / 15000f, 0, 1); Patience = Godot.Mathf.Lerp(210, 450, real); Minute = Godot.Mathf.Lerp(2.2f, 1, real); EasyTrip = Godot.Mathf.Lerp(14, 24, real); Junctions.Bustle = Godot.Mathf.Lerp(3, 1.5f, real); }
     static float BigPull(float t) => MathF.Exp(-t / Patience) + 0.025f * MathF.Exp(-t / (Patience * 5.24f));
     /// <summary>Trips in one portion, unless a street has so many that it would be more than Portions, or so few that there would be next to none; and the share of the work in reach that is too far away to look for.</summary>
     const float Portion = 0.05f; const int Portions = 600; const float TooFar = 0.01f;

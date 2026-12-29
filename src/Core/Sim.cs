@@ -176,7 +176,7 @@ public sealed partial class City
         }
         foreach (var e in Net.Edges.Values)
         {
-            float t = (e.TotalCars + 3 * (e.Trucks[0] + e.Trucks[1])) * 0.00055f; if (t <= 0) continue;
+            float t = (e.TotalCars + 3 * (e.Trucks[0] + e.Trucks[1])) * 0.00055f * (Junctions.Bustle / 3f); if (t <= 0) continue;
             for (float s = 8; s < e.Length; s += 16) { var p = e.C.At(s); Air[W.SimIndex(p.X, p.Y)] += t; }
         }
         Blur(Air, 4); Blur(Air, 9);
@@ -281,7 +281,7 @@ public sealed partial class City
     readonly record struct PlotSpot(float Land, float Air, float Crime, float Noise, float Park, float School, float Health, float Police, float Trip, float Customers, float Freight, float Garbage, float College, float Learned, float NoParking, float NoFire, float Litter);
     PlotSpot SpotFor(Dev d, Vector2 p, RoadEdge e)
     {
-        int i = W.SimIndex(p.X, p.Y); var h = e?.Hood; float com = e == null ? 1 : Math.Clamp((e.CommuteMin - 14f) / 30f, -0.25f, 1) + (d <= Dev.R3 ? 1.1f * Math.Max(0, e.Jobless - 0.07f) + 0.12f * e.Wear : 0);
+        int i = W.SimIndex(p.X, p.Y); var h = e?.Hood; float com = e == null ? 1 : Math.Clamp((e.CommuteMin - EasyTrip) / 30f, -0.25f, 1) + (d <= Dev.R3 ? 1.1f * Math.Max(0, e.Jobless - 0.07f) + 0.12f * e.Wear : 0);
         return new(LandValue[i], Air[i], Crime[i], Noise[i], Math.Min(1, CovPark[i]), CovSchool[i] * 0.6f + CovHigh[i] * 0.4f, CovHealth[i], CovPolice[i], com, e?.Customers ?? 0, e == null ? 1 : Math.Clamp((e.FreightMin - 8f) / 40f, 0, 1), GarbageLoad, CovCollege[i], Education, h == null ? 0 : ParkLack(e), h == null ? 0 : h.Need[(int)NeedKind.Fire], h == null ? 0 : h.Need[(int)NeedKind.Garbage]);
     }
     static float Appeal(Dev d, in PlotSpot s)
