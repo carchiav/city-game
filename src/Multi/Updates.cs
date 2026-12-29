@@ -23,13 +23,17 @@ public static class Updates
     /// <summary>What the player gets to read once after an update, and any time from the title screen. Written anew for every version; RoomTest complains when it was forgotten.</summary>
     public const string NewsFor = "7.1"; public static readonly string[] News =
     {
-        "New in 7.1: a parking map (City maps, Free parking) that shows how many places are free in every street, lot and garage at this hour.",
-        "Also new: parked cars drive out of a rush-hour lane before it opens, and nobody parks where that lane is needed for turning right.",
+        "New in 7.1: the real San Diego. As land to build on: New city, San Diego, then The real San Diego. And as a finished city with 1.27 million people, a file of its own beside this version on GitHub. The finished one needs a strong computer.",
+        "Landmarks of San Diego: 23 to build in any city, from the big hotel on the beach to an aircraft carrier in the harbor. Ships and the pier go into the water, off a street along the shore.",
+        "Much smoother in very big cities, and they use far less of the processor.",
+        "Tutorial, on the title screen: a small town, step by step, that shows you each button. Side goals beside the chapters give you more to do, and each says how to reach it.",
+        "Places outside the map: say how many people come in from there to work, and how many go out.",
         "Custom city center: draw its shape by hand, set how many meters tall it may get, and pull at a curve for how the height falls off.",
         "The day on the streets is five times shorter: 6 minutes at the fastest speed, 40 at normal speed. Growth, money and the cars keep their pace.",
-        "The real San Diego as a map: New city, San Diego, then The real San Diego. Real hills, canyons and shoreline, from Oceanside to Imperial Beach and out to Poway, with nothing built on it.",
-        "Landmarks of San Diego: 23 to build, from the big hotel on the beach to an aircraft carrier in the harbor. Ships and the pier go into the water, off a street along the shore.",
-        "Unique buildings: a new tab with 28 of them, from a donut bakery to a twisting tower. Your city can have one of each.",
+        "A parking map (City maps, Free parking) shows how many places are free in every street, lot and garage at this hour. Abandoned buildings have a map of their own too, instead of labels over the city.",
+        "Parked cars drive out of a rush-hour lane before it opens, and nobody parks where that lane is needed for turning right.",
+        "Buildings have proper backs, and open sides are closed.",
+        "Since 7: unique buildings, a tab with 28 of them, from a donut bakery to a twisting tower. Your city can have one of each.",
         "Exact type, at the right end of the zone tray: say which building may come, for example only cottage courts.",
         "Homes and small shops look like the wealth of their street, and now and then something odd turns up.",
         "A rush-hour lane that is parking the rest of the day, a merge lane that runs all the way to the next ramp, and a tree brush.",

@@ -1,11 +1,41 @@
-CITY GAME, version 6.1.3 (27 December 2026)
+CITY GAME, version 7.1 (29 December 2026)
 
-NEW IN VERSION 6.1.3
-Red on the map means cars in the streets: roads are colored by who gets there.
-The line for an exit stands in the exit lane, and the other lanes drive past it.
-Full merge lanes empty again: drivers let each other in, one at a time.
-Green waves work both ways and fit the speed people drive. Less waiting for green.
-Drivers know which lights take long and which streets have a green wave.
+NEW IN VERSION 7.1
+The real San Diego, as land to build on: New city, San Diego, then The real San
+Diego. Real hills, canyons and shoreline.
+The real San Diego as a finished city with 1.27 million people. It is a file of its
+own, San.Diego.city, beside the game on GitHub. Put it with your saved cities (see
+below). It takes about 17 GB of memory: have 32 GB and a good graphics card.
+23 landmarks of San Diego to build in any city. Ships and the pier go into the
+water, off a street along the shore.
+Much smoother in very big cities.
+Tutorial on the title screen, and side goals that say how to reach them.
+Places outside the map: how many people come in to work from there and go out.
+Custom city center: draw its shape, set a height limit, pull at the curve.
+The day on the streets takes 6 minutes at the fastest speed. Growth and money keep
+their pace.
+City maps: Free parking, and one for abandoned buildings.
+Parked cars leave a rush-hour lane before it opens.
+Where the San Diego data is from: How to play, Where San Diego is from.
+Cities saved with version 7.1 do not open in older versions.
+
+NEW IN VERSION 7
+Unique buildings: a new tab with 28 of them, homes, shops and offices. Your city can
+have one of each. You pay for them and choose the spot.
+Exact type, at the right end of the zone tray: say which building may come, for
+example only cottage courts.
+Homes and small shops look like the wealth of their street. Now and then something
+odd turns up: a collapsed house, a tiny house in a gap, and more.
+
+New for roads: a rush-hour lane that is parking the rest of the day, and a merge
+lane that runs all the way to the next ramp. A tree brush under Parks.
+Trucks and cars turn side by side. Cars get in from a merge lane at any speed.
+Arrows on the road show what a lane really does.
+Red on the map means cars in the streets. Jam warnings stand where the jam is.
+The road panel says how much a road can take and how long the drive takes.
+Lights give time to whoever needs it, and green waves work both ways.
+Drivers also park in the next neighborhood. A lift costs money.
+A police headquarters for dense centers, and a fourth speed.
 
 NEW IN VERSION 6.1.2
 More than three players: whoever runs the room server sets how many, up to eight.
