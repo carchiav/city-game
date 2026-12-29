@@ -28,7 +28,7 @@ public sealed partial class City
     /// <summary>Once a date: old wiring, kitchens and workshops. Bigger towns have more of them; crews nearby also inspect and prevent.</summary>
     void Incidents()
     {
-        if (_grown.Count < 25) return; double sum = 0; foreach (var b in _grown) if (b.State == BuildState.Active && !b.Fixed) sum += Risk(b); int n = 0; for (double left = Math.Min(sum * 7, 3); left > 0; left--) if (_rng.NextDouble() < left) n++;
+        if (Guided || _grown.Count < 25) return; double sum = 0; foreach (var b in _grown) if (b.State == BuildState.Active && !b.Fixed) sum += Risk(b); int n = 0; for (double left = Math.Min(sum * 7, 3); left > 0; left--) if (_rng.NextDouble() < left) n++;
         for (; n > 0; n--) { double u = _rng.NextDouble() * sum; foreach (var b in _grown) if (b.State == BuildState.Active && !b.Fixed && (u -= Risk(b)) <= 0) { Ignite(b); break; } }
     }
     float Risk(Building b) => (b.Dev == Dev.ID ? 0.000034f : b.Wealth == 1 ? 0.000021f : 0.000012f) * (1.15f - 0.05f * b.Level) * (1 - 0.45f * Math.Min(1, CovFire[W.SimIndex(b.Center.X, b.Center.Y)])) * TroubleScale;

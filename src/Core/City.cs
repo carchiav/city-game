@@ -480,12 +480,12 @@ public sealed partial class City
             var p = pl.Quad[0].Lerp(pl.Quad[1], i / 4f).Lerp(pl.Quad[3].Lerp(pl.Quad[2], i / 4f), j / 4f);
             float h = Hf.Sample(p.X, p.Y); lo = Math.Min(lo, h); hi = Math.Max(hi, h); n++; if (h < 0.2f) wet++;
         }
-        if (wet > (pl.Def.Look == Look.WaterPump ? n * 0.6f : pl.Def.Look == Look.WaterfrontPark ? n * 0.3f : 0)) pl.Error ??= "In the water";
+        if (wet > (pl.Def.Look == Look.WaterPump ? n * 0.6f : pl.Def.Look == Look.WaterfrontPark ? n * 0.3f : 0)) pl.Error ??= pl.Def.Look == Look.WaterfrontPark ? "Too much of it is in the water. Only its back may reach in, so use a street a little farther from the shore" : "In the water";
         if (pl.Def.Look == Look.WaterfrontPark)
         {
             var o = (pl.Quad[3] - pl.Quad[0]).Normalized(); bool shore = false;
             for (int i = 0; i <= 4 && !shore; i++) for (float d = 0; d <= 40 && !shore; d += 5) { var q = pl.Quad[3].Lerp(pl.Quad[2], i / 4f) + o * d; shore = Hf.Sample(q.X, q.Y) < -0.2f; }
-            if (!shore) pl.Error ??= "Its back has to face the water";
+            if (!shore) { float Off(Vector2 from, Vector2 dir) { for (float d = 0; d <= 400; d += 5) { var q = from + dir * d; if (W.Inside(q.X, q.Y, 0) && Hf.Sample(q.X, q.Y) < -0.2f) return d; } return -1; } float behind = Off((pl.Quad[3] + pl.Quad[2]) / 2, o); pl.Error ??= behind > 40 ? $"The shore is {Units.Len(behind)} behind it. It has to be {Units.Len(40)} or less" : Off((pl.Quad[0] + pl.Quad[1]) / 2, -o) >= 0 ? "The water is on its street side. Its back has to face the water: use the other side of the street" : "Its back has to face the water, and there is none behind it"; }
         }
         float dep = pl.Quad[0].DistanceTo(pl.Quad[3]);
         if (hi - pl.Y > 5f + dep * 0.12f || pl.Y - lo > 5f + dep * 0.12f) pl.Error ??= "Too steep here";

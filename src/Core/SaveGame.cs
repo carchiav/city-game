@@ -44,7 +44,7 @@ public static class SaveGame
     /// <summary>Takes a copy at once and writes it on another thread, after whatever is still being written.</summary>
     public static Task Save(City c, string name)
     {
-        Directory.CreateDirectory(Dir); var ms = Pack(c); var info = (c.Name, c.Population, c.Money, c.Date.ToString("MMM d, yyyy")); string path = PathOf(name); var before = _last;
+        if (c.Guided) return Task.CompletedTask; /* the tutorial */ Directory.CreateDirectory(Dir); var ms = Pack(c); var info = (c.Name, c.Population, c.Money, c.Date.ToString("MMM d, yyyy")); string path = PathOf(name); var before = _last;
         return _last = Task.Run(async () =>
         {
             try { await before; } catch (Exception) { /* told to whoever asked for that one */ }

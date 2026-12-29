@@ -1,0 +1,90 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+
+namespace CityGame;
+
+public partial class RealCity
+{
+    /// <summary>Where a ramp parts from a road (or joins it) at a very narrow angle, the map has the junction long before the two are really beside each other. They stay one road until then.</summary>
+    void Gores()
+    {
+        int n = 0; float sum = 0; var been = new HashSet<(Kn, bool)>(); for (int turn = 0; turn < 3; turn++) foreach (var k in _k) foreach (bool start in new[] { true, false })
+        {
+            if (k.Edge || k.S.Count != 3 || been.Contains((k, start)) || k.S.Any(s => !s.T.OneWay || !s.Main && !s.Link || s.A == s.B)) continue; var two = k.S.Where(s => (start ? s.A : s.B) == k).ToList(); if (two.Count != 2) continue; var trunk = k.S.First(s => !two.Contains(s)); var way = start ? DirAt(trunk.P, Along(trunk.P), 20) : DirAt(trunk.P, 0, 20);
+            var main = two.OrderByDescending(s => s.Main).ThenByDescending(s => s.T.Asphalt).ThenByDescending(s => (start ? DirAt(s.P, 0, 30) : DirAt(s.P, Along(s.P), 30)).Dot(way)).First(); var link = two.First(s => s != main); if (!link.Link || trunk.Main != main.Main) continue;
+            float lm = Along(main.P), ll = Along(link.P), most = Math.Min(180, Math.Min(lm - 45, ll - 60)), apart = main.Main ? main.T.Asphalt - link.T.Asphalt + 1.5f : 4, s = 0, at = 0; if (most < 10) continue;
+            while (s < most) { var q = At(link.P, start ? s + 3 : ll - s - 3).p; var (t, d) = Closest(main.P, q); t = start ? t : lm - t; if (d > apart || t > lm - 45 || t > at + 12 || DirAt(main.P, start ? t : lm - t).Dot(DirAt(link.P, start ? s + 3 : ll - s - 3)) < 0.8f) break; s += 3; at = t; } if (s < 9 || at < 9) continue;
+            var (p1, l1) = Bit(main, start ? 0 : lm - at, start ? at : lm); var (p2, l2) = Bit(main, start ? at : 0, start ? lm : lm - at); var (p3, l3) = Bit(link, start ? Math.Min(s + 26, ll - 20) : 0, start ? ll : Math.Max(ll - s - 26, 20));
+            main.P = p2; main.L = l2; if (start) { trunk.P.AddRange(p1.Skip(1)); trunk.L[^1] = l1[0]; trunk.L.AddRange(l1.Skip(1)); k.P = p2[0]; p3.Insert(0, k.P); l3.Insert(0, l3[0]); } else { var p = p1.ToList(); p.AddRange(trunk.P.Skip(1)); var l = l1.Take(l1.Count - 1).ToList(); l.AddRange(trunk.L); trunk.P = p; trunk.L = l; k.P = p2[^1]; p3.Add(k.P); l3.Add(l3[^1]); }
+            link.P = p3; link.L = l3; n++; sum += s; been.Add((k, start));
+        }
+        int n2 = 0; foreach (var k in _k.ToArray()) foreach (var link in k.S.Where(s => s.Link).ToList())
+        {
+            // the same where a ramp leaves a street: a junction of its own where the two are beside each other
+            bool start = link.A == k; if (k.Edge || k.S.Count < 3 || link.A == link.B) continue; float ll = Along(link.P); var go = start ? DirAt(link.P, 15, 15) : -DirAt(link.P, ll - 15, 15); St main = null; foreach (var o in k.S) if (o != link && !o.Link && !o.Main && !o.T.Fast && o.A != o.B && (!o.T.OneWay || (o.A == k) == start)) { var d = o.A == k ? DirAt(o.P, 15, 15) : -DirAt(o.P, Along(o.P) - 15, 15); if (d.Dot(go) > 0.93f && (main == null || o.T.Asphalt > main.T.Asphalt)) main = o; } if (main == null) continue;
+            bool ms = main.A == k; float lm = Along(main.P), most = Math.Min(150, Math.Min(lm - 30, ll - 50)), apart = main.T.Asphalt + link.T.Asphalt * 0.5f, s = 0, at = 0; while (s < most) { var q = At(link.P, start ? s + 3 : ll - s - 3).p; var (t, d) = Closest(main.P, q); t = ms ? t : lm - t; if (d > apart || t > lm - 30) break; s += 3; at = t; } if (s < 24 || at < 24) continue;
+            var (p1, l1) = Bit(main, 0, ms ? at : lm - at); var (p2, l2) = Bit(main, ms ? at : lm - at, lm); var (p3, l3) = Bit(link, start ? Math.Min(s + 20, ll - 20) : 0, start ? ll : Math.Max(ll - s - 20, 20)); var m = new Kn { P = p2[0] }; _k.Add(m); var rest = new St { A = m, B = main.B, T = main.T, Rank = main.Rank, Name = main.Name, P = p2, L = l2 }; _s.Add(rest); main.B.S.Remove(main); main.B.S.Add(rest); main.B = m; main.P = p1; main.L = l1; m.S.Add(main); m.S.Add(rest); m.S.Add(link); k.S.Remove(link);
+            if (start) { link.A = m; p3.Insert(0, m.P); l3.Insert(0, l3[0]); } else { link.B = m; p3.Add(m.P); l3.Add(l3[^1]); } link.P = p3; link.L = l3; n2++;
+        }
+        Say($"{n2} ramps leave their street further on"); Say($"{n} ramps part from their road later than on the map, {sum / Math.Max(1, n):0} m on the average");
+        static (float s, float d) Closest(List<Vector2> p, Vector2 q) { float b = 1e9f, at = 0, l = 0; for (int i = 1; i < p.Count; i++) { var v = p[i] - p[i - 1]; float m = v.Length(), t = m < 1e-4f ? 0 : Math.Clamp((q - p[i - 1]).Dot(v) / (m * m), 0, 1), d = q.DistanceTo(p[i - 1] + v * t); if (d < b) { b = d; at = l + t * m; } l += m; } return (at, b); }
+        static (List<Vector2>, List<sbyte>) Bit(St s, float a, float b) { var p = Part(s.P, a, b); var l = new List<sbyte>(); float at = a; for (int i = 0; i < p.Count; i++) { float m = i + 1 < p.Count ? p[i].DistanceTo(p[i + 1]) : 0; l.Add((sbyte)Level(s, at + m / 2)); at += m; } return (p, l); }
+    }
+    /// <summary>The line of a ramp beside the freeway it leaves (or joins), moved outwards until there is room for both.</summary>
+    static List<Vector2> Beside(St ramp, List<Vector2> way, bool start, float side)
+    {
+        var chain = new List<St>(); var k = start ? ramp.A : ramp.B; float l = 0; while (l < 420 && (start ? k.Out : k.In) is { } m && !chain.Contains(m)) { chain.Add(m); l += m.Len; k = start ? m.B : m.A; } if (chain.Count == 0) return way;
+        float all = Along(way), top = Math.Min(400, all - 40); int n = (int)(all / 8) + 1; var p = new List<Vector2>(); var push = new float[n + 1]; var dir = new Vector2[n + 1]; var full = 0f; bool on = true; for (int i = 0; i <= n; i++)
+        {
+            float s = all * i / n, x = start ? s : all - s; p.Add(At(way, s).p);
+        }
+        for (int j = 0; j <= n; j++)
+        {
+            int i = start ? j : n - j; float x = all * j / n; if (!on || x > top) break; float best = 1e9f; Vector2 q = default, d = default; St by = null; foreach (var m in chain) foreach (var c in m.C) { float t = c.Closest(p[i], out float w); if (w < best) { best = w; q = c.At(t); d = c.Dir(t); by = m; } }
+            var go = DirAt(way, all * i / n); if (go.Dot(d) < 0.85f || x > 40 && Level(ramp, all * i / n) != 0 && best > by.T.Half) { on = false; break; } float off = (p[i] - q).Dot(Curve2.RightOf(d)) * side, from = by.T.Asphalt - ramp.T.Asphalt, need = by.T.Half + ramp.T.Half + 0.4f, want = from + (need - from) * Math.Clamp(x / 60, 0, 1); if (off < -8) { on = false; break; } dir[i] = Curve2.RightOf(d) * side; push[i] = Math.Max(0, want - off); full = Math.Max(full, push[i]);
+        }
+        if (full < 0.4f) return way; for (int i = 0; i <= n; i++) if (dir[i] == default) { int j = start ? Array.FindLastIndex(dir, i, v => v != default) : Array.FindIndex(dir, i, v => v != default); if (j >= 0) { dir[i] = dir[j]; push[i] = push[j] * Math.Max(0, 1 - Math.Abs(i - j) * 8 / 60f); } }
+        for (int turn = 0; turn < 3; turn++) { var o = (float[])push.Clone(); for (int i = 1; i < n; i++) push[i] = Math.Max(o[i], (o[i - 1] + o[i] + o[i + 1]) / 3); } for (int i = 1; i < n; i++) p[i] += dir[i] * push[i] * Math.Clamp(Math.Min(i, n - i) * 8 / 24f, 0, 1); return p;
+    }
+
+    /// <summary>As PathMaker.Slip, but clear of the freeway as soon as a ramp for 60 km/h can be, not along the widest bend there is room for.</summary>
+    static List<Curve2> Slip(Vector2 p, Vector2? dp, PathMaker.Main? from, Vector2 q, Vector2? dq, PathMaker.Main? to)
+    {
+        List<Curve2> won = null; float top = 0; foreach (float r in new[] { 190f, 160, 130, 100 })
+        {
+            var a = from?.At ?? p; var b = to?.At ?? q; var da = dp; var db = dq; Curve2? first = null, last = null; if (from is { } f) { if (Peel(a, f.Dir, f.Bend, f.Side, f.Clear, b, r) is not { } c) continue; first = c; a = c.B; da = c.Dir(c.Length); } if (to is { } t) { if (Peel(b, -t.Dir, -t.Bend, -t.Side, t.Clear, from?.At ?? p, r) is not { } c) continue; last = c.Reversed(); b = c.B; db = -c.Dir(c.Length); }
+            if (da is { } u && u.Dot(b - a) < 0.1f * a.DistanceTo(b) || db is { } w && w.Dot(b - a) < 0.1f * a.DistanceTo(b)) continue; var mid = PathMaker.Smooth(a, da, b, db); if (mid == null || mid.Exists(c => c.IsArc && (c.R < 30 || MathF.Abs(c.Sweep) > 2.4f)) || da is { } d1 && mid[0].Dir(0).Dot(d1) < 0.999f || db is { } d2 && mid[^1].Dir(mid[^1].Length).Dot(d2) < 0.999f) continue;
+            var all = new List<Curve2>(); if (first is { } x) all.Add(x); all.AddRange(mid); if (last is { } y) all.Add(y); float worst = Math.Min(120, r); foreach (var c in mid) if (c.IsArc && MathF.Abs(c.Sweep) > 0.03f) worst = Math.Min(worst, c.R); if (worst > top * 1.05f) { top = worst; won = all; }
+        }
+        return won ?? PathMaker.Slip(p, dp, from, q, dq, to);
+        static Curve2? Peel(Vector2 at, Vector2 dir, float bend, float side, float clear, Vector2 goal, float r) { float k = bend + side / r, l = MathF.Sqrt(2 * r * clear); if ((goal - at).Dot(dir) < l * 0.9f) return null; if (MathF.Abs(k) < 1e-4f) return Curve2.Line(at, at + dir * l); return 1 / MathF.Abs(k) < 32 ? null : Curve2.ArcFrom(at, dir, 1 / MathF.Abs(k), l * k); }
+    }
+
+    /// <summary>--pairs 1: which roads lie in each other, and why.</summary>
+    void Pairs()
+    {
+        if (ShotRig.Arg("pairs") != "1") return; foreach (var r in _s.Where(s => s.Link && s.Tied)) foreach (bool start in new[] { true, false }) { var k = start ? r.A : r.B; var m = start ? k.Out : k.In; if (m == null || m == r) continue; string Row(Func<float, Vector2> at) => string.Join(" ", Enumerable.Range(0, 16).Select(i => { var q = at(i * 10); float b = 1e9f; foreach (var c in m.C) { c.Closest(q, out float d); b = Math.Min(b, d); } return $"{b:0}"; })); float ll = Along(r.P); Vector2 On(float d) { foreach (var c in r.C) { if (d <= c.Length) return c.At(d); d -= c.Length; } return r.C[^1].B; } GD.Print($"TIE {m.T.Kind} at {k.P.Round()} {(start ? "leaves" : "joins")} need {m.T.Half + r.T.Half:0.0}, main {m.Len:0} m; curve {Row(d => On(start ? d : r.Len - d))}; map {Row(d => At(r.P, start ? d : ll - d).p)}; {string.Join(" ", (start ? r.C : Enumerable.Reverse(r.C)).Take(4).Select(c => $"{c.Length:0}{(c.IsArc ? $"r{c.R:0}" : "")}"))}"); } var cell = new Dictionary<(int, int), List<Pc>>(); foreach (var p in _p) { var b = p.C.Bounds(12); for (int x = (int)(b.Position.X / 64); x <= (int)(b.End.X / 64); x++) for (int z = (int)(b.Position.Y / 64); z <= (int)(b.End.Y / 64); z++) { if (!cell.TryGetValue((x, z), out var l)) cell[(x, z)] = l = new(); l.Add(p); } }
+        var all = new Dictionary<(St, St), (float d, int n, Vector2 p, float dot, float dy, int la, int lb)>(); foreach (var p in _p) for (float s = 1; s < p.C.Length; s += 3) { var q = p.C.At(s); if (!cell.TryGetValue(((int)(q.X / 64), (int)(q.Y / 64)), out var l)) continue; foreach (var o in l) { if (o.S == p.S || _s.IndexOf(o.S) < _s.IndexOf(p.S)) continue; float t = o.C.Closest(q, out float d), over = p.S.T.Half + o.S.T.Half - d; if (over < 0.6f || t < 0.5f || t > o.C.Length - 0.5f) continue; float dy = MathF.Abs(o.Y[o.I(t)] - p.Y[p.I(s)]); if (dy > 3.5f) continue; var near = new[] { p.S.A, p.S.B }.Where(k => k == o.S.A || k == o.S.B).Select(k => k.P.DistanceTo(q)).DefaultIfEmpty(1e9f).Min(); if (near < 45) continue; var w = all.GetValueOrDefault((p.S, o.S)); all[(p.S, o.S)] = over > w.d ? (over, w.n + 1, q, o.C.Dir(t).Dot(p.C.Dir(s)), dy, Near(p, s), Near(o, t)) : (w.d, w.n + 1, w.p, w.dot, w.dy, w.la, w.lb); } }
+        foreach (var ((a, b), w) in all.OrderByDescending(x => x.Value.d * x.Value.n)) { float near = new[] { a.A, a.B }.Where(k => k == b.A || k == b.B).Select(k => k.P.DistanceTo(w.p)).DefaultIfEmpty(-1).Min(); GD.Print($"PAIR {a.T.Kind}+{b.T.Kind} ({w.p.X:0},{w.p.Y:0}) {w.d:0.0}x{w.n * 3} dot {w.dot:0.00} dy {w.dy:0.0} levels {w.la} {w.lb} {(near < 0 ? "strangers" : $"joined {near:0} m off")} tied {(a.Tied ? 1 : 0)}{(b.Tied ? 1 : 0)}, ends {MathF.Min(a.A.P.DistanceTo(w.p), a.B.P.DistanceTo(w.p)):0} {MathF.Min(b.A.P.DistanceTo(w.p), b.B.P.DistanceTo(w.p)):0}"); }
+    }
+    /// <summary>Short bits between long ones: one bend or two that do the same, as long as nobody sees the difference.</summary>
+    static void Tidy(List<Curve2> c)
+    {
+        for (int turn = 0; turn < 30; turn++)
+        {
+            bool done = false; foreach (int i in Enumerable.Range(0, c.Count).Where(i => c[i].Length < 30).OrderBy(i => c[i].Length).ToList())
+            {
+                foreach (var (from, n) in new[] { (i, 2), (i - 1, 2), (i - 1, 3), (i, 3), (i - 2, 3), (i - 1, 4), (i - 2, 4), (i - 2, 5) })
+                {
+                    if (from < 0 || from + n > c.Count) continue; var old = c.GetRange(from, n); var a = old[0]; var b = old[^1]; float least = Math.Min(60, old.Min(x => x.IsArc ? x.R : 1e9f)) * 0.95f, small = old.Min(x => x.Length); var ways = new List<List<Curve2>>(); if (PathMaker.Tangent(a.A, a.Dir(0), b.B) is { } one && one.Dir(one.Length).Dot(b.Dir(b.Length)) > 0.9996f) ways.Add(new() { one }); if (n > 2 && PathMaker.Biarc(a.A, a.Dir(0), b.B, b.Dir(b.Length)) is { } two) ways.Add(two);
+                    foreach (var w in ways) { if (w.Exists(x => x.IsArc && (x.R < least || MathF.Abs(x.Sweep) > 2.2f)) || w.Min(x => x.Length) < Math.Min(26, small + 4)) continue; bool ok = true; foreach (var x in old) for (int j = 0; j <= 4 && ok; j++) { var q = x.At(x.Length * j / 4); if (w.Min(y => { y.Closest(q, out float d); return d; }) > 2) ok = false; } if (!ok) continue; c.RemoveRange(from, n); c.InsertRange(from, w); done = true; break; }
+                    if (done) break;
+                }
+                if (done) break;
+            }
+            if (!done) return;
+        }
+    }
+}

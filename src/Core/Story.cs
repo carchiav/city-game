@@ -56,13 +56,13 @@ public sealed partial class City
 
     public Letter Current => Desk.Count > 0 ? Desk[0] : null;
     public void Answer(Letter l, int i) { if (!Desk.Remove(l)) return; if (!Wishes(Wish.Answer, l.Id, i) && i < l.Choices.Count) l.Choices[i].act?.Invoke(); DeskChanged?.Invoke(); }
-    public void Send(string id) { if (Desk.Any(d => d.Id == id)) return; var l = Write(id); if (l == null) return; Desk.Add(l); DeskChanged?.Invoke(); }
+    public void Send(string id) { if (Guided || Desk.Any(d => d.Id == id)) return; var l = Write(id); if (l == null) return; Desk.Add(l); DeskChanged?.Invoke(); }
     /// <summary>The first letter of a new city.</summary>
     public void OpenBooks() { if (!Free) { ChapterDay = Day; Send("ch0"); } }
 
     void StoryMonth()
     {
-        if (Over) return; GoodMonths = Net_ > 0 ? GoodMonths + 1 : 0; var ch = Now;
+        if (Over || Guided) return; GoodMonths = Net_ > 0 ? GoodMonths + 1 : 0; var ch = Now;
         if (ch != null)
         {
             if (ch.Goals.All(g => { var (n, need) = g.f(this); return n >= need; })) { ch.Win(this); Send("win" + ChapterNo); ChapterNo++; ChapterDay = Day; ChapterTries = 0; if (ChapterNo == 4) { Shock = -0.26f; Prime += 0.01f; } if (ChapterNo < Chapters.Length) Send("ch" + ChapterNo); }

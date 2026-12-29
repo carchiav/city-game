@@ -30,7 +30,7 @@ public partial class RealCity
         var shift = new Vector2(-W.TX, -W.TZ) * W.Tile; float F(string s) => float.Parse(s, CultureInfo.InvariantCulture); foreach (string row in File.ReadLines(file).Skip(1))
         {
             var v = row.Split('|'); if (v[0] == "T") { var t = new Tk { Name = v[1], Kind = v[2] }; foreach (string q in v[3].Split(';')) { var w = q.Split(','); var p = new Vector2(F(w[0]), F(w[1])) + shift; if (t.P.Count > 0 && t.P[^1].DistanceTo(p) < 0.4f) continue; t.P.Add(p); t.L.Add(int.Parse(w[2])); } t.Len = Along(t.P); if (t.P.Count > 3) _tk.Add(t); }
-            else if (v[0] == "S") _halts.Add(new Halt { No = int.Parse(v[1]), Name = v[2], P = new Vector2(F(v[3]), F(v[4])) + shift, Lines = v[6].Split(',') }); else if (v[0] == "L") _tl.Add((v[1], v[2], v[3] == "" ? Array.Empty<int>() : v[3].Split(',').Select(int.Parse).ToArray(), int.Parse(v[4]))); else if (v[0] == "B") _bus.Add((v[1], v[2] == "1", v[3].Split(';').Select(q => q.Split(',')).Select(q => new Vector2(F(q[0]), F(q[1])) + shift).ToList()));
+            else if (v[0] == "S" && v[7] == "1") _halts.Add(new Halt { No = int.Parse(v[1]), Name = v[2], P = new Vector2(F(v[3]), F(v[4])) + shift, Lines = v[6].Split(',') }); else if (v[0] == "L") _tl.Add((v[1], v[2], v[3] == "" ? Array.Empty<int>() : v[3].Split(',').Select(int.Parse).ToArray(), int.Parse(v[4]))); else if (v[0] == "B") _bus.Add((v[1], v[2] == "1", v[3].Split(';').Select(q => q.Split(',')).Select(q => new Vector2(F(q[0]), F(q[1])) + shift).ToList()));
         }
         Say($"transit: {_tk.Count} tracks, {_tk.Sum(t => t.Len) / 1000:0.0} km, {_tl.Count} lines on rails, {_bus.Count} bus lines");
     }
@@ -99,7 +99,7 @@ public partial class RealCity
     {
         foreach (var (name, kind, stops, _) in _tl)
         {
-            var bs = stops.Select(i => _halts.First(h => h.No == i)).Where(h => h.B != null || h.T != null).ToList(); if (bs.Count < 2) { Say($"   {name}: {bs.Count} stations here, no line"); continue; } var l = _c.NewLine(TransitKind.Train); l.Name = name; l.Loop = kind == "loop"; foreach (var h in bs) if (h.B is { } b) l.Stops.Add(new LineStop { P = b.Center, Y = b.Y, B = b.Id }); else if (_c.Rail.Nearest(At(h.T.P, h.S).p, 14, out float s) is { } e) l.Stops.Add(new LineStop { P = e.C.At(s), Y = e.HeightAt(s), At = e.C.At(s), AtY = e.HeightAt(s) }); if (name == "Orange Line" && bs.Count > 0) { }
+            var bs = stops.Select(i => _halts.FirstOrDefault(h => h.No == i)).Where(h => h != null).Where(h => h.B != null || h.T != null).ToList(); if (bs.Count < 2) { Say($"   {name}: {bs.Count} stations here, no line"); continue; } var l = _c.NewLine(TransitKind.Train); l.Name = name; l.Loop = kind == "loop"; foreach (var h in bs) if (h.B is { } b) l.Stops.Add(new LineStop { P = b.Center, Y = b.Y, B = b.Id }); else if (_c.Rail.Nearest(At(h.T.P, h.S).p, 14, out float s) is { } e) l.Stops.Add(new LineStop { P = e.C.At(s), Y = e.HeightAt(s), At = e.C.At(s), AtY = e.HeightAt(s) }); if (name == "Orange Line" && bs.Count > 0) { }
         }
     }
     void Buses()

@@ -77,7 +77,7 @@ public sealed partial class City
         Clocked("traffic result", PumpTraffic);
         if (ServicesDirty) { Clocked("services", UpdateServices); ServicesDirty = false; }
         if (Guest) { GuestTick(dt); return; } if (Paused) return;
-        float part = Math.Min(dt, 0.25f) / MonthSeconds[Math.Clamp(Speed, 1, Fastest) - 1], days = part * DaysNow; double hours = part * 24.0; Clock += hours / LongDay; Clocked("queues", () => Flowing(hours, hours / LongDay)); Crashes(days / DaysNow * 24); BurnFires(dt); _acc += days * Beats;
+        float part = Math.Min(dt, 0.25f) / MonthSeconds[Math.Clamp(Speed, 1, Fastest) - 1], days = part * DaysNow; double hours = part * 24.0; Clock += hours / LongDay; Clocked("queues", () => Flowing(hours, hours / LongDay)); Crashes(days / DaysNow * 24); BurnFires(dt); if (!DateHeld) _acc += days * Beats;
         // One piece of work a frame, so a big city never holds a frame up for all of it.
         if (_jobs.Count > 0) { var j = _jobs.Dequeue(); Clocked(j.Method.Name, j); } else if (_acc >= 1) { _acc -= 1; Beat(); }
     }

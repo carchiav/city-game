@@ -12,7 +12,7 @@ public partial class Hud
 
     public void OpenGoals()
     {
-        if (!_g.Playing) return; var v = Window("Goals", AimWide + 40); var s = new ScrollContainer { CustomMinimumSize = new Vector2(AimWide + 22, 620), HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled }; v.AddChild(s); var box = new VBoxContainer { CustomMinimumSize = new Vector2(AimWide, 0) }; box.AddThemeConstantOverride("separation", 12); s.AddChild(box); _aimBox = box; _aimKey = null;
+        if (!_g.Playing || C.Guided) return; var v = Window("Goals", AimWide + 40); var s = new ScrollContainer { CustomMinimumSize = new Vector2(AimWide + 22, 620), HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled }; v.AddChild(s); var box = new VBoxContainer { CustomMinimumSize = new Vector2(AimWide, 0) }; box.AddThemeConstantOverride("separation", 12); s.AddChild(box); _aimBox = box; _aimKey = null;
         void Live() { if (!IsInstanceValid(box) || box != _aimBox) return; string key = $"{C.Free} {C.ChapterNo} {string.Join(",", C.Aims.Select(a => a.K))} {string.Join(",", C.SideLog.Select(x => x.How))}"; if (key != _aimKey) { _aimKey = key; FillGoals(); } foreach (var a in _aimLive) a(); }
         _live.Add(Live); Live();
     }
