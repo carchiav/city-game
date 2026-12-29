@@ -266,6 +266,9 @@ public sealed partial class City
         return best;
     }
 
+    /// <summary>Shapes the ground to a whole network that was put in at once, place by place.</summary>
+    internal void LaidAtOnce(IEnumerable<RoadEdge> made) { foreach (var g in made.GroupBy(e => ((int)(e.C.At(e.Length / 2).X / 384), (int)(e.C.At(e.Length / 2).Y / 384))).OrderBy(g => g.Key).ToList()) AfterRoads(g.ToList(), null); }
+
     void AfterRoads(IEnumerable<RoadEdge> made, UndoStep u)
     {
         var alive = new HashSet<RoadEdge>();
