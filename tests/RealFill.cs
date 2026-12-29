@@ -22,7 +22,7 @@ public partial class RealCity
 
     void Fill(string file)
     {
-        ReadUses(file); Assumed(); Green(); Landmarks(); Civics(); Zones(); NoteFronts(); RealLots(); Houses(); SayAssumed(); Compare(); Around(); Live(int.Parse(ShotRig.Arg("days", "12"))); if (_c.MyLines.Count > 0) { TransitReport("after some days"); CheckTracks(); }
+        ReadUses(file); Assumed(); Green(); Landmarks(); Skyline(); Civics(); Sites(); Zones(); Bases(); NoteFronts(); RealLots(); Houses(); Middles(); SayAssumed(); Compare(); Around(); Live(int.Parse(ShotRig.Arg("days", "12"))); SkylineCheck(); SiteWork(); if (_c.MyLines.Count > 0) { TransitReport("after some days"); CheckTracks(); }
     }
 
     /// <summary>Who lives and works beyond the outline, as it really is: workers a day in both directions and minutes from the edge. Worked out from the 2023 job and home counts for each city around, county surveys of 2016 to 2020 and a border survey of 2020; the parts inside the outline are estimates. Counted for about 1.5 million people inside, so it shrinks with the city.</summary>
@@ -92,7 +92,7 @@ public partial class RealCity
         {
             if (st.At(col, 0) is not { B: null, Zone: not Zone.None and not Zone.Civic } c) continue; int u = Use(c.C), rich = u < 0 || _rich[u] == 0 ? 2 : _rich[u], fl = u < 0 ? 0 : _floors[u]; tried++; var z = c.Zone; double luck = _r.NextDouble(); if (luck < 0.12) rich = Math.Max(1, rich - 1); else if (luck > 0.88) rich = Math.Min(3, rich + 1); bool home = z is Zone.ResLow or Zone.ResMed or Zone.ResHigh or Zone.ResTower || z == Zone.ComHigh && _r.Next(4) == 0;
             var dev = home ? (Dev)(rich - 1) : z switch { Zone.ComLow or Zone.ComMed => _r.Next(7) == 0 ? Dev.CO2 : (Dev)((int)Dev.CS1 + rich - 1), Zone.ComHigh => _r.Next(2) == 0 ? Dev.CS3 : Dev.CO2, Zone.ComTower => _r.Next(3) == 0 ? Dev.CO2 : Dev.CO3, Zone.OffLow or Zone.OffMed => _r.Next(3) == 0 ? Dev.CO3 : Dev.CO2, _ => _r.Next(3) == 0 ? Dev.ID : Dev.IM };
-            if (_c.BuiltAtOnce(c, dev, fl)) { n++; kinds[z] = kinds.GetValueOrDefault(z) + 1; }
+            if (Central(c.C) && z is not Zone.ResLow and not Zone.IndMed ? _c.BlockAt(c, dev, BlockFloors(fl)) : _c.BuiltAtOnce(c, dev, fl)) { n++; kinds[z] = kinds.GetValueOrDefault(z) + 1; }
         }
         Say($"{n} buildings on {tried} tries: " + string.Join(", ", kinds.OrderByDescending(k => k.Value).Select(k => $"{k.Key} {k.Value}"))); foreach (var b in _c.Buildings.Values) if (b.State == BuildState.Construction) { b.State = BuildState.Active; b.Progress = 1; b.Occupancy = b.IsHome ? 0.93f : 0.86f; b.Age = 400; }
         Supplies();

@@ -98,8 +98,11 @@ public sealed partial class City
         // Where a street got narrower or was laid anew a little further off, a longer front yard still leads to it, as long as nothing stands in the way.
         b.Edge ??= Net.Nearest(f, 44f, out s, e => Fronts(b.Civic, e) && !e.BridgeAt(e.C.Closest(f, out _)) && FacesRoad(b, e, f, FarFront) && WayOut(b, e, f));
         if (b.Edge == null && Special.Of(b.Look) is { Water: true }) b.Edge = Net.Nearest(f, ShoreReach + 14, out s, e => Fronts(b.Civic, e) && !e.BridgeAt(e.C.Closest(f, out _)));
+        if (b.Edge == null && b.Fixed && b.Civic == null) b.Edge = Net.Nearest(f, SiteReach, out s, e => e.T.Zonable && !e.BridgeAt(e.C.Closest(f, out _))); // in the middle of a campus or behind a mall: on foot from the next street
         b.EdgeS = s; if (b.Edge != null) b.EdgeSide = (f - b.Edge.C.At(s)).Dot(b.Edge.C.Right(s)) >= 0 ? 1 : -1;
     }
+    /// <summary>How far a building placed by hand may lie from the street it belongs to.</summary>
+    public const float SiteReach = 150;
     /// <summary>The longest way from the front of a lot to the pavement of its street.</summary>
     const float FarFront = 16;
     /// <summary>Whether the ground between a lot and the pavement is free of other lots, roads and tracks, and about level.</summary>

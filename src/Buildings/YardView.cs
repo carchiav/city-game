@@ -180,7 +180,7 @@ public partial class YardView : Node3D
     /// </summary>
     void Drape(ReadOnlySpan<Pt> p, int o, List<Vector3> v, List<Vector2> uv, List<Color> col, List<int> idx)
     {
-        const float S = W.HStep; float x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f, area = 0; for (int i = 0; i < p.Length; i++) { var a = p[i].P; var b = p[(i + 1) % p.Length].P; x0 = Math.Min(x0, a.X); x1 = Math.Max(x1, a.X); z0 = Math.Min(z0, a.Y); z1 = Math.Max(z1, a.Y); area += a.X * b.Y - b.X * a.Y; } bool cw = area > 0; if (p.Length > 24) { Fan(p); return; }
+        const float S = W.HStep; float x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f, area = 0; for (int i = 0; i < p.Length; i++) { var a = p[i].P; var b = p[(i + 1) % p.Length].P; x0 = Math.Min(x0, a.X); x1 = Math.Max(x1, a.X); z0 = Math.Min(z0, a.Y); z1 = Math.Max(z1, a.Y); a -= p[0].P; b -= p[0].P; area += a.X * b.Y - b.X * a.Y; /* from its own corner, see Poly.SignedArea */ } bool cw = area > 0; if (p.Length > 24) { Fan(p); return; }
         // Along its sides a piece gets a point wherever the ground bends there. Its neighbor gets the same ones, so no slit opens between the two.
         Span<Pt> rim = stackalloc Pt[96]; Span<float> on = stackalloc float[40]; int corners = 0, r = 1; var mid = p[0]; for (int i = 1; i < p.Length; i++) mid = mid.To(p[i], 1f / (i + 1)); rim[0] = mid; for (int i = 0; i < p.Length; i++)
         {

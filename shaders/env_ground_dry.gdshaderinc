@@ -6,9 +6,9 @@ void boulders(vec2 p, float size, float amount, float px, inout vec3 col, inout 
 	float fade = (1.0 - smoothstep(size * 0.10, size * 0.30, px)) * mix(0.30, 1.0, smoothstep(0.010, 0.055, px));
 	if (fade <= 0.0) { return; }
 	vec2 q = p / size, c = floor(q), f = q - c;
-	float h = gc_hash(c + size * 3.7), k = gc_hash(c * 1.7 + 9.1);
+	ivec2 at = ivec2(c); float h = gc_cell(at + int(size * 37.0)), k = gc_cell(at * 3 + 911); // in whole numbers, see gc_cell
 	if (h > amount) { return; }
-	vec2 d = f - 0.5 - (vec2(k, gc_hash(c + 31.7)) - 0.5) * 0.34;
+	vec2 d = f - 0.5 - (vec2(k, gc_cell(at * 5 + 3170)) - 0.5) * 0.34;
 	float turn = k * 6.28; d = mat2(vec2(cos(turn), sin(turn)), vec2(-sin(turn), cos(turn))) * d;
 	d.x *= 1.0 + 0.5 * h / amount;
 	float ang = atan(d.y, d.x), r = (0.13 + 0.20 * k * k) * (1.0 + 0.15 * sin(ang * 3.0 + h * 40.0) + 0.09 * sin(ang * 5.0 + k * 50.0)), t = length(d) / r;

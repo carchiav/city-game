@@ -44,7 +44,7 @@ public static class Poly
     /// <summary>How far two convex polygons overlap along the best separating axis; 0 or less when apart.</summary>
     public static float Penetration(Vector2[] a, Vector2[] b)
     {
-        float best = 1e9f;
+        float best = 1e9f; var o = a.Length > 0 ? a[0] : default; /* measured from here, see SignedArea */
         for (int pass = 0; pass < 2; pass++)
         {
             var p = pass == 0 ? a : b;
@@ -53,8 +53,8 @@ public static class Poly
                 var e = p[(i + 1) % p.Length] - p[i]; float l = e.Length(); if (l < 0.02f) continue;
                 var n = new Vector2(-e.Y, e.X) / l;
                 float a0 = 1e9f, a1 = -1e9f, b0 = 1e9f, b1 = -1e9f;
-                foreach (var v in a) { float d = v.Dot(n); a0 = Math.Min(a0, d); a1 = Math.Max(a1, d); }
-                foreach (var v in b) { float d = v.Dot(n); b0 = Math.Min(b0, d); b1 = Math.Max(b1, d); }
+                foreach (var v in a) { float d = (v - o).Dot(n); a0 = Math.Min(a0, d); a1 = Math.Max(a1, d); }
+                foreach (var v in b) { float d = (v - o).Dot(n); b0 = Math.Min(b0, d); b1 = Math.Max(b1, d); }
                 best = Math.Min(best, Math.Min(a1 - b0, b1 - a0));
                 if (best <= 0) return best;
             }

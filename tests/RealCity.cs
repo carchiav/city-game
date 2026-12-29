@@ -18,7 +18,7 @@ public partial class RealCity : Node // the second half is RealFill.cs
     sealed class Pc { public St S; public Curve2 C; public float From; public Nd A, B; public float[] Y, G, Lb; public bool[] Air, Br; public float Ds => C.Length / (Y.Length - 1); public RoadEdge E; public int I(float s) => Math.Clamp((int)MathF.Round(s / C.Length * (Y.Length - 1)), 0, Y.Length - 1); }
     City _c; readonly List<Kn> _k = new(); readonly List<St> _s = new(); readonly List<Pc> _p = new(); readonly List<Nd> _n = new(); readonly System.Diagnostics.Stopwatch _w = System.Diagnostics.Stopwatch.StartNew();
     void Say(string s) => GD.Print($"{_w.Elapsed.TotalSeconds,6:0.0} s  {s}");
-    public override void _Ready() { try { Go(); } catch (Exception e) { GD.Print("BAD  stopped: " + e); } GetTree().Quit(); }
+    public override void _Ready() { try { if (ShotRig.Arg("check") is { Length: > 3 } done) CheckOnly(done, ShotRig.Arg("uses")); else Go(); } catch (Exception e) { GD.Print("BAD  stopped: " + e); } GetTree().Quit(); }
 
     void Go()
     {
