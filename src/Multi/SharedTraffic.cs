@@ -36,7 +36,7 @@ public sealed partial class City
         var k = f.Reads ? null : t.HoodAt.Keys.ToArray(); var v = f.Reads ? null : t.HoodAt.Values.ToArray(); f.Many(ref k); f.Many(ref v); if (f.Reads) for (int i = 0; i < k.Length; i++) t.HoodAt[k[i]] = v[i];
     }
     /// <summary>Rounds a count the way it travels (one part in 65,000), so that the host sees the very numbers the others get.</summary>
-    static void AsSent(TrafficResult t) { var f = new Wire(); Numbers(f, t); Numbers(new Wire(f.Bytes), t); foreach (var x in t.Trips) { x.Weight = Wire.Rounded(x.Weight); x.Meters = Wire.Rounded(x.Meters); x.Seconds = Wire.Rounded(x.Seconds); } }
+    static void AsSent(TrafficResult t) { Numbers(new Wire { Rounds = true }, t); foreach (var x in t.Trips) { x.Weight = Wire.Rounded(x.Weight); x.Meters = Wire.Rounded(x.Meters); x.Seconds = Wire.Rounded(x.Seconds); } }
     static byte[] WriteTraffic(TrafficResult t, int[] na, int[] nb)
     {
         var f = new Wire(); Numbers(f, t); f.Many(ref na); f.Many(ref nb); var fans = Fans(t, na, nb); var at = new Dictionary<int, int>(t.EdgeId.Length); for (int i = 0; i < t.EdgeId.Length; i++) at[t.EdgeId[i]] = i; var trips = t.Trips; int n = trips.Count; f.W.Write(n);

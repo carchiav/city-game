@@ -66,7 +66,7 @@ public sealed partial class City
         public float Mix; public int Nodes, Edges; public int[] A, B, Id; /* where each direction of a road leaves from and arrives at. A junction with right turns only counts as two, one for each side of its main road */ public int[] A0, A1, B0, B1; public int Tail(int e, int dir) => dir == 0 ? A0[e] : B1[e]; public int Head_(int e, int dir) => dir == 0 ? B0[e] : A1[e]; public float[] /* basic wait at the end in the evening; D0 and D1 are the morning */ E0, E1; public float[] Len, T0, T1; /* metres of detour to a door across the road */ public float[] Around; public bool[] OneWay, Bus, Walk, Path; public Vector2[] Mid; public float[] Free, Link, D0, D1, Tr0, Tr1, CapA0, CapA1, CapP0, CapP1, P0, P1, Search; public float[][][] Wave; public float[][] Pass; public float Share; public bool[] Fast; public int[] Rank; public Vector2[] At_; public bool Fresh; public bool[] NoTruck;
         public int[] LegA, LegB, NodeAt, NodeLegs, NodeId; public int TurnSize; public float[] Bays, /* the same in the daytime, when a rush-hour lane is mostly not for parking */ BaysDay, Own, Cars_, BusV; public (int id, Vector2 p, float bays)[] Lots; public TransitMap Stops; public int[][] Near; public float[][] NearFeet;
         public int[] WHead, WNext, WTo, WEdge; public byte[] WDir; public int WArcs;    // the same for people on foot, always both ways
-        public int[] Head, Next, To, From, ArcEdge /* -1 joins the end of one road to the start of another, inside a junction whose lanes were set by hand */; public byte[] ArcDir; public int Arcs;      // outgoing arcs
+        public int[] Head, Next, To, From, ArcEdge /* -1 joins the end of one road to the start of another, inside a junction whose lanes were set by hand */; public byte[] ArcDir; public int Arcs; public Ways There;     // outgoing arcs
         public float[][] Work, JobsW; public float[] Shop, Park, Goods, Res;
         public List<(int id, int n, byte wealth, bool home, float shop, float park, float seat)>[] Blds; public int[] Dist, HoodNode; public int H; public float[] HoodWas; public Vector2[] HoodPos; public Dictionary<int, int> HoodAt; public float[] Kids, Seat, Fill, HasCar, CarN, HomeN; public List<int> Exits = new(); public float OutJobs; public int Seed; public float[] BalPrev;
     }
@@ -87,7 +87,7 @@ public sealed partial class City
         if (HostCounts()) return; if (_traffic != null || _arriving.Count > 0) { _trafficQueued = true; return; }
         if (Net.Edges.Count == 0) return;
         UpdateHoods(); _trafficRoads = RoadsVersion; var s = TakeSnap();
-        _traffic = Task.Run(() => { var sw = System.Diagnostics.Stopwatch.StartNew(); var r = Assign(s); AsSent(r); r.Millis = sw.Elapsed.TotalMilliseconds; return r; });
+        _traffic = Task.Run(() => { var sw = System.Diagnostics.Stopwatch.StartNew(); var r = Assign(s); Clocked("count rounds", () => AsSent(r)); r.Millis = sw.Elapsed.TotalMilliseconds; return r; });
     }
 
     /// <summary>All sampled trips that use a road.</summary>
@@ -210,7 +210,7 @@ public sealed partial class City
 
     sealed class Tree
     {
-        public readonly float[] T, D; public readonly int[] Pred, Order; public int Count; readonly PriorityQueue<int, float> _q = new(); readonly bool[] _done;
+        public readonly float[] T, D; public readonly int[] Pred, Order; public int Count; readonly Heap _q = new(); readonly bool[] _done;
         public Tree(int n) { T = new float[n]; D = new float[n]; Pred = new int[n]; Order = new int[n]; _done = new bool[n]; }
         public void Clear() { Array.Fill(T, float.MaxValue); Array.Fill(Pred, -1); Array.Clear(_done); Count = 0; _q.Clear(); }
         public void Seed(int n, float t, float d) { if (t < T[n]) { T[n] = t; D[n] = d; Pred[n] = -1; _q.Enqueue(n, t); } }
@@ -223,17 +223,39 @@ public sealed partial class City
                 for (int a = s.WHead[u]; a >= 0; a = s.WNext[a]) { int v = s.WTo[a]; if (_done[v]) continue; float t = T[u] + s.Len[s.WEdge[a]]; if (t < T[v]) { T[v] = D[v] = t; Pred[v] = a; _q.Enqueue(v, t); } }
             }
         }
-        public void Run(Snap s, int[] head, int[] next, int[] to, int who, float[] t0, float[] t1, bool truck = false)
+        public void Run(Snap s, Ways ways, int who, float[] t0, float[] t1, bool truck = false)
         {
+            var first = ways.First; var arcs = ways.All; var T = this.T; var done = _done; uint me = (uint)who * 2654435761u; var taste = Taste;
             while (_q.TryDequeue(out int u, out _))
             {
-                if (_done[u]) continue; _done[u] = true; Order[Count++] = u;
-                for (int a = head[u]; a >= 0; a = next[a])
+                if (done[u]) continue; done[u] = true; Order[Count++] = u; float tu = T[u];
+                for (int k = first[u], end = first[u + 1]; k < end; k++)
                 {
-                    int v = to[a]; if (_done[v]) continue; int e = s.ArcEdge[a]; if (e < 0) { if (T[u] < T[v]) { T[v] = T[u]; D[v] = D[u]; Pred[v] = a; _q.Enqueue(v, T[u]); } continue; } float t = T[u] + (s.ArcDir[a] == 0 ? t0[e] : t1[e]) * (who == 0 ? 1 : TasteOf(who, s.Id[e])) * (truck && s.NoTruck[e] ? 8 : 1);
-                    if (t < T[v]) { T[v] = t; D[v] = D[u] + s.Len[e]; Pred[v] = a; _q.Enqueue(v, t); }
+                    ref readonly var w = ref arcs[k]; int v = w.To; if (done[v]) continue; int e = w.Road; if (e < 0) { if (tu < T[v]) { T[v] = tu; D[v] = D[u]; Pred[v] = w.Arc; _q.Enqueue(v, tu); } continue; } float t = tu + (w.Dir == 0 ? t0[e] : t1[e]) * (who == 0 ? 1 : taste[(int)((me + w.Key) >> 7) & 4095]); if (truck && s.NoTruck[e]) t = tu + (w.Dir == 0 ? t0[e] : t1[e]) * (who == 0 ? 1 : taste[(int)((me + w.Key) >> 7) & 4095]) * 8;
+                    if (t < T[v]) { T[v] = t; D[v] = D[u] + s.Len[e]; Pred[v] = w.Arc; _q.Enqueue(v, t); }
                 }
             }
+        }
+    }
+    /// <summary>The arcs that lead away from each junction, side by side in memory. Key is what a road adds to the taste of whoever drives there (TasteOf).</summary>
+    readonly record struct Way_(int To, int Road, int Arc, int Dir, uint Key);
+    sealed class Ways
+    {
+        public readonly int[] First; public readonly Way_[] All;
+        public Ways(Snap s, int[] head, int[] next, int[] to) { First = new int[s.Nodes + 1]; All = new Way_[s.Arcs]; int k = 0; for (int n = 0; n < s.Nodes; n++) { First[n] = k; for (int a = head[n]; a >= 0; a = next[a]) { int e = s.ArcEdge[a]; All[k++] = new(to[a], e, a, s.ArcDir[a], e < 0 ? 0 : (uint)s.Id[e] * 40503u); } } First[s.Nodes] = k; }
+    }
+    /// <summary>What waits for its turn, the soonest first. The same steps as .NET's own queue, so that equal times come out in the same order, but without its detours.</summary>
+    sealed class Heap
+    {
+        (float t, int n)[] _a = new (float, int)[256]; int _count; public void Clear() => _count = 0;
+        public void Enqueue(int n, float t)
+        {
+            if (_count == _a.Length) Array.Resize(ref _a, _count * 2); var a = _a; int i = _count++; while (i > 0) { int p = i - 1 >> 2; if (!(t < a[p].t)) break; a[i] = a[p]; i = p; } a[i] = (t, n);
+        }
+        public bool TryDequeue(out int n, out float t)
+        {
+            if (_count == 0) { n = 0; t = 0; return false; } var a = _a; (t, n) = a[0]; int size = --_count; if (size == 0) return true; var x = a[size]; int i = 0;
+            for (int c; (c = i * 4 + 1) < size;) { int best = c, end = Math.Min(c + 4, size); float bt = a[c].t; for (int k = c + 1; k < end; k++) if (a[k].t < bt) { bt = a[k].t; best = k; } if (x.t <= bt) break; a[i] = a[best]; i = best; } a[i] = x; return true;
         }
     }
 
@@ -242,10 +264,10 @@ public sealed partial class City
         s.Stops.Solve(); int m = s.Edges, S = s.Stops.Count; var r = new TrafficResult { EdgeId = s.Id, Commute = new float[m], Freight = new float[m], Jobless = new float[m], JobsNear = new float[m], NodeId = s.NodeId, NodeAt = s.NodeAt, NodeLegs = s.NodeLegs, StopId = s.Stops.Id, LotId = s.Lots.Select(l => l.id).ToArray() }; Array.Fill(r.Jobless, -1);
         // Reverse adjacency gives paths towards an origin, needed because of one-way roads.
         var rHead = new int[s.Nodes]; Array.Fill(rHead, -1); var rNext = new int[s.Arcs]; var rTo = new int[s.Arcs];
-        for (int a = 0; a < s.Arcs; a++) { int from = s.From[a], to = s.To[a]; rTo[a] = from; rNext[a] = rHead[to]; rHead[to] = a; }
+        for (int a = 0; a < s.Arcs; a++) { int from = s.From[a], to = s.To[a]; rTo[a] = from; rNext[a] = rHead[to]; rHead[to] = a; } var there = s.There = new Ways(s, s.Head, s.Next, s.To); var home = new Ways(s, rHead, rNext, rTo);
         var dests = Enumerable.Range(0, m).Where(i => s.JobsW[1][i] + s.JobsW[2][i] + s.JobsW[3][i] > 0.5f || s.Shop[i] > 0 || s.Park[i] > 0 || s.Seat[i] > 0).ToArray();
         var origins = Enumerable.Range(0, m).Where(i => s.Res[i] > 0.5f).ToArray();
-        int threads = Math.Clamp(System.Environment.ProcessorCount / 3, 1, 8); var parts = new Part[threads];
+        int threads = Math.Clamp(System.Environment.ProcessorCount / 3, 1, 8); var parts = new Part[threads]; bool big = m >= BigFrom; /* BigCount.cs */ long since = System.Diagnostics.Stopwatch.GetTimestamp(); void Took(string what) { Timed?.Invoke("count " + what, System.Diagnostics.Stopwatch.GetElapsedTime(since).TotalMilliseconds); since = System.Diagnostics.Stopwatch.GetTimestamp(); }
         float[] outShare = { 0, .55f, .37f, .08f };
         // Current total by reason and road: take one wave out, let it choose again, put it back.
         var sum = new float[6][]; for (int c = 0; c < 6; c++) { sum[c] = new float[m]; for (int b = 0; b < Waves; b++) { var w = s.Wave[c][b]; for (int i = 0; i < m; i++) sum[c][i] += w[i]; } } for (int i = 0; i < m; i++) { sum[4][i] += s.Pass[0][i]; sum[5][i] += s.Pass[1][i]; }
@@ -264,20 +286,21 @@ public sealed partial class City
         }
         // Most look for work close by; a few put up with a long way, so a jam sends people elsewhere without emptying the roads.
         float Cost(int i, float flow, float cap, float basic) => s.Free[i] * Delay_(flow / s.Link[i]) + (cap > 9e5f ? basic : Junctions.Wait(flow / cap, cap, basic));
-        var waves = Enumerable.Range(0, Waves).Select(b => origins.Where(o => (int)(((uint)s.Id[o] * 2654435761u) >> 12) % Waves == b).ToArray()).ToArray();
-        for (int wave = 0; wave < Waves; wave++)
+        r.Walk0 = new float[m]; r.Walk1 = new float[m]; r.Riders = new float[m]; var bal = new float[m * 4]; r.FlowAll = new float[s.H * s.H]; r.FlowWork = new float[s.H * s.H]; r.FlowRide = new float[s.H * s.H]; r.FlowCar = new float[s.H * s.H]; r.HoodMode = new float[s.H * 8]; r.Turn = new float[s.TurnSize]; r.RailOD = new float[S * S]; var arr = new[] { new float[m], new float[m], new float[m] }; float drove = 0, walked = 0, railed = 0;
+        var waves = big ? null : Enumerable.Range(0, Waves).Select(b => origins.Where(o => (int)(((uint)s.Id[o] * 2654435761u) >> 12) % Waves == b).ToArray()).ToArray(); Took("begins"); if (big) CountBig(s, r, dests, origins, sum, Times, outShare, r.Trips, bal, arr, out drove, out walked, out railed);
+        for (int wave = 0; wave < Waves && !big; wave++)
         {
         Times(); var group = waves[wave]; int wv = wave;
         Parallel.For(0, threads, new ParallelOptions { MaxDegreeOfParallelism = threads }, th =>
         {
             var p = parts[th] ??= new Part(m, s.H, s.Nodes, s.TurnSize, S); foreach (var a in p.C) Array.Clear(a); if (th >= group.Length) return; var go = p.Go; var back = p.Home; var feet = p.Feet; var wd = p.Buf[0]; var acc = p.Acc;
-            var time = p.Buf[1]; var dist = p.Buf[2]; var wgt = p.Buf[3]; var carW = p.Buf[4]; var foot = p.Buf[5]; var bus = p.Buf[6]; var carO = p.Buf[7]; var ride = p.Buf[8]; var busT = p.Buf[9]; var on = p.On; var off = p.Off;
+            var time = p.Buf[1]; var dist = p.Buf[2]; var wgt = p.Buf[3]; var carW = p.Buf[4]; var foot = p.Buf[5]; var bus = p.Buf[6]; var carO = p.Buf[7]; var ride = p.Buf[8]; var busT = p.Buf[9]; var draw = p.Buf[10]; var on = p.On; var off = p.Off;
             var rng = new Random(s.Seed * 17 + th + wv * 1009);
             for (int oi = th; oi < group.Length; oi += threads)
             {
                 int o = group[oi], who = s.Id[o];
-                go.Clear(); go.Seed(s.B0[o], s.T0[o] * 0.5f, s.Len[o] * 0.5f); if (!s.OneWay[o]) go.Seed(s.A1[o], s.T1[o] * 0.5f, s.Len[o] * 0.5f); go.Run(s, s.Head, s.Next, s.To, who, s.T0, s.T1);
-                back.Clear(); back.Seed(s.A0[o], s.P0[o] * 0.5f, s.Len[o] * 0.5f); if (!s.OneWay[o]) back.Seed(s.B1[o], s.P1[o] * 0.5f, s.Len[o] * 0.5f); back.Run(s, rHead, rNext, rTo, who, s.P0, s.P1);
+                go.Clear(); go.Seed(s.B0[o], s.T0[o] * 0.5f, s.Len[o] * 0.5f); if (!s.OneWay[o]) go.Seed(s.A1[o], s.T1[o] * 0.5f, s.Len[o] * 0.5f); go.Run(s, there, who, s.T0, s.T1);
+                back.Clear(); back.Seed(s.A0[o], s.P0[o] * 0.5f, s.Len[o] * 0.5f); if (!s.OneWay[o]) back.Seed(s.B1[o], s.P1[o] * 0.5f, s.Len[o] * 0.5f); back.Run(s, home, who, s.P0, s.P1);
                 feet.Clear(); feet.Seed(s.A[o], s.Len[o] * 0.5f, s.Len[o] * 0.5f); feet.Seed(s.B[o], s.Len[o] * 0.5f, s.Len[o] * 0.5f); feet.RunFoot(s, 2600);
                 // Buses follow the same way as the cars.
                 bool anyBus = s.Bus[o]; if (anyBus) for (int k = 0; k < go.Count; k++) { int n = go.Order[k], a = go.Pred[n]; if (a < 0) { acc[n] = 20; continue; } int e = s.ArcEdge[a]; acc[n] = acc[s.From[a]] + (e < 0 ? 0 : s.ArcDir[a] == 0 ? bus0[e] : bus1[e]); }
@@ -292,12 +315,12 @@ public sealed partial class City
                     else if (ta <= tb) { time[d] = ta; dist[d] = go.D[s.A0[d]] + s.Len[d] * 0.5f; if (anyBus && s.Bus[d]) busT[d] = 260 + acc[s.A0[d]]; } else { time[d] = tb; dist[d] = go.D[s.B1[d]] + s.Len[d] * 0.5f; if (anyBus && s.Bus[d]) busT[d] = 260 + acc[s.B1[d]]; }
                 }
                 Array.Clear(carW); Array.Clear(carO); Array.Clear(foot); Array.Clear(bus);
-                double comT = 0, comN = 0, idle = 0, force = 0; int od = s.Dist[o]; float near = 0; foreach (int d in dests) if (time[d] < 1e8f) near += (s.JobsW[1][d] + s.JobsW[2][d] + s.JobsW[3][d]) * MathF.Exp(-time[d] / 210f); r.JobsNear[o] = near;
+                double comT = 0, comN = 0, idle = 0, force = 0; int od = s.Dist[o]; float near = 0; foreach (int d in dests) if (time[d] < 1e8f) { float close = MathF.Exp(-time[d] / 210f); near += (s.JobsW[1][d] + s.JobsW[2][d] + s.JobsW[3][d]) * close; draw[d] = close + 0.025f * MathF.Exp(-time[d] / 1100f) /* Pull */ + (ride[d] < 2400 ? 0.5f * Pull(ride[d] - 45) : 0); } r.JobsNear[o] = near;
                 // Work, by wealth: jobs pull in proportion to how many there are and how close they are, by car or by train.
                 for (int w = 1; w <= 3; w++)
                 {
                     float ppl = s.Work[w][o]; if (ppl < 0.05f) continue; force += ppl; float pull = 0;
-                    foreach (int d in dests) { float j = s.JobsW[w][d]; float g = j > 0 && time[d] < 1e8f ? j * s.BalPrev[d * 4 + w] * (Pull(time[d]) + (ride[d] < 2400 ? 0.5f * Pull(ride[d] - 45) : 0)) : 0; wgt[d] = g; pull += g; }
+                    foreach (int d in dests) { float j = s.JobsW[w][d]; float g = j > 0 && time[d] < 1e8f ? j * s.BalPrev[d * 4 + w] * draw[d] : 0; wgt[d] = g; pull += g; }
                     int ex = -1; float te = float.MaxValue; foreach (int x in s.Exits) if (go.T[x] < te) { te = go.T[x]; ex = x; }
                     float gx = ex >= 0 && te < 1e8f ? s.OutJobs * outShare[w] * 0.5f * MathF.Exp(-(te + 60) / 420f) : 0; float all = pull + gx;
                     if (all <= 1e-6f) { idle += ppl; comT += ppl * 2400; comN += ppl; continue; }
@@ -455,7 +478,7 @@ public sealed partial class City
         float mix = s.Mix;
         for (int c = 0; c < 6; c++) { var w = s.Wave[c][wave]; var t = sum[c]; for (int i = 0; i < m; i++) { float n = 0; foreach (var p in parts) if (p != null) n += p.C[c][i]; n = w[i] + (n - w[i]) * mix; t[i] += n - w[i]; w[i] = n; } }
         }
-        var passTurns = new float[s.TurnSize]; var passTrips = new List<Trip>(); Times(); PassBy(s, r, sum, parts.Sum(p => p?.Car ?? 0), passTurns, passTrips);
+        Took("waves"); var passTurns = new float[s.TurnSize]; var passTrips = new List<Trip>(); Times(); PassBy(s, r, sum, big ? drove : parts.Sum(p => p?.Car ?? 0), passTurns, passTrips); Took("passing");
         Times(); r.Wave = s.Wave; r.Why = sum; r.Waits = new float[m * 2]; r.Rush = new float[m * 4]; r.Lets = new float[m * 2]; for (int i = 0; i < m; i++) { r.Lets[i * 2] = s.CapA0[i]; r.Lets[i * 2 + 1] = s.CapA1[i]; r.Rush[i * 4] = s.T0[i]; r.Rush[i * 4 + 1] = s.T1[i]; r.Rush[i * 4 + 2] = s.P0[i]; r.Rush[i * 4 + 3] = s.P1[i]; r.Waits[i * 2] = (s.T0[i] + s.P0[i]) * 0.5f; r.Waits[i * 2 + 1] = (s.T1[i] + s.P1[i]) * 0.5f; }
 
         // Freight: everything industrial ships to the nearest way off the map, or to the shops when there is none.
@@ -467,7 +490,7 @@ public sealed partial class City
         {
             bool ship = q < Haulers; var tr = trees[q] = new Tree(s.Nodes); accs[q] = new float[s.Nodes]; tr.Clear(); foreach (int x in s.Exits) tr.Seed(x, 0, 0); var end = ends[q] = new(); void Shop(int n, int d, byte dir, float t) { if (t < tr.T[n]) end[n] = (d, dir); tr.Seed(n, t, s.Len[d]); }
             if (!exits) { int k = 0; foreach (int d in dests) if (s.Shop[d] > 0 && k++ < 40) { if (ship) { Shop(s.A0[d], d, 0, s.T0[d]); if (!s.OneWay[d]) Shop(s.B1[d], d, 1, s.T1[d]); } else { Shop(s.B0[d], d, 0, s.T0[d]); if (!s.OneWay[d]) Shop(s.A1[d], d, 1, s.T1[d]); } } }
-            if (ship) tr.Run(s, rHead, rNext, rTo, 7919 * (q + 1), s.T0, s.T1, true); else tr.Run(s, s.Head, s.Next, s.To, 7919 * (q - Haulers + 1), s.P0, s.P1, true);
+            if (ship) tr.Run(s, home, 7919 * (q + 1), s.T0, s.T1, true); else tr.Run(s, there, 7919 * (q - Haulers + 1), s.P0, s.P1, true);
         });
         for (int e = 0; e < m; e++)
         {
@@ -490,45 +513,46 @@ public sealed partial class City
         }
         for (int hq = 0; hq < Haulers * 2; hq++) foreach (var (n, w) in ends[hq]) fr.C[w.dir][w.d] += accs[hq][n]; if (!s.Fresh) for (int i = 0; i < m; i++) { fr.C[0][i] = s.Tr0[i] * 0.5f + (fr.C[0][i] - s.Tr0[i] * 0.5f) * 0.3f; fr.C[1][i] = s.Tr1[i] * 0.5f + (fr.C[1][i] - s.Tr1[i] * 0.5f) * 0.3f; }
 
+        Took("freight");
         // How long it takes from the middle of each neighborhood to every other.
         int nh = s.HoodNode.Length; r.HoodAt = s.HoodAt; r.HoodTime = new float[nh * nh]; r.HoodExit = new float[nh]; r.HoodLate = new float[nh * (nh + 1)]; r.HoodEmpty = new float[nh * (nh + 1)]; r.HoodChoke = new int[nh * (nh + 1)];
-        Parallel.For(0, nh, new ParallelOptions { MaxDegreeOfParallelism = threads }, () => (tr: new Tree(s.Nodes), empty: new float[s.Nodes], late: new float[s.Nodes], at: new int[s.Nodes]), (i, _, x) =>
+        if (big) HoodTimesBig(s, r, nh); else Parallel.For(0, nh, new ParallelOptions { MaxDegreeOfParallelism = threads }, () => (tr: new Tree(s.Nodes), empty: new float[s.Nodes], late: new float[s.Nodes], at: new int[s.Nodes]), (i, _, x) =>
         {
-            var tr = x.tr; tr.Clear(); tr.Seed(s.HoodNode[i], 0, 0); tr.Run(s, s.Head, s.Next, s.To, 0, s.T0, s.T1); for (int j = 0; j < nh; j++) r.HoodTime[i * nh + j] = tr.T[s.HoodNode[j]]; float te = 3600; int ex = -1; foreach (int q in s.Exits) if (tr.T[q] < te) { te = tr.T[q]; ex = q; } r.HoodExit[i] = te;
+            var tr = x.tr; tr.Clear(); tr.Seed(s.HoodNode[i], 0, 0); tr.Run(s, there, 0, s.T0, s.T1); for (int j = 0; j < nh; j++) r.HoodTime[i * nh + j] = tr.T[s.HoodNode[j]]; float te = 3600; int ex = -1; foreach (int q in s.Exits) if (tr.T[q] < te) { te = tr.T[q]; ex = q; } r.HoodExit[i] = te;
             // The same ways on empty roads, and the one road on each of them that costs the most time.
             for (int k = 0; k < tr.Count; k++) { int n = tr.Order[k], a = tr.Pred[n]; if (a < 0) { x.empty[n] = x.late[n] = 0; x.at[n] = -1; continue; } int u = s.From[a], e = s.ArcEdge[a]; x.empty[n] = x.empty[u]; x.late[n] = x.late[u]; x.at[n] = x.at[u]; if (e < 0) continue; bool fwd = s.ArcDir[a] == 0; float free = s.Free[e] + (fwd ? s.D0[e] : s.D1[e]), late = (fwd ? s.T0[e] : s.T1[e]) - free; x.empty[n] += free; if (late > x.late[n]) { x.late[n] = late; x.at[n] = e; } }
             void Keep(int to, int slot) { if (to < 0 || tr.T[to] > 1e8f) { r.HoodChoke[slot] = -1; return; } r.HoodEmpty[slot] = x.empty[to]; r.HoodLate[slot] = Math.Max(0, tr.T[to] - x.empty[to]); r.HoodChoke[slot] = x.at[to] < 0 ? -1 : s.Id[x.at[to]]; } for (int j = 0; j < nh; j++) Keep(s.HoodNode[j], i * (nh + 1) + j); Keep(ex, i * (nh + 1) + nh); return x;
         }, _ => { });
-        if (S > 0) RideBetweenHoods(s, r, nh);
+        Took("times between neighborhoods"); if (S > 0) RideBetweenHoods(s, r, nh);
         // People hear about a new jam, or a new road, over some weeks: the job market must not turn on its heel each time traffic does.
         if (s.HoodWas != null) for (int i = 0; i < nh; i++) for (int j = 0; j < nh; j++) { float was = s.HoodWas[i * nh + j]; if (was > 0 && was < 1e8f && r.HoodTime[i * nh + j] < 1e8f) r.HoodTime[i * nh + j] = was + (r.HoodTime[i * nh + j] - was) * 0.3f; }
         // Combine the threads.
         r.Cars0 = new float[m]; r.Cars1 = new float[m]; for (int i = 0; i < m; i++) { r.Cars0[i] = sum[0][i] + sum[2][i] + sum[4][i]; r.Cars1[i] = sum[1][i] + sum[3][i] + sum[5][i]; }
-        r.Walk0 = new float[m]; r.Walk1 = new float[m]; r.Riders = new float[m]; r.Trucks0 = fr.C[0]; r.Trucks1 = fr.C[1]; float tc = 0, tw = 0, tb2 = 0, tr2 = 0; var bal = new float[m * 4]; r.FlowAll = new float[s.H * s.H]; r.FlowWork = new float[s.H * s.H]; r.FlowRide = new float[s.H * s.H]; r.FlowCar = new float[s.H * s.H]; r.HoodMode = new float[s.H * 8]; r.Turn = new float[s.TurnSize]; r.RailOD = new float[S * S]; var arr = new[] { new float[m], new float[m], new float[m] };
+        r.Trucks0 = fr.C[0]; r.Trucks1 = fr.C[1]; float tc = drove * 1.15f, tw = walked, tb2 = 0, tr2 = railed;
         foreach (var p in parts)
         {
             if (p == null) continue; tc += p.Car * 1.15f; tw += p.Foot; tb2 += p.Bus; tr2 += p.Rail; r.Trips.AddRange(p.Trips);
             for (int i = 0; i < m; i++) { r.Walk0[i] += p.W0[i]; r.Walk1[i] += p.W1[i]; r.Riders[i] += p.R0[i]; for (int c = 0; c < 3; c++) arr[c][i] += p.Arr[c][i]; } for (int i = 0; i < r.Turn.Length; i++) r.Turn[i] += p.Turns[i]; for (int i = 0; i < r.RailOD.Length; i++) r.RailOD[i] += p.Od[i];
             for (int i = 0; i < r.HoodMode.Length; i++) r.HoodMode[i] += p.Mode[i]; for (int i = 0; i < bal.Length; i++) bal[i] += p.Bal[i]; for (int i = 0; i < r.FlowAll.Length; i++) { r.FlowWork[i] += p.FlowW[i]; r.FlowRide[i] += p.FlowR[i]; r.FlowCar[i] += p.FlowC[i]; r.FlowAll[i] += p.FlowW[i] + p.Flow[i]; }
         }
-        for (int i = 0; i < r.Turn.Length; i++) r.Turn[i] += passTurns[i]; r.Trips.AddRange(passTrips); r.Trips.AddRange(fr.Trips); FindParking(s, r, arr); if (S > 0) { CountRiders(s, r); double byBus = 0, any = 0; for (int a = 0; a < S; a++) for (int b = 0; b < S; b++) { any += r.RailOD[a * S + b]; if (s.Stops.IsBus[a]) byBus += r.RailOD[a * S + b]; } r.OnBus = any > 0 ? (float)(byBus / any) : 0; }
+        for (int i = 0; i < r.Turn.Length; i++) r.Turn[i] += passTurns[i]; r.Trips.AddRange(passTrips); r.Trips.AddRange(fr.Trips); Took("sums"); FindParking(s, r, arr); Took("parking"); if (S > 0) { CountRiders(s, r); double byBus = 0, any = 0; for (int a = 0; a < S; a++) for (int b = 0; b < S; b++) { any += r.RailOD[a * S + b]; if (s.Stops.IsBus[a]) byBus += r.RailOD[a * S + b]; } r.OnBus = any > 0 ? (float)(byBus / any) : 0; }
         // Workplaces that got more applicants than jobs pull less next time.
         lock (_balance) for (int i = 0; i < m; i++) for (int w = 1; w <= 3; w++) { float j = s.JobsW[w][i]; if (j > 0.5f) _balance[s.Id[i] * 4 + w] = Math.Clamp(s.BalPrev[i * 4 + w] * MathF.Pow((j + 1) / (bal[i * 4 + w] + 1), 0.6f), 0.05f, 6f); _fill[s.Id[i] * 4 + w] = Math.Min(1, j / Math.Max(0.5f, bal[i * 4 + w])); }
         float jl = 0, jn = 0; foreach (int o in origins) if (r.Jobless[o] >= 0) { float n = s.Work[1][o] + s.Work[2][o] + s.Work[3][o]; jl += r.Jobless[o] * n; jn += n; } r.JoblessAvg = jn > 0 ? jl / jn : 0;
         float tot = Math.Max(1, tc + tw + tb2 + tr2); r.CarShare = tc / tot; r.WalkShare = tw / tot; r.BusShare = (tb2 + tr2 * r.OnBus) / tot; r.RailShare = tr2 * (1 - r.OnBus) / tot; r.AvgCommuteMin = origins.Length > 0 ? origins.Average(o => r.Commute[o]) : 10;
-        if (origins.Length > 0) Parallel.For(0, m, new ParallelOptions { MaxDegreeOfParallelism = threads }, i =>
+        Took("market"); if (origins.Length > 0) Parallel.For(0, m, new ParallelOptions { MaxDegreeOfParallelism = threads }, i =>
         {
             // Empty roads estimate a commute from their neighbours so new districts can judge the spot.
             if (s.Res[i] > 0.5f) return; float best = 1e9f; int bi = -1; foreach (int o in origins) { float d = s.Mid[o].DistanceSquaredTo(s.Mid[i]); if (d < best) { best = d; bi = o; } }
             r.Commute[i] = r.Commute[bi] + MathF.Sqrt(best) / 14f / 60f * 2.2f;
         });
-        else Array.Fill(r.Commute, 10);
+        else Array.Fill(r.Commute, 10); Took("commutes of empty streets");
         foreach (var t in r.Trips)
         {
             var map = t.Mode == Mode.Walk ? r.WalkTrips : t.Mode == Mode.Bus ? r.BusTrips : r.CarTrips;
             foreach (int id in t.Edges) { if (!map.TryGetValue(id, out var l)) map[id] = l = new(); l.Add(t); }
         }
-        return r;
+        Took("trips by road"); return r;
     }
     /// <summary>
     /// The way one particular person takes between two buildings, by the same costs the equations use.
@@ -563,7 +587,7 @@ public sealed partial class City
     sealed class Part
     {
         public readonly float[][] C = new float[6][], Arr = new float[3][]; public readonly float[] W0, W1, R0, Bal, Flow, FlowW, FlowR, FlowC, Turns, Od, Best; public readonly int[] From, On, Off; public readonly List<Trip> Trips = new(); public float Car, Foot, Bus, Rail; public readonly float[] Mode; public readonly Tree Go, Home, Feet; public readonly float[][] Buf; public readonly float[] Acc;
-        public Part(int m, int h, int n, int turns, int stops) { if (n > 0) { Go = new Tree(n); Home = new Tree(n); Feet = new Tree(n); Acc = new float[n]; Buf = new float[10][]; for (int i = 0; i < 10; i++) Buf[i] = new float[m]; On = new int[m]; Off = new int[m]; } for (int c = 0; c < 6; c++) C[c] = new float[m]; for (int c = 0; c < 3; c++) Arr[c] = new float[m]; Mode = new float[h * 8]; Flow = new float[h * h]; FlowW = new float[h * h]; FlowR = new float[h * h]; FlowC = new float[h * h]; W0 = new float[m]; W1 = new float[m]; R0 = new float[m]; Bal = new float[m * 4]; Turns = new float[turns]; Od = new float[stops * stops]; Best = new float[stops]; From = new int[stops]; }
+        public Part(int m, int h, int n, int turns, int stops) { if (n > 0) { Go = new Tree(n); Home = new Tree(n); Feet = new Tree(n); Acc = new float[n]; Buf = new float[11][]; for (int i = 0; i < 11; i++) Buf[i] = new float[m]; On = new int[m]; Off = new int[m]; } for (int c = 0; c < 6; c++) C[c] = new float[m]; for (int c = 0; c < 3; c++) Arr[c] = new float[m]; Mode = new float[h * 8]; Flow = new float[h * h]; FlowW = new float[h * h]; FlowR = new float[h * h]; FlowC = new float[h * h]; W0 = new float[m]; W1 = new float[m]; R0 = new float[m]; Bal = new float[m * 4]; Turns = new float[turns]; Od = new float[stops * stops]; Best = new float[stops]; From = new int[stops]; }
     }
 
     /// <summary>People who work beyond the map: out in the morning, home in the evening.</summary>

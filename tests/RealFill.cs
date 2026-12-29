@@ -22,7 +22,7 @@ public partial class RealCity
 
     void Fill(string file)
     {
-        if (_zone == null) ReadUses(file); Assumed(); Shore(); Green(); Marks(); Skyline(); Civics(); Sites(); Zones(); Bases(); NoteFronts(); RealLots(); Houses(); Middles(); SayAssumed(); Compare(); Around(); Live(int.Parse(ShotRig.Arg("days", "12"))); SkylineCheck(); SiteWork(); if (_c.MyLines.Count > 0) { TransitReport("after some days"); CheckTracks(); }
+        if (_zone == null) ReadUses(file); Assumed(); Shore(); Green(); Marks(); Skyline(); Services(); Sites(); Zones(); Bases(); NoteFronts(); RealLots(); Houses(); Middles(); Works(); Care(); Leftover("filled"); SayAssumed(); Compare(); Around(); Live(int.Parse(ShotRig.Arg("days", "12"))); SkylineCheck(); SiteWork(); Leftover("after some days"); if (_c.MyLines.Count > 0) { TransitReport("after some days"); CheckTracks(); }
     }
 
     /// <summary>Who lives and works beyond the outline, as it really is: workers a day in both directions and minutes from the edge. Worked out from the 2023 job and home counts for each city around, county surveys of 2016 to 2020 and a border survey of 2020; the parts inside the outline are estimates. Counted for about 1.5 million people inside, so it shrinks with the city.</summary>
@@ -53,21 +53,6 @@ public partial class RealCity
         Say($"{n} landmarks");
     }
 
-    void Civics()
-    {
-        var made = new Dictionary<string, int>(); int no = 0; bool Put(Look look, Vector2 at, string name, float reach) { var def = CivicDef.Of(look); City.Placement best = null; float least = 1e9f; for (float r = 0; r <= reach; r += 16) { for (int k = 0; k < (r == 0 ? 1 : 10); k++) { var p = at + Curve2.Unit(k * MathF.PI / 5) * r; var pl = _c.PlanCivic(def, p); if (pl.Error != null || pl.Lost > 0) continue; float far = ((pl.Quad[0] + pl.Quad[2]) / 2).DistanceTo(at); if (far < least) { least = far; best = pl; } } if (best != null && least < r + 16) break; } if (best == null || _c.PlaceCivic(best) is not { } b) return false; b.State = BuildState.Active; b.Progress = 1; if (name != "") b.Name = name; return true; }
-        foreach (var p in _places.Where(p => !p.Kind.StartsWith("mark:")).OrderByDescending(p => p.W * p.D))
-        {
-            int u = Use(p.P); bool town = u >= 0 && _c.Centers.Count > 0 && _c.TownAllowed(p.P); float area = p.W * p.D; bool small = area < 5500; Look? k = p.Kind switch
-            {
-                "school" => p.Name.Contains("High") ? small ? Look.CityHighSchool : Look.HighSchool : p.Name.Contains("Preschool") || p.Name.Contains("Day") ? null : small ? Look.CitySchool : Look.ElementarySchool, "college" or "university" => area > 30000 ? Look.College : Look.CityCollege, "hospital" => area > 3500 ? Look.Hospital : null, "clinic" => Look.HealthCenter,
-                "fire_station" => area > 1500 ? Look.FireStation : Look.FireHouse, "police" => area > 4000 ? Look.PoliceHQ : Look.PolicePost, "library" => area > 4000 ? Look.Library : Look.BranchLibrary, "museum" => area > 2500 ? Look.Museum : null, "townhall" => Look.CityHall, "bus_station" => null, "dog_park" => Look.DogPark, "playground" => Look.Playground, "park" => area > 40000 ? Look.LargePark : area > 12000 ? Look.SportsField : area > 1200 ? Look.SmallPark : null, _ => null
-            }; if (k is not { } look) continue; if (_c.Buildings.Values.Any(b => b.Civic?.Look == look && b.Center.DistanceTo(p.P) < (look is Look.Hospital or Look.Museum ? 260 : 90))) continue;
-            bool ok = Put(look, p.P, p.Name, Math.Clamp(MathF.Sqrt(area) * 0.7f, 48, 200)); if (!ok && look == Look.ElementarySchool) ok = Put(Look.CitySchool, p.P, p.Name, 120); if (!ok && look == Look.HighSchool) ok = Put(Look.CityHighSchool, p.P, p.Name, 160); if (!ok && look == Look.FireStation) ok = Put(Look.FireHouse, p.P, p.Name, 90); if (ok) made[p.Kind] = made.GetValueOrDefault(p.Kind) + 1; else no++;
-        }
-        Say("services: " + string.Join(", ", made.Select(m => $"{m.Key} {m.Value}")) + $"; no room for {no}");
-    }
-
     /// <summary>The corners of downtown as in tool/Uses.cs.</summary>
     static readonly Vector2[] Downtown = { new(4330, 3300), new(4700, 3330), new(5030, 3560), new(5560, 3640), new(6060, 3700), new(6380, 3960), new(6420, 4700), new(6420, 5250), new(6130, 5560), new(5600, 5820), new(5230, 5380), new(4650, 5230), new(4240, 4950), new(4170, 4300) };
     void Zones()
@@ -92,23 +77,16 @@ public partial class RealCity
         {
             if (st.At(col, 0) is not { B: null, Zone: not Zone.None and not Zone.Civic } c) continue; int u = Use(c.C), rich = u < 0 || _rich[u] == 0 ? 2 : _rich[u], fl = u < 0 ? 0 : _floors[u]; tried++; var z = c.Zone; double luck = _r.NextDouble(); if (luck < 0.12) rich = Math.Max(1, rich - 1); else if (luck > 0.88) rich = Math.Min(3, rich + 1); bool home = z is Zone.ResLow or Zone.ResMed or Zone.ResHigh or Zone.ResTower || z == Zone.ComHigh && _r.Next(4) == 0;
             var dev = home ? (Dev)(rich - 1) : z switch { Zone.ComLow or Zone.ComMed => _r.Next(7) == 0 ? Dev.CO2 : (Dev)((int)Dev.CS1 + rich - 1), Zone.ComHigh => _r.Next(2) == 0 ? Dev.CS3 : Dev.CO2, Zone.ComTower => _r.Next(3) == 0 ? Dev.CO2 : Dev.CO3, Zone.OffLow or Zone.OffMed => _r.Next(3) == 0 ? Dev.CO3 : Dev.CO2, _ => _r.Next(3) == 0 ? Dev.ID : Dev.IM };
-            if (Central(c.C) && z is not Zone.ResLow and not Zone.IndMed ? _c.BlockAt(c, dev, BlockFloors(fl)) : _c.BuiltAtOnce(c, dev, fl)) { n++; kinds[z] = kinds.GetValueOrDefault(z) + 1; }
+            if (Central(c.C) && z is not Zone.ResLow and not Zone.IndMed ? _c.BlockAt(c, dev, BlockFloors(fl)) : Somehow(c, dev, fl)) { n++; kinds[z] = kinds.GetValueOrDefault(z) + 1; }
         }
-        Say($"{n} buildings on {tried} tries: " + string.Join(", ", kinds.OrderByDescending(k => k.Value).Select(k => $"{k.Key} {k.Value}"))); foreach (var b in _c.Buildings.Values) if (b.State == BuildState.Construction) { b.State = BuildState.Active; b.Progress = 1; b.Occupancy = b.IsHome ? 0.93f : 0.86f; b.Age = 400; }
-        Supplies();
-    }
-
-    /// <summary>Power and water for everybody: plants on open land by a street, as far from homes as there is room.</summary>
-    void Supplies()
-    {
-        _c.Free = true; _c.StepDay(); var homes = new HashSet<(int, int)>(); foreach (var b in _c.Buildings.Values) if (b.IsHome) homes.Add(((int)(b.Center.X / 100), (int)(b.Center.Y / 100))); int Homes(Vector2 p, int far) { int n = 0, x = (int)(p.X / 100), z = (int)(p.Y / 100); for (int a = -far; a <= far; a++) for (int b = -far; b <= far; b++) if (homes.Contains((x + a, z + b))) n++; return n; }
-        void More(Look look, Func<float> made, Func<float> used, float each) { int n = 0; var def = CivicDef.Of(look); var spots = Plots().Where(c => c.Zone == Zone.IndMed && c.B?.Civic == null && c.Row == 0).Where((_, i) => i % 5 == 0).Select(c => (c.C, h: Homes(c.C, look == Look.GasPlant ? 4 : 1) + _r.NextSingle())).OrderBy(c => c.h).Take(1500).ToList(); float have = made(), want = used() * 1.25f; foreach (var (at, _) in spots) { if (have >= want) break; var pl = _c.PlanCivic(def, at); if (pl.Error != null || _c.PlaceCivic(pl) is not { } b) continue; b.State = BuildState.Active; b.Progress = 1; have += each; n++; } Say($"{n} x {def.Name}: {have:0} for {used():0}"); }
-        More(Look.GasPlant, () => _c.PowerMade, () => _c.PowerUsed, 85); More(Look.WaterPump, () => _c.WaterMade, () => _c.WaterUsed, 60);
+        Say($"{n} buildings on {tried} tries: " + string.Join(", ", kinds.OrderByDescending(k => k.Value).Select(k => $"{k.Key} {k.Value}"))); Settle(); foreach (var b in _c.Buildings.Values) if (b.State == BuildState.Construction) { b.State = BuildState.Active; b.Progress = 1; b.Occupancy = b.IsHome ? 0.93f : 0.86f; b.Age = 400; }
+        // power, water, garbage and what the neighborhoods lack: RealCare.cs
     }
 
     void Live(int days)
     {
         _c.SetHour(12); for (int d = 0; d < days; d++) { _c.StepDay(); if (d % 4 == 3) { _c.TrafficNow(); _c.TrafficDone(); } while (_c.Current is { } l) _c.Answer(l, 0); if (d % 4 == 3 || d == days - 1) { var b = _c.Buildings.Values; Say($"day {d + 1}: {_c.Population:N0} people, {_c.Jobs:N0} jobs, {b.Count} buildings, {b.Count(x => x.State == BuildState.Abandoned)} given up, power {_c.PowerMade:0}/{_c.PowerUsed:0}, water {_c.WaterMade:0}/{_c.WaterUsed:0}, {_c.Hoods.Count} neighborhoods"); } }
         foreach (var b in _c.Buildings.Values.Where(b => b.State == BuildState.Abandoned).ToArray()) _c.TearDown(b);
+        Care(); Books(); // again: the neighborhoods have only now found their borders
     }
 }
