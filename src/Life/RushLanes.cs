@@ -25,7 +25,7 @@ public partial class Life
     void StillIn(Bay b, RoadEdge e, int way, float fill, bool seen)
     {
         if (!e.Parks && b.Since < 1e8) { if (!seen) { b.Taken = false; b.Since = _clock; b.Fade = 0; return; } if (b.Fade <= 0 && _c.Hour - (_c.Hour < 12 ? RushLane.From1 : RushLane.From2) > Tow) b.Fade = 0.01f; }
-        if (b.Since < 1e8 && (!e.Parks || RushLane.Until(_c.Hour) < RushLane.Clear && Mix(b.Id) % 1000 / 1000f >= fill)) _goes.Add(b); _parkedIn.Add(e.Id * 2 + way);
+        if (b.Since < 1e8 && (!e.Parks || RushLane.Until(_c.Hour) < RushLane.Clear && Mix(b.Id) % 1000 / 1000f >= fill - 0.2f /* a few of them always wait for a gap */)) _goes.Add(b); _parkedIn.Add(e.Id * 2 + way);
     }
     /// <summary>Clock hours after the lane has opened until whoever still stands in it is towed.</summary>
     const float Tow = 0.08f; /// <summary>For tests: how many drove off in time and how many were towed.</summary>

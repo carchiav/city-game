@@ -200,7 +200,7 @@ public sealed partial class City
     /// <summary>How full the public lots and garages are, by building.</summary>
     public readonly Dictionary<int, (float day, float night)> LotUse = new();
     /// <summary>Share of cars in place at this hour, between the night and the middle of a working day.</summary>
-    public float Daytime => Mathf.SmoothStep(6.5f, 9.5f, Hour) * (1 - Mathf.SmoothStep(16.5f, 20f, Hour)); public float KerbUse(RoadEdge e) => e.Flex ? RushLane.Room(Hour) * Math.Clamp(Mathf.Lerp(e.ParkNight, Math.Min(1, e.ParkDay) * RushLane.ByDay, Daytime), 0, 1) : Math.Clamp(Mathf.Lerp(e.ParkNight, e.ParkDay, Daytime), 0, 1);
+    public float Daytime => DayAt(Hour); public static float DayAt(float h) => Mathf.SmoothStep(6.5f, 9.5f, h) * (1 - Mathf.SmoothStep(16.5f, 20f, h)); public float KerbUse(RoadEdge e) => e.Flex ? RushLane.Room(Hour) * Math.Clamp(Mathf.Lerp(e.ParkNight, Math.Min(1, e.ParkDay) * RushLane.ByDay, Daytime), 0, 1) : Math.Clamp(Mathf.Lerp(e.ParkNight, e.ParkDay, Daytime), 0, 1);
 
     /// <summary>
     /// Stands every car somewhere. Whatever does not fit on the lots goes to the kerb in front, then to free kerbs and public

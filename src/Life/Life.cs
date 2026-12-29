@@ -69,7 +69,7 @@ public partial class Life : Node3D
         Lap(10); LookOut(cam);
         // Freeways are filled a little before the camera is close enough for the streets, and before the streets when it gets there: whoever zooms in on one finds it moving.
         if (FarCars.On && _c.Counted && (near ? _warm > 0 : camDist < Math.Max(2600, reach * 1.8f) * 1.8f)) SpawnFast(maxCars, Opening.On ? Opening.Room : near && !map && !Flies ? 5 : 1.5);
-        if (near) { FillStreets(maxCars); Spawn(at, maxCars, maxPeds, cam); if (move > 0 && _warm <= 0 && !_unseen) FillLots(maxCars, at, reach, cam, move); StationFolk(at, feet, move, maxPeds); if (!_away && !Empty) Reveal(at, reach, dt, map || back || Opening.On); } Lap(0); StepFreeways(at, dt, reach, camDist, near, cam); Lap(11);
+        if (near) { FillStreets(maxCars); Spawn(at, maxCars, maxPeds, cam); if (move > 0 && _warm <= 0 && !_unseen) FillLots(at, reach, cam, move); StationFolk(at, feet, move, maxPeds); if (!_away && !Empty) Reveal(at, reach, dt, map || back || Opening.On); } Lap(0); StepFreeways(at, dt, reach, camDist, near, cam); Lap(11);
         StepGates(move, at, reach); if (_goes.Count > 0) StepLeaving(dt, move); _urgent.Clear(); foreach (var v in Cars) if (v.Urgent) _urgent.Add(v);
         // Small steps however fast the clock runs, so nobody drives through anybody at triple speed on a slow computer.
         if (move > 0) { int n = Math.Max(1, (int)MathF.Ceiling(move / 0.12f)); float h = move / n; Lap(1); for (int k = 0; k < n; k++) { CrossingPeople(); StepButtons(h); foreach (var w in Walkers) StepWalker(w, h); Lap(2); Drive(h); Lap(3); } StepIndoors(move); Lap(4); }

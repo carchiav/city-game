@@ -22,8 +22,8 @@ public sealed partial class City
     public DateTime Date => new DateTime(2025, 1, 1).AddDays((int)Day);
     /// <summary>Real seconds for a month at each speed: growth, money, aging and the news go by it.</summary>
     public static readonly float[] MonthSeconds = { 600, 330, 180, 90 };
-    /// <summary>The day on the streets takes this much longer than a month in the calendar, so that a rush hour lasts about 10 minutes at normal speed and 3 at the fastest: time to watch a jam grow and to do something about it.</summary>
-    public const float LongDay = 20;
+    /// <summary>The day on the streets takes this much longer than a month in the calendar, so that the clock and the cars can be watched together: 40 minutes at normal speed, 6 at the fastest.</summary>
+    public const float LongDay = 4;
     /// <summary>The clock on the streets, in hours. Whole days count on, for the days of the week. A new city begins in the morning.</summary>
     public double Clock = 8; public void SetHour(double h) => Clock = Math.Floor(Clock / 24) * 24 + h; /// <summary>One hour later on the streets, past midnight into the next day. The calendar, money and growth stay where they are.</summary>
     public void DevHour() { if (!Wishes(Wish.Hour)) Clock += 1; }
