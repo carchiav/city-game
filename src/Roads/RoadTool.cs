@@ -393,7 +393,7 @@ public sealed class RoadTool : ITool
     }
     void DrawLanes(Overlay o)
     {
-        if (_node is not { } n) return; bool any = n.Exits.Length > 0;
+        if (_node is not { } n) return; bool any = false; for (int i = 0; i < n.Legs.Length; i++) any |= n.Linked(i) && n.Own?.Contains(n.Legs[i].E.Id) != true;
         for (int i = 0; i < n.Legs.Length; i++)
         {
             var l = n.Legs[i]; if (!l.CanArrive) continue; bool hand = n.Linked(i) && n.Own?.Contains(l.E.Id) != true; foreach (var k in LaneRules.Of(n, i))

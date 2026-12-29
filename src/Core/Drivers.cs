@@ -69,6 +69,13 @@ public sealed partial class City
         return new Trip { Edges = es, Dirs = ds };
     }
 
+    /// <summary>The same trip, but out of the driveway in the other direction. A long one gets back to its way a few streets on: a search through a whole county would take too long for one car.</summary>
+    public Trip Otherwise(Trip t, RoadEdge a, float s, byte way)
+    {
+        const int Near = 14; int n = t.Edges.Length; if (n < Near * 3 || t.To == 0) return n < Near * 3 || Net.Edges.Count < BigFrom ? Onward(a, way, s, t) : null; if (!Net.Edges.TryGetValue(t.Edges[Near], out var j)) return null; var r = Drive(a, s, way, j, t.Dirs[Near] == 0 ? j.Length : 0, t.Dirs[Near], t.From, t.Mode == Mode.Truck, most: 900); if (r == null) return null;
+        return new Trip { From = t.From, To = t.To, Wealth = t.Wealth, Mode = t.Mode, Purpose = t.Purpose, Back = t.Back, Weight = t.Weight, Meters = t.Meters, Seconds = t.Seconds, Sided = true, Edges = r.Edges.Concat(t.Edges.Skip(Near + 1)).ToArray(), Dirs = r.Dirs.Concat(t.Dirs.Skip(Near + 1)).ToArray() };
+    }
+
     double _sidings, _sidingsAt;
     /// <summary>The equations send trips from junction to junction. Before one is shown, its first and last road get the side of the median that the buildings are on. False when there is no such way, or no time for it now.</summary>
     public bool OnItsSide(Trip t)

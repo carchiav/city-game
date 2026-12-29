@@ -102,15 +102,24 @@ public static class LaneRules
     /// Where a turn lane has no road on its left, or a wide road ends at another, the usual rules would leave a lane without a use: nobody turns left from it and everybody else stays out of it. The city then joins the lanes itself:
     /// the turn lane goes straight on, every lane beside it moves over by one, and the outer lane is for turning right; at the end of a road the lanes share out between left and right. Null where the usual rules use every lane.
     /// </summary>
-    static LaneLink[] Shared(RoadNode n, int leg)
+    internal static LaneLink[] Shared(RoadNode n, int leg, int narrow)
     {
         if (n.Shape != JunctionShape.Junction || n.Legs.Length < 3 || n.Control == NodeControl.RightOnly) return null; var l = n.Legs[leg]; if (!l.CanArrive || l.E.T.Fast || l.E.T.IsPath || l.E.Has(RoadOpt.BusLane)) return null; int first = Lanes.Pocket(l.E, l.Way) ? -1 : 0, lanes = l.E.T.Lanes(l.Way), all = lanes - first; if (first == 0 && all < 3) return null;
         int left = -1, on = -1, right = -1; for (int j = 0; j < n.Legs.Length; j++) { var o = n.Legs[j]; if (Junctions.Ring(o.E)) return null; if (j == leg || !o.CanLeave || !n.MayCross(leg, j)) continue; if (o.E.T.IsRamp) return null; int t = Turn(n, leg, j); if (t < 0) { if (left >= 0) return null; left = j; } else if (t > 0) { if (right >= 0) return null; right = j; } else { if (on >= 0) return null; on = j; } }
         int Open(int j) => n.Legs[j].E.MostLanes(n.Legs[j].AtStart ? 0 : 1); var r = new List<LaneLink>(); void Add(int lane, int j, int into) => r.Add(new(l.E.Id, (sbyte)lane, n.Legs[j].E.Id, (sbyte)Math.Clamp(into, 0, Open(j) - 1)));
+        // At least two lanes fewer go on than arrive: only as many go straight as fit there, the others are for turning, and at most one is for both. Two lanes turn left only where nobody comes the other way meanwhile.
+        if (narrow > 0 && on >= 0 && (left >= 0 || right >= 0) && !l.E.Flex && Open(on) is var fit && fit < lanes - 1)
+        {
+            bool alone = !n.Legs[on].CanArrive || n.Control == NodeControl.Signals && SignalPhase.Splits(n, SignalPhase.Group(n, leg)); int a = left < 0 ? 0 : alone ? Open(left) : 1, b = right < 0 ? 0 : Open(right); while (a + b + fit > all + 1) if (a >= b && a > 1 || b <= 1 && a > 0) a--; else b--;
+            int mid = all - a - b, from = mid >= fit || b > 0 ? a : a - (fit - mid), to = Math.Max(all - b, from + fit); for (int k = 0; k < a; k++) Add(first + k, left, k); for (int k = from; k < to; k++) Add(first + k, on, k - from); for (int k = all - b; k < all; k++) Add(first + k, right, Open(right) - (all - k));
+            if (l.E.T.Divided && CanTurnBack(n, leg) && !SignalPhase.NoTurnBack(n, leg)) Add(first, leg, Open(leg) - 1); return r.ToArray();
+        }
         if (first < 0 && left < 0 && on >= 0 && right >= 0) { for (int k = -1; k < lanes - 1; k++) Add(k, on, k + 1); Add(lanes - 1, right, Open(right) - 1); if (l.E.T.Divided && CanTurnBack(n, leg) && !SignalPhase.NoTurnBack(n, leg)) Add(-1, leg, Open(leg) - 1); return r.ToArray(); }
         if (on < 0 && left >= 0 && all > (right >= 0 ? 2 : 1)) { int a = right < 0 ? all : Math.Min(all - 1, Math.Min(Open(left), (all + 1) / 2)); for (int k = 0; k < a; k++) Add(first + k, left, k); for (int k = a; k < all; k++) Add(first + k, right, Open(right) - (all - k)); if (l.E.T.Divided && CanTurnBack(n, leg) && !SignalPhase.NoTurnBack(n, leg)) Add(first, leg, Open(leg) - 1); return r.ToArray(); }
         return null;
     }
+    /// <summary>For tests: 0 as up to 7.1. Where only one lane is lost all go straight on as before: taking a lane away there too, or wherever a wider street crosses, made the lines in Harbor Mesa longer (29 December).</summary>
+    public static int Narrow = 1;
     /// <summary>Whether the city may have to join lanes here itself.</summary>
     internal static bool Spare(RoadNode n) { if (n.Shape == JunctionShape.Junction && n.Legs.Length > 2) for (int i = 0; i < n.Legs.Length; i++) if (n.Legs[i].CanArrive && (n.Legs[i].E.T.Lanes(n.Legs[i].Way) > 2 || Lanes.Pocket(n.Legs[i].E, n.Legs[i].Way))) return true; return false; }
     /// <summary>Joins the lanes the city looks after (Shared) anew for the roads there are now, and leaves alone whatever the player joined. A city that was saved knows its own by what they look like.</summary>
@@ -118,7 +127,7 @@ public static class LaneRules
     {
         HashSet<int> own = null; var links = n.Links; for (int i = 0; i < n.Legs.Length; i++)
         {
-            if (!n.Legs[i].CanArrive) continue; int id = n.Legs[i].E.Id; var now = Shared(n, i); int had = 0; foreach (var k in links) if (k.From == id) had++; if (had == 0 && now == null) continue; if (had > 0) { if (n.Own?.Contains(id) != true && (now == null || had != now.Length || !now.All(k => links.Contains(k)))) continue; links = links.Where(k => k.From != id).ToArray(); } if (now != null) { links = links.Concat(now).ToArray(); (own ??= new()).Add(id); }
+            if (!n.Legs[i].CanArrive) continue; int id = n.Legs[i].E.Id; var now = Shared(n, i, Narrow); int had = 0; foreach (var k in links) if (k.From == id) had++; bool Same(LaneLink[] q) => q != null && had == q.Length && q.All(k => links.Contains(k)); if (had == 0 && now == null) continue; if (had > 0) { if (n.Own?.Contains(id) != true && !Same(now) && !Same(Shared(n, i, 0)) /* as a city from before 7.2 has it */) continue; links = links.Where(k => k.From != id).ToArray(); } if (now != null) { links = links.Concat(now).ToArray(); (own ??= new()).Add(id); }
         }
         n.Links = links; n.Own = own;
     }

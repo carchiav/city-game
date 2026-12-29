@@ -16,7 +16,7 @@ public abstract class Actor
 public sealed class Walker : Actor
 {
     public Vector3[] Pts; public float[] Cum; public (int seg, int node, int leg)[] Cross; public float S, V, Pace, Phase, Wait; public int Seg; public bool Phone; /* below the street: the station, its platform (0 right of the track, 1 left), 1 waiting for the train, 2 getting in */ public Building House; public int Side = -1, Stage; public bool Deep;
-    public float Total => Cum[^1];
+    /* a step to the side for a car that wants to get past, and how far they have gone */ internal Vector3 Room, Stepped; public float Total => Cum[^1];
     public override void Ahead(City c, List<Vector3> l) { l.Add(Pos); for (int i = Seg + 1; i < Pts.Length; i++) l.Add(Pts[i]); }
 }
 
@@ -419,14 +419,14 @@ public partial class Life : Node3D
     void StepWalker(Walker w, float dt)
     {
         if (w.Stage == 1) { StepWaiting(w, dt); return; } if (w.Stage == 2 && w.S < w.Cum[1] && !_calling.ContainsKey((w.House.Id, w.Side))) { w.Stage = 1; return; } /* the train is gone */ float want = w.Pace * (w.Stage == 2 ? 1.25f : 1); foreach (var c in w.Cross) { float d = w.Cum[c.seg] - w.S; if (d < -0.2f || d > 1.0f) continue; if (!MayWalk(c.node, c.leg, w.Wait > 9)) { want = 0; w.Wait += dt; } break; }
-        if (want > 0 && want < Brisk && w.Stage == 0 && CrossAt(w, out var on) && on.node > 0 && _c.Net.Nodes.TryGetValue(on.node, out var lit) && lit.Control == NodeControl.Signals) want = Brisk; if (want > 0) w.Wait = 0; w.V = Mathf.MoveToward(w.V, want, dt * 3.5f); w.S += w.V * dt; w.Phase += w.V > 0.15f ? dt * w.V / Math.Max(0.4f, w.Pace) * (w.Pace / PedRenderer.AnimSpeed(PedAnim.Walk, w.P.Female)) : dt;
+        if (want > 0 && want < Brisk && w.Stage == 0 && CrossAt(w, out var on) && on.node > 0 && _c.Net.Nodes.TryGetValue(on.node, out var lit) && lit.Control == NodeControl.Signals) want = Brisk; if (want > 0) { w.Wait = 0; w.Room = Vector3.Zero; } w.V = Mathf.MoveToward(w.V, want, dt * 3.5f); w.S += w.V * dt; w.Phase += w.V > 0.15f ? dt * w.V / Math.Max(0.4f, w.Pace) * (w.Pace / PedRenderer.AnimSpeed(PedAnim.Walk, w.P.Female)) : dt;
         if (w.S >= w.Total) { w.S = w.Total; if (w.T.Ends && w.House != null && w.Stage == 0) { w.Stage = 1; w.Wait = 0; PlaceWalker(w, dt); return; } if (!w.Gone && w.T.Ends && w.T.Station != 0) { WentDown++; if (w.Stage == 2) Boarded++; } w.Gone = true; } PlaceWalker(w, dt);
     }
     void PlaceWalker(Walker w, float dt = 10)
     {
         while (w.Seg < w.Pts.Length - 2 && w.S > w.Cum[w.Seg + 1]) w.Seg++; var a = w.Pts[w.Seg]; var b = w.Pts[w.Seg + 1]; float l = Math.Max(0.001f, w.Cum[w.Seg + 1] - w.Cum[w.Seg]); w.Pos = a.Lerp(b, Math.Clamp((w.S - w.Cum[w.Seg]) / l, 0, 1));
         // Two people never share the same line exactly.
-        var d = b - a; d.Y = 0; if (d.LengthSquared() < 1e-6f) return; d = d.Normalized(); w.Pos += new Vector3(-d.Z, 0, d.X) * ((w.P.Seed >> 4) % 100 / 100f - 0.5f) * (w.Stage == 2 ? 0 : w.House != null && !w.T.Ends ? 0.9f * Math.Clamp(w.S / 4, 0, 1) : 0.9f); w.Dir = w.Dir.Lerp(d, Math.Min(1, dt * 7)); w.Dir = w.Dir.LengthSquared() < 0.01f ? d : w.Dir.Normalized();
+        var d = b - a; d.Y = 0; if (w.Room != Vector3.Zero || w.Stepped != Vector3.Zero) { w.Stepped = w.Stepped.MoveToward(w.Room, Math.Min(dt, 1) * 1.1f); w.Pos += w.Stepped; } if (d.LengthSquared() < 1e-6f) return; d = d.Normalized(); w.Pos += new Vector3(-d.Z, 0, d.X) * ((w.P.Seed >> 4) % 100 / 100f - 0.5f) * (w.Stage == 2 ? 0 : w.House != null && !w.T.Ends ? 0.9f * Math.Clamp(w.S / 4, 0, 1) : 0.9f); w.Dir = w.Dir.Lerp(d, Math.Min(1, dt * 7)); w.Dir = w.Dir.LengthSquared() < 0.01f ? d : w.Dir.Normalized();
     }
 
     bool MayWalk(int node, int leg, bool tired)
