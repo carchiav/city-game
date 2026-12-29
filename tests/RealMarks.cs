@@ -8,6 +8,23 @@ namespace CityGame;
 /// <summary>Part of RealCity: the landmarks of San Diego where they really stand, turned as they really are.</summary>
 public partial class RealCity
 {
+    /// <summary>Up to 29 December a street built beside a ship filled the sea under it with sand. Puts the real ground back around everything that stands in the water, but for what lies under roads and other lots.</summary>
+    void Sea()
+    {
+        int q = (W.HN - 1) / W.Tiles, n = 0; var tiles = new Dictionary<(int, int), int[]>();
+        foreach (var b in _c.Buildings.Values.Where(b => Special.Of(b.Look) is { Water: true }).ToArray())
+        {
+            var box = b.Box.Grow(16); int x0 = Math.Max(0, (int)(box.Position.X / W.HStep)), z0 = Math.Max(0, (int)(box.Position.Y / W.HStep)), x1 = Math.Min(W.HN - 2, (int)(box.End.X / W.HStep) + 1), z1 = Math.Min(W.HN - 2, (int)(box.End.Y / W.HStep) + 1), here = 0; float most = 0; var others = _c.BuildingsIn(box).Where(o => o != b).ToArray();
+            for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++)
+            {
+                var p = new Vector2(x, z) * W.HStep; if (Off(b.Ground, p) > 14 || others.Any(o => Off(o.Ground, p) < 3)) continue; bool road = false; foreach (var net in new[] { _c.Net, _c.Rail }) foreach (var e in net.EdgesIn(new Rect2(p, Vector2.Zero).Grow(4))) { if (e.T.IsSubway) continue; float s = e.C.Closest(p, out float d); if (d < e.Side + 4 && !e.BridgeAt(s)) road = true; } if (road) continue;
+                var t = (x / q, z / q); if (!tiles.TryGetValue(t, out var real)) tiles[t] = real = SaveGame.Real(_c, W.TX + t.Item1, W.TZ + t.Item2, 14); if (real == null) continue; float h = real[z % q * (q + 1) + x % q] / 100f - 100; ref float now = ref _c.Hf.H[z * W.HN + x]; if (now < h + 0.05f) continue; most = Math.Max(most, now - h); now = h; here++;
+            }
+            n += here; if (here > 0) _c.Hf.NotifyChanged(new Rect2I(x0, z0, x1 - x0 + 1, z1 - z0 + 1)); GD.Print($"   {b.Name ?? b.Look.ToString()}: {here} points lowered by up to {most:0.0} m, its middle now {_c.Hf.Sample(b.Center.X, b.Center.Y):0.0} m");
+        }
+        Say($"the sea is back at {n} points");
+        static float Off(Vector2[] a, Vector2 p) { if (Poly.Contains(a, p)) return 0; float d = 1e9f; for (int i = 0; i < a.Length; i++) d = Math.Min(d, p.DistanceTo(Geometry2D.GetClosestPointToSegment(p, a[i], a[(i + 1) % a.Length]))); return d; }
+    }
     /// <summary>Which way the front of each looks (degrees on the map: 0 east, 90 south, 180 west, 270 north), and the middle of its lot in coordinates of the first map where that is not the middle of the outline in the map data.
     /// The outline says how exactly it is turned (Snap); a shape with no clear long side, or one that lies crosswise, gets the plain angle.</summary>
     static readonly Dictionary<Look, (float Front, float X, float Z, bool Snap)> Turned = new()

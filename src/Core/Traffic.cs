@@ -89,8 +89,8 @@ public sealed partial class City
     {
         if (HostCounts()) return; if (_traffic != null || _arriving.Count > 0 || Resting) { _trafficQueued = true; return; }
         if (Net.Edges.Count == 0) return;
-        UpdateHoods(); _trafficRoads = RoadsVersion; MarkClosed(); var s = TakeSnap();
-        _traffic = Task.Run(() => { var sw = System.Diagnostics.Stopwatch.StartNew(); var r = Assign(s); Clocked("count rounds", () => AsSent(r)); r.Millis = sw.Elapsed.TotalMilliseconds; return r; });
+        UpdateHoods(); _trafficRoads = RoadsVersion; Clocked("snap closed", MarkClosed); Snap s = null; Clocked("snap", () => s = TakeSnap());
+        _traffic = Task.Run(() => { var sw = System.Diagnostics.Stopwatch.StartNew(); if (s.Stops.Count > 0) Clocked("count near stops", () => FindStops(s)); var r = Assign(s); Clocked("count rounds", () => AsSent(r)); r.Millis = sw.Elapsed.TotalMilliseconds; return r; });
     }
 
     /// <summary>All sampled trips that use a road.</summary>
@@ -198,7 +198,7 @@ public sealed partial class City
         Fast.InParts(m, (_, first, end) => { for (int i = first; i < end; i++) { s.Bays[i] = s.Shut[i] ? 0 : KerbBays(edges[i]); s.BaysDay[i] = s.Bays[i] * (edges[i].Flex ? RushLane.ByDay : 1); } });
         // How likely a trip finds a car free at home: cars against workers, by income.
         for (int i = 0; i < m * 4; i++) s.HasCar[i] = CarFree(s.CarN[i], s.HasCar[i]);
-        s.Lots = Buildings.Values.Where(b => b.Civic?.Bays > 0 && !b.Base && b.State == BuildState.Active).Select(b => (b.Id, b.Center, (float)b.Civic.Bays)).ToArray(); Clocked("snap stops", () => s.Stops = BuildStops(index)); if (s.Stops.Count > 0) Clocked("snap near stops", () => FindStops(s));
+        s.Lots = Buildings.Values.Where(b => b.Civic?.Bays > 0 && !b.Base && b.State == BuildState.Active).Select(b => (b.Id, b.Center, (float)b.Civic.Bays)).ToArray(); Clocked("snap stops", () => s.Stops = BuildStops(index));
         if (Traffic.Notes is WaveNote[] had && Traffic.Roads == RoadsVersion && !s.Fresh && Traffic.EdgeId.AsSpan().SequenceEqual(s.Id) && Traffic.NodeId.AsSpan().SequenceEqual(s.NodeId) && Traffic.NodeLegs.AsSpan().SequenceEqual(s.NodeLegs) && Traffic.Turn.Length == s.TurnSize && Traffic.StopId.AsSpan().SequenceEqual(s.Stops.Id)) { s.Was = had; s.FirstWave = Traffic.NextWave; s.WasCommute = Traffic.Commute; s.WasJobless = Traffic.Jobless; s.WasNear = Traffic.JobsNear; }
         return s;
     }

@@ -53,9 +53,11 @@ public sealed partial class City
 
     /// <summary>What each kind wants in all; 0 in a town, 1 in a city of 80,000 and more, where demand is worked out more carefully; and floors that stand empty and fill up before anybody builds new ones.</summary>
     readonly float[] Wanted = new float[(int)Dev.Count]; float Grown => Math.Clamp((Population - 20000) / 60000f, 0, 1); public readonly float[] Spare = new float[(int)Dev.Count];
-    void HoodCensus()
+    void HoodCensus() { UpdateHoods(); HoodPeople(); HoodPlots(); }
+    /// <summary>Who lives and works in each neighborhood.</summary>
+    void HoodPeople()
     {
-        UpdateHoods(); Array.Clear(Spare); float grown = Grown; if (grown > 0) foreach (var b in _grown) if (!b.IsHome && b.State == BuildState.Active) Spare[(int)b.Dev] += b.Capacity * Math.Max(0, 0.8f - b.Occupancy) * grown; float work = WorkShare; foreach (var h in Hoods) { Array.Clear(h.Pop); Array.Clear(h.Workers); Array.Clear(h.Offered); Array.Clear(h.Supply); Array.Clear(h.Room); Array.Clear(h.JobsW); h.TownHomes = h.TownJobs = h.People = h.Jobs = h.Kids = h.InSchool = h.Land = 0; h.Education = 0; }
+        Array.Clear(Spare); float grown = Grown; if (grown > 0) foreach (var b in _grown) if (!b.IsHome && b.State == BuildState.Active) Spare[(int)b.Dev] += b.Capacity * Math.Max(0, 0.8f - b.Occupancy) * grown; float work = WorkShare; foreach (var h in Hoods) { Array.Clear(h.Pop); Array.Clear(h.Workers); Array.Clear(h.Offered); Array.Clear(h.Supply); Array.Clear(h.JobsW); h.TownHomes = h.TownJobs = h.People = h.Jobs = h.Kids = h.InSchool = h.Land = 0; h.Education = 0; }
         foreach (var b in Buildings.Values)
         {
             var h = HoodOf(b); if (h == null || b.Base || b.State == BuildState.Abandoned) continue; int c = b.Count; if (b.Civic == null) h.Supply[(int)b.Dev] += b.State == BuildState.Construction ? b.Capacity * 0.9f : b.Capacity * Math.Max(b.Occupancy, b.IsHome ? 0.75f : Mathf.Lerp(0.75f, 0.45f, Grown)); if (b.State != BuildState.Active || c == 0) continue;
@@ -68,7 +70,11 @@ public sealed partial class City
             else { var n = NeedsOf(b); for (int k = 0; k < 3; k++) h.Offered[k] += c * n[k]; h.Jobs += c; for (int w = 1; w <= 3; w++) h.JobsW[w] += c * JobShare(b, w); }
         }
         foreach (var h in Hoods) { if (h.People > 0) { h.Education /= h.People; h.Land /= h.People; } else h.Education = Education; h.Labour = h.Workers[0] + h.Workers[1] + h.Workers[2]; if (h.Name == null && h.People + h.Jobs > 60) h.Name = NameHood(h); }
-        // Zoned plots still free, by what could be built on them.
+    }
+    /// <summary>Zoned plots still free, by what could be built on them.</summary>
+    void HoodPlots()
+    {
+        foreach (var h in Hoods) Array.Clear(h.Room);
         RefreshFree(); for (int z = 1; z < (int)Zone.Count; z++)
         {
             var kinds = Lots.ByZone[z]; if (kinds.Length == 0) continue; var least = _leastLots[z] ??= kinds.Select(d => LeastLots((Zone)z, d)).ToArray(); Strip st = null;

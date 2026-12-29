@@ -74,10 +74,10 @@ public partial class Life
         if (_lacking.Count == 0 || !FarCars.On && _warm <= 0) return; long began = System.Diagnostics.Stopwatch.GetTimestamp(); double Spent() => System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds; double most = _warm > 0 ? _fillMs * 0.6 : 2.5; maxCars += _fwBand;
         foreach (var q in _lacking)
         {
-            if (Cars.Count >= maxCars || Spent() > most) break; var e = q.N.E; int way = q.N.Way; if (!_c.Net.Edges.ContainsKey(e.Id) || CarsOn(e, way) >= q.Goal) continue; if (!Gather(e, way)) { q.State.Tries = 99; continue; }
+            if (Cars.Count >= maxCars || Spent() > most) break; var e = q.N.E; int way = q.N.Way; if (!_c.Net.Edges.ContainsKey(e.Id) || CarsOn(e, way) >= q.Goal) continue; if (!Gather(e, way)) { if (!_seeking) q.State.Tries = 99; continue; }
             for (int k = 1, miss = 0; miss < 4 && Cars.Count < maxCars && CarsOn(e, way) < q.Goal; k++)
             {
-                if (AddCar(e, way, _c.Traffic.CarTrips, false, false, q.N.Queue, true, Gathered())) { var n = _count.GetValueOrDefault(e.Id); if (way == 0) n.c0++; else n.c1++; _count[e.Id] = n; var b = BlockOf(Flat(e.Pos(e.Length / 2))); var a = _area.GetValueOrDefault(b); a.have++; _area[b] = a; } else { miss++; q.State.Tries++; }
+                if (AddCar(e, way, _c.Traffic.CarTrips, false, false, q.N.Queue, true, Gathered())) { var n = _count.GetValueOrDefault(e.Id); if (way == 0) n.c0++; else n.c1++; _count[e.Id] = n; var b = BlockOf(Flat(e.Pos(e.Length / 2))); var a = _area.GetValueOrDefault(b); a.have++; _area[b] = a; } else { miss++; if (!_seeking) q.State.Tries++; }
                 if (Spent() > most) break;
             }
         }

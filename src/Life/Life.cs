@@ -205,7 +205,7 @@ public partial class Life : Node3D
             var q = _near[_fast[_fastAt++ % _fast.Count]]; var e = q.E; if (!_c.Net.Edges.ContainsKey(e.Id) || !OldFreeways && Closed(e, q.Way)) continue; var mid = Flat(e.Pos(e.Length / 2));
             for (int k = 0; k < 8 && Cars.Count < cap; k++)
             {
-                var have = _count.GetValueOrDefault(e.Id); if (!Chance(q.Cars - (q.Way == 0 ? have.c0 : have.c1))) break; if (Crowded(mid) || k == 0 && !Gather(e, q.Way) || !AddCar(e, q.Way, _c.Traffic.CarTrips, false, false, q.Queue, Bare(e, q.Way == 0 ? have.c0 : have.c1, q.Cars), Gathered())) { NoPlace(e, q.Way); break; }
+                var have = _count.GetValueOrDefault(e.Id); if (!Chance(q.Cars - (q.Way == 0 ? have.c0 : have.c1))) break; _seeking = false; if (Crowded(mid) || k == 0 && !Gather(e, q.Way) || !AddCar(e, q.Way, _c.Traffic.CarTrips, false, false, q.Queue, Bare(e, q.Way == 0 ? have.c0 : have.c1, q.Cars), Gathered())) { NoPlace(e, q.Way); break; }
                 if (q.Way == 0) have.c0++; else have.c1++; _count[e.Id] = have; var b = BlockOf(mid); var a = _area.GetValueOrDefault(b); a.have++; _area[b] = a; if (Flies && System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds > most) return; /* otherwise the queue it has begun is finished first: a few cars alone would drive off, and the jam with them */
             }
             if (System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds > most) break;
@@ -448,7 +448,7 @@ public partial class Life : Node3D
     /// <summary>"first": the first cars on a road that has none yet, so a jam ahead does not keep them away. "given": the trip, when it has been picked already.</summary>
     bool AddCar(RoadEdge e, int way, Dictionary<int, List<Trip>> from, bool bus, bool seen, float queue, bool first = false, Trip given = null)
     {
-        if (!from.TryGetValue(e.Id, out var l)) return No(e, way, "no trips"); int At(Trip t) { for (int k = 0; k < t.Edges.Length; k++) if (t.Edges[k] == e.Id && t.Dirs[k] == way) return k; return -1; }
+        _seeking = false; if (!from.TryGetValue(e.Id, out var l)) return No(e, way, "no trips"); int At(Trip t) { for (int k = 0; k < t.Edges.Length; k++) if (t.Edges[k] == e.Id && t.Dirs[k] == way) return k; return -1; }
         bool gate = seen && !bus && (way == 0 ? e.A : e.B).Outside; /* in at the edge of the map */ var line1 = !seen && !bus ? ForLine(e, way, l) : null; /* the line for an exit gets its cars first, then the lanes beside it */ bool lined = !seen && !bus && InLine(e, way) >= 0.5f; var t = line1 ?? given ?? PickAt(l, e.Id * 2 + way, bus ? seen ? 7 : 6 : seen ? 1 : lined ? 5 : 0, t => seen ? t.Edges[0] == e.Id && t.Dirs[0] == way && (t.From != 0 || gate) : At(t) is >= 0 and var k && !(lined && Exits(t, k)) /* they stand in the line, not beside it */); if (t == null) return No(e, way, "nobody drives this way"); if (!bus && !_c.OnItsSide(t)) return No(e, way, "wrong side"); int i = At(t); if (i < 0 || seen && i != 0) return false; if (line1 == null && !bus && !first && !(_warm > 0 && queue > 0.5f) /* a jam that stands already has its cars in it */ && IntoJam(t, i)) return No(e, way, "jam ahead");
         var p = Rider(t); if (p == null) return No(e, way, "no driver"); var kind = bus ? VehicleKind.Bus : t.Mode == Mode.Truck ? (_r.Next(5) switch { 0 => VehicleKind.SemiTruck, 1 or 2 => VehicleKind.Van, _ => VehicleKind.BoxTruck }) : t.Through ? p.Seed % 7 == 0 ? VehicleKind.SemiTruck : p.Car : p.Seed % 41 == 0 ? VehicleKind.Taxi : p.Car;
         bool enters = gate && t.From == 0; if (seen && !enters) return !bus && t.Mode != Mode.Truck && PullOut(e, t, p, kind); var v = MakeCar(p, t, kind); if (v == null) return false; v.I = i; v.Turn = TurnAhead(v); int lane = PickLane(v, e); if (line1 != null) return StandInLine(v, e, way, (ln, at) => { lane = ln; return Fits(at); }) || No(e, way, "no place in the line"); queue = Math.Max(0, queue - InLine(e, way)); v.Want = lane; if (e.Flex && line1 == null && lane >= LanesNow(e, way)) lane = LanesNow(e, way) - 1; /* cars are parked further back in the turn lane: it gets over by itself */ float line = e.Length - CutOut(e, way), s0 = CutIn(e, way) + v.Len * 0.5f + 1, s1 = line - v.Len * 0.5f - 1;
@@ -497,7 +497,7 @@ public partial class Life : Node3D
     bool NewWay(Car v)
     {
         if (v.Crossing || v.Parking != 0) return false; if (!_c.Net.Edges.TryGetValue(v.Edge, out var on) || Allowed(v.T, v.I)) return true; if (_c.Onward(on, (byte)v.Way, v.Way == 0 ? v.S : on.Length - v.S, v.T) is not { } t || !Allowed(t, 0)) return true;
-        v.T = t; v.I = 0; v.Turn = TurnAhead(v); v.Want = PickLane(v, on); v.End = -1; v.Ask = 0; if (_c.Buildings.TryGetValue(t.To, out var b) && b.Edge != null && b.Edge.Id == t.Edges[^1]) v.End = Math.Clamp(t.Dirs[^1] == 0 ? b.EdgeS : b.Edge.Length - b.EdgeS, 7, b.Edge.Length - 1); return true;
+        v.T = t; v.I = 0; v.Turn = TurnAhead(v); v.Want = PickLane(v, on); v.End = -1; v.Ask = 0; if (_c.Buildings.TryGetValue(t.To, out var b) && b.Edge != null && b.Edge.Id == t.Edges[^1]) v.End = Math.Clamp(t.Dirs[^1] == 0 ? b.EdgeS : b.Edge.Length - b.EdgeS, Math.Min(7, b.Edge.Length - 1), b.Edge.Length - 1); return true;
     }
     /// <summary>After roads changed: everyone who can still get there takes another way, the rest are gone with their road.</summary>
     void DropLost()
@@ -510,7 +510,7 @@ public partial class Life : Node3D
         for (int i = Cars.Count - 1; i >= 0; i--)
         {
             var v = Cars[i]; if (!Bad(v.T)) continue; var on = _c.Net.Nearest(Flat(v.Pos), 7, out float s, x => !x.T.IsPath); Trip t = null; byte way = 0; if (on != null && v.Line == null && v.Parking == 0) { on.C.Closest(Flat(v.Pos), out _); way = (byte)(new Vector2(v.Dir.X, v.Dir.Z).Dot(on.C.Dir(s)) >= 0 || on.T.OneWay ? 0 : 1); t = _c.Onward(on, way, s, v.T); }
-            if (t != null) { v.T = t; v.I = 0; v.Crossing = false; v.S = way == 0 ? s : on.Length - s; v.Lane = Math.Clamp(v.Lane, 0, LanesNow(on, way) - 1); v.Want = PickLane(v, on); v.End = -1; GiveBay(v); v.Ask = 0; if (_c.Buildings.TryGetValue(t.To, out var b) && b.Edge != null && b.Edge.Id == t.Edges[^1]) v.End = Math.Clamp(t.Dirs[^1] == 0 ? b.EdgeS : b.Edge.Length - b.EdgeS, 7, b.Edge.Length - 1); continue; }
+            if (t != null) { v.T = t; v.I = 0; v.Crossing = false; v.S = way == 0 ? s : on.Length - s; v.Lane = Math.Clamp(v.Lane, 0, LanesNow(on, way) - 1); v.Want = PickLane(v, on); v.End = -1; GiveBay(v); v.Ask = 0; if (_c.Buildings.TryGetValue(t.To, out var b) && b.Edge != null && b.Edge.Id == t.Edges[^1]) v.End = Math.Clamp(t.Dirs[^1] == 0 ? b.EdgeS : b.Edge.Length - b.EdgeS, Math.Min(7, b.Edge.Length - 1), b.Edge.Length - 1); continue; }
             GiveBay(v); v.Gone = true; _manoeuvre.Remove(v); Cars.RemoveAt(i); if (v == Selected) Reroute(v);
         }
         // Whoever is inside a junction knows its arms by number, and those have just been counted anew. Whose arm is gone fades out where they are.

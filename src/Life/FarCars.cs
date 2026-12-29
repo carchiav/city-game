@@ -48,19 +48,22 @@ public partial class FarCars : Node3D
         var fast = new Vector3(at.X, at.Y, Life.FreewayReal < 0 || Near >= 0 ? real : Life.FreewayReal); _mat.SetShaderParameter("near_fast", fast); _glow.SetShaderParameter("near_fast", fast);
         if (_edges == null) { if ((_wait -= dt) > 0 && (OldOrder || at.DistanceTo(_from) < 500)) return; _edges = Order(at); _at = _n = 0; _most = Limit; _full = 1e9f; if (_buf.Length != _most * Size) _buf = new float[_most * Size]; }
         // A part of the city each frame, then all of it goes to the graphics card at once.
-        int stop = Opening.On ? int.MaxValue : _n + 2500; while (_at < _edges.Length && _n < stop) Fill(_edges[_at++]); if (_at < _edges.Length) return;
+        int stop = Opening.On ? int.MaxValue : _n + 2500; long began = System.Diagnostics.Stopwatch.GetTimestamp(); while (_at < _edges.Length && _n < stop) { Fill(_edges[_at++]); if (_at % 64 == 0 && !Opening.On && _edges.Length >= City.BigFrom && System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds > 3) break; /* most roads of a county are empty, but they are many */ } if (_at < _edges.Length) return;
         _edges = null; _wait = 2.5f; Shown = _n; if (Note) { _has.Clear(); _has.UnionWith(_next); _next.Clear(); } foreach (var m in new[] { _mm, _lampMesh }) { if (m.InstanceCount != _most) m.InstanceCount = _most; m.VisibleInstanceCount = _n; if (_n > 0) RenderingServer.MultimeshSetBuffer(m.GetRid(), _buf); }
     }
 
     /// <summary>For tests: roads in the order they were built, as in 4.5. In a big city the cars ran out before the newest roads got any, wherever those were.</summary>
     public static bool OldOrder;
     /// <summary>How far around the player every road has the cars that belong there; beyond it they ran out.</summary>
-    public float Full => MathF.Min(_full, W.Size * 2); float _full = 1e9f; Vector2 _from; readonly int[] _ring = new int[66];
+    public float Full => MathF.Min(_full, W.Size * 2); float _full = 1e9f; Vector2 _from; readonly int[] _ring = new int[66]; RoadEdge[] _roads; (Vector2, Vector2)[] _ends; byte[] _in; int _endsFor = -1, _endsOf;
     /// <summary>All roads, those around the player first, in rings of 250 metres. When there are more cars than can be drawn, they run out far away and not next door.</summary>
     RoadEdge[] Order(Vector2 at)
     {
-        _from = at; if (OldOrder) return _c.Net.Edges.Values.Where(e => !e.T.IsPath).ToArray(); Array.Clear(_ring); int Ring(RoadEdge e) { var a = e.A.P; var b = e.B.P; var mid = (a + b) / 2; return Math.Clamp((int)(MathF.Min(mid.DistanceTo(at), MathF.Min(a.DistanceTo(at), b.DistanceTo(at))) / 250), 0, 63); }
-        foreach (var e in _c.Net.Edges.Values) if (!e.T.IsPath) _ring[Ring(e) + 1]++; for (int i = 1; i < _ring.Length; i++) _ring[i] += _ring[i - 1]; var l = new RoadEdge[_ring[64]]; foreach (var e in _c.Net.Edges.Values) if (!e.T.IsPath) l[_ring[Ring(e)]++] = e; return l;
+        _from = at; if (OldOrder) return _c.Net.Edges.Values.Where(e => !e.T.IsPath).ToArray();
+        // Where they are is kept until roads change: a hundred thousand of them lie all over the memory, and looking at each took twenty milliseconds.
+        if (_ends == null || _endsFor != _c.RoadsVersion || _endsOf != _c.Net.Edges.Count) { _endsFor = _c.RoadsVersion; _endsOf = _c.Net.Edges.Count; _roads = _c.Net.Edges.Values.Where(e => !e.T.IsPath).ToArray(); _ends = _roads.Select(e => (e.A.P, e.B.P)).ToArray(); _in = new byte[_roads.Length]; }
+        Array.Clear(_ring); for (int i = 0; i < _ends.Length; i++) { var (a, b) = _ends[i]; float d = MathF.Min(((a + b) / 2).DistanceSquaredTo(at), MathF.Min(a.DistanceSquaredTo(at), b.DistanceSquaredTo(at))); int r = _in[i] = (byte)Math.Clamp((int)(MathF.Sqrt(d) / 250), 0, 63); _ring[r + 1]++; }
+        for (int i = 1; i < _ring.Length; i++) _ring[i] += _ring[i - 1]; var l = new RoadEdge[_roads.Length]; for (int i = 0; i < _roads.Length; i++) l[_ring[_in[i]]++] = _roads[i]; return l;
     }
 
     static uint Mix(uint x) { x ^= x >> 16; x *= 0x7feb352d; x ^= x >> 15; x *= 0x846ca68b; return x ^ x >> 16; }

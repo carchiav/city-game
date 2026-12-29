@@ -75,7 +75,7 @@ public sealed partial class City
         {
             var sch = Buildings.Values.Where(b => b.Civic != null && !b.Base && b.State == BuildState.Active && SeatsOf(b.Civic, lv) > 0).ToArray(); int S = sch.Length; var seats = new float[S]; var bal = new float[S]; var app = new float[S]; Array.Fill(bal, 1); float total = 0;
             for (int s = 0; s < S; s++) { seats[s] = SeatsOf(sch[s].Civic, lv) * Math.Min(1.05f, 0.35f + 0.65f * Fund(sch[s].Civic)) * (sch[s].Powered ? 1 : 0.3f) * SchoolStaff; total += seats[s]; }
-            Seats[lv] = total; SchoolAge[lv] = 0; Enrolled[lv] = 0; var kids = new float[homes.Length]; for (int h = 0; h < kids.Length; h++) { kids[h] = Pupils(homes[h], lv); SchoolAge[lv] += kids[h]; }
+            Seats[lv] = total; SchoolAge[lv] = 0; Enrolled[lv] = 0; var kids = new float[homes.Length]; int stage = lv; Fast.InParts(kids.Length, (_, from, to) => { for (int h = from; h < to; h++) kids[h] = Pupils(homes[h], stage); }); foreach (float k in kids) SchoolAge[lv] += k;
             if (S == 0) { foreach (var b in homes) { b.Schooled[lv] = 0; b.Taught[lv] = 0; } continue; }
             var close = InReach(sch, 1.25f); var at = sch.Select(x => x.Center).ToArray(); var wide = sch.Select(x => x.Civic.Radius).ToArray(); var apps = new float[Fast.Parts][]; var went = new float[Fast.Parts]; int level = lv;
             for (int it = 0; it < 4; it++)
@@ -151,10 +151,12 @@ public sealed partial class City
     static float Serves(CivicDef d) => d.Look switch { Look.PoliceStation => 9000, Look.FireStation => 11000, Look.Clinic => 3500, Look.PolicePost => 5500, Look.PoliceHQ => 32000, Look.FireHouse => 7500, Look.HealthCenter => 11000, Look.BranchLibrary => 4500, Look.Hospital => 26000, Look.Library => 9000, Look.Museum => 60000, _ => 0 };
     /// <summary>1 police, 2 fire, 3 health, 4 libraries: what of the same kind shares its people. 0 stands alone.</summary>
     static int ServiceOf(CivicDef d) => Serves(d) <= 0 ? 0 : d.Police > 0.5f ? 1 : d.Fire > 0 ? 2 : d.Health > 0 ? 3 : d.Look == Look.Museum ? 5 : 4;
-    readonly List<(Vector2 at, float reach, float can)> _beside = new();
+
     readonly List<Building>[] _serving = Enumerable.Range(0, 6).Select(_ => new List<Building>()).ToArray(); /* the same buildings by what they do: looking for them among all others for every single one took two seconds in a city of a million */
     void ListServing() { foreach (var l in _serving) l.Clear(); foreach (var o in Buildings.Values) if (!o.Base && o.Civic is { } d && o.State == BuildState.Active && ServiceOf(d) is > 0 and var kind) _serving[kind].Add(o); }
-    float Load(Building b)
+    /// <summary>How far what each of them can take reaches for who comes, for all of them side by side.</summary>
+    Dictionary<int, float> Loads() { var all = _serving.SelectMany(l => l).ToArray(); var how = new float[all.Length]; System.Threading.Tasks.Parallel.For(0, all.Length, i => how[i] = Load(all[i], new())); var d = new Dictionary<int, float>(); for (int i = 0; i < all.Length; i++) d[all[i].Id] = how[i]; return d; }
+    float Load(Building b, List<(Vector2 at, float reach, float can)> _beside)
     {
         float cap = Serves(b.Civic); if (cap <= 0) return 1; float ppl = 0, reach = b.Civic.Radius * 0.75f; int kind = ServiceOf(b.Civic); _beside.Clear(); /* who lives near several of a kind goes to each of them for a part, as large as what it can take */
         foreach (var o in _serving[kind]) if (o != b && o.Civic is { } d && o.Center.DistanceTo(b.Center) < reach + d.Radius * 0.75f) _beside.Add((o.Center, d.Radius * 0.75f, Serves(d)));

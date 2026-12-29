@@ -79,8 +79,10 @@ public sealed partial class City
         if (Guest) { GuestTick(dt); return; } if (Paused) return;
         float part = Math.Min(dt, 0.25f) / MonthSeconds[Math.Clamp(Speed, 1, Fastest) - 1], days = part * DaysNow; double hours = part * 24.0; Clock += hours / LongDay; Clocked("queues", () => Flowing(hours, hours / LongDay)); Crashes(days / DaysNow * 24); BurnFires(dt); if (!DateHeld) _acc += days * Beats;
         // One piece of work a frame, so a big city never holds a frame up for all of it.
-        if (_jobs.Count > 0) { var j = _jobs.Dequeue(); Clocked(j.Method.Name, j); } else if (_acc >= 1) { _acc -= 1; Beat(); }
+        if (_jobs.Count > 0) { long began = System.Diagnostics.Stopwatch.GetTimestamp(); do { var j = _jobs.Dequeue(); Calmly(() => Clocked(j.Method.Name, j)); } while (_acc >= 1 && _jobs.Count > 0 && System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds < 5); /* behind: small ones together */ } else if (_acc >= 1) { _acc -= 1; Beat(); }
     }
+    /// <summary>True while the city changes by itself. Ground, yards and trees show that calmly, one piece after another; what a player does they show at once.</summary>
+    public bool Growing { get; private set; } public void Calmly(Action a) { bool was = Growing; Growing = true; try { a(); } finally { Growing = was; } }
     /// <summary>For tests: told what each step of the city is called and how many milliseconds it took.</summary>
     public static Action<string, double> Timed; /* and how many bytes of memory it asked for */ public static Action<string, long> Weighed; internal static void Clocked(string what, Action a) { if (Timed == null) { a(); return; } long t = System.Diagnostics.Stopwatch.GetTimestamp(), had = GC.GetAllocatedBytesForCurrentThread(); a(); Timed?.Invoke(what, System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds); Weighed?.Invoke(what, GC.GetAllocatedBytesForCurrentThread() - had); }
 
@@ -92,7 +94,7 @@ public sealed partial class City
     void Beat()
     {
         int b = _beat++; Day = Math.Round((Day + 1.0 / Beats) * Beats) / Beats; bool date = Day == Math.Floor(Day); int d = (int)Day;
-        _jobs.Enqueue(() => { if (ServicesDirty) { UpdateServices(); ServicesDirty = false; } }); _jobs.Enqueue(GrowConstruction); _jobs.Enqueue(Census); _jobs.Enqueue(HoodCensus); _jobs.Enqueue(Labour); if (date) _jobs.Enqueue(FriendsDay); if (b % 7 == 5) { _jobs.Enqueue(Enroll); int at_ = Net.Edges.Count >= BigFrom ? 1 : 3; for (int k = 0; k < 9; k += at_) { int first = k; _jobs.Enqueue(() => Clocked("services", () => UpdateServices(first, at_))); } }
+        _jobs.Enqueue(() => { if (ServicesDirty) { UpdateServices(); ServicesDirty = false; } }); _jobs.Enqueue(GrowConstruction); _jobs.Enqueue(Census); _jobs.Enqueue(UpdateHoods); _jobs.Enqueue(HoodPeople); _jobs.Enqueue(HoodPlots); _jobs.Enqueue(Labour); if (date) _jobs.Enqueue(FriendsDay); if (b % 7 == 5) { _jobs.Enqueue(Enroll); int at_ = Net.Edges.Count >= BigFrom ? 1 : 3; for (int k = 0; k < 9; k += at_) { int first = k; _jobs.Enqueue(() => Clocked("services", () => UpdateServices(first, at_))); } }
         _jobs.Enqueue((b % 6) switch { 0 => Supplies, 1 => UpdateAir, 2 => UpdateNoise, 3 => UpdateCrime, 4 => UpdateLand, _ => Aging }); _jobs.Enqueue(ComputeDemand); if (b % 3 == 1) _jobs.Enqueue(HoodNeeds); _jobs.Enqueue(Develop); if (b % 2 == 0) _jobs.Enqueue(Infill); if (b % 5 == 2) _jobs.Enqueue(LevelUp); if (date && d % 7 == 3) _jobs.Enqueue(Incidents);
         if (b % 6 == 0 || RoadsVersion != _trafficRoads) _jobs.Enqueue(StartTraffic); if (date && Date.Day == 1) _jobs.Enqueue(() => { Month(); MonthPassed?.Invoke(); }); if (date) { _jobs.Enqueue(AskAboutZones); _jobs.Enqueue(() => DayPassed?.Invoke()); }
     }
@@ -155,10 +157,10 @@ public sealed partial class City
     {
         // Each map on its own thread: a big city has many hundred parks and stations, and some of them reach a kilometer.
         var maps = new[] { CovPolice, CovFire, CovHealth, CovSchool, CovHigh, CovCollege, CovCulture, CovPark, _civicValue }; var marks = first > 0 && _roundMarks != null ? _roundMarks : null; /* the second and third part of a round draw what the first one found */
-        if (marks == null) { marks = maps.Select(_ => new List<(Vector2 at, float radius, float v)>()).ToArray(); ListServing(); foreach (var b in Buildings.Values)
+        if (marks == null) { marks = maps.Select(_ => new List<(Vector2 at, float radius, float v)>()).ToArray(); ListServing(); var crowd = Loads(); foreach (var b in Buildings.Values)
         {
             if (b.Base) continue; var d = b.Civic; if (d == null && b.Look >= Look.UqStacked && b.State == BuildState.Active && Special.Of(b.Look) is { Value: > 0 } odd) marks[8].Add((b.Center, odd.Radius, odd.Value)); /* people like to live near something special */ if (d == null || b.State != BuildState.Active) continue;
-            float f = Fund(d) * (b.Powered || d.Group == "Parks" ? 1 : 0.35f) * Load(b); float room = b.Places > 1 && d.Students > 0 ? Math.Clamp(1.1f * b.Places / Math.Max(1, b.Users), 0.35f, 1) * SchoolStaff : 1;
+            float f = Fund(d) * (b.Powered || d.Group == "Parks" ? 1 : 0.35f) * crowd.GetValueOrDefault(b.Id, 1); float room = b.Places > 1 && d.Students > 0 ? Math.Clamp(1.1f * b.Places / Math.Max(1, b.Users), 0.35f, 1) * SchoolStaff : 1;
             void Mark(int map, float v) => marks[map].Add((b.Center, d.Radius, v));
             if (d.Police > 0) Mark(0, d.Police * f); if (d.Fire > 0) Mark(1, d.Fire * f); if (d.Health > 0) Mark(2, d.Health * f); if (d.School > 0) Mark(3, d.School * f * room); if (d.High > 0) Mark(4, d.High * f * room);
             if (d.College > 0) Mark(5, d.College * f * room); if (d.Culture > 0) Mark(6, d.Culture * f); if (d.Park > 0) Mark(7, d.Park * (0.4f + 0.6f * f)); if (d.Value != 0) Mark(8, d.Value);
@@ -321,19 +323,19 @@ public sealed partial class City
     {
         if (_freeVersion == Zones.Version) return; _freeVersion = Zones.Version;
         foreach (var l in _free) l.Clear();
-        foreach (var ss in Zones.Strips.Values) foreach (var s in ss) for (int c = 0; c < s.Cols; c++) { var x = s.At(c, 0); if (x != null && x.Zone != Zone.None && x.Zone != Zone.Civic && !Asleep(x.Zone, x.C)) _free[(int)x.Zone].Add(x); }
+        var strips = Zones.Strips.Values.ToArray(); var found = new List<ZoneCell>[Fast.Parts]; /* side by side, and put together in the same order as one after the other */ Fast.InParts(strips.Length, (p, from, to) => { var l = found[p] = new(); for (int i = from; i < to; i++) foreach (var s in strips[i]) for (int c = 0; c < s.Cols; c++) { var x = s.At(c, 0); if (x != null && x.Zone != Zone.None && x.Zone != Zone.Civic && !Asleep(x.Zone, x.C)) l.Add(x); } }); foreach (var l in found) foreach (var x in l) _free[(int)x.Zone].Add(x);
     }
 
     /// <summary>Plots with nothing on them. In a big city they are few among a hundred thousand, and a builder who only looked around at random would hardly ever see one.</summary>
     readonly List<ZoneCell>[] _vacant = Enumerable.Range(0, (int)Zone.Count).Select(_ => new List<ZoneCell>()).ToArray();
-    void RefreshVacant() { for (int z = 1; z < _vacant.Length; z++) { _vacant[z].Clear(); foreach (var c in _free[z]) if (c.B == null || c.B.State == BuildState.Abandoned) _vacant[z].Add(c); } }
+    void RefreshVacant() { for (int z = 1; z < _vacant.Length; z++) { var all = _free[z]; var here = _vacant[z]; here.Clear(); if (all.Count == 0) continue; var found = new List<ZoneCell>[Fast.Parts]; Fast.InParts(all.Count, (p, from, to) => { var l = found[p] = new(); for (int i = from; i < to; i++) { var c = all[i]; if (c.B == null || c.B.State == BuildState.Abandoned) l.Add(c); } }); foreach (var l in found) here.AddRange(l); } }
 
     void Develop()
     {
         RefreshFree(); CountUprooted();
         int tries = Math.Min(46, 7 + Population / 400) + Math.Clamp((Population - 20000) / 3500, 0, 110); RefreshVacant(); if (Boost && Push > 1) tries = (int)(tries * Push);
         // In a very big city a few builders a frame, or all of them together would hold it up.
-        for (; tries > 24 && !Boost; tries -= 16) _jobs.Enqueue(() => Clocked("Develop", () => Build(16))); Build(tries);
+        int few = Net.Edges.Count >= BigFrom ? 8 : 16; for (; tries > few * 3 / 2 && !Boost; tries -= few) _jobs.Enqueue(() => Clocked("Develop", () => Build(few))); Build(tries);
     }
     void Build(int tries)
     {
@@ -647,14 +649,15 @@ public sealed partial class City
     void Running(ref bool low, float used, float made, string key, string over, string near, int kind, double every) { if (made <= 0) return; if (used > made) Tell(key, over, kind, null, every); else if (used > made * 0.95f && !low) Say(near, 2); if (used > made * 0.95f) low = true; else if (used < made * 0.88f) low = false; }
     bool _powerLow, _waterLow;
 
+    int _compRoads = -1, _compEdges;
     public void Utilities()
     {
         // Pipes and cables run under every road, so whatever the roads join shares one supply.
-        MarkClosed(); int comp = 0; var seen = new HashSet<int>(); var q = new Stack<RoadNode>();
+        MarkClosed(); if (_compRoads != RoadsVersion || _compEdges != Net.Edges.Count) { _compRoads = RoadsVersion; _compEdges = Net.Edges.Count; int comp = 0; var seen = new HashSet<int>(); var q = new Stack<RoadNode>();
         foreach (var n in Net.Nodes.Values)
         {
             if (!seen.Add(n.Id)) continue; comp++; q.Push(n);
-            while (q.Count > 0) { var x = q.Pop(); foreach (var e in x.Edges) { e.Comp = comp; var o = e.Other(x); if (seen.Add(o.Id)) q.Push(o); } }
+            while (q.Count > 0) { var x = q.Pop(); foreach (var e in x.Edges) { e.Comp = comp; var o = e.Other(x); if (seen.Add(o.Id)) q.Push(o); } } } /* only when a road came or went */
         }
         var use = new Dictionary<int, (float pm, float pu, float wm, float wu)>();
         PowerMade = PowerUsed = WaterMade = WaterUsed = GarbageCap = GarbageMade = 0;

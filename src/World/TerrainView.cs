@@ -33,7 +33,7 @@ public partial class TerrainView : Node3D
     bool _anyDirty, _reselect;
     Vector3 _lastCam = new(1e9f, 0, 0);
 
-    sealed class Patch { public Rid Inst; public bool Used; }
+    sealed class Patch { public Rid Inst; public bool Used; /* as the renderer knows it */ public float Lo = float.NaN, Hi, Size; }
     readonly Dictionary<int, Patch> _active = new();
     readonly Stack<Patch> _pool = new();
     readonly List<int> _drop = new();
@@ -123,6 +123,7 @@ public partial class TerrainView : Node3D
 
     // ---------------------------------------------------------------- updates
 
+    /* houses level their lots all day long: their ground goes to the graphics card a few times a second, that of a player at once */ float _calm; readonly HashSet<int> _now = new();
     void OnHeights(Rect2I r)
     {
         if (_ap.Follow(r)) r = r.Grow(16); r = Clip(r.Grow(1));
@@ -139,10 +140,10 @@ public partial class TerrainView : Node3D
 
     void MarkTiles(Rect2I r, byte what)
     {
-        r = Clip(r); if (r.Size.X <= 0 || r.Size.Y <= 0) return;
+        r = Clip(r); if (r.Size.X <= 0 || r.Size.Y <= 0) return; bool calm = Game.I?.City is { Growing: true };
         int x0 = Math.Max(Floor(r.Position.X - 1, TileQuads), -1), x1 = Math.Min(Floor(r.End.X, TileQuads), Tiles);
         int z0 = Math.Max(Floor(r.Position.Y - 1, TileQuads), -1), z1 = Math.Min(Floor(r.End.Y, TileQuads), Tiles);
-        for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) { int t = Layer(x, z); _dirty[t] = Math.Max(_dirty[t], what); }
+        for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) { int t = Layer(x, z); _dirty[t] = Math.Max(_dirty[t], what); if (!calm) _now.Add(t); }
         _anyDirty = true;
     }
 
@@ -248,13 +249,13 @@ public partial class TerrainView : Node3D
     /// <summary>Hands changed ground to the graphics card: the two nearest tiles at once, those far away one every half second. In a big city houses level their lots all over it, and each of them would send a whole tile. After opening a city all of them.</summary>
     void UploadDirty(float dt)
     {
-        _next.Clear(); var p = GetViewport().GetCamera3D()?.GlobalPosition ?? Vector3.Zero; float size = W.Size / Tiles; for (int t = 0; t < _dirty.Length; t++) if (_dirty[t] != 0) { var (x, z) = Where(t); float dx = MathF.Max(MathF.Max(x * size - p.X, p.X - (x + 1) * size), 0), dz = MathF.Max(MathF.Max(z * size - p.Z, p.Z - (z + 1) * size), 0); _next.Add((dx * dx + dz * dz, t)); }
+        _next.Clear(); var p = GetViewport().GetCamera3D()?.GlobalPosition ?? Vector3.Zero; float size = W.Size / Tiles; for (int t = 0; t < _dirty.Length; t++) if (_dirty[t] != 0 && (_allAtOnce || _now.Count == 0 || _now.Contains(t))) { var (x, z) = Where(t); float dx = MathF.Max(MathF.Max(x * size - p.X, p.X - (x + 1) * size), 0), dz = MathF.Max(MathF.Max(z * size - p.Z, p.Z - (z + 1) * size), 0); _next.Add((dx * dx + dz * dz, t)); }
         _farWait -= dt; int most = _allAtOnce ? int.MaxValue : 2; _allAtOnce = false; _next.Sort((a, b) => a.d.CompareTo(b.d)); int sent = 0;
         foreach (var (d, t) in _next)
         {
             if (sent >= most) return; if (most < 100 && d > FarTiles * FarTiles) { if (_farWait > 0 || sent > 0) return; _farWait = 0.5f; most = 1; } sent++;
             byte what = _dirty[t];
-            _dirty[t] = 0;
+            _dirty[t] = 0; _now.Remove(t);
             int one = t, rows = TileTex / 8 + 1; if (TileTex < 200) FillTile(t, _bufH, _bufS); else Parallel.For(0, 8, k => FillTile(one, _bufH, _bufS, k * rows, (k + 1) * rows));
             using var b = Image.CreateFromData(TileTex, TileTex, false, Image.Format.Rgba8, _bufS);
             _shapeTex.UpdateLayer(b, t);
@@ -262,14 +263,14 @@ public partial class TerrainView : Node3D
             using var a = Image.CreateFromData(TileTex, TileTex, false, Image.Format.Rf, _bufH);
             _heightTex.UpdateLayer(a, t);
         }
-        if (sent == _next.Count) _anyDirty = false;
+        _anyDirty = Array.Exists(_dirty, d => d != 0);
     }
 
     public override void _Process(double delta)
     { using var _lapse = City.Lapse("frame TerrainView");
         if (_hf == null) return;
         EnvShared.Tick(this, delta);
-        if (Opening.On) _allAtOnce = true; else if (_anyDirty) UploadDirty((float)delta);
+        if (Opening.On) _allAtOnce = true; else if (_anyDirty && (_allAtOnce || _now.Count > 0)) UploadDirty((float)delta); else if (_anyDirty && (_calm += (float)delta) > 0.25f) { UploadDirty(_calm); _calm = 0; }
         var cam = GetViewport().GetCamera3D(); if (cam == null) return;
         var p = cam.GlobalPosition;
         if (!_reselect && p.DistanceSquaredTo(_lastCam) < 1) return;
@@ -305,7 +306,7 @@ public partial class TerrainView : Node3D
             RenderingServer.InstanceSetTransform(p.Inst, new Transform3D(new Vector3(s, 0, 0), Vector3.Up, new Vector3(0, 0, s), new Vector3(x * size, 0, z * size)));
             RenderingServer.InstanceSetVisible(p.Inst, IsVisibleInTree());
         }
-        p.Used = true;
+        p.Used = true; if (p.Lo == lo && p.Hi == hi && p.Size == size) return; p.Lo = lo; p.Hi = hi; p.Size = size; // told again only what is new: the renderer sorts in anew whatever it hears about, and this runs for every metre the camera moves
         // flat ground has nothing to throw a shadow on
         RenderingServer.InstanceGeometrySetCastShadowsSetting(p.Inst, hi - lo > 0.10f * size ? RenderingServer.ShadowCastingSetting.On : RenderingServer.ShadowCastingSetting.Off);
         float skirt = size / Grid;

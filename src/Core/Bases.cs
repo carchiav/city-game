@@ -15,11 +15,12 @@ public sealed partial class City
         if (b == null) return; b.Base = b.Fixed = b.Gift = b.Powered = b.Watered = true; b.State = BuildState.Active; b.Progress = 1; b.Occupancy = b.Civic != null ? 1 : System.Math.Max(b.Occupancy, 0.92f); b.Unhappy = b.Burnt = b.Growth = 0; ServicesDirty = true; _shapedAt = System.Math.Min(_shapedAt, Day - 3); BuildingChanged?.Invoke(b);
     }
 
-    bool _anyClosed;
+    bool _anyClosed; (int, int, int) _closedFor; int _closedAge;
     /// <summary>Finds the streets of closed ground: pieces of the network with such buildings, no building of the city and no way off the map. Joined to the city's streets they are ordinary ones, and the base keeps its cars to itself.</summary>
     void MarkClosed()
     {
-        bool any = Buildings.Values.Any(b => b.Base); if (!any) { if (_anyClosed) foreach (var e in Net.Edges.Values) e.Closed = false; _anyClosed = false; return; }
+        // Looked at anew when roads or such buildings came or went, when somebody else has moved in there, and now and then anyway.
+        int bases = 0; bool guests = false; foreach (var b in Buildings.Values) if (b.Base) bases++; else if (_anyClosed && b.Edge is { Closed: true }) guests = true; bool any = bases > 0; if (any && !guests && _anyClosed && _closedFor == (RoadsVersion, Net.Edges.Count, bases) && _closedAge++ < 20) return; _closedFor = (RoadsVersion, Net.Edges.Count, bases); _closedAge = 0; if (!any) { if (_anyClosed) foreach (var e in Net.Edges.Values) e.Closed = false; _anyClosed = false; return; }
         _anyClosed = true; var theirs = new HashSet<int>(); foreach (var b in Buildings.Values) if (b.Base && b.Edge != null) theirs.Add(b.Edge.Id); var ours = new HashSet<int>(); foreach (var b in Buildings.Values) if (!b.Base && b.Edge != null) ours.Add(b.Edge.Id);
         var seen = new HashSet<int>(); var q = new Stack<RoadNode>(); var piece = new List<RoadEdge>(); foreach (var n in Net.Nodes.Values)
         {

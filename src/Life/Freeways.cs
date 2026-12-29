@@ -94,8 +94,8 @@ public partial class Life
         for (int i = 0; i < _fw.Count && _fwBand < cap; i++)
         {
             var q = _fw[_fwNext++ % _fw.Count]; if (q.Far <= reach || q.Ahead > _fwR * 1.12f) continue; /* Spawn and SpawnFast look after the near ones, and those behind only keep what they have */ var e = q.E; int key = e.Id * 2 + q.Way; if (_fwCars.GetValueOrDefault(key) >= q.Goal || !_c.Net.Edges.ContainsKey(e.Id) || Closed(e, q.Way)) continue;
-            if (!Gather(e, q.Way)) { q.State.Tries = 99; continue; }
-            for (int k = 0; k < 8 && _fwBand < cap && _fwCars.GetValueOrDefault(key) < q.Goal && (k == 0 || System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds < most) /* the way of one car through a county has hundreds of streets */; k++) { if (!AddCar(e, q.Way, _c.Traffic.CarTrips, false, false, q.Queue, !q.State.Open, Gathered())) { q.State.Tries++; break; } _fwBand++; }
+            if (!Gather(e, q.Way)) { if (!_seeking) q.State.Tries = 99; continue; }
+            for (int k = 0; k < 8 && _fwBand < cap && _fwCars.GetValueOrDefault(key) < q.Goal && (k == 0 || System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds < most) /* the way of one car through a county has hundreds of streets */; k++) { if (!AddCar(e, q.Way, _c.Traffic.CarTrips, false, false, q.Queue, !q.State.Open, Gathered())) { if (!_seeking) q.State.Tries++; break; } _fwBand++; }
             if (System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds > most) break;
         }
     }
@@ -133,25 +133,43 @@ public partial class Life
     void MeetFreeways() { if (FarCars.On) { _fwMet.Clear(); return; } var seen = new HashSet<int>(); foreach (int i in _fast) { int key = _near[i].E.Id * 2 + _near[i].Way; seen.Add(key); _fwMet.TryAdd(key, _clock); } foreach (int key in _fwMet.Keys) if (!seen.Contains(key)) _fwMet.Remove(key); }
 
     /// <summary>Everybody who drives along this side of a road at this hour, weighed as PickTrip does. A freeway has thousands of them: looked through once for several cars instead of once for each.</summary>
-    bool Gather(RoadEdge e, int way) { if (!_c.Traffic.CarTrips.TryGetValue(e.Id, out var l)) return false; _fwPicks = Choice(l, e.Id * 2 + way, 0, t => { for (int k = 0; k < t.Edges.Length; k++) if (t.Edges[k] == e.Id && t.Dirs[k] == way) return true; return false; }); return _fwPicks.Count > 0; }
+    bool Gather(RoadEdge e, int way) { _seeking = false; if (!_c.Traffic.CarTrips.TryGetValue(e.Id, out var l)) return false; _fwPicks = Choice(l, e.Id * 2 + way, 0, t => { for (int k = 0; k < t.Edges.Length; k++) if (t.Edges[k] == e.Id && t.Dirs[k] == way) return true; return false; }); return _fwPicks.Count > 0; }
     /// <summary>A few hundred of the trips over a road, weighed for this hour: looked through every few seconds and not for each car. In a very big city tens of thousands drive on one piece of freeway. "kind" says what they were asked for.</summary>
     List<(Trip t, float upTo)> Choice(List<Trip> all, int key, int kind, Func<Trip, bool> ok)
     {
-        if (_choices.TryGetValue((key, kind), out var c) && c.of == all && _clock >= c.at && _clock - c.at < (c.whole ? 30 : 6)) return c.l; bool whole = false; if (_choices.Count > 4000) _choices.Clear();
-        var l = c.of == null ? new List<(Trip t, float upTo)>() : c.l; l.Clear(); float h = _c.Hour, a = Junctions.At(Junctions.Out, h), b = Junctions.At(Junctions.Home, h), o = Junctions.At(Junctions.Other, h), f = Junctions.At(Junctions.Lorry, h), sum = 0; const int Some = 300;
-        // From a long list every n-th, beginning anywhere. Who asks for something rare gets the whole list.
-        // Who asks for something rare gets eight times as many looked through, and the whole list only if that finds hardly anybody.
-        int least = 40; for (int step = Math.Max(1, all.Count / (Some * 2)); ; step = Math.Max(1, step / 8), least = 5) { l.Clear(); sum = 0; for (int i = step > 1 ? _r.Next(step) : 0; i < all.Count && l.Count < Math.Max(Some * 2, all.Count / step); i += step) { var t = all[i]; if (ok(t)) { sum += Likely(t, a, b, o, f); l.Add((t, sum)); } } if (step == 1 || l.Count >= least) break; whole = true; /* that takes long, so it is kept for longer */ }
-        _choices[(key, kind)] = (_clock, all, l, whole); return l;
+        if (!_choices.TryGetValue((key, kind), out var c) || c.Of != all || c.Done && (_clock < c.At || _clock - c.At >= (c.Whole ? 30 : 6)))
+        {
+            if (c == null) { if (_choices.Count > 4000) _choices.Clear(); _choices[(key, kind)] = c = new(); }
+            c.Of = all; c.L.Clear(); c.Sum = 0; c.Done = c.Whole = false; c.Step = Math.Max(1, all.Count / (Some * 2)); c.Round = 0; c.First = c.Step > 1 ? _r.Next(c.Step) : 0; c.Next = c.First; c.Hop = 1; if (c.Step > 2) for (c.Hop = Math.Max(1, (int)(c.Step * 0.618f)); Common(c.Hop, c.Step) > 1; c.Hop++) { }
+        }
+        if (!c.Done)
+        {
+            // From a long list every n-th first, beginning anywhere. That does for whoever asks for something common. Who asks for something rare gets eight times as many looked through, and the whole list only if that finds hardly anybody.
+            // A long search goes on in the next frame where it stopped in this one, and nobody waits for it.
+            ulong frame = Engine.GetProcessFrames(); if (frame != _choosingIn) { _choosingIn = frame; _choosing = 0; } double most = Opening.On ? Opening.Room : _c.Net.Edges.Count < City.BigFrom ? 1000 /* short searches there, and a flight over the city needs its cars at once */ : _warm > 0 ? Math.Max(3, _fillMs * 0.6) : 2.5; long began = System.Diagnostics.Stopwatch.GetTimestamp(); double Spent() => System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds;
+            float h = _c.Hour, a = Junctions.At(Junctions.Out, h), b = Junctions.At(Junctions.Home, h), o = Junctions.At(Junctions.Other, h), f = Junctions.At(Junctions.Lorry, h);
+            for (int n = 1; !c.Done; n++)
+            {
+                if (n % 32 == 0 && _choosing + Spent() > most || n == 1 && _choosing > most) break;
+                if (c.Next < all.Count) { var t = all[c.Next]; if (ok(t)) { c.Sum += Likely(t, a, b, o, f); c.L.Add((t, c.Sum)); } c.Next += c.Step; if (c.Next < all.Count) continue; }
+                c.Round++; if (c.Round >= c.Step) { c.Done = true; c.Whole = c.Step > 1; } else if (c.Round == 1 && c.L.Count >= 40) c.Done = true; else if (c.Round == 8 && c.L.Count >= 5) c.Done = c.Whole = true; /* that takes long, so it is kept for longer */ else c.Next = (int)((c.First + (long)c.Round * c.Hop) % c.Step);
+                if (c.Done) c.At = _clock;
+            }
+            _choosing += Spent();
+        }
+        _seeking = !c.Done && c.L.Count == 0; return c.L;
     }
-    readonly Dictionary<(int, int), (float at, object of, List<(Trip t, float upTo)> l, bool whole)> _choices = new();
+    static int Common(int a, int b) { while (b != 0) (a, b) = (b, a % b); return a; }
+    const int Some = 300; ulong _choosingIn; double _choosing; /* true: nobody found so far, but the search goes on in the next frame */ bool _seeking;
+    sealed class Sought { public object Of; public readonly List<(Trip t, float upTo)> L = new(); public float At, Sum; public int Step, Round, First, Hop, Next; public bool Done, Whole; }
+    readonly Dictionary<(int, int), Sought> _choices = new();
     Trip PickAt(List<Trip> all, int key, int kind, Func<Trip, bool> ok) { var l = Choice(all, key, kind, ok); return l.Count == 0 ? null : OneOf(l); }
     Trip Gathered() => OneOf(_fwPicks); Trip OneOf(List<(Trip t, float upTo)> l) { float u = (float)_r.NextDouble() * l[^1].upTo; int lo = 0, hi = l.Count - 1; while (lo < hi) { int m = (lo + hi) / 2; if (l[m].upTo < u) lo = m + 1; else hi = m; } return l[lo].t; }
 
     /// <summary>A car has just been sent out on this road.</summary>
     void Sent(RoadEdge e, int way) { if (e.T.Fast) { int key = e.Id * 2 + way; _fwCars[key] = _fwCars.GetValueOrDefault(key) + 1; } }
     /// <summary>A freeway near by could not take another car just now.</summary>
-    void NoPlace(RoadEdge e, int way) { if (_fwState.TryGetValue(e.Id * 2 + way, out var s)) s.Tries++; }
+    void NoPlace(RoadEdge e, int way) { if (!_seeking && _fwState.TryGetValue(e.Id * 2 + way, out var s)) s.Tries++; }
     /// <summary>Whether a car is on a freeway that is loaded, or on its way over a junction into or out of one: then it stays, however far the streets reach.</summary>
     bool Kept(Car v) => _fwR > 0 && v.Line == null && !v.Off && (_fwState.ContainsKey(v.Edge * 2 + v.Way) || v.Crossing && v.I + 1 < v.T.Edges.Length && _fwState.ContainsKey(v.T.Edges[v.I + 1] * 2 + v.T.Dirs[v.I + 1]));
     /// <summary>Whether this car is drawn by Life or its road by FarCars: streets as far as Real, freeways and ramps as far as FreewayReal.</summary>

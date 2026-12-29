@@ -96,7 +96,7 @@ public static class SaveGame
     }
 
     /// <summary>The land of one tile as the game has it, counted like the saved heights; null on maps that are not a real place. Tiles count from the corner of the first map.</summary>
-    static int[] Real(City c, int tx, int tz, int ver)
+    internal static int[] Real(City c, int tx, int tz, int ver)
     {
         if (ver < 14 || c.MapKindId != (int)MapKind.SanDiegoReal) return null; var y = new FarLand(0, MapKind.SanDiegoReal, new float[FarLand.Around]).Fresh(tx, tz); var o = new int[y.Length]; for (int i = 0; i < o.Length; i++) o[i] = (int)MathF.Round((y[i] + 100) * 100); return o;
     }

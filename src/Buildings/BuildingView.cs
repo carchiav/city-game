@@ -65,7 +65,7 @@ public partial class BuildingView : Node3D
         for (int n = _line.Count; n > 0 && sw.Elapsed.TotalMilliseconds < (Opening.On ? Opening.Room : filling ? 22 : 1); n--)
         {
             var b = _line.Dequeue(); if (!_todo.Contains(b)) continue; if (!_c.Buildings.ContainsKey(b.Id)) { _todo.Remove(b); continue; }
-            var s = BuildingFactory.Shape(b.Shape); if (s == null) { _line.Enqueue(b); continue; } _todo.Remove(b); Make(b, s);
+            var s = BuildingFactory.Shape(b.Shape); if (s == null) { _line.Enqueue(b); continue; } _todo.Remove(b); _c.Calmly(() => Make(b, s)); /* its garden comes with it */
         }
         long at = City.Timed == null ? 0 : Stopwatch.GetTimestamp(); void Step(string what) { if (City.Timed == null) return; City.Timed("buildings " + what, Stopwatch.GetElapsedTime(at).TotalMilliseconds); at = Stopwatch.GetTimestamp(); } while (_baked.TryDequeue(out var k)) Swap(k); Step("swap");
         while (_fitted.TryDequeue(out var n)) { _fitting--; if (n.View.Asked && !n.View.Near.IsValid) Detail(n.View, n.Mesh, true); else n.Mesh.Dispose(); n.View.Asked = false; } Step("fitted");

@@ -28,7 +28,7 @@ public sealed partial class City
     }
 
     /// <summary>The quickest way from a point on one road to a point on another, by the same times the equations use. "way" and "way2" say in which direction it must begin and end, -1 when that doesn't matter. "leave" keeps it from ending on the first road before it has been driven to its end. "first" adds seconds to each way out of the first junction, infinity to rule it out.</summary>
-    Trip Drive(RoadEdge from, float s, int way, RoadEdge to, float s2, int way2, int who, bool truck = false, bool leave = false, Func<RoadEdge, int, float> first = null)
+    Trip Drive(RoadEdge from, float s, int way, RoadEdge to, float s2, int way2, int who, bool truck = false, bool leave = false, Func<RoadEdge, int, float> first = null, int most = int.MaxValue)
     {
         if (from.T.IsPath || to.T.IsPath) return null; float Cost(RoadEdge e, int d) => (e.Time[d] + 3) * TasteOf(who, e.Id) * (truck && e.Has(RoadOpt.NoTrucks) ? 8 : 1); static float Share(RoadEdge e, int d, float at) => Math.Clamp((d == 0 ? at : e.Length - at) / Math.Max(1, e.Length), 0, 1);
         var best = new Dictionary<int, float>(); var prev = new Dictionary<int, int>(); var done = new HashSet<int>(); var q = new PriorityQueue<int, float>(); float end = float.MaxValue; int last = -1, lastD = 0; void Reach(int k, float c, int by) { if (done.Contains(k) || best.TryGetValue(k, out float o) && o <= c) return; best[k] = c; prev[k] = by; q.Enqueue(k, c); }
@@ -38,7 +38,7 @@ public sealed partial class City
         }
         while (q.TryDequeue(out int u, out float cu))
         {
-            if (cu >= end) break; if (!done.Add(u)) continue; if (!Net.Edges.TryGetValue(u >> 1, out var e)) continue; int d = u & 1; var n = d == 0 ? e.B : e.A; int leg = Array.FindIndex(n.Legs, l => l.E == e && l.AtStart == (d == 1)); if (leg < 0) continue; bool start = prev[u] < 0;
+            if (cu >= end || done.Count > most /* only near by */) break; if (!done.Add(u)) continue; if (!Net.Edges.TryGetValue(u >> 1, out var e)) continue; int d = u & 1; var n = d == 0 ? e.B : e.A; int leg = Array.FindIndex(n.Legs, l => l.E == e && l.AtStart == (d == 1)); if (leg < 0) continue; bool start = prev[u] < 0;
             for (int j = 0; j < n.Legs.Length; j++)
             {
                 var l = n.Legs[j]; if (!l.CanLeave || l.E.T.IsPath) continue; int od = l.AtStart ? 0 : 1; float c = j == leg ? TurnBack(n, leg, truck) : n.May(leg, j) ? 0 : float.PositiveInfinity; if (start && first != null) c += first(l.E, od); if (float.IsInfinity(c)) continue; c += cu;
@@ -57,6 +57,18 @@ public sealed partial class City
         var t = Drive(at, s, way, to, s2, w2, was.From, was.Mode == Mode.Truck, leave, first); if (t == null) return null; t.From = was.From; t.To = was.To; t.Wealth = was.Wealth; t.Weight = was.Weight; t.Purpose = was.Purpose; t.Back = was.Back; t.Mode = was.Mode; return t;
     }
 
+    /// <summary>
+    /// A long trip that begins or ends on the wrong side of a median: another way through the streets near by, and the rest as it was. A search from one end of a county to the other would take fifty milliseconds for one car.
+    /// Null when the trip is short, or when there is no such way near by; then the whole way is looked for.
+    /// </summary>
+    Trip Mended(Trip t, RoadEdge a, Building f, int w1, RoadEdge b, Building g, int w2)
+    {
+        const int Near = 14; int n = t.Edges.Length; if (n < Near * 3) return null; bool truck = t.Mode == Mode.Truck; var es = t.Edges; var ds = t.Dirs;
+        if (w1 >= 0 && w1 != ds[0]) { if (!Net.Edges.TryGetValue(es[Near], out var j)) return null; var r = Drive(a, f.EdgeS, w1, j, ds[Near] == 0 ? j.Length : 0, ds[Near], t.From, truck, most: 900); if (r == null) return null; es = r.Edges.Concat(es.Skip(Near + 1)).ToArray(); ds = r.Dirs.Concat(ds.Skip(Near + 1)).ToArray(); }
+        if (w2 >= 0 && w2 != t.Dirs[^1]) { int k = es.Length - 1 - Near; if (!Net.Edges.TryGetValue(es[k], out var j)) return null; var r = Drive(j, ds[k] == 0 ? 0 : j.Length, ds[k], b, g.EdgeS, w2, t.From, truck, most: 900); if (r == null) return null; es = es.Take(k).Concat(r.Edges).ToArray(); ds = ds.Take(k).Concat(r.Dirs).ToArray(); }
+        return new Trip { Edges = es, Dirs = ds };
+    }
+
     double _sidings, _sidingsAt;
     /// <summary>The equations send trips from junction to junction. Before one is shown, its first and last road get the side of the median that the buildings are on. False when there is no such way, or no time for it now.</summary>
     public bool OnItsSide(Trip t)
@@ -66,6 +78,6 @@ public sealed partial class City
         bool behind = t.Edges.Length == 1 && a.T.Divided && f != null && g != null && (t.Dirs[0] == 0 ? g.EdgeS < f.EdgeS : g.EdgeS > f.EdgeS); if ((w1 < 0 || w1 == t.Dirs[0]) && (w2 < 0 || w2 == t.Dirs[^1]) && !behind) { t.Sided = true; return true; }
         // A few at a time: in a big city each of these searches takes a moment.
         double now = Godot.Time.GetTicksMsec(); if (now - _sidingsAt > 40) { _sidingsAt = now; _sidings = 0; } if (_sidings > 4) return false; long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-        var r = Drive(a, f?.EdgeS ?? (t.Dirs[0] == 0 ? 0 : a.Length), f == null ? t.Dirs[0] : w1, b, g?.EdgeS ?? (t.Dirs[^1] == 0 ? b.Length : 0), g == null ? t.Dirs[^1] : w2, t.From, t.Mode == Mode.Truck); _sidings += System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds; t.Sided = true; if (r == null) { t.Stranded = true; return false; } t.Edges = r.Edges; t.Dirs = r.Dirs; return true;
+        var r = Mended(t, a, f, w1, b, g, w2) ?? Drive(a, f?.EdgeS ?? (t.Dirs[0] == 0 ? 0 : a.Length), f == null ? t.Dirs[0] : w1, b, g?.EdgeS ?? (t.Dirs[^1] == 0 ? b.Length : 0), g == null ? t.Dirs[^1] : w2, t.From, t.Mode == Mode.Truck, most: Net.Edges.Count >= BigFrom ? 6000 : int.MaxValue); /* in a very big city nobody looks through all of it because one driveway is hard to reach: somebody else drives instead */ _sidings += System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds; t.Sided = true; if (r == null) { t.Stranded = true; return false; } t.Edges = r.Edges; t.Dirs = r.Dirs; return true;
     }
 }

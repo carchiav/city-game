@@ -131,13 +131,14 @@ public partial class TreeView : Node3D
 
     // ---------------------------------------------------------------- changes
 
-    void OnChunk(int c) => _dirty.Add((c / TreeField.ChunkN + Pad) * CN + c % TreeField.ChunkN + Pad);
+    /* what the city does by itself is shown twice a second, all in one go */ float _calm; bool _hurry; void Soon() { if (Game.I?.City is not { Growing: true }) _hurry = true; }
+    void OnChunk(int c) { _dirty.Add((c / TreeField.ChunkN + Pad) * CN + c % TreeField.ChunkN + Pad); Soon(); }
 
     void OnHeights(Rect2I r)
     {
         int q = (int)(TreeField.ChunkSize / W.HStep); if (_ap != null && (r.Position.X <= 0 || r.Position.Y <= 0 || r.End.X >= W.HN || r.End.Y >= W.HN)) r = r.Grow(16);
         int x0 = Math.Clamp((r.Position.X + Pad * q) / q, 0, CN - 1), x1 = Math.Clamp((r.End.X + Pad * q) / q, 0, CN - 1), z0 = Math.Clamp((r.Position.Y + Pad * q) / q, 0, CN - 1), z1 = Math.Clamp((r.End.Y + Pad * q) / q, 0, CN - 1);
-        for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) if (Of(z * CN + x).Count > 0) _dirty.Add(z * CN + x);
+        for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) if (Of(z * CN + x).Count > 0) { _dirty.Add(z * CN + x); Soon(); }
     }
 
     void Refresh()
@@ -304,7 +305,7 @@ public partial class TreeView : Node3D
     { using var _lapse = City.Lapse("frame TreeView");
         if (_hf == null) return;
         EnvShared.Tick(this, delta);
-        if (_dirty.Count > 0 && !Opening.On) Refresh();
+        if (_dirty.Count > 0 && !Opening.On && (_hurry || (_calm += (float)delta) > 0.5f)) { _calm = 0; _hurry = false; Refresh(); }
         var cam = GetViewport().GetCamera3D(); if (cam == null) return;
         var p = cam.GlobalPosition;
         if (!_reselect && p.DistanceSquaredTo(_lastCam) < 4) return;
