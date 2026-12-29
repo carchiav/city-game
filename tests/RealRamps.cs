@@ -32,6 +32,38 @@ public partial class RealCity
         static (float s, float d) Closest(List<Vector2> p, Vector2 q) { float b = 1e9f, at = 0, l = 0; for (int i = 1; i < p.Count; i++) { var v = p[i] - p[i - 1]; float m = v.Length(), t = m < 1e-4f ? 0 : Math.Clamp((q - p[i - 1]).Dot(v) / (m * m), 0, 1), d = q.DistanceTo(p[i - 1] + v * t); if (d < b) { b = d; at = l + t * m; } l += m; } return (at, b); }
         static (List<Vector2>, List<sbyte>) Bit(St s, float a, float b) { var p = Part(s.P, a, b); var l = new List<sbyte>(); float at = a; for (int i = 0; i < p.Count; i++) { float m = i + 1 < p.Count ? p[i].DistanceTo(p[i + 1]) : 0; l.Add((sbyte)Level(s, at + m / 2)); at += m; } return (p, l); }
     }
+    /// <summary>A ramp can only join a street with right turns. Where a real one ends at traffic lights or square to the street, its last piece is a one-way street, as at the interchanges a player builds: then there are signals, and one can turn left.</summary>
+    void Ends()
+    {
+        int n = 0, tight = 0; foreach (var k in _k.ToArray())
+        {
+            if (k.Edge || k.S.Any(s => s.Main || s.T.Fast && !s.Link) || !k.S.Any(s => !s.Link)) continue; foreach (var link in k.S.Where(s => s.Link).ToList())
+            {
+                if (link.A == link.B || link.T.Kind != RoadKind.Ramp) continue; bool start = link.A == k; float ll = Along(link.P); var go = start ? DirAt(link.P, 10, 10) : -DirAt(link.P, ll - 10, 10); float near = k.S.Where(s => !s.Link).Min(s => MathF.Abs((s.A == k ? DirAt(s.P, 10, 10) : -DirAt(s.P, Along(s.P) - 10, 10)).AngleTo(go)));
+                if (!k.Lights && near < 0.65f) continue; if (ll < 75) { tight++; continue; } float cut = Math.Clamp(ll * 0.45f, 30, 90), at = start ? cut : ll - cut; var m = new Kn { P = At(link.P, at).p }; (List<Vector2>, List<sbyte>) Bit(float a, float b) { var p = Part(link.P, a, b); var l = new List<sbyte>(); float d = a; for (int i = 0; i < p.Count; i++) { float w = i + 1 < p.Count ? p[i].DistanceTo(p[i + 1]) : 0; l.Add((sbyte)Level(link, d + w / 2)); d += w; } return (p, l); }
+                var (p1, l1) = Bit(0, at); var (p2, l2) = Bit(at, ll); var end = new St { A = start ? k : m, B = start ? m : k, T = RoadType.Of(RoadKind.OneWay), Rank = 3, Exit = true, Name = link.Name, P = start ? p1 : p2, L = start ? l1 : l2 }; _k.Add(m); _s.Add(end); m.S.Add(end); m.S.Add(link); k.S.Remove(link); k.S.Add(end); link.P = start ? p2 : p1; link.L = start ? l2 : l1; if (start) link.A = m; else link.B = m; n++;
+            }
+        }
+        Say($"{n} ramps end as a one-way street at their junction, {tight} are too short for that");
+    }
+    /// <summary>The game takes two streets that meet at less than 32 degrees for a merge, without signals and crosswalks. The lesser one turns a little in its last meters.</summary>
+    void Sharp()
+    {
+        const float least = 0.62f, goal = 0.78f; int n = 0, left = 0; foreach (var k in _k)
+        {
+            if (k.S.Count < 3 || k.S.Any(s => s.Main || s.Link || s.A == s.B || s.C == null)) continue; float Way(St s) => (s.A == k ? s.C[0].Dir(0) : -s.C[^1].Dir(s.C[^1].Length)).Angle(); bool open = false; foreach (var s in k.S.OrderBy(s => s.T.Rank).ThenBy(s => s.T.Asphalt).ToArray())
+            {
+                for (int turn = 0; turn < 4; turn++)
+                {
+                    float me = Way(s), len = Along(s.P); var o = k.S.Where(q => q != s).Select(q => Mathf.AngleDifference(me, Way(q))).OrderBy(MathF.Abs).ToArray(); if (MathF.Abs(o[0]) >= least) break; float by = goal - MathF.Abs(o[0]), side = o[0] > 0 ? -1 : 1; if (len < 60 || turn == 3 || o.Skip(1).Any(q => MathF.Sign(q) == (int)side && MathF.Abs(q) < by + least)) { open = true; break; }
+                    var dir = Vector2.FromAngle(me + side * by); bool start = s.A == k; float reach = Math.Min(24, len * 0.3f), rest = Math.Min(60, len * 0.7f); var p = new List<Vector2> { k.P, k.P + dir * reach * 0.5f, k.P + dir * reach }; var l = new List<sbyte> { (sbyte)Level(s, start ? 1 : len - 1), (sbyte)Level(s, start ? reach : len - reach), (sbyte)Level(s, start ? rest : len - rest) }; var far = start ? Part(s.P, rest, len) : Part(s.P, 0, len - rest); if (!start) far.Reverse(); float d = rest; for (int i = 0; i < far.Count; i++) { if (i > 0) d += far[i].DistanceTo(far[i - 1]); p.Add(far[i]); l.Add((sbyte)Level(s, start ? Math.Min(len - 0.5f, d + 1) : Math.Max(0.5f, len - d - 1))); }
+                    if (!start) { p.Reverse(); l.Reverse(); } s.P = p; s.L = l; s.C = Pieces(s.P, s.T) ?? new() { Curve2.Line(s.A.P, s.B.P) }; s.C.RemoveAll(c => c.Length < 0.05f); if (s.C.Count == 0) s.C.Add(Curve2.Line(s.A.P, s.B.P)); if (turn == 0) n++;
+                }
+            }
+            if (open) left++;
+        }
+        Say($"{n} streets turn towards the one they meet at a sharp angle, {left} junctions keep one");
+    }
     /// <summary>The line of a ramp beside the freeway it leaves (or joins), moved outwards until there is room for both.</summary>
     static List<Vector2> Beside(St ramp, List<Vector2> way, bool start, float side)
     {

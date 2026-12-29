@@ -160,7 +160,7 @@ sealed partial class Lot
                     float t = (float)i / seg, y = 1.2f + 43f * t, chord = t < 0.2f ? Mathf.Lerp(1.5f, 3.7f, t / 0.2f) : Mathf.Lerp(3.7f, 0.7f, (t - 0.2f) / 0.8f), th = Mathf.Lerp(1.3f, 0.14f, MathF.Sqrt(t)), tw = Mathf.Lerp(0.42f, 0.02f, t), lead = -0.32f; var ux = new Vector3(MathF.Cos(tw), 0, MathF.Sin(tw)); var uz = new Vector3(-MathF.Sin(tw), 0, MathF.Cos(tw)); float bend = 1.6f * t * t;
                     for (int q = 0; q <= 4; q++) { var (px, pz, nx, nz) = q switch { 0 => (lead, 0f, -1f, 0f), 1 => (0f, 0.5f, 0f, 1f), 2 => (0.68f, 0f, 1f, 0f), 3 => (0f, -0.5f, 0f, -1f), _ => (lead, 0f, -1f, 0f) }; var p = ux * px * chord + uz * pz * th + new Vector3(0, y, bend); Vert(buf, X * p, (X.Basis * (ux * nx + uz * nz)).Normalized(), new Vector2(q, y), default, white, 1, 0); }
                 }
-                for (int i = 0; i < seg; i++) for (int q = 0; q < 4; q++) { int k = i0 + i * 5 + q; buf.Tri(k, k + 6, k + 1); buf.Tri(k, k + 5, k + 6); }
+                for (int i = 0; i < seg; i++) for (int q = 0; q < 4; q++) { int k = i0 + i * 5 + q; buf.Tri(k, k + 1, k + 6); buf.Tri(k, k + 6, k + 5); }
             }
             Pop();
         }
