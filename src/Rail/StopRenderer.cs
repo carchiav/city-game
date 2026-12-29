@@ -41,7 +41,7 @@ public partial class StopRenderer : Node3D
     public void SetStops(ReadOnlySpan<StopInst> stops) { _stops = stops.ToArray(); _at = new(1e9f, 0, 0); }
 
     public override void _Process(double delta)
-    {
+    { using var _lapse = City.Lapse("frame StopRenderer");
         // Only what is near goes to the graphics card, sorted out again after the camera has moved a little.
         if (_bus == null || GetViewport().GetCamera3D() is not { } cam) return; var eye = cam.GlobalPosition; bool lit = Gfx.Night > 0.12f; if (eye.DistanceSquaredTo(_at) < 144 && lit == _lit) return; _at = eye; _lit = lit; float reach = Reach + 14; foreach (var b in new[] { _bus, _busRoof, _busGlass, _tram, _tramRoof, _tramGlass, _light }) b.Begin();
         foreach (ref readonly var s in _stops.AsSpan())

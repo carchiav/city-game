@@ -69,7 +69,7 @@ public partial class RoadView : Node3D
     /// <summary>Squares of streets that are still to be drawn.</summary>
     public int Waiting => _dirty.Count;
     public override void _Process(double delta)
-    {
+    { using var _lapse = City.Lapse("frame RoadView");
         if (_dirty.Count == 0) return;
         // A few after an edit, so building a road never makes the picture stumble; as many as fit when a city opens.
         var sw = System.Diagnostics.Stopwatch.StartNew(); double room = Opening.On ? Opening.Room : _dirty.Count > 60 ? 20 : 4; foreach (int c in _dirty) { Rebuild(c); _dirty.Remove(c); if (sw.Elapsed.TotalMilliseconds > room) break; }

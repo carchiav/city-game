@@ -134,7 +134,7 @@ public partial class SkyRig : Node3D
 
     float _high; float Vivid => Mathf.Lerp(1.22f + 0.16f * _high, 0.82f, Gfx.Night);
     public override void _Process(double delta)
-    {
+    { using var _lapse = City.Lapse("frame SkyRig");
         EnvShared.Tick(this, delta);
         _sinceRefresh += (float)delta;
         // seen from high up there is less thick air in between

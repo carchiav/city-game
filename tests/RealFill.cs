@@ -54,8 +54,8 @@ public partial class RealCity
         int trees = 0, brush = 0, scrub = 0; for (int j = 0; j < _uh; j += 2) for (int i = 0; i < _uw; i += 2)
         {
             byte k = _zone[j * _uw + i]; if (k == 0 && Steep(i, j)) k = 208; /* the sides of the valleys and canyons, where the map says nothing: scrub there too, a little thinner */ if (k is not (206 or 207 or 208)) continue; float thick = Math.Clamp(EnvNoise.Fbm(i / 11f, j / 11f, 37, 2) + 0.5f, 0, 1); double roll = _r.NextDouble();
-            if (k == 206) { if (roll < 0.62 + 0.36 * thick && Put(_r.Next(20) switch { < 7 => 2, < 12 => 0, < 16 => 7, _ => 4 }, 6 + 8 * _r.NextSingle())) trees++; if (_r.NextDouble() < 0.75 && Put(4, 1.4f + 1.6f * _r.NextSingle())) brush++; }
-            else if (roll < (k == 207 ? 0.16 + 0.5 * thick : 0.06 + 0.42 * thick) && Put(_r.Next(3) == 0 ? 4 : 8, 0.8f + 1.1f * _r.NextSingle())) scrub++;
+            if (k == 206) { if (roll < 0.62 + 0.36 * thick && Put(_r.Next(20) switch { < 7 => 2, < 12 => 0, < 16 => 7, _ => 4 }, 6 + 8 * _r.NextSingle())) trees++; if (_r.NextDouble() < 0.40 && Put(4, 1.4f + 1.6f * _r.NextSingle())) brush++; }
+            else if (roll < Math.Max(0, thick - 0.42) * (k == 207 ? 0.42 : 0.34) /* a few, in groups: the ground itself is painted as chaparral */ && Put(_r.Next(2) == 0 ? 4 : 8, 1.2f + 1.6f * _r.NextSingle())) scrub++;
             bool Put(int kind, float tall)
             {
                 var p = _u0 + new Vector2(i + _r.NextSingle() * 2, j + _r.NextSingle() * 2) * _us; if (kind == 4 && tall > 4) tall *= 0.3f; if (!W.Inside(p.X, p.Y, 6) || _c.Hf.Sample(p.X, p.Y) < 0.8f) return false;

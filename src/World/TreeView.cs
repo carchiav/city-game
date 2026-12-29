@@ -301,7 +301,7 @@ public partial class TreeView : Node3D
     // ---------------------------------------------------------------- LOD selection
 
     public override void _Process(double delta)
-    {
+    { using var _lapse = City.Lapse("frame TreeView");
         if (_hf == null) return;
         EnvShared.Tick(this, delta);
         if (_dirty.Count > 0 && !Opening.On) Refresh();

@@ -205,7 +205,7 @@ public sealed partial class Session : Node
     // ------------------------------------------------------------ every frame
 
     public override void _Process(double delta)
-    {
+    { using var _lapse = City.Lapse("frame Session");
         Drift(); if (Hosting) HostStep(delta); else if (Joined || Joining) GuestStep(delta); if (On && !_g.Busy && C != null) { if (C.Free != _free) { _free = C.Free; if (Joined) _g.Hud.DevChanged(); } if ((_here -= delta) <= 0) { _here = 0.05; Send(); } View((float)delta); }
     }
     public override void _ExitTree() { if (On || Joining) Stop(false); }

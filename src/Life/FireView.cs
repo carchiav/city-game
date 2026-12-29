@@ -16,7 +16,7 @@ public partial class FireView : Node3D
         _card = new QuadMesh { Size = new Vector2(1.5f, 1), CenterOffset = new Vector3(0, 0.45f, 0), Material = _fire }; _puff = new QuadMesh { Size = new Vector2(2, 2), Material = _smoke };
     }
     public override void _Process(double delta)
-    {
+    { using var _lapse = City.Lapse("frame FireView");
         if (_c == null || _c.Blazes.Count + _on.Count == 0) return; foreach (var f in _c.Blazes) if (!_on.ContainsKey(f) && Start(f) is { } b) _on[f] = b;
         foreach (var (f, b) in new List<KeyValuePair<City.Blaze, Burning>>(_on))
         {

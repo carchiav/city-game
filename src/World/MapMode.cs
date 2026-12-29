@@ -59,7 +59,7 @@ public sealed partial class MapMode : Node3D
     // ------------------------------------------------------------ every frame
 
     public override void _Process(double delta)
-    {
+    { using var _lapse = City.Lapse("frame MapMode");
         if (_left > 0) { _left -= Math.Min((float)delta, 1 / 30f); float t = Math.Clamp(_left / Fade, 0, 1); _veil.Modulate = new Color(1, 1, 1, t * t * (3 - 2 * t)); if (_left <= 0) { _veil.Visible = false; _veil.Texture = null; } }
         if (!_on || _g.City == null || _g.Busy) return; if (_jams != Jams || _parks != (_g.View == DataView.Parking)) Overlays(); _low = Mathf.MoveToward(_low, _jams || _transit ? 0.22f : 1, (float)delta * 3); Follow(); Sharp(); _blds.Step(delta, _g.Blds.Lit);
         if (_jams && (_tick -= delta) <= 0) { _tick = 1; if (_parks) _roads.PushParking(); else _roads.PushTraffic(); }

@@ -20,13 +20,21 @@ public partial class YardView : Node3D
     }
     void Ranges() { foreach (var t in _tiles.Values) t.VisibilityRangeEnd = 1500 * Math.Max(1, Gfx.Reach); foreach (var t in _cross.Values) t.VisibilityRangeEnd = 1000 * Math.Max(1, Gfx.Reach); }
     public override void _ExitTree() => Gfx.Changed -= Ranges;
-    void Mark(Rect2 r) { r = r.Grow(50); for (int z = Math.Max(0, (int)(r.Position.Y / Size)); z <= Math.Min(N - 1, (int)(r.End.Y / Size)); z++) for (int x = Math.Max(0, (int)(r.Position.X / Size)); x <= Math.Min(N - 1, (int)(r.End.X / Size)); x++) _dirty.Add(z * N + x); }
-    public override void _Process(double delta) { if (Opening.On) { if (Opening.Now == Opening.Step.Yards) { var t = System.Diagnostics.Stopwatch.StartNew(); while (Near > 0 && t.Elapsed.TotalMilliseconds < Opening.Room) Next(); } return; } _c.ClearMouths(); for (int i = _again.Count - 1; i >= 0; i--) if (_again[i].when < Time.GetTicksMsec()) { _dirty.Add(_again[i].tile); _again.RemoveAt(i); } if (_dirty.Count == 0 || (_wait -= (float)delta) > 0) return; _wait = 0.12f; if (_dirty.Count <= 40) { Next(); return; } _wait = 0; var sw = System.Diagnostics.Stopwatch.StartNew(); while (_dirty.Count > 0 && sw.Elapsed.TotalMilliseconds < 6) Next(); }
+    void Mark(Rect2 r) { r = r.Grow(50); for (int z = Math.Max(0, (int)(r.Position.Y / Size)); z <= Math.Min(N - 1, (int)(r.End.Y / Size)); z++) for (int x = Math.Max(0, (int)(r.Position.X / Size)); x <= Math.Min(N - 1, (int)(r.End.X / Size)); x++) _dirty.Add(z * N + x); _marked = true; }
+    /// <summary>The waiting tiles near enough to be seen, the nearest last. All others wait until the camera comes: a county has fifty thousand.</summary>
+    readonly List<(float d, int i)> _line = new(); bool _marked = true; Vector3 _lineAt; float _lined;
+    void Line()
+    {
+        var p = GetViewport().GetCamera3D()?.GlobalPosition ?? Vector3.Zero; float far = 1500 * Math.Max(1, Gfx.Reach) * 1.15f + Size; if (!_marked && far == _lined && p.DistanceSquaredTo(_lineAt) < 100 * 100) return; _marked = false; _lineAt = p; _lined = far; _line.Clear(); if (_dirty.Count == 0) return;
+        int At(float v) => Math.Clamp((int)MathF.Floor(v / Size), 0, N - 1); for (int z = At(p.Z - far); z <= At(p.Z + far); z++) for (int x = At(p.X - far); x <= At(p.X + far); x++) { float dx = (x + 0.5f) * Size - p.X, dz = (z + 0.5f) * Size - p.Z, d = dx * dx + dz * dz; if (d < far * far && _dirty.Contains(z * N + x)) _line.Add((d, z * N + x)); }
+        _line.Sort((a, b) => b.d.CompareTo(a.d));
+    }
+    public override void _Process(double delta) { using var _lapse = City.Lapse("frame YardView"); if (Opening.On) { if (Opening.Now == Opening.Step.Yards) { var t = System.Diagnostics.Stopwatch.StartNew(); while (Near > 0 && t.Elapsed.TotalMilliseconds < Opening.Room) Next(); } return; } _c.ClearMouths(); for (int i = _again.Count - 1; i >= 0; i--) if (_again[i].when < Time.GetTicksMsec()) { _dirty.Add(_again[i].tile); _marked = true; _again.RemoveAt(i); } Line(); if (_line.Count == 0 || (_wait -= (float)delta) > 0) return; _wait = 0.12f; if (_line.Count <= 40) { Next(); return; } _wait = 0; var sw = System.Diagnostics.Stopwatch.StartNew(); while (_line.Count > 0 && sw.Elapsed.TotalMilliseconds < 6) Next(); }
     /// <summary>Builds the waiting tile that is nearest to the camera.</summary>
-    void Next() { var p = GetViewport().GetCamera3D()?.GlobalPosition ?? Vector3.Zero; int best = -1; float bd = 1e18f; foreach (int i in _dirty) { float dx = (i % N + 0.5f) * Size - p.X, dz = (i / N + 0.5f) * Size - p.Z, d = dx * dx + dz * dz; if (d < bd) { bd = d; best = i; } } _dirty.Remove(best); Build(best); }
+    void Next() { Line(); if (_line.Count == 0) return; int best = _line[^1].i; _line.RemoveAt(_line.Count - 1); _dirty.Remove(best); Build(best); }
     /// <summary>Tiles still to be laid out that lie close to the camera.</summary>
-    public int Near { get { var p = GetViewport().GetCamera3D()?.GlobalPosition ?? Vector3.Zero; int n = 0; foreach (int i in _dirty) { float dx = (i % N + 0.5f) * Size - p.X, dz = (i / N + 0.5f) * Size - p.Z; if (dx * dx + dz * dz < 1100 * 1100) n++; } return n; } }
-    public int Waiting => _dirty.Count; public static int Shut; public static double CrossMs, TileMs;
+    public int Near { get { Line(); int n = 0; foreach (var (d, _) in _line) if (d < 1100 * 1100) n++; return n; } }
+    public int Waiting { get { Line(); return _line.Count; } } public static int Shut; public static double CrossMs, TileMs;
     /// <summary>Parked cars in the courts of one area.</summary>
     public IEnumerable<(Vector3 p, Vector3 d)> Spots(Rect2 r) { foreach (var (i, l) in _spots) if (r.Intersects(new Rect2(i % N * Size, i / N * Size, Size, Size))) foreach (var s in l) yield return s; }
 

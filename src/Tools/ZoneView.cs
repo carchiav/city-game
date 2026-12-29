@@ -30,7 +30,7 @@ public partial class ZoneView : Node3D
     public void Show(bool on, bool everything = false) { Visible = on; if (_full != everything) { _full = everything; for (int i = 0; i < N * N; i++) _dirty.Add(i); } }
 
     public override void _Process(double delta)
-    {
+    { using var _lapse = City.Lapse("frame ZoneView");
         if (!Visible || _dirty.Count == 0) return;
         foreach (int c in _dirty.Take(24).ToArray()) { _dirty.Remove(c); Build(c); }
     }

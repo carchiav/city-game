@@ -125,7 +125,8 @@ public sealed partial class City
     sealed class Tally
     {
         public readonly float[][] Cars = new float[3][], Bal = new float[4][], Arr = new float[3][]; public readonly float[] Feet, Turns; public readonly Dictionary<int, float> Rides = new(); public readonly List<Trip> Trips = new(); public double Car, Foot, Rail; public readonly List<int> Hoods = new(); public long Work;
-        public Tally(int m, int goals, int turns) { for (int c = 0; c < 3; c++) { Cars[c] = new float[m * 2]; Arr[c] = new float[goals]; Bal[c + 1] = new float[goals]; } Feet = new float[m * 2]; Turns = new float[turns]; }
+        /// <summary>"old" is a paper of the last count: what has the right size is wiped and used again, a big city needs some hundred megabytes of it.</summary>
+        public Tally(int m, int goals, int turns, Tally old = null) { float[] Take(float[] was, int n) { if (was == null || was.Length != n) return new float[n]; Array.Clear(was); return was; } for (int c = 0; c < 3; c++) { Cars[c] = Take(old?.Cars[c], m * 2); Arr[c] = new float[goals]; Bal[c + 1] = new float[goals]; } Feet = Take(old?.Feet, m * 2); Turns = Take(old?.Turns, turns); }
     }
     /// <summary>One worker's own paper: it is written over for every street.</summary>
     sealed class Counter
@@ -145,23 +146,49 @@ public sealed partial class City
         var all = new Thread[Math.Min(jobs, threads)]; for (int i = 0; i < all.Length; i++) { int me = i; all[i] = new Thread(() => Run(me)) { IsBackground = true, Priority = ThreadPriority.BelowNormal }; all[i].Start(); } foreach (var t in all) t.Join(); if (bad != null) throw new AggregateException(bad);
     }
 
+    /// <summary>
+    /// What one wave added up to, kept until that wave thinks again. As long as no road and no stop changes, only as many waves choose anew in one count as there are people who change their mind anyway (Mixing), each of
+    /// them in full, and the others go on as they decided last time: the same share of everybody moves, for a fifth of the work.
+    /// </summary>
+    sealed class WaveNote
+    {
+        public float[] Feet, Turns, Flow, FlowW, FlowR, FlowC, Mode; public int[] Road, Hoods; public readonly float[][] Bal = new float[4][], Arr = new float[3][]; public readonly Dictionary<int, float> Rides = new(); public readonly List<Trip> Trips = new(); public double Car, Foot, Rail;
+    }
+    /// <summary>Paper that goes from one count of this city to the next.</summary>
+    sealed class Desks { public Tally[] Heaps; }
+    readonly Desks _desks = new();
+    /// <summary>For tests: every wave thinks again in every count, as before 7.1; and how many did in the last one.</summary>
+    public static bool AllWaves; public static int WavesCounted;
+
     /// <summary>All ten waves of a very big city, everything about them that goes into the result, and the times between neighborhoods.</summary>
     static void CountBig(Snap s, TrafficResult r, int[] dests, int[] origins, float[][] sum, Action times, float[] outShare, List<Trip> trips, float[] bal, float[][] arr, out float cars, out float walked, out float railed)
     {
-        int m = s.Edges, H = s.H, S = s.Stops.Count, threads = Math.Max(1, System.Environment.ProcessorCount - 2), shares = threads * 2; var web = new Web(s); var goals = new Goals(s, web, dests); int G = goals.Count, none = web.N;
+        int m = s.Edges, H = s.H, S = s.Stops.Count, threads = AllWaves ? Math.Max(1, System.Environment.ProcessorCount - 2) : Math.Max(1, System.Environment.ProcessorCount / 2) /* the other half is for the picture and everything else on this computer */, shares = threads * 2; var web = new Web(s); var goals = new Goals(s, web, dests); int G = goals.Count, none = web.N;
         // Neighborhoods are dealt out so that everybody has about as many streets. All streets of one are in the same hands, so nobody else writes into its rows.
-        var by = origins.GroupBy(o => s.Dist[o]).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).ToArray(); var heaps = new Tally[shares]; Crew(shares, threads, (j, _) => heaps[j] = new Tally(m, G, s.TurnSize)); foreach (var g in by) { var h = heaps.MinBy(x => x.Work); h.Hoods.Add(g.Key); h.Work += g.Count(); }
+        var by = origins.GroupBy(o => s.Dist[o]).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).ToArray(); var heaps = new Tally[shares]; var paper = s.Paper?.Heaps; Crew(shares, threads, (j, _) => heaps[j] = new Tally(m, G, s.TurnSize, paper != null && j < paper.Length ? paper[j] : null)); if (s.Paper != null) s.Paper.Heaps = heaps; foreach (var g in by) { var h = heaps.MinBy(x => x.Work); h.Hoods.Add(g.Key); h.Work += g.Count(); }
         int WaveOf(int o) => (int)(((uint)s.Id[o] * 2654435761u) >> 12) % Waves; int TasteFor(int hood) => 1 + (int)((uint)hood * 2654435761u >> 24) % 96; var idOf = s.HoodAt.ToDictionary(q => q.Value, q => q.Key); var streets = new int[shares][][]; for (int j = 0; j < shares; j++) { var mine = heaps[j].Hoods.SelectMany(h => by.First(g => g.Key == h)).OrderBy(o => TasteFor(idOf.GetValueOrDefault(s.Dist[o]))).ThenBy(o => s.Dist[o]).ThenBy(o => o).ToArray(); streets[j] = Enumerable.Range(0, Waves).Select(b => mine.Where(o => WaveOf(o) == b).ToArray()).ToArray(); }
-        float[] flow = new float[H * H], flowW = new float[H * H], flowR = new float[H * H], flowC = new float[H * H], mode = new float[H * 8]; var desks = new Counter[threads]; float outJobs = s.Exits.Count > 0 ? s.OutJobs : 0;
-        for (int wave = 0; wave < Waves; wave++)
+        float[] flow = null, flowW = null, flowR = null, flowC = null, mode = null; var ids = new int[H]; Array.Fill(ids, -1); foreach (var (id, at) in s.HoodAt) ids[at] = id; var desks = new Counter[threads]; float outJobs = s.Exits.Count > 0 ? s.OutJobs : 0;
+        var notes = s.Was != null && !AllWaves ? (WaveNote[])s.Was.Clone() : new WaveNote[Waves]; bool keep = notes[0] != null; int count = keep ? Math.Clamp((int)MathF.Ceiling(Waves * s.Mix - 0.01f), 1, Waves) : Waves; float mix = Math.Min(1, s.Mix * Waves / count); s.Part = count / (float)Waves; WavesCounted = count;
+        if (keep) for (int i = 0; i < m; i++) if (s.Res[i] > 0.5f) { r.Commute[i] = s.WasCommute[i]; r.Jobless[i] = s.WasJobless[i]; r.JobsNear[i] = s.WasNear[i]; }
+        for (int turn = 0; turn < count; turn++)
         {
-            times(); goals.Clock(s); int wv = wave; foreach (var d in desks) if (d != null) d.Taste = -1;
+            int wv = (s.FirstWave + turn) % Waves; times(); goals.Clock(s); var note = notes[wv] = new WaveNote { Feet = new float[m * 2], Turns = new float[s.TurnSize], Flow = flow = new float[H * H], FlowW = flowW = new float[H * H], FlowR = flowR = new float[H * H], FlowC = flowC = new float[H * H], Mode = mode = new float[H * 8], Road = goals.Road, Hoods = ids }; foreach (var d in desks) if (d != null) d.Taste = -1;
             Crew(shares, threads, (j, me) => { var h = heaps[j]; foreach (var c in h.Cars) Array.Clear(c); var d = desks[me] ??= new Counter(web, G, S); foreach (int o in streets[j][wv]) Street(o, h, d, wv); });
             // Only part of the wave changes its mind at once, unless this is the first time anyone drives here.
-            float mix = s.Mix; Crew(threads, threads, (j, _) => { int a = (int)((long)m * j / threads), b = (int)((long)m * (j + 1) / threads); for (int c = 0; c < 6; c++) { var w = s.Wave[c][wv]; var t = sum[c]; int dir = c & 1; for (int i = a; i < b; i++) { float n = 0; int x = i * 2 + dir; foreach (var h in heaps) n += h.Cars[c >> 1][x]; n = w[i] + (n - w[i]) * mix; t[i] += n - w[i]; w[i] = n; } } });
+            Crew(threads, threads, (j, _) => { int a = (int)((long)m * j / threads), b = (int)((long)m * (j + 1) / threads); for (int c = 0; c < 6; c++) { var w = s.Wave[c][wv]; var t = sum[c]; int dir = c & 1; for (int i = a; i < b; i++) { float n = 0; int x = i * 2 + dir; foreach (var h in heaps) n += h.Cars[c >> 1][x]; n = w[i] + (n - w[i]) * mix; t[i] += n - w[i]; w[i] = n; } } });
+            foreach (var h in heaps)
+            {
+                note.Car += h.Car; note.Foot += h.Foot; note.Rail += h.Rail; h.Car = h.Foot = h.Rail = 0; note.Trips.AddRange(h.Trips); h.Trips.Clear(); foreach (var (k, f) in h.Rides) { CollectionsMarshal.GetValueRefOrAddDefault(note.Rides, k, out _) += f; } h.Rides.Clear();
+                for (int c = 0; c < 3; c++) { Gather(ref note.Arr[c], h.Arr[c]); Gather(ref note.Bal[c + 1], h.Bal[c + 1]); }
+            }
+            Crew(threads, threads, (j, _) => { int a = (int)((long)m * 2 * j / threads), b = (int)((long)m * 2 * (j + 1) / threads), ta = (int)((long)s.TurnSize * j / threads), tb = (int)((long)s.TurnSize * (j + 1) / threads); foreach (var h in heaps) { Fast.Add(note.Feet.AsSpan(a, b - a), h.Feet.AsSpan(a, b - a)); Array.Clear(h.Feet, a, b - a); Fast.Add(note.Turns.AsSpan(ta, tb - ta), h.Turns.AsSpan(ta, tb - ta)); Array.Clear(h.Turns, ta, tb - ta); } });
         }
-        double tc = 0, tw = 0, tr = 0; foreach (var h in heaps) { tc += h.Car; tw += h.Foot; tr += h.Rail; trips.AddRange(h.Trips); foreach (var (k, f) in h.Rides) r.RailOD[k] += f; for (int c = 0; c < 3; c++) for (int k = 0; k < G; k++) { arr[c][goals.Road[k]] += h.Arr[c][k]; bal[goals.Road[k] * 4 + c + 1] += h.Bal[c + 1][k]; } } cars = (float)tc; walked = (float)tw; railed = (float)tr;
-        Crew(threads, threads, (j, _) => { int a = (int)((long)m * j / threads), b = (int)((long)m * (j + 1) / threads); foreach (var h in heaps) for (int i = a; i < b; i++) { r.Walk0[i] += h.Feet[i * 2]; r.Walk1[i] += h.Feet[i * 2 + 1]; } a = (int)((long)s.TurnSize * j / threads); b = (int)((long)s.TurnSize * (j + 1) / threads); foreach (var h in heaps) for (int i = a; i < b; i++) r.Turn[i] += h.Turns[i]; });
+        static void Gather(ref float[] to, float[] from) { to ??= new float[from.Length]; Fast.Add(to, from); Array.Clear(from); }
+        r.Notes = notes; r.NextWave = (s.FirstWave + count) % Waves;
+        double tc = 0, tw = 0, tr = 0; foreach (var n in notes) { tc += n.Car; tw += n.Foot; tr += n.Rail; trips.AddRange(n.Trips); foreach (var (k, f) in n.Rides) r.RailOD[k] += f; for (int c = 0; c < 3; c++) for (int k = 0; k < n.Road.Length; k++) { arr[c][n.Road[k]] += n.Arr[c][k]; bal[n.Road[k] * 4 + c + 1] += n.Bal[c + 1][k]; } } cars = (float)tc; walked = (float)tw; railed = (float)tr;
+        Crew(threads, threads, (j, _) => { int a = (int)((long)m * j / threads), b = (int)((long)m * (j + 1) / threads); foreach (var n in notes) for (int i = a; i < b; i++) { r.Walk0[i] += n.Feet[i * 2]; r.Walk1[i] += n.Feet[i * 2 + 1]; } a = (int)((long)s.TurnSize * j / threads); b = (int)((long)s.TurnSize * (j + 1) / threads); foreach (var n in notes) Fast.Add(r.Turn.AsSpan(a, b - a), n.Turns.AsSpan(a, b - a)); });
+        // Neighborhoods come and go while a wave waits for its turn: its numbers go to the same ones, wherever they are in the list today.
+        flow = new float[H * H]; flowW = new float[H * H]; flowR = new float[H * H]; flowC = new float[H * H]; mode = new float[H * 8]; foreach (var n in notes) { int was = n.Hoods.Length; var now = n.Hoods.Select(id => s.HoodAt.TryGetValue(id, out int at) ? at : -1).ToArray(); Crew(threads, threads, (j, _) => { for (int a = j; a < was; a += threads) { int na = now[a]; if (na < 0) continue; for (int k = 0; k < 8; k++) mode[na * 8 + k] += n.Mode[a * 8 + k]; for (int b = 0; b < was; b++) { int nb = now[b]; if (nb < 0) continue; int x = a * was + b, y = na * H + nb; flow[y] += n.Flow[x]; flowW[y] += n.FlowW[x]; flowR[y] += n.FlowR[x]; flowC[y] += n.FlowC[x]; } } }); }
         r.HoodMode = mode; Crew(threads, threads, (j, _) => { for (int a = j; a < H; a += threads) for (int b = 0; b < H; b++) { int x = a * H + b, y = b * H + a; r.FlowWork[x] = flowW[x] + flowW[y]; r.FlowRide[x] = flowR[x] + flowR[y]; r.FlowCar[x] = flowC[x] + flowC[y]; r.FlowAll[x] = r.FlowWork[x] + flow[x] + flow[y]; } });
 
         void Street(int o, Tally p, Counter q, int wv)

@@ -20,6 +20,8 @@ public static class Fast
     {
         int n = a.Length, i = 0, v = Vector<float>.Count; var s = Vector<float>.Zero; for (; i <= n - v; i += v) s += new Vector<float>(a[i..]) * new Vector<float>(b[i..]); float x = Vector.Sum(s); for (; i < n; i++) x += a[i] * b[i]; return x;
     }
+    /// <summary>to += a.</summary>
+    public static void Add(Span<float> to, ReadOnlySpan<float> a) { int n = to.Length, i = 0, v = Vector<float>.Count; for (; i <= n - v; i += v) (new Vector<float>(to[i..]) + new Vector<float>(a[i..])).CopyTo(to[i..]); for (; i < n; i++) to[i] += a[i]; }
     /// <summary>to += a x b x k.</summary>
     public static void Add(Span<float> to, ReadOnlySpan<float> a, ReadOnlySpan<float> b, float k)
     {

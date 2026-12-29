@@ -13,7 +13,7 @@ namespace CityGame;
 public static partial class BuildingFactory
 {
     /// <summary>What is known about one look. The simple shape stays; detailed meshes are made when a building comes near and dropped when memory runs short.</summary>
-    sealed class Entry { public volatile FarShape Shape; public volatile ArrayMesh Near; public volatile BuildingModel Model; public ParkingSpot[] Spots = Array.Empty<ParkingSpot>(); public LotPlan Plan = LotPlan.None; public volatile OutPlan People; public LotParking Straight; public int Asked, Users, Bytes; public ulong Used; }
+    sealed class Entry { public volatile FarShape Shape; public volatile ArrayMesh Near; public volatile BuildingModel Model; public ParkingSpot[] Spots = Array.Empty<ParkingSpot>(); public LotPlan Plan = LotPlan.None; public volatile OutPlan People; public LotParking Straight; public int Asked, Users, Bytes; public ulong Used; /* faces whose back shows, see OpenSides */ public int[] Open; }
 
     static readonly ConcurrentDictionary<BuildingSpec, Entry> Cache = new();
     static volatile int _style;
@@ -85,7 +85,7 @@ public static partial class BuildingFactory
     {
         spec = Reduce(spec); var near = _near ??= new MeshBuf(); var far = _far ??= new MeshBuf(); near.Mute = false; far.Mute = true; var l = new Lot(spec, spec.Seed, near, far);
         try { l.Build(); } catch (Exception ex) { GD.PushError($"building {spec}: {ex}"); }
-        if (Find(spec) is { People: null } e) e.People = l.Outdoors(); near.Tall(lot.Shape.Height); var lods = FarShape.Lods(near); FarBaker.Fit(near, lot, l.Pieces); return near.ToMesh(_fitMat, lods);
+        var e = Find(spec); if (e.People == null) e.People = l.Outdoors(); OpenSides.Close(near, e.Open ??= OpenSides.Find(near), l.Pieces, true); near.Tall(lot.Shape.Height); var lods = FarShape.Lods(near); FarBaker.Fit(near, lot, l.Pieces); return near.ToMesh(_fitMat, lods);
     }
 
     /// <summary>Megabytes of detailed meshes that may stay in memory after their buildings went out of sight.</summary>
@@ -130,7 +130,7 @@ public static partial class BuildingFactory
         try { lot.Build(); }
         catch (Exception ex) { GD.PushError($"building {spec}: {ex}"); }
         var bounds = near.Bounds(); if (bounds.Position.Y < -4) bounds = new Aabb(new Vector3(bounds.Position.X, -4, bounds.Position.Z), new Vector3(bounds.Size.X, bounds.End.Y + 4, bounds.Size.Z)); /* the wall under a lot goes deeper, but does not count for how big a building looks */ float height = MathF.Max(lot.Top, bounds.End.Y); e.Spots = lot.Spots.ToArray(); e.Plan = LotPlan.Of(lot); if (wantNear && e.People == null) e.People = lot.Outdoors();
-        if (wantFar) { far.Tall(height); if (e.Shape == null) { var s = FarShape.From(far, height, bounds, lot.Trees.ToArray()); s.Front = FrontOf(spec, far); s.Pieces = lot.Pieces.FindAll(p => p.Far >= 0).ToArray(); s.Snug = lot.Hugs.ToArray(); s.Plan = e.Plan; e.Shape = s; } }
+        if (wantNear) OpenSides.Close(near, e.Open ??= OpenSides.Find(near), lot.Pieces, true); if (wantFar) { OpenSides.Close(far, OpenSides.Find(far), lot.Pieces, false); far.Tall(height); if (e.Shape == null) { var s = FarShape.From(far, height, bounds, lot.Trees.ToArray()); s.Front = FrontOf(spec, far); s.Pieces = lot.Pieces.FindAll(p => p.Far >= 0).ToArray(); s.Snug = lot.Hugs.ToArray(); s.Plan = e.Plan; e.Shape = s; } }
         if (wantNear) { var lods = FarShape.Lods(near); int idx = near.Indices; if (lods != null) foreach (var v in lods.Values) idx += v.AsInt32Array().Length; e.Bytes = near.Verts * 36 + idx * (near.Verts < 65536 ? 2 : 4); near.Tall(height); e.Near = near.ToMesh(_mat, lods); Interlocked.Add(ref _nearBytes, e.Bytes); }
         return far;
     }

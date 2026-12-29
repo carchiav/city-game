@@ -24,7 +24,7 @@ public partial class Life
     /// <summary>One direction of a freeway in the circle: whether its cars are there. Once they are it stays so until the road is out of the circle again.</summary>
     sealed class Filled { public int Tries, Seen; public float Since, /* since when a busy freeway has hardly any cars although it is open */ Thin; public bool Open; }
     struct Stretch { public RoadEdge E; public int Way, Goal; public float Far, Ahead, Cars, Queue; public Filled State; }
-    readonly List<Stretch> _fw = new(); readonly Dictionary<int, Filled> _fwState = new(); readonly Dictionary<int, int> _fwCars = new(); readonly List<(Trip t, float upTo)> _fwPicks = new(); readonly List<RoadEdge> _fwRoads = new(); readonly float[] _fwRings = new float[42];
+    readonly List<Stretch> _fw = new(); readonly Dictionary<int, Filled> _fwState = new(); readonly Dictionary<int, int> _fwCars = new(); List<(Trip t, float upTo)> _fwPicks = new(); readonly List<RoadEdge> _fwRoads = new(); readonly float[] _fwRings = new float[42];
     Vector2 _fwAt, _fwScanAt, _fwFrom, _fwPace; float _fwR, _fwWait, _fwAge; int _fwFor = -1, _fwNext, _fwBand, _fwTick; bool _fwCold = true, _fwOpening;
 
     /// <summary>For tests: how far freeways are loaded, the cars beyond the streets, and how many directions are loaded and how many of those still wait for their cars.</summary>
@@ -133,12 +133,19 @@ public partial class Life
     void MeetFreeways() { if (FarCars.On) { _fwMet.Clear(); return; } var seen = new HashSet<int>(); foreach (int i in _fast) { int key = _near[i].E.Id * 2 + _near[i].Way; seen.Add(key); _fwMet.TryAdd(key, _clock); } foreach (int key in _fwMet.Keys) if (!seen.Contains(key)) _fwMet.Remove(key); }
 
     /// <summary>Everybody who drives along this side of a road at this hour, weighed as PickTrip does. A freeway has thousands of them: looked through once for several cars instead of once for each.</summary>
-    bool Gather(RoadEdge e, int way)
+    bool Gather(RoadEdge e, int way) { if (!_c.Traffic.CarTrips.TryGetValue(e.Id, out var l)) return false; _fwPicks = Choice(l, e.Id * 2 + way, 0, t => { for (int k = 0; k < t.Edges.Length; k++) if (t.Edges[k] == e.Id && t.Dirs[k] == way) return true; return false; }); return _fwPicks.Count > 0; }
+    /// <summary>A few hundred of the trips over a road, weighed for this hour: looked through every few seconds and not for each car. In a very big city tens of thousands drive on one piece of freeway. "kind" says what they were asked for.</summary>
+    List<(Trip t, float upTo)> Choice(List<Trip> all, int key, int kind, Func<Trip, bool> ok)
     {
-        _fwPicks.Clear(); if (!_c.Traffic.CarTrips.TryGetValue(e.Id, out var l)) return false; float h = _c.Hour, a = Junctions.At(Junctions.Out, h), b = Junctions.At(Junctions.Home, h), o = Junctions.At(Junctions.Other, h), f = Junctions.At(Junctions.Lorry, h), sum = 0;
-        foreach (var t in l) for (int k = 0; k < t.Edges.Length; k++) if (t.Edges[k] == e.Id && t.Dirs[k] == way) { sum += Likely(t, a, b, o, f); _fwPicks.Add((t, sum)); break; } return sum > 0;
+        if (_choices.TryGetValue((key, kind), out var c) && c.of == all && _clock >= c.at && _clock - c.at < 6) return c.l; if (_choices.Count > 4000) _choices.Clear();
+        var l = c.of == null ? new List<(Trip t, float upTo)>() : c.l; l.Clear(); float h = _c.Hour, a = Junctions.At(Junctions.Out, h), b = Junctions.At(Junctions.Home, h), o = Junctions.At(Junctions.Other, h), f = Junctions.At(Junctions.Lorry, h), sum = 0; const int Some = 300;
+        // From a long list every n-th, beginning anywhere. Who asks for something rare gets the whole list.
+        int step = Math.Max(1, all.Count / (Some * 2)), from = step > 1 ? _r.Next(step) : 0; for (int i = from; i < all.Count; i += step) { var t = all[i]; if (ok(t)) { sum += Likely(t, a, b, o, f); l.Add((t, sum)); } } if (step > 1 && l.Count < 40) { l.Clear(); sum = 0; for (int i = 0; i < all.Count && l.Count < Some * 2; i++) { var t = all[i]; if (ok(t)) { sum += Likely(t, a, b, o, f); l.Add((t, sum)); } } }
+        _choices[(key, kind)] = (_clock, all, l); return l;
     }
-    Trip Gathered() { float u = (float)_r.NextDouble() * _fwPicks[^1].upTo; int lo = 0, hi = _fwPicks.Count - 1; while (lo < hi) { int m = (lo + hi) / 2; if (_fwPicks[m].upTo < u) lo = m + 1; else hi = m; } return _fwPicks[lo].t; }
+    readonly Dictionary<(int, int), (float at, object of, List<(Trip t, float upTo)> l)> _choices = new();
+    Trip PickAt(List<Trip> all, int key, int kind, Func<Trip, bool> ok) { var l = Choice(all, key, kind, ok); return l.Count == 0 ? null : OneOf(l); }
+    Trip Gathered() => OneOf(_fwPicks); Trip OneOf(List<(Trip t, float upTo)> l) { float u = (float)_r.NextDouble() * l[^1].upTo; int lo = 0, hi = l.Count - 1; while (lo < hi) { int m = (lo + hi) / 2; if (l[m].upTo < u) lo = m + 1; else hi = m; } return l[lo].t; }
 
     /// <summary>A car has just been sent out on this road.</summary>
     void Sent(RoadEdge e, int way) { if (e.T.Fast) { int key = e.Id * 2 + way; _fwCars[key] = _fwCars.GetValueOrDefault(key) + 1; } }

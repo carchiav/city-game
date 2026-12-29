@@ -452,9 +452,9 @@ sealed partial class Lot
         {
             var c = a + f * (len * i / n);
             for (int k = 0; k < 6; k++) { float j = k == 0 || k == 5 ? 0 : R.F(-0.05f, 0.05f); cur[k] = c + r * (-prof[k].X * w + j) + Vector3.Up * (prof[k].Y * h + j); }
-            if (i > 0) for (int k = 0; k < 5; k++) Quad(prev[k], prev[k + 1], cur[k + 1], cur[k], m, k == 0 ? 0.6f : 1, 1);
-            else { for (int k = 0; k < 6; k++) e[k] = cur[5 - k]; Poly(e, m); }
-            if (i == n) Poly(cur, m);
+            if (i > 0) for (int k = 0; k < 5; k++) Quad(prev[k], cur[k], cur[k + 1], prev[k + 1], m, k == 0 ? 0.6f : 1, 1);
+            else Poly(cur, m);
+            if (i == n) { for (int k = 0; k < 6; k++) e[k] = cur[5 - k]; Poly(e, m); }
             cur.CopyTo(prev);
         }
         Note(Stay.Line, from, 0, ax, az, bx, bz); Load(s);

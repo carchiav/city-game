@@ -94,7 +94,7 @@ public partial class Hud : Control
     }
 
     public override void _Process(double delta)
-    {
+    { using var _lapse = City.Lapse("frame Hud");
         // Panels shrink to what is in them, and a window that is still too tall for the screen is scaled to fit.
         // What doesn't fit on the screen scrolls.
         if (_info.Visible) { float need = _infoBox.GetCombinedMinimumSize().Y, room = Size.Y - 78 - 24 - 12, h = Math.Min(need, Math.Max(120, room)), w = need > h ? 340 : 322 /* the bar is 8 wide and stands 10 away */; if (MathF.Abs(_infoScroll.CustomMinimumSize.Y - h) > 1 || _infoScroll.CustomMinimumSize.X != w) { _infoScroll.VerticalScrollMode = need > h ? ScrollContainer.ScrollMode.ShowAlways : ScrollContainer.ScrollMode.ShowNever; /* left to itself the bar comes and goes every other frame */ _infoScroll.CustomMinimumSize = new Vector2(w, h); _info.ResetSize(); } }

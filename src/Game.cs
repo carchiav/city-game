@@ -131,7 +131,7 @@ public partial class Game : Node3D
         if (Playing && !City.Over) { long tk = System.Diagnostics.Stopwatch.GetTimestamp(); City.Tick(dt); double tms = System.Diagnostics.Stopwatch.GetElapsedTime(tk).TotalMilliseconds; SimMs += (tms - SimMs) * 0.05; SimWorst = Math.Max(tms, SimWorst * 0.997); } Overlay.MetresPerPixel = 2 * Rig.Shown * MathF.Tan(Rig.Cam.Fov * MathF.PI / 360) / Math.Max(1, GetViewport().GetVisibleRect().Size.Y);
         PointAtGround(); bool ui = OverUi; if (Tool != null) { Tool.Process(dt); if (_hasHover) Tool.Hover(_hover, ui); } Life.Under = Tunnels.Visible = Below; bool grid = Tool is RoadTool or CivicTool { Def: not null } && !ui && _hasHover; _terrain.SetGrid(grid ? 0.6f : 0, _hover, 160);
         City.Clocked("life", () => Life.Step(dt, Rig.ShownFocus, Rig.Cam.GlobalPosition, Rig.Shown, Gfx.Night, Map.On)); City.Clocked("far cars", () => Far.Step(dt, Life.Moved, new Vector2(Rig.ShownFocus.X, Rig.ShownFocus.Z), Life.Real, Map.On)); Birds.Step(dt, Life.Moved, Rig.ShownFocus, Rig.Shown, Hour, Map.On || View != DataView.None); // MAP: nobody to draw; Life fills the streets there only once the map is zoomed in
-        if ((_push -= delta) <= 0) { _push = 2; City.Clocked("road colors", PushRoads); } if (View != DataView.None && (_dataT -= delta) <= 0) { _dataT = 1.2; PaintData(); } City.Clocked("hood frame", () => HoodFrame(delta)); if (_stopsFor != City.LinesDrawn) { _stopsFor = City.LinesDrawn; ShowStops(); }
+        if ((_push -= delta) <= 0) { bool now = _push < -1e6 || _paintFor != City.RoadsVersion || City.Net.Edges.Count < 6000; _push = 2; if (now) City.Clocked("road colors", PushRoads); else _painting ??= City.Net.Edges.Values.ToArray(); } if (_painting != null) City.Clocked("road colors", PaintSome); if (View != DataView.None && (_dataT -= delta) <= 0) { _dataT = 1.2; PaintData(); } City.Clocked("hood frame", () => HoodFrame(delta)); if (_stopsFor != City.LinesDrawn) { _stopsFor = City.LinesDrawn; ShowStops(); }
         if (Playing && !Visiting && !City.Guided && TestCity == null && AutosaveMinutes > 0 && (_autosave += delta) > AutosaveMinutes * 60) { _autosave = 0; Autosave(); }
     }
 
@@ -168,16 +168,24 @@ public partial class Game : Node3D
         var p = _hover; for (int i = 0; i < 6; i++) { float t = (City.Hf.Sample(p.X, p.Y) - RoadPlanner.Deep - o.Y) / d.Y; if (t < 0) return; p = new Vector2(Math.Clamp(o.X + d.X * t, 0, W.Size), Math.Clamp(o.Z + d.Z * t, 0, W.Size)); } _hover = p;
     }
 
+    RoadEdge[] _painting; int _painted, _paintFor = -1, _paintMarks;
+    void Paint(RoadEdge e) => Roads.SetData(e.Slot, View == DataView.Parking ? City.ParkLook(e) : City.Looks(e, City.Busy(e)), MathF.Min(1, e.TotalCars / 9000f), Glow(e.Slot));
+    /// <summary>The colors of a big city a few roads a frame, so that no frame waits for all of them. The marks of kerbs and lanes only change with roads and lots: every fifth time is enough for the lots.</summary>
+    void PaintSome()
+    {
+        if (_paintFor != City.RoadsVersion) { PushRoads(); return; } int to = Math.Min(_painting.Length, _painted + Math.Max(600, _painting.Length / 50)); for (; _painted < to; _painted++) Paint(_painting[_painted]); if (_painted < _painting.Length) return;
+        _painting = null; _painted = 0; Roads.PushData(); if (++_paintMarks % 5 == 2) { City.KerbMarks(Roads.Kerbs.Bits); Roads.Kerbs.Push(); } else if (_paintMarks % 5 == 4) { City.LaneMarks(Roads.Arrows.Bits); Roads.Arrows.Push(); }
+    }
     void PushRoads()
     {
-        Roads.Hold(); foreach (var e in City.Net.Edges.Values) Roads.SetData(e.Slot, View == DataView.Parking ? City.ParkLook(e) : City.Looks(e, City.Busy(e)), MathF.Min(1, e.TotalCars / 9000f), Glow(e.Slot)); Roads.PushData(); City.KerbMarks(Roads.Kerbs.Bits); Roads.Kerbs.Push(); City.LaneMarks(Roads.Arrows.Bits); Roads.Arrows.Push();
+        _painting = null; _painted = 0; _paintFor = City.RoadsVersion; Roads.Hold(); foreach (var e in City.Net.Edges.Values) Paint(e); Roads.PushData(); City.KerbMarks(Roads.Kerbs.Bits); Roads.Kerbs.Push(); City.LaneMarks(Roads.Arrows.Bits); Roads.Arrows.Push();
     }
 
     // ------------------------------------------------------------ data maps
 
     public void SetView(DataView v)
     {
-        View = v; Sky.DataView = v is DataView.None or DataView.Zones ? 0 : 1; Roads?.SetTrafficView(v == DataView.Traffic ? 1 : v == DataView.Parking ? 2 : 0); _push = 0; if (Tool is not (ZoneTool or CenterTool)) Zones?.Show(v == DataView.Zones || Tool is RoadTool, v == DataView.Zones); _dataT = 0; if (v is DataView.None or DataView.Traffic or DataView.Zones or DataView.Flows or DataView.Transit or DataView.Under) _terrain?.SetOverlay(null, 0); _tintFor = -1; Hud.RefreshView(); if (DozeT != null) { DozeT.Glass = v == DataView.Transit; if (Tool == DozeT) Hud.RefreshTool(); /* what it takes first depends on the view */ }
+        View = v; Sky.DataView = v is DataView.None or DataView.Zones ? 0 : 1; Roads?.SetTrafficView(v == DataView.Traffic ? 1 : v == DataView.Parking ? 2 : 0); _push = -1e9; /* at once */ if (Tool is not (ZoneTool or CenterTool)) Zones?.Show(v == DataView.Zones || Tool is RoadTool, v == DataView.Zones); _dataT = 0; if (v is DataView.None or DataView.Traffic or DataView.Zones or DataView.Flows or DataView.Transit or DataView.Under) _terrain?.SetOverlay(null, 0); _tintFor = -1; Hud.RefreshView(); if (DozeT != null) { DozeT.Glass = v == DataView.Transit; if (Tool == DozeT) Hud.RefreshTool(); /* what it takes first depends on the view */ }
     }
     public static Color Ramp(float v, bool goodHigh) { v = Math.Clamp(v, 0, 1); if (!goodHigh) v = 1 - v; var a = new Color(0.82f, 0.16f, 0.13f); var b = new Color(0.97f, 0.78f, 0.24f); var c = new Color(0.17f, 0.66f, 0.33f); return v < 0.5f ? a.Lerp(b, v * 2) : b.Lerp(c, v * 2 - 1); }
     void PaintData()
@@ -379,7 +387,9 @@ public static class Settings
     public static void Load()
     {
         var f = new ConfigFile(); bool has = f.Load(File) == Error.Ok; bool small = RenderingServer.GetVideoAdapterType() != RenderingDevice.DeviceType.DiscreteGpu;
-        Gfx.Preset = has ? (GfxPreset)(int)f.GetValue("video", "preset", 1) : small ? Weak ? GfxPreset.Low : GfxPreset.Medium : Strong ? GfxPreset.Ultra : GfxPreset.High; Gfx.Scale = (float)f.GetValue("video", "scale", 0f); Sfx.Volume = (float)f.GetValue("sound", "volume", 0.6f); UiScale = (float)f.GetValue("ui", "scale", 1f); People = (int)f.GetValue("city", "people", 0); Units.Metric = (bool)f.GetValue("ui", "metric", false); Player = Session.Clean((string)f.GetValue("party", "name", ""), 24); Rooms = Session.Clean((string)f.GetValue("party", "rooms", ""), 200); try { byte[] key = Convert.FromHexString((string)f.GetValue("party", "key", "")); CityGame.Rooms.Secret = key.Length == 32 ? key : null; } catch (FormatException) { } Seen = has ? (string)f.GetValue("ui", "seen", "") : Updates.Mine; Edge = (bool)f.GetValue("ui", "edge", false); Days = (bool)f.GetValue("ui", "daycycle", true); Unlock((string)f.GetValue("ui", "extra", ""));
+        Gfx.Preset = ForTest is { } wish ? wish : has ? (GfxPreset)(int)f.GetValue("video", "preset", 1) : small ? Weak ? GfxPreset.Low : GfxPreset.Medium : Strong ? GfxPreset.Ultra : GfxPreset.High; Gfx.Scale = (float)f.GetValue("video", "scale", 0f); Sfx.Volume = (float)f.GetValue("sound", "volume", 0.6f); UiScale = (float)f.GetValue("ui", "scale", 1f); People = (int)f.GetValue("city", "people", 0); Units.Metric = (bool)f.GetValue("ui", "metric", false); Player = Session.Clean((string)f.GetValue("party", "name", ""), 24); Rooms = Session.Clean((string)f.GetValue("party", "rooms", ""), 200); try { byte[] key = Convert.FromHexString((string)f.GetValue("party", "key", "")); CityGame.Rooms.Secret = key.Length == 32 ? key : null; } catch (FormatException) { } Seen = has ? (string)f.GetValue("ui", "seen", "") : Updates.Mine; Edge = (bool)f.GetValue("ui", "edge", false); Days = (bool)f.GetValue("ui", "daycycle", true); Unlock((string)f.GetValue("ui", "extra", ""));
     }
+    /// <summary>For tests: the graphics from the start, or everything would be drawn twice.</summary>
+    public static GfxPreset? ForTest;
     public static void Save(Game g) { var f = new ConfigFile(); f.SetValue("video", "preset", (int)Gfx.Preset); f.SetValue("video", "scale", Gfx.Scale); f.SetValue("sound", "volume", Sfx.Volume); f.SetValue("ui", "scale", UiScale); f.SetValue("city", "people", People); f.SetValue("ui", "metric", Units.Metric); f.SetValue("party", "name", Player); f.SetValue("party", "rooms", Rooms); f.SetValue("party", "key", CityGame.Rooms.Secret is { } key ? Convert.ToHexString(key) : ""); f.SetValue("ui", "extra", _dev); f.SetValue("ui", "seen", Seen); f.SetValue("ui", "edge", g.Rig.EdgeScroll); f.SetValue("ui", "daycycle", g.DayCycle); f.Save(File); }
 }

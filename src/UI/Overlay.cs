@@ -53,7 +53,7 @@ public partial class Overlay : Control
         if (string.IsNullOrEmpty(text) || !Project(at, out var s)) return false; var sz = _font.GetStringSize(text, HorizontalAlignment.Left, -1, size); var box = new Rect2(s - sz * 0.5f, sz); if (!new Rect2(Vector2.Zero, Size).Encloses(box)) return false; var wide = box.GrowIndividual(apart, apart * 0.6f, apart, apart * 0.6f); foreach (var r in _tags) if (r.Intersects(wide)) return false; _tags.Add(box); Names++;
         var p = new Vector2(box.Position.X, box.Position.Y + _font.GetAscent(size)); DrawStringOutline(_font, p, text, HorizontalAlignment.Left, -1, size, 4, new Color(0.08f, 0.10f, 0.11f, c.A * 0.45f)); DrawString(_font, p, text, HorizontalAlignment.Left, -1, size, c); return true;
     }
-    public override void _Draw() { _tags.Clear(); Boxes = Names = 0; if (Cam != null) Paint?.Invoke(this); }
+    public override void _Draw() { using var _lapse = City.Lapse("draw over the city"); _tags.Clear(); Boxes = Names = 0; if (Cam != null) Paint?.Invoke(this); }
 
     bool Project(Vector3 p, out Vector2 s) { if (Cam.IsPositionBehind(p)) { s = default; return false; } s = Cam.UnprojectPosition(p); return s.X > -4000 && s.X < 8000 && s.Y > -4000 && s.Y < 8000; }
 

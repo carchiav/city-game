@@ -44,7 +44,7 @@ public partial class TunnelView : Node3D
     }
 
     public override void _Process(double delta)
-    {
+    { using var _lapse = City.Lapse("frame TunnelView");
         if (!Visible || _c == null) { _look = 0; return; } if ((_look -= delta) <= 0) { _look = 0.4; var now = (_c.RailVersion, _c.LinesDrawn, Paints()); if (now != _made) { _made = now; Rebuild(); } }
         _head.Begin(); _mid.Begin(); foreach (var x in _life.Below) { bool end = x.Kind == RailKind.SubwayTail; var z = x.Dir.Normalized(); if (end) z = -z; var r = Vector3.Up.Cross(z).Normalized(); var k = RailRenderer.LineColor(x.Paint).SrgbToLinear(); /* how far the doors are open, plus 1 for a car in the middle, below zero where the car faces backwards */ float open = (Math.Clamp(x.Doors, 0, 1) * 0.9f + 0.01f + (x.Kind == RailKind.SubwayMid ? 1 : 0)) * (end ? -1 : 1); (x.Kind == RailKind.SubwayMid ? _mid : _head).Add(r, z.Cross(r), z, x.Pos, k.R, k.G, k.B, open); } _head.End(); _mid.End();
     }

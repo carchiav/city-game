@@ -74,7 +74,7 @@ public sealed partial class City
     /// <summary>Advances the city by real seconds. Returns quickly; heavy traffic work runs on another thread.</summary>
     public void Tick(float dt)
     {
-        Clocked("traffic result", PumpTraffic);
+        Clocked("traffic result", PumpTraffic); AfterRest();
         if (ServicesDirty) { Clocked("services", UpdateServices); ServicesDirty = false; }
         if (Guest) { GuestTick(dt); return; } if (Paused) return;
         float part = Math.Min(dt, 0.25f) / MonthSeconds[Math.Clamp(Speed, 1, Fastest) - 1], days = part * DaysNow; double hours = part * 24.0; Clock += hours / LongDay; Clocked("queues", () => Flowing(hours, hours / LongDay)); Crashes(days / DaysNow * 24); BurnFires(dt); if (!DateHeld) _acc += days * Beats;
@@ -82,8 +82,10 @@ public sealed partial class City
         if (_jobs.Count > 0) { var j = _jobs.Dequeue(); Clocked(j.Method.Name, j); } else if (_acc >= 1) { _acc -= 1; Beat(); }
     }
     /// <summary>For tests: told what each step of the city is called and how many milliseconds it took.</summary>
-    public static Action<string, double> Timed; internal static void Clocked(string what, Action a) { if (Timed == null) { a(); return; } long t = System.Diagnostics.Stopwatch.GetTimestamp(); a(); Timed(what, System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds); }
+    public static Action<string, double> Timed; /* and how many bytes of memory it asked for */ public static Action<string, long> Weighed; internal static void Clocked(string what, Action a) { if (Timed == null) { a(); return; } long t = System.Diagnostics.Stopwatch.GetTimestamp(), had = GC.GetAllocatedBytesForCurrentThread(); a(); Timed?.Invoke(what, System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds); Weighed?.Invoke(what, GC.GetAllocatedBytesForCurrentThread() - had); }
 
+    /// <summary>The same for the rest of a method: using var _ = City.Lapse("name").</summary>
+    public static Stretch Lapse(string what) => new(Timed == null ? null : what); public readonly struct Stretch : IDisposable { readonly string _what; readonly long _t; public Stretch(string what) { _what = what; _t = what == null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp(); } public void Dispose() { if (_what != null) Timed?.Invoke(_what, System.Diagnostics.Stopwatch.GetElapsedTime(_t).TotalMilliseconds); } }
     /// <summary>A whole date at once, for tests and for catching up.</summary>
     public void StepDay() { while (_jobs.Count > 0) _jobs.Dequeue()(); for (int k = 0; k < Beats; k++) { double h = 24.0 / DaysNow / Beats; Clock += h; Flowing(h, h, true); Crashes(24f / DaysNow / Beats); BurnFires(MonthSeconds[0] / DaysNow / Beats); Beat(); while (_jobs.Count > 0) _jobs.Dequeue()(); } }
 
@@ -145,22 +147,22 @@ public sealed partial class City
 
     float Fund(CivicDef d) => Funding.TryGetValue(d.Group, out float f) ? f : 1;
 
-    void UpdateServices() => UpdateServices(0, 9);
+    List<(Vector2 at, float radius, float v)>[] _roundMarks; void UpdateServices() => UpdateServices(0, 9);
     readonly List<(Vector2 at, float radius, float v)>[] _marked = new List<(Vector2, float, float)>[9]; /// <summary>For tests: how many service maps were drawn, and how many were the same as before.</summary>
     public int MapsDrawn, MapsKept;
     /// <summary>The regular round draws three of the nine maps at a time, each in a frame of its own. Whatever the player changes is drawn at once.</summary>
     void UpdateServices(int first, int count)
     {
         // Each map on its own thread: a big city has many hundred parks and stations, and some of them reach a kilometer.
-        var maps = new[] { CovPolice, CovFire, CovHealth, CovSchool, CovHigh, CovCollege, CovCulture, CovPark, _civicValue }; var marks = maps.Select(_ => new List<(Vector2 at, float radius, float v)>()).ToArray();
-        foreach (var b in Buildings.Values)
+        var maps = new[] { CovPolice, CovFire, CovHealth, CovSchool, CovHigh, CovCollege, CovCulture, CovPark, _civicValue }; var marks = first > 0 && _roundMarks != null ? _roundMarks : null; /* the second and third part of a round draw what the first one found */
+        if (marks == null) { marks = maps.Select(_ => new List<(Vector2 at, float radius, float v)>()).ToArray(); ListServing(); foreach (var b in Buildings.Values)
         {
             if (b.Base) continue; var d = b.Civic; if (d == null && b.Look >= Look.UqStacked && b.State == BuildState.Active && Special.Of(b.Look) is { Value: > 0 } odd) marks[8].Add((b.Center, odd.Radius, odd.Value)); /* people like to live near something special */ if (d == null || b.State != BuildState.Active) continue;
             float f = Fund(d) * (b.Powered || d.Group == "Parks" ? 1 : 0.35f) * Load(b); float room = b.Places > 1 && d.Students > 0 ? Math.Clamp(1.1f * b.Places / Math.Max(1, b.Users), 0.35f, 1) * SchoolStaff : 1;
             void Mark(int map, float v) => marks[map].Add((b.Center, d.Radius, v));
             if (d.Police > 0) Mark(0, d.Police * f); if (d.Fire > 0) Mark(1, d.Fire * f); if (d.Health > 0) Mark(2, d.Health * f); if (d.School > 0) Mark(3, d.School * f * room); if (d.High > 0) Mark(4, d.High * f * room);
             if (d.College > 0) Mark(5, d.College * f * room); if (d.Culture > 0) Mark(6, d.Culture * f); if (d.Park > 0) Mark(7, d.Park * (0.4f + 0.6f * f)); if (d.Value != 0) Mark(8, d.Value);
-        }
+        } } _roundMarks = first + count < 9 ? marks : null;
         // A map whose places are exactly the same as last time is still right.
         var todo = Enumerable.Range(first, count).Where(k => _marked[k] == null || !marks[k].SequenceEqual(_marked[k])).ToArray(); MapsDrawn += todo.Length; MapsKept += count - todo.Length; if (todo.Length == 0) return;
         const int Bands = 24; Parallel.For(0, todo.Length * Bands, q => { int k = todo[q / Bands], top = N * (q % Bands) / Bands, below = N * (q % Bands + 1) / Bands; Array.Clear(maps[k], top * N, (below - top) * N); foreach (var (at, radius, v) in marks[k]) Stamp(maps[k], at, radius, v, k < 7, top, below); }); foreach (int k in todo) _marked[k] = marks[k];
@@ -330,6 +332,12 @@ public sealed partial class City
     {
         RefreshFree(); CountUprooted();
         int tries = Math.Min(46, 7 + Population / 400) + Math.Clamp((Population - 20000) / 3500, 0, 110); RefreshVacant(); if (Boost && Push > 1) tries = (int)(tries * Push);
+        // In a very big city a few builders a frame, or all of them together would hold it up.
+        for (; tries > 24 && !Boost; tries -= 16) _jobs.Enqueue(() => Clocked("Develop", () => Build(16))); Build(tries);
+    }
+    void Build(int tries)
+    {
+        if (_freeVersion != Zones.Version) { RefreshFree(); RefreshVacant(); }
         for (int t = 0; t < tries; t++)
         {
             // Pick a type with demand, favouring the most wanted.
@@ -590,9 +598,14 @@ public sealed partial class City
 
     // ------------------------------------------------------------ occupancy, decline, education
 
+    /// <summary>Every building gets a little older. A very big city takes them in parts, one a frame.</summary>
     void Aging()
     {
-        foreach (var b in _grown.ToArray())
+        var all = _grown.ToArray(); const int Part = 30000; for (int from = Part; from < all.Length; from += Part) { int at = from; _jobs.Enqueue(() => Clocked("Aging", () => Age(all.AsSpan(at, Math.Min(Part, all.Length - at))))); } Age(all.AsSpan(0, Math.Min(Part, all.Length)));
+    }
+    void Age(ReadOnlySpan<Building> some)
+    {
+        foreach (var b in some)
         {
             if (b.State == BuildState.Construction || !Buildings.ContainsKey(b.Id)) continue;
             int i = W.SimIndex(b.Center.X, b.Center.Y);

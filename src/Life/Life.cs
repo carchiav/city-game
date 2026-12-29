@@ -63,7 +63,7 @@ public partial class Life : Node3D
         // The same in the first seconds after a city opens, until the routes are counted: before that nobody knows who drives where.
         bool blank = near && !_c.Counted; if (!near || blank) _warm = 1; else { if (_away) { _scan = 0; _parkScan = 0; } _warm -= Math.Min(dt, 0.02f) * (map ? 0.5f : 1); } _away = !near || blank; _clock += dt; Moved = move; Real = !FarCars.On ? 1e9f : camDist < (Gfx.Preset == GfxPreset.Ultra ? 2600 : 1700) ? reach : 0; _drawAt = at; _fillMs = Opening.On ? Opening.Room : map ? 4 : back && Real > 0 ? 24 /* the map was closed before the streets were full: the nearest cars come at once, while its last picture still covers them */ : Flies ? 3.5 /* the camera is on its way and FarCars draws what is not there yet: smooth pictures come first, the streets are filled where it stops */ : 8;
         _lineReach = Real > 0 ? reach : 0; if (_away || Empty) ForgetStreets();
-        long t1 = t0; void Lap(int k) { long t = System.Diagnostics.Stopwatch.GetTimestamp(); double ms = (t - t1) * 1000.0 / System.Diagnostics.Stopwatch.Frequency; Laps[k] += ms; City.Timed?.Invoke(LapNames[k], ms); t1 = t; } Lap(5);
+        long t1 = t0, held = City.Weighed == null ? 0 : GC.GetAllocatedBytesForCurrentThread(); void Lap(int k) { long t = System.Diagnostics.Stopwatch.GetTimestamp(); double ms = (t - t1) * 1000.0 / System.Diagnostics.Stopwatch.Frequency; Laps[k] += ms; City.Timed?.Invoke(LapNames[k], ms); if (City.Weighed != null) { long now = GC.GetAllocatedBytesForCurrentThread(); City.Weighed(LapNames[k], now - held); held = now; } t1 = t; } Lap(5);
         if ((_parkScan -= dt) <= 0) { _parkScan = 1.5f; if (camDist < 900 * Math.Max(1, Gfx.Reach * 0.7f)) Park(at, Math.Min(reach, 420 * Math.Max(1, Gfx.Reach * 0.8f)), cam); else _standing.Clear(); } Lap(9);
         if ((_scan -= dt) <= 0) { _scan = 0.4f; Scan(at, ahead, reach, feet); DropOldLines(); if (near) SpawnTrams(at, reach); if (_c.Blazes.Count > 0) StepEngines(at, reach); } else if (!_away && Hurries(ahead, reach, dt)) Scan(at, ahead, reach, feet, true); /* a fast camera covers 400 m between two counts */
         Lap(10); LookOut(cam);
@@ -223,6 +223,7 @@ public partial class Life : Node3D
     readonly List<(Trip t, float w)> _picks = new();
     // ------------------------------------------------------------ who is it
 
+    readonly Dictionary<int, int> _crew = new(); object _crewOf; // where somebody lives who works at a place, for all places at once
     Person Rider(Trip t)
     {
         if (t.Through) { var l = _c.Traffic.Trips; for (int i = 0; i < 40 && l.Count > 0; i++) { var x = l[_r.Next(l.Count)]; if (_c.Buildings.TryGetValue(x.Back ? x.To : x.From, out var like) && like.IsHome && like.Count > 0) return People.Stranger(_c, like, _r.Next(like.Count), _r.Next(1 << 20)); } return null; }
@@ -230,7 +231,7 @@ public partial class Life : Node3D
         if (home == 0)
         {
             // Lorry drivers live wherever somebody commutes to that yard from, or anywhere modest.
-            int yard = t.From != 0 ? t.From : t.To; foreach (var x in _c.Traffic.Trips) if (x.Purpose == Purpose.Work && (x.Back ? x.From : x.To) == yard) { home = x.Back ? x.To : x.From; break; }
+            int yard = t.From != 0 ? t.From : t.To; if (_crewOf != _c.Traffic) { _crewOf = _c.Traffic; _crew.Clear(); foreach (var x in _c.Traffic.Trips) if (x.Purpose == Purpose.Work) _crew.TryAdd(x.Back ? x.From : x.To, x.Back ? x.To : x.From); } home = _crew.GetValueOrDefault(yard);
             if (home == 0) { var hs = _c.Traffic.Trips; for (int i = 0; i < 40 && hs.Count > 0; i++) { var x = hs[(yard * 31 + i) % hs.Count]; if (x.Purpose != Purpose.Freight) { home = x.Back ? x.To : x.From; break; } } }
         }
         if (!_c.Buildings.TryGetValue(home, out var h) || !h.IsHome || h.Count < 1) return null;
@@ -249,7 +250,7 @@ public partial class Life : Node3D
 
     bool AddWalker(RoadEdge e, bool seen)
     {
-        if (!_c.Traffic.WalkTrips.TryGetValue(e.Id, out var l)) return false; var t = PickTrip(l, t => !seen || t.Edges[0] == e.Id); if (t == null) return false; var p = Rider(t); if (p == null) return false;
+        if (!_c.Traffic.WalkTrips.TryGetValue(e.Id, out var l)) return false; var t = PickAt(l, e.Id * 2, seen ? 2 : 3, t => !seen || t.Edges[0] == e.Id); if (t == null) return false; var p = Rider(t); if (p == null) return false;
         var w = MakeWalker(p, t); if (w == null) return false;
         if (!seen)
         {
@@ -448,7 +449,7 @@ public partial class Life : Node3D
     bool AddCar(RoadEdge e, int way, Dictionary<int, List<Trip>> from, bool bus, bool seen, float queue, bool first = false, Trip given = null)
     {
         if (!from.TryGetValue(e.Id, out var l)) return No(e, way, "no trips"); int At(Trip t) { for (int k = 0; k < t.Edges.Length; k++) if (t.Edges[k] == e.Id && t.Dirs[k] == way) return k; return -1; }
-        bool gate = seen && !bus && (way == 0 ? e.A : e.B).Outside; /* in at the edge of the map */ var line1 = !seen && !bus ? ForLine(e, way, l) : null; /* the line for an exit gets its cars first, then the lanes beside it */ bool lined = !seen && !bus && InLine(e, way) >= 0.5f; var t = line1 ?? given ?? PickTrip(l, t => seen ? t.Edges[0] == e.Id && t.Dirs[0] == way && (t.From != 0 || gate) : At(t) is >= 0 and var k && !(lined && Exits(t, k)) /* they stand in the line, not beside it */); if (t == null) return No(e, way, "nobody drives this way"); if (!bus && !_c.OnItsSide(t)) return No(e, way, "wrong side"); int i = At(t); if (i < 0 || seen && i != 0) return false; if (line1 == null && !bus && !first && !(_warm > 0 && queue > 0.5f) /* a jam that stands already has its cars in it */ && IntoJam(t, i)) return No(e, way, "jam ahead");
+        bool gate = seen && !bus && (way == 0 ? e.A : e.B).Outside; /* in at the edge of the map */ var line1 = !seen && !bus ? ForLine(e, way, l) : null; /* the line for an exit gets its cars first, then the lanes beside it */ bool lined = !seen && !bus && InLine(e, way) >= 0.5f; var t = line1 ?? given ?? PickAt(l, e.Id * 2 + way, bus ? seen ? 7 : 6 : seen ? 1 : lined ? 5 : 0, t => seen ? t.Edges[0] == e.Id && t.Dirs[0] == way && (t.From != 0 || gate) : At(t) is >= 0 and var k && !(lined && Exits(t, k)) /* they stand in the line, not beside it */); if (t == null) return No(e, way, "nobody drives this way"); if (!bus && !_c.OnItsSide(t)) return No(e, way, "wrong side"); int i = At(t); if (i < 0 || seen && i != 0) return false; if (line1 == null && !bus && !first && !(_warm > 0 && queue > 0.5f) /* a jam that stands already has its cars in it */ && IntoJam(t, i)) return No(e, way, "jam ahead");
         var p = Rider(t); if (p == null) return No(e, way, "no driver"); var kind = bus ? VehicleKind.Bus : t.Mode == Mode.Truck ? (_r.Next(5) switch { 0 => VehicleKind.SemiTruck, 1 or 2 => VehicleKind.Van, _ => VehicleKind.BoxTruck }) : t.Through ? p.Seed % 7 == 0 ? VehicleKind.SemiTruck : p.Car : p.Seed % 41 == 0 ? VehicleKind.Taxi : p.Car;
         bool enters = gate && t.From == 0; if (seen && !enters) return !bus && t.Mode != Mode.Truck && PullOut(e, t, p, kind); var v = MakeCar(p, t, kind); if (v == null) return false; v.I = i; v.Turn = TurnAhead(v); int lane = PickLane(v, e); if (line1 != null) return StandInLine(v, e, way, (ln, at) => { lane = ln; return Fits(at); }) || No(e, way, "no place in the line"); queue = Math.Max(0, queue - InLine(e, way)); v.Want = lane; if (e.Flex && line1 == null && lane >= LanesNow(e, way)) lane = LanesNow(e, way) - 1; /* cars are parked further back in the turn lane: it gets over by itself */ float line = e.Length - CutOut(e, way), s0 = CutIn(e, way) + v.Len * 0.5f + 1, s1 = line - v.Len * 0.5f - 1;
         if (i == 0 && _c.Buildings.TryGetValue(t.From, out var fb) && fb.Edge == e) s0 = Math.Max(s0, way == 0 ? fb.EdgeS : e.Length - fb.EdgeS); bool last = i == t.Edges.Length - 1; if (last && v.End > 0) s1 = Math.Min(s1, v.End - 6); if (s1 - s0 < 1) return No(e, way, "too short");

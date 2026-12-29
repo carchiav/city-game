@@ -52,7 +52,7 @@ public sealed partial class MapLabels : Control
     // ------------------------------------------------------------ frame
 
     public override void _Process(double delta)
-    {
+    { using var _lapse = City.Lapse("frame MapLabels");
         if (_of != null || !Visible || _g.City == null || _g.Busy) return; float dt = Math.Min((float)delta, 0.05f); var cam = _g.Rig.Cam;
         if ((_again -= delta) <= 0) { _again = 1.5; var c = _g.City; var now = Now(c); if (now != _made) { _made = now; Gather(); _asked = true; } }
         if (cam.GlobalTransform != _cam || Size != _size) { _cam = cam.GlobalTransform; _size = Size; _moved = _asked = true; }

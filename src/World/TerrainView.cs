@@ -204,11 +204,11 @@ public partial class TerrainView : Node3D
         }
     }
 
-    void FillTile(int tile, byte[] height, byte[] shape)
+    void FillTile(int tile, byte[] height, byte[] shape, int from = 0, int to = int.MaxValue)
     {
         var (px, pz) = Where(tile); int tx = px * TileQuads - 1, tz = pz * TileQuads - 1, n = W.HN; var ap = _ap;
         var h = _hf.H; var hs = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(height.AsSpan()); var cover = EnvShared.Cover; if (cover != null && cover.Length != h.Length) cover = null; // left by a map of another size
-        for (int j = 0; j < TileTex; j++)
+        for (int j = from; j < Math.Min(to, TileTex); j++)
         {
             int fz = tz + j; bool whole = fz > 0 && fz < n - 1; int z = Math.Clamp(fz, 0, n - 1), zu = Math.Max(z - 1, 0) * n, zd = Math.Min(z + 1, n - 1) * n, zc = z * n;
             for (int i = 0; i < TileTex; i++)
@@ -244,27 +244,32 @@ public partial class TerrainView : Node3D
 
     readonly byte[] _bufH, _bufS;
 
-    void UploadDirty()
+    bool _allAtOnce = true; float _farWait; const float FarTiles = 1300; readonly List<(float d, int t)> _next = new();
+    /// <summary>Hands changed ground to the graphics card: the two nearest tiles at once, those far away one every half second. In a big city houses level their lots all over it, and each of them would send a whole tile. After opening a city all of them.</summary>
+    void UploadDirty(float dt)
     {
-        for (int t = 0; t < _dirty.Length; t++)
+        _next.Clear(); var p = GetViewport().GetCamera3D()?.GlobalPosition ?? Vector3.Zero; float size = W.Size / Tiles; for (int t = 0; t < _dirty.Length; t++) if (_dirty[t] != 0) { var (x, z) = Where(t); float dx = MathF.Max(MathF.Max(x * size - p.X, p.X - (x + 1) * size), 0), dz = MathF.Max(MathF.Max(z * size - p.Z, p.Z - (z + 1) * size), 0); _next.Add((dx * dx + dz * dz, t)); }
+        _farWait -= dt; int most = _allAtOnce ? int.MaxValue : 2; _allAtOnce = false; _next.Sort((a, b) => a.d.CompareTo(b.d)); int sent = 0;
+        foreach (var (d, t) in _next)
         {
-            byte what = _dirty[t]; if (what == 0) continue;
+            if (sent >= most) return; if (most < 100 && d > FarTiles * FarTiles) { if (_farWait > 0 || sent > 0) return; _farWait = 0.5f; most = 1; } sent++;
+            byte what = _dirty[t];
             _dirty[t] = 0;
-            FillTile(t, _bufH, _bufS);
+            int one = t, rows = TileTex / 8 + 1; if (TileTex < 200) FillTile(t, _bufH, _bufS); else Parallel.For(0, 8, k => FillTile(one, _bufH, _bufS, k * rows, (k + 1) * rows));
             using var b = Image.CreateFromData(TileTex, TileTex, false, Image.Format.Rgba8, _bufS);
             _shapeTex.UpdateLayer(b, t);
             if (what < 2) continue;
             using var a = Image.CreateFromData(TileTex, TileTex, false, Image.Format.Rf, _bufH);
             _heightTex.UpdateLayer(a, t);
         }
-        _anyDirty = false;
+        if (sent == _next.Count) _anyDirty = false;
     }
 
     public override void _Process(double delta)
-    {
+    { using var _lapse = City.Lapse("frame TerrainView");
         if (_hf == null) return;
         EnvShared.Tick(this, delta);
-        if (_anyDirty && !Opening.On) UploadDirty();
+        if (Opening.On) _allAtOnce = true; else if (_anyDirty) UploadDirty((float)delta);
         var cam = GetViewport().GetCamera3D(); if (cam == null) return;
         var p = cam.GlobalPosition;
         if (!_reselect && p.DistanceSquaredTo(_lastCam) < 1) return;
