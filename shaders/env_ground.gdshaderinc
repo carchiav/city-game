@@ -9,8 +9,8 @@ uniform sampler2DArray ground_normal : repeat_enable, filter_linear_mipmap;
 vec4 g_tex(float layer, vec2 uv, vec2 dx, vec2 dy) { return textureGrad(ground_albedo, vec3(uv, layer), dx, dy); }
 vec2 g_nrm(float layer, vec2 uv, vec2 dx, vec2 dy) { return textureGrad(ground_normal, vec3(uv, layer), dx, dy).rg * 2.0 - 1.0; }
 
-#include "env_ground_dry.gdshaderinc"
 #include "env_real.gdshaderinc"
+#include "env_ground_dry.gdshaderinc"
 
 // Watered lawn and wide beaches over the dry ground of the real San Diego.
 void ground_real(vec3 wp, vec3 n, float cover, inout vec3 albedo, inout float rough) {

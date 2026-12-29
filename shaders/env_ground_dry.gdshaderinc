@@ -32,6 +32,7 @@ void ground_dry(vec3 wp, inout vec3 n, float cavity, float cover, out vec3 albed
 	float detail = 1.0 - smoothstep(500.0, 900.0, dist);        // beyond this the fine textures have blurred to their average
 	float slope = length(n.xz) / max(n.y, 0.05);
 	float north = smoothstep(0.25, 0.85, 0.5 - 0.9 * n.z);      // slopes that face north (-z) stay moister
+	float real = step(0.5, real_box.w);     // the real San Diego: chaparral covers the sides of its canyons, only cliffs are bare
 
 	vec4 a = texture(meadow_tex, p * 0.00667);
 	vec4 b = texture(meadow_tex, vec2(p.x * 0.8 + p.y * 0.6, p.y * 0.8 - p.x * 0.6) * 0.00091 + 0.37);
@@ -72,7 +73,7 @@ void ground_dry(vec3 wp, inout vec3 n, float cavity, float cover, out vec3 albed
 	// thin, stony soil between the tufts and on worn spots; redder where the slope has been cut
 	float k = slope + (a.a - 0.5) * 0.22 + (b.a - 0.5) * 0.12;
 	vec3 soil = mix(vec3(0.255, 0.180, 0.108), vec3(0.215, 0.118, 0.067), smoothstep(0.45, 0.85, b.a * 0.5 + a.g * 0.25 + slope * 0.35)) * (0.50 + 1.0 * stones);
-	float bare = max(smoothstep(0.28, 0.66, k) * 0.72, smoothstep(0.62, 0.95, a.a * 0.55 + b.g * 0.45) * 0.45) * mix(1.0, 0.50, north);
+	float bare = max(smoothstep(0.28, 0.66, k) * 0.72, smoothstep(0.62, 0.95, a.a * 0.55 + b.g * 0.45) * 0.45) * mix(1.0, 0.50, north) * (1.0 - 0.60 * real);
 	float w = smoothstep(0.0, 1.0, clamp(bare * 1.4 - 0.25 + (stones - 0.5) * 0.7 + (clump - 0.5) * 0.3, 0.0, 1.0));
 	col = mix(col, soil, w);
 	if (close > 0.01 && w > 0.01) { bump = mix(bump, g_nrm(2.0, p * 0.23, dx * 0.23, dy * 0.23), w); }
@@ -83,8 +84,8 @@ void ground_dry(vec3 wp, inout vec3 n, float cavity, float cover, out vec3 albed
 	col = mix(col, vec3(0.088, 0.096, 0.036) * (0.45 + 1.1 * blade) * (0.7 + 0.6 * clump), creek * 0.80);
 
 	// sage scrub: real shrubs stand here too, this fills the gaps between them. The masks are ranked, so "scrub" is the share covered.
-	float scrub = smoothstep(0.08, 0.26, slope) * (0.42 + 0.46 * north) * smoothstep(0.00, 0.50, b.g * 0.45 + a.g * 0.55 + north * 0.15);
-	scrub = max(min(scrub, 0.74), 0.34 * smoothstep(0.58, 0.90, b.g * 0.6 + a.g * 0.4)) * (1.0 - smoothstep(0.66, 0.95, slope)) * smoothstep(2.4, 4.0, wp.y);
+	float scrub = smoothstep(0.08, 0.26, slope) * (0.42 + 0.46 * north + 0.30 * real * (1.0 - north)) * smoothstep(0.00, 0.50, b.g * 0.45 + a.g * 0.55 + north * 0.15);
+	scrub = max(min(scrub, 0.74 + 0.06 * real), 0.34 * smoothstep(0.58, 0.90, b.g * 0.6 + a.g * 0.4)) * (1.0 - smoothstep(0.66 + 0.40 * real, 0.95 + 0.45 * real, slope)) * smoothstep(2.4, 4.0, wp.y);
 	if (scrub > 0.01) {
 		// bushes of 2 to 4 m seen from the air, knee-high tufts of half a metre seen from close by
 		float cut = 1.0 - scrub;
@@ -99,7 +100,7 @@ void ground_dry(vec3 wp, inout vec3 n, float cavity, float cover, out vec3 albed
 	col = mix(col, vec3(0.088, 0.067, 0.040) * (0.40 + 0.6 * clump + 0.5 * blade), cover * 0.55);      // leaf litter
 
 	// steep faces: banded sandstone near the coast, granite inland
-	float rock = smoothstep(0.70, 1.02, k + (0.5 - north) * 0.10);
+	float rock = smoothstep(0.70 + 0.30 * real, 1.02 + 0.36 * real, k + (0.5 - north) * 0.10);
 	if (rock > 0.01) {
 		vec3 t = pow(abs(n), vec3(4.0)); t /= t.x + t.y + t.z;
 		float s = mix(0.021, 0.085, 1.0 - smoothstep(150.0, 600.0, dist)), grain = 0.5;

@@ -237,7 +237,7 @@ public sealed class RoadEdge
     public bool Kerb => (T.Parking > 0 || Flex) && !Has(RoadOpt.NoParking); /// <summary>Kerbs with places: a one-way street with a rush-hour lane has them only on the right.</summary>
     public int KerbSides => Flex && T.OneWay ? 1 : 2;
     /// <summary>Average commute from here (minutes), customers passing (0..1), minutes to ship goods off the map, and connected-network id.</summary>
-    public float CommuteMin = 10, Customers, FreightMin = 25, Jobless, JobsNear, Wear; public Hood Hood; /* homes, jobs and metres of frontage builders have already paid fees for */ public float PaidHomes, PaidJobs, PaidFront; public int Comp; public bool Bus;
+    public float CommuteMin = 10, Customers, FreightMin = 25, Jobless, JobsNear, Wear; public Hood Hood; /* homes, jobs and metres of frontage builders have already paid fees for */ public float PaidHomes, PaidJobs, PaidFront; public int Comp; /* a street of closed ground, see Bases.cs; worked out, not saved */ public bool Closed; public bool Bus;
     public float TotalCars => Cars[0] + Cars[1] + Trucks[0] + Trucks[1];
     public float Load(int d) => (Cars[d] + Trucks[d] * 2f) / T.Capacity;
     public float Congestion => Math.Max(Load(0), T.OneWay ? 0 : Load(1));

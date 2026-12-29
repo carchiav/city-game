@@ -442,7 +442,7 @@ public sealed partial class City
         if (!Buildings.ContainsKey(b.Id)) return null; var q = FreeQuad(at, angle, b.Spec.WidthCells, b.Spec.DepthCells); double cost = Free ? 0 : Worth(b) * 0.6 * MoveShare; if (Purse < cost) return null; var u = Begin("move", Poly.Bounds(q, 60).Merge(b.Box.Grow(60))); Spend(u, cost); u.Removed.Add(b); Unregister(b); var nb = Copy(b); nb.State = b.State; nb.Progress = b.Progress; nb.Y = FreeHeight(q); nb.SetGround(q); var e = Net.Nearest(nb.FrontMid, 14, out float s, x => x.T.Zonable); if (e != null) nb.Y = e.HeightAt(s) + 0.08f; LevelLot(nb, u); Attach(nb); Register(nb); u.Added.Add(nb); ServicesDirty = true; Moved?.Invoke(b, nb); return nb;
     }
     public event Action<Building, Building> Moved;
-    static Building Copy(Building b) { var n = new Building { Spec = b.Spec, Zone = b.Zone, Dev = b.Dev, Civic = b.Civic, Capacity = b.Capacity, Occupancy = b.Occupancy, Homes = b.Homes, Name = b.Name, Fixed = b.Fixed, Gift = b.Gift, Level = b.Level, Stage0 = b.Stage0, Growth = b.Growth, Desirability = b.Desirability, Education = b.Education, Commute = b.Commute, Age = b.Age, Users = b.Users, Places = b.Places }; b.Schooled.CopyTo(n.Schooled, 0); b.Taught.CopyTo(n.Taught, 0); return n; }
+    static Building Copy(Building b) { var n = new Building { Spec = b.Spec, Zone = b.Zone, Dev = b.Dev, Civic = b.Civic, Capacity = b.Capacity, Occupancy = b.Occupancy, Homes = b.Homes, Name = b.Name, Fixed = b.Fixed, Gift = b.Gift, Base = b.Base, Level = b.Level, Stage0 = b.Stage0, Growth = b.Growth, Desirability = b.Desirability, Education = b.Education, Commute = b.Commute, Age = b.Age, Users = b.Users, Places = b.Places }; b.Schooled.CopyTo(n.Schooled, 0); b.Taught.CopyTo(n.Taught, 0); return n; }
 
     public Placement PlanCivic(CivicDef def, Vector2 at, Building from = null)
     {
@@ -522,16 +522,16 @@ public sealed partial class City
         var box = b.Box.Grow(22); float y = b.Y - 0.1f;
         int x0 = Math.Max(0, (int)(box.Position.X / 4)), x1 = Math.Min(W.HN - 1, (int)(box.End.X / 4) + 1), z0 = Math.Max(0, (int)(box.Position.Y / 4)), z1 = Math.Min(W.HN - 1, (int)(box.End.Y / 4) + 1);
         u?.Heights.Save(Hf, x0, z0, x1, z1);
-        var roads = Net.EdgesIn(box).ToArray(); var others = BuildingsIn(box).Where(o => o != b).ToArray(); bool any = false;
+        var roads = Net.EdgesIn(box).Concat(Rail.EdgesIn(box)).Where(e => !e.T.IsSubway).ToArray(); var others = BuildingsIn(box).Where(o => o != b).ToArray(); bool any = false;
         for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++)
         {
             var p = new Vector2(x * 4, z * 4); float dist = DistOut(b.Ground, p);
             if (dist > 20) continue;
-            bool road = false; foreach (var e in roads) { float s = e.C.Closest(p, out float d); if (d < e.T.Half + 2.9f && !e.BridgeAt(s)) { road = true; break; } }
+            bool road = false; float top = 1e9f; foreach (var e in roads) { float s = e.C.Closest(p, out float d); top = Math.Min(top, RoadPlanner.Most(e, s, d)); if (d < e.Side + 2.9f && !e.BridgeAt(s)) { road = true; break; } }
             if (road) continue;
             if (dist > 0.1f) { bool other = false; foreach (var o in others) if (DistOut(o.Ground, p) < 2.6f) { other = true; break; } if (other) continue; }
             int i = z * W.HN + x; float h = Hf.H[i], nh = h;
-            if (dist < 2.9f) nh = y; else { float room = (dist - 2.9f) * 0.55f; nh = Math.Clamp(h, y - room, y + room); }
+            if (dist < 2.9f) nh = y; else { float room = (dist - 2.9f) * 0.55f; nh = Math.Clamp(h, y - room, y + room); } if (nh > h) nh = Math.Max(h, Math.Min(nh, top)); /* never up through a road or the tracks */
             if (nh != h) { Hf.H[i] = nh; any = true; }
         }
         var all = new Rect2I(x0, z0, x1 - x0 + 1, z1 - z0 + 1); if (UnderLots(all, b) > 0 || any) Hf.NotifyChanged(all); Soften(new Rect2I(x0 - 9, z0 - 9, x1 - x0 + 19, z1 - z0 + 19), u);

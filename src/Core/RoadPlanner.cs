@@ -645,6 +645,8 @@ public sealed partial class RoadPlanner
     /// Shapes the ground to the roads: flat under them, natural-looking cuts and banks beside them.
     /// Records old heights in the undo patch when one is given.
     /// </summary>
+    /// <summary>The highest a point of the ground may be this far from the middle of a road or track (d) without coming up through it: from one point to the next the ground is a straight slope.</summary>
+    internal static float Most(RoadEdge e, float s, float d) { float beside = d - (e.T.HasWalk ? e.Side : e.T.Asphalt + e.Side - e.T.Half), y = e.HeightAt(s) - 0.2f; return beside >= W.HStep + 0.5f ? 1e9f : beside <= 0 ? y : y + 0.1f + 0.2f * beside / (W.HStep + 0.6f - beside); }
     public static Rect2I Conform(HeightField hf, RoadNetwork net, IEnumerable<RoadEdge> edges, HeightPatch undo, RoadNetwork other = null)
     {
         const float Reach = 84; Rect2? area = null;
@@ -667,10 +669,10 @@ public sealed partial class RoadPlanner
                     if (!bb.HasPoint(p)) continue;
                     float pad = e.Side + 4.4f;
                     float s = e.C.Closest(p, out float d);
-                    if (d > pad + Reach) continue; if (e.BridgeAt(s)) { if (d < pad + 12) under = Math.Min(under, e.HeightAt(s) - 1.1f + Math.Max(0, d - pad) * 0.42f); continue; } /* the ground never comes up through a low bridge */
+                    if (d > pad + Reach) continue; if (e.BridgeAt(s)) { if (e.T.IsRail) rails = Math.Min(rails, Most(e, s, d)); else cap = Math.Min(cap, Most(e, s, d)); /* where a bridge begins, the bank of a higher road beside it stays off its lanes too */ if (d < pad + 12) under = Math.Min(under, e.HeightAt(s) - 1.1f + Math.Max(0, d - pad) * 0.42f); continue; } /* the ground never comes up through a low bridge */
                     float y = e.HeightAt(s) - 0.2f, outD = d - pad;
                     // Beside a lower road the bank of a higher one has to wait: from one point to the next the ground is a straight slope, and it would come up through the lanes.
-                    float beside = d - (e.T.HasWalk ? e.Side : e.T.Asphalt + e.Side - e.T.Half); if (beside < W.HStep + 0.5f) { float most = beside <= 0 ? y : y + 0.1f + 0.2f * beside / (W.HStep + 0.6f - beside); if (e.T.IsRail) rails = Math.Min(rails, most); else cap = Math.Min(cap, most); }
+                    if (e.T.IsRail) rails = Math.Min(rails, Most(e, s, d)); else cap = Math.Min(cap, Most(e, s, d));
                     if (outD <= 0)
                     {
                         // Under a road: the closest road wins.

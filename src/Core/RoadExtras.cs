@@ -158,9 +158,9 @@ public sealed partial class City
         {
             var g = b.Box.Grow(12); float y = b.Y - 0.1f; for (int z = Math.Max(z0, (int)(g.Position.Y / 4)); z <= Math.Min(z1, (int)(g.End.Y / 4) + 1); z++) for (int x = Math.Max(x0, (int)(g.Position.X / 4)); x <= Math.Min(x1, (int)(g.End.X / 4) + 1); x++)
             {
-                var p = new Vector2(x * 4, z * 4); float d = DistOut(b.Ground, p); if (d > 10) continue; int i = z * W.HN + x; float h = Hf.H[i]; if (d < 2.9f) { if (UnderRoad(p)) continue; Hf.H[i] = y; } else { float room = (d - 2.9f) * 0.55f; if (h > y + room && !UnderRoad(p)) Hf.H[i] = y + room; }
+                var p = new Vector2(x * 4, z * 4); float d = DistOut(b.Ground, p); if (d > 10) continue; int i = z * W.HN + x; float h = Hf.H[i]; if (d < 2.9f) { if (UnderRoad(p)) continue; Hf.H[i] = Math.Min(y, RoadTop(p)); } else { float room = (d - 2.9f) * 0.55f; if (h > y + room && !UnderRoad(p)) Hf.H[i] = y + room; }
             }
         }
-        UnderLots(r); bool UnderRoad(Vector2 p) { foreach (var net in new[] { Net, Rail }) foreach (var e in net.EdgesIn(new Rect2(p, Vector2.Zero).Grow(2))) { if (e.T.IsSubway) continue; float s = e.C.Closest(p, out float d); if (d < e.T.Half + 2.9f && !e.BridgeAt(s)) return true; } return false; }
+        UnderLots(r); bool UnderRoad(Vector2 p) { foreach (var net in new[] { Net, Rail }) foreach (var e in net.EdgesIn(new Rect2(p, Vector2.Zero).Grow(2))) { if (e.T.IsSubway) continue; float s = e.C.Closest(p, out float d); if (d < e.Side + 2.9f && !e.BridgeAt(s)) return true; } return false; }
     }
 }

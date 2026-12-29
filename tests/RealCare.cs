@@ -27,7 +27,7 @@ public partial class RealCity
         }
         return best == null ? null : Build(best, name);
     }
-    Building Build(City.Placement pl, string name) { if (_c.PlaceCivic(pl) is not { } b) return null; b.State = BuildState.Active; b.Progress = 1; b.Age = 400; if (!string.IsNullOrEmpty(name)) b.Name = name; return b; }
+    Building Build(City.Placement pl, string name) { if (_c.PlaceCivic(pl) is not { } b) return null; if (b.Edge?.Closed == true) { _c.TearDown(b); return null; } /* not on the air base */ b.State = BuildState.Active; b.Progress = 1; b.Age = 400; if (!string.IsNullOrEmpty(name)) b.Name = name; return b; }
 
     /// <summary>Every public place of the map: the look that fits what is there, smaller ones where that has no room.</summary>
     void Services()

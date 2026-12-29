@@ -17,12 +17,12 @@ public sealed partial class City
     {
         int x0 = Math.Max(1, r.Position.X), z0 = Math.Max(1, r.Position.Y), x1 = Math.Min(W.HN - 2, r.End.X), z1 = Math.Min(W.HN - 2, r.End.Y), N = W.HN; if (x1 <= x0 || z1 <= z0) return 0;
         var H = Hf.H; var open = new Queue<int>(); for (int z = z0; z < z1; z++) for (int x = x0; x < x1; x++) { int i = z * N + x; if (MathF.Abs(H[i] - H[i + 1]) > Steepest + 0.05f || MathF.Abs(H[i] - H[i + N]) > Steepest + 0.05f) open.Enqueue(i); }
-        if (open.Count == 0) return 0; u?.Heights.Save(Hf, x0, z0, x1, z1); var firm = new Dictionary<int, bool>(); var waits = new HashSet<int>(open); var moved = new HashSet<int>(); int left = 60 * open.Count + 20000; int[] way = { 1, -1, N, -N };
+        if (open.Count == 0) return 0; u?.Heights.Save(Hf, x0, z0, x1, z1); var firm = new Dictionary<int, bool>(); var caps = new Dictionary<int, float>(); float Cap(int i) => caps.TryGetValue(i, out float t) ? t : caps[i] = RoadTop(new Vector2(i % N, i / N) * W.HStep); var waits = new HashSet<int>(open); var moved = new HashSet<int>(); int left = 60 * open.Count + 20000; int[] way = { 1, -1, N, -N };
         while (open.Count > 0 && left-- > 0)
         {
             int i = open.Dequeue(); waits.Remove(i); foreach (int d in way)
             {
-                int j = i + d; float diff = H[i] - H[j], over = MathF.Abs(diff) - Steepest; if (over < 0.05f) continue; bool a = Firm(i), b = Firm(j); if (a && b) continue; float s = MathF.Sign(diff) * over; if (a) { H[j] += s; moved.Add(j); } else if (b) { H[i] -= s; moved.Add(i); } else { H[i] -= s * 0.5f; H[j] += s * 0.5f; moved.Add(i); moved.Add(j); }
+                int j = i + d; float diff = H[i] - H[j], over = MathF.Abs(diff) - Steepest; if (over < 0.05f) continue; bool a = Firm(i) || diff < 0 && H[i] + over > Cap(i), b = Firm(j) || diff > 0 && H[j] + over > Cap(j); /* and nothing is filled up over the edge of a road */ if (a && b) continue; float s = MathF.Sign(diff) * over; if (a) { H[j] += s; moved.Add(j); } else if (b) { H[i] -= s; moved.Add(i); } else { H[i] -= s * 0.5f; H[j] += s * 0.5f; moved.Add(i); moved.Add(j); }
                 foreach (int q in new[] { i, j }) { if (waits.Add(q)) open.Enqueue(q); foreach (int e in way) if (In(q + e) && waits.Add(q + e)) open.Enqueue(q + e); }
             }
         }
@@ -36,6 +36,8 @@ public sealed partial class City
             if (!f && builtOnly) f = !Net.EdgesIn(box.Grow(48)).Any() && !BuildingsIn(box.Grow(48)).Any(); return firm[i] = f;
         }
     }
+    /// <summary>The highest the ground may be here without coming up through a road or the tracks.</summary>
+    float RoadTop(Vector2 p) { float top = 1e9f; var box = new Rect2(p, Vector2.Zero).Grow(6); foreach (var net in new[] { Net, Rail }) foreach (var e in net.EdgesIn(box)) { if (e.T.IsSubway) continue; float s = e.C.Closest(p, out float d); top = Math.Min(top, RoadPlanner.Most(e, s, d)); } return top; }
     /// <summary>The level ground of something big stays when it is gone, with a bare step all around. The step is spread out into a gentle slope that grass can grow on. Roads and other lots keep their ground.</summary>
     void Settle(Building b, UndoStep u)
     {

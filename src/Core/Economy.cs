@@ -73,7 +73,7 @@ public sealed partial class City
         var homes = _grown.Where(b => b.IsHome && b.State == BuildState.Active && b.Count > 0).ToArray(); double fam = 0, ppl = 0; foreach (var b in homes) { fam += b.Count * KidFactor(b.Look); ppl += b.Count; } _kidNorm = ppl > 0 ? (float)(fam / ppl) : 1;
         for (int lv = 0; lv < 3; lv++)
         {
-            var sch = Buildings.Values.Where(b => b.Civic != null && b.State == BuildState.Active && SeatsOf(b.Civic, lv) > 0).ToArray(); int S = sch.Length; var seats = new float[S]; var bal = new float[S]; var app = new float[S]; Array.Fill(bal, 1); float total = 0;
+            var sch = Buildings.Values.Where(b => b.Civic != null && !b.Base && b.State == BuildState.Active && SeatsOf(b.Civic, lv) > 0).ToArray(); int S = sch.Length; var seats = new float[S]; var bal = new float[S]; var app = new float[S]; Array.Fill(bal, 1); float total = 0;
             for (int s = 0; s < S; s++) { seats[s] = SeatsOf(sch[s].Civic, lv) * Math.Min(1.05f, 0.35f + 0.65f * Fund(sch[s].Civic)) * (sch[s].Powered ? 1 : 0.3f) * SchoolStaff; total += seats[s]; }
             Seats[lv] = total; SchoolAge[lv] = 0; Enrolled[lv] = 0; var kids = new float[homes.Length]; for (int h = 0; h < kids.Length; h++) { kids[h] = Pupils(homes[h], lv); SchoolAge[lv] += kids[h]; }
             if (S == 0) { foreach (var b in homes) { b.Schooled[lv] = 0; b.Taught[lv] = 0; } continue; }
@@ -148,8 +148,8 @@ public sealed partial class City
     float Load(Building b)
     {
         float cap = Serves(b.Civic); if (cap <= 0) return 1; float ppl = 0, reach = b.Civic.Radius * 0.75f; int kind = ServiceOf(b.Civic); _beside.Clear(); /* who lives near several of a kind goes to each of them for a part, as large as what it can take */
-        foreach (var o in Buildings.Values) if (o != b && o.Civic is { } d && o.State == BuildState.Active && ServiceOf(d) == kind && o.Center.DistanceTo(b.Center) < reach + d.Radius * 0.75f) _beside.Add((o.Center, d.Radius * 0.75f, Serves(d)));
-        foreach (var h in BuildingsIn(new Rect2(b.Center, Vector2.Zero).Grow(reach))) if (h.IsHome && h.State == BuildState.Active && h.Center.DistanceTo(b.Center) < reach) { float all = cap; foreach (var (at, r, can) in _beside) if (h.Center.DistanceTo(at) < r) all += can; ppl += h.Count * cap / all; }
+        foreach (var o in Buildings.Values) if (o != b && !o.Base && o.Civic is { } d && o.State == BuildState.Active && ServiceOf(d) == kind && o.Center.DistanceTo(b.Center) < reach + d.Radius * 0.75f) _beside.Add((o.Center, d.Radius * 0.75f, Serves(d)));
+        foreach (var h in BuildingsIn(new Rect2(b.Center, Vector2.Zero).Grow(reach))) if (h.IsHome && !h.Base && h.State == BuildState.Active && h.Center.DistanceTo(b.Center) < reach) { float all = cap; foreach (var (at, r, can) in _beside) if (h.Center.DistanceTo(at) < r) all += can; ppl += h.Count * cap / all; }
         b.Users = ppl; b.Places = cap; return ppl <= cap ? 1 : MathF.Max(0.3f, MathF.Pow(cap / ppl, 0.8f));
     }
 }

@@ -155,7 +155,7 @@ public sealed partial class City
         var maps = new[] { CovPolice, CovFire, CovHealth, CovSchool, CovHigh, CovCollege, CovCulture, CovPark, _civicValue }; var marks = maps.Select(_ => new List<(Vector2 at, float radius, float v)>()).ToArray();
         foreach (var b in Buildings.Values)
         {
-            var d = b.Civic; if (d == null && b.Look >= Look.UqStacked && b.State == BuildState.Active && Special.Of(b.Look) is { Value: > 0 } odd) marks[8].Add((b.Center, odd.Radius, odd.Value)); /* people like to live near something special */ if (d == null || b.State != BuildState.Active) continue;
+            if (b.Base) continue; var d = b.Civic; if (d == null && b.Look >= Look.UqStacked && b.State == BuildState.Active && Special.Of(b.Look) is { Value: > 0 } odd) marks[8].Add((b.Center, odd.Radius, odd.Value)); /* people like to live near something special */ if (d == null || b.State != BuildState.Active) continue;
             float f = Fund(d) * (b.Powered || d.Group == "Parks" ? 1 : 0.35f) * Load(b); float room = b.Places > 1 && d.Students > 0 ? Math.Clamp(1.1f * b.Places / Math.Max(1, b.Users), 0.35f, 1) * SchoolStaff : 1;
             void Mark(int map, float v) => marks[map].Add((b.Center, d.Radius, v));
             if (d.Police > 0) Mark(0, d.Police * f); if (d.Fire > 0) Mark(1, d.Fire * f); if (d.Health > 0) Mark(2, d.Health * f); if (d.School > 0) Mark(3, d.School * f * room); if (d.High > 0) Mark(4, d.High * f * room);
@@ -170,13 +170,13 @@ public sealed partial class City
         Array.Clear(Air);
         foreach (var b in Buildings.Values)
         {
-            if (b.State == BuildState.Construction) continue; float v = 0; int i = W.SimIndex(b.Center.X, b.Center.Y);
+            if (b.Base || b.State == BuildState.Construction) continue; float v = 0; int i = W.SimIndex(b.Center.X, b.Center.Y);
             if (b.Civic != null) v = b.Civic.Air * 60; else v = b.Dev switch { Dev.ID => b.Count * 0.26f, Dev.IM => b.Count * 0.15f, Dev.IR => b.Count * 0.08f, _ => 0 };
             if (v > 0) Air[i] += v;
         }
         foreach (var e in Net.Edges.Values)
         {
-            float t = (e.TotalCars + 3 * (e.Trucks[0] + e.Trucks[1])) * 0.00055f * (Junctions.Bustle / 3f); if (t <= 0) continue;
+            float t = (e.TotalCars + 3 * (e.Trucks[0] + e.Trucks[1])) * 0.00055f * (Junctions.Bustle / 3f); if (t <= 0 || e.Closed) continue;
             for (float s = 8; s < e.Length; s += 16) { var p = e.C.At(s); Air[W.SimIndex(p.X, p.Y)] += t; }
         }
         Blur(Air, 4); Blur(Air, 9);
@@ -188,12 +188,12 @@ public sealed partial class City
         Array.Clear(Noise);
         foreach (var e in Net.Edges.Values)
         {
-            float t = MathF.Sqrt(e.TotalCars * (e.T.Fast ? 1.6f : 1)) * 0.011f; if (t < 0.02f) continue;
+            float t = MathF.Sqrt(e.TotalCars * (e.T.Fast ? 1.6f : 1)) * 0.011f; if (t < 0.02f || e.Closed) continue;
             for (float s = 8; s < e.Length; s += 16) { var p = e.C.At(s); int i = W.SimIndex(p.X, p.Y); Noise[i] = Math.Max(Noise[i], t); }
         }
         foreach (var b in Buildings.Values)
         {
-            if (b.State != BuildState.Active) continue;
+            if (b.Base || b.State != BuildState.Active) continue;
             if (b.Civic is { Noise: > 0 } d) Stamp(Noise, b.Center, Math.Min(d.Radius, 300), d.Noise, true);
             // Loading docks, forklifts and shift changes: industry stays a bad neighbour even without smoke.
             else if (b.Dev is Dev.ID or Dev.IM) Stamp(Noise, b.Center, 150, b.Dev == Dev.ID ? 0.42f : 0.28f, true);
@@ -207,7 +207,7 @@ public sealed partial class City
         Array.Clear(Crime);
         foreach (var b in Buildings.Values)
         {
-            if (b.Civic != null || b.State == BuildState.Construction) continue;
+            if (b.Base || b.Civic != null || b.State == BuildState.Construction) continue;
             float w = b.Wealth == 1 ? 1f : b.Wealth == 2 ? 0.45f : 0.3f;
             Crime[W.SimIndex(b.Center.X, b.Center.Y)] += b.State == BuildState.Abandoned ? 1.6f : b.Count * 0.010f * w * (1 + (HoodOf(b)?.JoblessOf(b.Wealth) ?? Unemployment) * 3) * (1.3f - b.Education / 200f);
         }
@@ -220,7 +220,7 @@ public sealed partial class City
         Array.Clear(_tmp);
         foreach (var b in Buildings.Values)
         {
-            if (b.State == BuildState.Construction) continue;
+            if (b.Base || b.State == BuildState.Construction) continue;
             _tmp[W.SimIndex(b.Center.X, b.Center.Y)] += b.State == BuildState.Abandoned ? -1.6f : b.Civic != null ? 0 : b.Wealth == 3 ? 2.2f : b.Wealth == 2 ? 0.8f : b.Dev == Dev.ID ? -2.6f : b.Dev == Dev.IM ? -1.5f : -0.15f;
         }
         Blur(_tmp, 3); Blur(_tmp, 6);
@@ -242,7 +242,7 @@ public sealed partial class City
         double edu = 0, hp = 0, land = 0, air = 0, crime = 0, com = 0, happy = 0; int people = 0, blds = 0;
         foreach (var b in Buildings.Values)
         {
-            if (b.Civic != null) { if (b.State == BuildState.Active) Jobs += b.Count; continue; }
+            if (b.Base) continue; if (b.Civic != null) { if (b.State == BuildState.Active) Jobs += b.Count; continue; }
             _grown.Add(b);
             if (b.State == BuildState.Abandoned) continue;
             if (b.State != BuildState.Active) continue;
@@ -637,7 +637,7 @@ public sealed partial class City
     public void Utilities()
     {
         // Pipes and cables run under every road, so whatever the roads join shares one supply.
-        int comp = 0; var seen = new HashSet<int>(); var q = new Stack<RoadNode>();
+        MarkClosed(); int comp = 0; var seen = new HashSet<int>(); var q = new Stack<RoadNode>();
         foreach (var n in Net.Nodes.Values)
         {
             if (!seen.Add(n.Id)) continue; comp++; q.Push(n);
@@ -647,7 +647,7 @@ public sealed partial class City
         PowerMade = PowerUsed = WaterMade = WaterUsed = GarbageCap = GarbageMade = 0;
         foreach (var b in Buildings.Values)
         {
-            if (b.State != BuildState.Active || b.Edge == null) continue;
+            if (b.Base || b.State != BuildState.Active || b.Edge == null) continue;
             var u = use.GetValueOrDefault(b.Edge.Comp);
             float pu = Lots.PowerUse(b), wu = Lots.WaterUse(b); u.pu += pu; u.wu += wu; PowerUsed += pu; WaterUsed += wu; GarbageMade += Lots.GarbageMade(b);
             if (b.Civic != null)
@@ -663,7 +663,7 @@ public sealed partial class City
         {
             var r = b.Edge != null ? _ratio.GetValueOrDefault(b.Edge.Comp) : default; float h = (b.Id * 7919 % 1000) / 1000f;
             bool p = r.power >= 1 || (r.power > 0 && h < r.power) || b.Civic?.Power > 0 || b.Civic != null && r.power > 0.35f, w = r.water >= 1 || (r.water > 0 && h < r.water);
-            if (b.Fixed && Free) p = w = true;
+            if (b.Fixed && Free || b.Base) p = w = true;
             if (p != b.Powered || w != b.Watered) { b.Powered = p; b.Watered = w; BuildingChanged?.Invoke(b); if (b.Civic != null) ServicesDirty = true; }
         }
         // The county picks up what a small town throws away. Past about 700 people the city needs its own landfill.

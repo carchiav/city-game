@@ -30,7 +30,7 @@ public sealed partial class City
     void Measure()
     {
         _factsAt = Day; _factsFor = HoodVersion; _facts.Clear(); foreach (var h in Hoods) { _facts[h.Id] = new Facts(); h.Homes = 0; h.Buildings = 0; } var stops = Stops.Select(s => (s.P, r: CircleOf(s.Kind))).ToArray();
-        var all = Buildings.Values.ToArray(); var rides = new bool[all.Length]; var lives = new int[all.Length]; Fast.InParts(all.Length, (_, from, to) => { for (int k = from; k < to; k++) { var b = all[k]; lives[k] = HoodOf(b)?.Id ?? -1; if (b.Civic != null || b.Edge == null || b.State != BuildState.Active) continue; if (b.Edge.Bus) { rides[k] = true; continue; } var at = b.Center; foreach (var (p, r) in stops) if (p.DistanceSquaredTo(at) < r * r) { rides[k] = true; break; } } });
+        var all = Buildings.Values.ToArray(); var rides = new bool[all.Length]; var lives = new int[all.Length]; Fast.InParts(all.Length, (_, from, to) => { for (int k = from; k < to; k++) { var b = all[k]; lives[k] = b.Base ? -1 : HoodOf(b)?.Id ?? -1; if (b.Civic != null || b.Edge == null || b.State != BuildState.Active) continue; if (b.Edge.Bus) { rides[k] = true; continue; } var at = b.Center; foreach (var (p, r) in stops) if (p.DistanceSquaredTo(at) < r * r) { rides[k] = true; break; } } });
         // Every neighborhood adds up its own buildings, all of them side by side.
         var inHood = _facts.Keys.ToDictionary(id => id, _ => new List<int>()); for (int k = 0; k < all.Length; k++) if (inHood.TryGetValue(lives[k], out var some)) some.Add(k);
         Parallel.ForEach(Hoods, h => { var f = _facts[h.Id]; foreach (int nr in inHood[h.Id])
@@ -138,7 +138,7 @@ public sealed partial class City
     void Crashes(float hours)
     {
         if (Guided) return; foreach (var e in _crashed.ToArray()) if ((e.Crash -= hours) <= 0 || !Net.Edges.ContainsKey(e.Id)) { e.Crash = 0; _crashed.Remove(e); } CrashesYear *= MathF.Exp(-hours / (24 * 12)); if ((_crashIn -= hours) > 0) return; _crashIn = 2; float all = 0; foreach (var e in Net.Edges.Values) if (!e.T.IsPath) all += Odds(e); double chance = all * TroubleScale; if (_rng.NextDouble() > Math.Min(0.5, chance)) return; double u = _rng.NextDouble() * all; foreach (var e in Net.Edges.Values) if (!e.T.IsPath && (u -= Odds(e)) <= 0) { if (e.Crash > 0 || e.Length < 40) return; e.Crash = 1.5f + 2.5f * (float)_rng.NextDouble(); _crashed.Add(e); CrashesYear++; Crashed?.Invoke(e); if (e.TotalCars > 6000 && !BigCity) Tell("crash", $"A crash on {e.Name} blocks a lane.{(e.Wear > 0.5f ? " The road surface there is worn out." : "")}", 2, e.Pos(e.Length / 2), 240); return; }
-        static float Odds(RoadEdge e) => e.TotalCars * e.Length * 1.1e-9f * (1 + 5 * e.Wear * e.Wear) * (1 + 0.8f * Math.Min(1.5f, Math.Max(e.Fill[0], e.Fill[1])));
+        static float Odds(RoadEdge e) => e.Closed ? 0 : e.TotalCars * e.Length * 1.1e-9f * (1 + 5 * e.Wear * e.Wear) * (1 + 0.8f * Math.Min(1.5f, Math.Max(e.Fill[0], e.Fill[1])));
     }
     readonly List<RoadEdge> _crashed = new(); float _crashIn = 6; public IReadOnlyList<RoadEdge> CrashedNow => _crashed;
 }

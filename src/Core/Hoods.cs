@@ -58,7 +58,7 @@ public sealed partial class City
         UpdateHoods(); Array.Clear(Spare); float grown = Grown; if (grown > 0) foreach (var b in _grown) if (!b.IsHome && b.State == BuildState.Active) Spare[(int)b.Dev] += b.Capacity * Math.Max(0, 0.8f - b.Occupancy) * grown; float work = WorkShare; foreach (var h in Hoods) { Array.Clear(h.Pop); Array.Clear(h.Workers); Array.Clear(h.Offered); Array.Clear(h.Supply); Array.Clear(h.Room); Array.Clear(h.JobsW); h.TownHomes = h.TownJobs = h.People = h.Jobs = h.Kids = h.InSchool = h.Land = 0; h.Education = 0; }
         foreach (var b in Buildings.Values)
         {
-            var h = HoodOf(b); if (h == null || b.State == BuildState.Abandoned) continue; int c = b.Count; if (b.Civic == null) h.Supply[(int)b.Dev] += b.State == BuildState.Construction ? b.Capacity * 0.9f : b.Capacity * Math.Max(b.Occupancy, b.IsHome ? 0.75f : Mathf.Lerp(0.75f, 0.45f, Grown)); if (b.State != BuildState.Active || c == 0) continue;
+            var h = HoodOf(b); if (h == null || b.Base || b.State == BuildState.Abandoned) continue; int c = b.Count; if (b.Civic == null) h.Supply[(int)b.Dev] += b.State == BuildState.Construction ? b.Capacity * 0.9f : b.Capacity * Math.Max(b.Occupancy, b.IsHome ? 0.75f : Mathf.Lerp(0.75f, 0.45f, Grown)); if (b.State != BuildState.Active || c == 0) continue;
             if (b.Zone == Zone.ComHigh) { if (b.IsHome) h.TownHomes += c; else h.TownJobs += c * 1.4f; }
             if (b.IsHome)
             {
@@ -165,7 +165,7 @@ public sealed partial class City
     float _trip = -1; void ComputeDemand()
     {
         int conn = 0, exits = 0; foreach (var n in Net.Nodes.Values) if (n.Outside && n.Legs.Length > 0) { exits++; conn += n.Legs[0].E.T.Rank >= 4 ? 3 : n.Legs[0].E.T.Rank == 3 ? 2 : 1; } Connections = conn; Exits = exits; int H = Hoods.Count; float pop = Population, share = WorkShare, outside = OutsideJobs();
-        float capR = 0, capC = 0, capI = 0; foreach (var b in Buildings.Values) if (b.Civic != null && b.State == BuildState.Active) { capR += b.Civic.CapR; capC += b.Civic.CapC; capI += b.Civic.CapI; }
+        float capR = 0, capC = 0, capI = 0; foreach (var b in Buildings.Values) if (b.Civic != null && !b.Base && b.State == BuildState.Active) { capR += b.Civic.CapR; capC += b.Civic.CapC; capI += b.Civic.CapI; }
         float push = (1.05f + Math.Clamp((Rating - 40) / 200f, -0.10f, 0.14f)) * (0.55f + 0.45f * Region); foreach (var h in Hoods) Array.Clear(h.Want); var loose = new float[(int)Dev.Count]; // wanted, but nowhere zoned for it
         Access(); var add = new float[H];
 

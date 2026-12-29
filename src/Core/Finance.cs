@@ -56,7 +56,7 @@ public sealed partial class City
         double back = 0, value = 0; float care = Funding["Roads"];
         foreach (var e in Net.Edges.Values)
         {
-            if (e.T.IsPath) continue; float traffic = (e.TotalCars + 9 * (e.Trucks[0] + e.Trucks[1])) / Math.Max(1500, e.T.Capacity * (e.T.OneWay ? 1 : 2)); // full funding just keeps up with normal use
+            if (e.T.IsPath || e.Closed) continue; float traffic = (e.TotalCars + 9 * (e.Trucks[0] + e.Trucks[1])) / Math.Max(1500, e.T.Capacity * (e.T.OneWay ? 1 : 2)); // full funding just keeps up with normal use
             e.Wear = Math.Clamp(e.Wear + (0.0032f + 0.009f * Math.Min(2.5f, traffic)) * TroubleScale - 0.0075f * care, 0, 1); double worth = e.Length * e.T.RepavePerM * (e.AnyBridge ? 3 : 1); value += worth; back += worth * e.Wear;
         }
         RoadBacklog = back; RoadState = value > 0 ? (float)(1 - back / value) : 1;
@@ -112,8 +112,8 @@ public sealed partial class City
         double pw = Math.Min(PowerUsed, PowerMade), wt = Math.Min(WaterUsed, WaterMade); if (pw > 0.1) { Income["Power bills"] = pw * 7000 * at.Pay * Prices; Expense["Power"] = pw * 2800 * CostScale * at.Pay * Prices; } if (wt > 0.1) { Income["Water bills"] = wt * 5600 * at.Pay * Prices; Expense["Water"] = wt * 3500 * CostScale * at.Pay * Prices; }
         if (GarbageMade > CountyHaul && homes > 0) { double own = Math.Clamp(1 - (Hauled + CountyHaul) / GarbageMade, 0, 1); Income["Trash fees"] = homes * 43.6 * at.Pay * Prices; if (own > 0.01) Expense["Garbage"] = homes * own * 25 * CostScale * at.Pay * Prices; if (Hauled > 0.1f) Expense["Private trash hauler"] = homes * Hauled / GarbageMade * 78 * CostScale * at.Pay * Prices; } double pupils = (Enrolled[0] + Enrolled[1]) * at.StatePerPupil + Enrolled[2] * at.StatePerPupil * 0.7; if (pupils > 1) Income["State school funding"] = pupils * Prices; if (Population > 0) Income["Fees, fines and leases"] = Population * 25.0 * at.Pay * Prices;
         double start = Math.Max(0, 150000 * at.Pay * (1 - Day / 1100)); if (start > 1 && Level != Difficulty.Brutal) Income["Start-up grant"] = start; if (AidMonths > 0) { Income["State aid"] = Aid; AidMonths--; }
-        foreach (var b in Buildings.Values) if (b.Civic != null && b.State != BuildState.Construction && !b.Gift) Expense[b.Civic.Group] = Expense.GetValueOrDefault(b.Civic.Group) + RunningCost(b);
-        double road = 0; foreach (var e in Net.Edges.Values) road += e.Length * e.T.UpkeepPerM * (e.AnyBridge ? 2 : 1); if (road > 0) Expense["Roads"] = road * Funding["Roads"] * CostScale * Prices;
+        foreach (var b in Buildings.Values) if (b.Civic != null && !b.Base && b.State != BuildState.Construction && !b.Gift) Expense[b.Civic.Group] = Expense.GetValueOrDefault(b.Civic.Group) + RunningCost(b);
+        double road = 0; foreach (var e in Net.Edges.Values) if (!e.Closed) road += e.Length * e.T.UpkeepPerM * (e.AnyBridge ? 2 : 1); if (road > 0) Expense["Roads"] = road * Funding["Roads"] * CostScale * Prices;
         var (rail, fares) = TransitMoney(); if (rail > 1) Expense["Trains and streetcars"] = rail * Funding["Transit"]; if (fares > 1) Income["Fares"] = fares;
         // A town hall costs something from the first resident, and support for people without work adds up in a slump.
         if (Population > 0) Expense["Administration"] = (40000 + Population * 14.0) * at.Pay * CostScale * Prices; double relief = Unemployment * LabourForce * 160 * Prices * CostScale; if (relief > 500) Expense["Unemployment support"] = relief;

@@ -47,7 +47,7 @@ public sealed partial class City
     /// <summary>What the host's beat means here: the maps a player can look at are worked out on the spot, everything else has come in already.</summary>
     void GuestBeat(int beats)
     {
-        int b = _beat; _grown.Clear(); foreach (var x in Buildings.Values) { x.Age += (float)beats / Beats; if (x.Civic == null) _grown.Add(x); } if (_jobs.Count > 12) return; bool date = Day == Math.Floor(Day); int month = Date.Month;
+        int b = _beat; _grown.Clear(); foreach (var x in Buildings.Values) { x.Age += (float)beats / Beats; if (x.Civic == null && !x.Base) _grown.Add(x); } if (_jobs.Count > 12) return; bool date = Day == Math.Floor(Day); int month = Date.Month;
         if (b % 7 == 5) for (int k = 0; k < 9; k += 3) { int first = k; _jobs.Enqueue(() => UpdateServices(first, 3)); } if ((b % 6) switch { 1 => UpdateAir, 2 => UpdateNoise, 3 => UpdateCrime, 4 => (Action)UpdateLand, _ => null } is { } map) _jobs.Enqueue(map);
         if (GuestsCount && (b % 6 == 0 || RoadsVersion != _trafficRoads)) _jobs.Enqueue(StartTraffic); if (month != _guestMonth) { if (_guestMonth > 0) _jobs.Enqueue(() => MonthPassed?.Invoke()); _guestMonth = month; } if (date) _jobs.Enqueue(() => DayPassed?.Invoke());
     }
@@ -142,9 +142,9 @@ public sealed partial class City
         /// <summary>What a building is and where it stands.</summary>
         static void LotOf(Wire f, Building b)
         {
-            var s = b.Spec; byte look = (byte)s.Look, w = s.WidthCells, d = s.DepthCells, st = s.Stage, we = s.Wealth, pk = s.Park, co = s.Core, zone = (byte)b.Zone, dev = (byte)b.Dev, bits = (byte)((b.Civic != null ? 1 : 0) | (b.Fixed ? 2 : 0) | (b.Gift ? 4 : 0)); int seed = s.Seed;
+            var s = b.Spec; byte look = (byte)s.Look, w = s.WidthCells, d = s.DepthCells, st = s.Stage, we = s.Wealth, pk = s.Park, co = s.Core, zone = (byte)b.Zone, dev = (byte)b.Dev, bits = (byte)((b.Civic != null ? 1 : 0) | (b.Fixed ? 2 : 0) | (b.Gift ? 4 : 0) | (b.Base ? 8 : 0)); int seed = s.Seed;
             f.X(ref look); f.X(ref w); f.X(ref d); f.X(ref st); f.X(ref we); f.X(ref seed); f.X(ref pk); f.X(ref co); f.X(ref zone); f.X(ref dev); f.X(ref bits); f.X(ref b.Y); f.X(ref b.Capacity); f.X(ref b.Homes); f.X(ref b.Stage0); f.X(ref b.Name); var q = f.Reads ? new Vector2[4] : b.Ground; for (int i = 0; i < 4; i++) f.X(ref q[i]);
-            if (!f.Reads) return; if (look >= (byte)Look.Count || w == 0 || d == 0) throw new InvalidDataException("odd building"); b.Spec = new BuildingSpec((Look)look, w, d, st, we, seed, pk, co); b.Zone = (Zone)zone; b.Dev = (Dev)dev; b.Civic = (bits & 1) > 0 ? CivicDef.Of((Look)look) : null; b.Fixed = (bits & 2) > 0; b.Gift = (bits & 4) > 0; if (b.Name == "") b.Name = null; b.SetGround(q);
+            if (!f.Reads) return; if (look >= (byte)Look.Count || w == 0 || d == 0) throw new InvalidDataException("odd building"); b.Spec = new BuildingSpec((Look)look, w, d, st, we, seed, pk, co); b.Zone = (Zone)zone; b.Dev = (Dev)dev; b.Civic = (bits & 1) > 0 ? CivicDef.Of((Look)look) : null; b.Fixed = (bits & 2) > 0; b.Gift = (bits & 4) > 0; b.Base = (bits & 8) > 0; if (b.Name == "") b.Name = null; b.SetGround(q);
         }
         /// <summary>How a building is doing. Its age is left out: that moves on by itself.</summary>
         static void LifeOf(Wire f, Building b)
@@ -293,7 +293,7 @@ public sealed partial class City
             {
                 if (bytes == null) continue; var n = new Building { Id = id }; LotOf(new Wire(bytes), n); if (c.Buildings.TryGetValue(id, out var b))
                 {
-                    if (b.Spec == n.Spec && b.Y == n.Y && b.Civic == n.Civic && b.Zone == n.Zone && b.Ground.AsSpan().SequenceEqual(n.Ground)) { b.Dev = n.Dev; b.Capacity = n.Capacity; b.Homes = n.Homes; b.Name = n.Name; b.Stage0 = n.Stage0; bool look = b.Fixed != n.Fixed; b.Fixed = n.Fixed; b.Gift = n.Gift; if (look) c.BuildingChanged?.Invoke(b); continue; }
+                    if (b.Spec == n.Spec && b.Y == n.Y && b.Civic == n.Civic && b.Zone == n.Zone && b.Ground.AsSpan().SequenceEqual(n.Ground)) { b.Dev = n.Dev; b.Capacity = n.Capacity; b.Homes = n.Homes; b.Name = n.Name; b.Stage0 = n.Stage0; bool look = b.Fixed != n.Fixed; b.Fixed = n.Fixed; b.Gift = n.Gift; b.Base = n.Base; if (look) c.BuildingChanged?.Invoke(b); continue; }
                     c.Unregister(b); LotOf(new Wire(bytes), b);
                 }
                 else { b = n; foreach (var o in c.BuildingsIn(b.Box).ToList()) if (o.Id != id && Poly.Penetration(o.Ground, b.Ground) > 1.2f && !(o.Fixed && b.Fixed)) c.Unregister(o); /* the one that comes from outside is newer */ }

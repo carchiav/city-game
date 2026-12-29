@@ -214,7 +214,7 @@ public sealed partial class City
         for (int i = 0; i < m; i++) if (s.Bays[i] > 0) { var c = At(s.Mid[i]); if (!cell.TryGetValue(c, out var l)) cell[c] = l = new(); l.Add(i); }
         for (int time = 0; time < 2; time++)
         {
-            var need = new float[m]; var used = new float[m]; var lack = new float[m]; var walk = new float[m]; var lot = new float[s.Lots.Length]; bool day = time == 0; var bays = day ? s.BaysDay : s.Bays; for (int i = 0; i < m; i++) { need[i] = Math.Max(0, (day ? 0.42f * s.Cars_[i] + 0.80f * arr[0][i] + 0.10f * arr[1][i] + 0.15f * arr[2][i] : s.Cars_[i] + 0.04f * arr[1][i]) - s.Own[i]); used[i] = Math.Min(need[i], bays[i]); lack[i] = need[i] - used[i]; }
+            var need = new float[m]; var used = new float[m]; var lack = new float[m]; var walk = new float[m]; var lot = new float[s.Lots.Length]; bool day = time == 0; var bays = day ? s.BaysDay : s.Bays; for (int i = 0; i < m; i++) { need[i] = Math.Max(0, (day ? 0.42f * s.Cars_[i] + 0.80f * arr[0][i] + 0.10f * arr[1][i] + 0.15f * arr[2][i] : s.Cars_[i] + 0.04f * arr[1][i]) - s.Own[i]); if (s.Shut[i]) need[i] = 0; used[i] = Math.Min(need[i], bays[i]); lack[i] = need[i] - used[i]; }
             for (int pass = 0; pass < (OldParking ? 3 : 4); pass++) for (int i = 0; i < m; i++)
             {
                 if (lack[i] < 0.3f) continue; float reach = pass == 0 ? 170 : pass == 1 ? 300 : pass == 2 ? ParkWalk : ParkFar, sum = 0; var c = At(s.Mid[i]); var near = new List<(int j, float w)>(); int span = pass + 2;
@@ -224,7 +224,7 @@ public sealed partial class City
             }
             for (int i = 0; i < m; i++)
             {
-                float full = bays[i] > 0 ? used[i] / bays[i] : need[i] > 0.5f ? 1 : 0, none = need[i] > 0.5f ? lack[i] / need[i] : 0; if (day) { r.ParkDay[i] = full + none; float look = (need[i] > 0.5f ? 8 + 85 * full * full * full * full : 0) + 420 * none + (need[i] > 0.5f ? walk[i] / need[i] / 1.35f : 0); r.Search[i] = s.Search[i] + (look - s.Search[i]) * 0.4f; } else r.ParkNight[i] = full + none;
+                float full = bays[i] > 0 ? used[i] / bays[i] : need[i] > 0.5f ? 1 : 0, none = need[i] > 0.5f ? lack[i] / need[i] : 0; if (day) { r.ParkDay[i] = full + none; float look = (need[i] > 0.5f ? 8 + 85 * full * full * full * full : 0) + 420 * none + (need[i] > 0.5f ? walk[i] / need[i] / 1.35f : 0); r.Search[i] = s.Search[i] + (look - s.Search[i]) * 0.4f; } else r.ParkNight[i] = full + none; if (s.Shut[i]) { if (day) r.ParkDay[i] = 0.3f; else r.ParkNight[i] = 0.3f; }
             }
             for (int j = 0; j < lot.Length; j++) (day ? r.LotDay : r.LotNight)[j] = s.Lots[j].bays > 0 ? lot[j] / s.Lots[j].bays : 0;
         }

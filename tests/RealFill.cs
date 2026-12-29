@@ -22,7 +22,7 @@ public partial class RealCity
 
     void Fill(string file)
     {
-        if (_zone == null) ReadUses(file); _c.RealPlaces.Clear(); _c.RealPlaces.AddRange(_places.Where(p => p.Kind == "hood").Select(p => (p.Name, p.P))); Assumed(); Shore(); Green(); Marks(); Skyline(); Services(); Sites(); Zones(); Bases(); NoteFronts(); RealLots(); Houses(); Middles(); Schooled(); Works(); Care(); Leftover("filled"); SayAssumed(); Compare(); Around(); Live(int.Parse(ShotRig.Arg("days", "12"))); SkylineCheck(); SiteWork(); Leftover("after some days"); HoodNamesAnew(); if (_c.MyLines.Count > 0) { TransitReport("after some days"); CheckTracks(); }
+        if (_zone == null) ReadUses(file); _c.RealPlaces.Clear(); _c.RealPlaces.AddRange(_places.Where(p => p.Kind == "hood").Select(p => (p.Name, p.P))); Assumed(); Shore(); Green(); Marks(); Skyline(); Services(); Sites(); Zones(); Bases(); NoteFronts(); RealLots(); Houses(); Middles(); Schooled(); Closed("built"); Works(); Care(); Closed("services"); Leftover("filled"); SayAssumed(); Compare(); Around(); Live(int.Parse(ShotRig.Arg("days", "12"))); SkylineCheck(); SiteWork(); Leftover("after some days"); HoodNamesAnew(); if (_c.MyLines.Count > 0) { TransitReport("after some days"); CheckTracks(); }
     }
 
     /// <summary>Who lives and works beyond the outline, as it really is: workers a day in both directions and minutes from the edge. Worked out from the 2023 job and home counts for each city around, county surveys of 2016 to 2020 and a border survey of 2020; the parts inside the outline are estimates. Counted for about 1.5 million people inside, so it shrinks with the city.</summary>
@@ -34,10 +34,37 @@ public partial class RealCity
         foreach (var a in _c.Areas) Say($"beyond: {a.Name}: {a.Workers:N0} would come, {a.Jobs:N0} jobs, {a.Minutes:0} min, {a.Ways.Count} roads"); foreach (var (n, road, spot) in _c.WaysOut().Where(w => w.n.Legs[0].E.T.Rank >= 3)) Say($"  {road} ({n.Legs[0].E.T.Name}) at ({spot.X:0}, {spot.Y:0}) to {_c.Areas[_c.AreaAt(spot)].Name}");
     }
 
+    /// <summary>The air base at Miramar: whatever stands on streets that hang together with none of the city's is closed ground, scenery only (Bases.cs).</summary>
+    void Closed(string when)
+    {
+        var seen = new HashSet<RoadNode>(); var nets = new List<(HashSet<RoadNode> N, int Roads, bool Out)>(); foreach (var n in _c.Net.Nodes.Values) { if (!seen.Add(n)) continue; var set = new HashSet<RoadNode> { n }; var q = new Stack<RoadNode>(); q.Push(n); int roads = 0; bool way = false; while (q.Count > 0) { var u = q.Pop(); way |= u.Outside; foreach (var e in u.Edges) { roads++; var o = e.Other(u); if (seen.Add(o)) { set.Add(o); q.Push(o); } } } nets.Add((set, roads / 2, way)); }
+        var main = nets.OrderByDescending(n => n.Roads).First(); int b0 = 0, p0 = 0, s0 = 0, small = 0; foreach (var n in nets) { if (n.N == main.N || n.Out) continue; if (n.Roads < 12) { small++; continue; } s0 += n.Roads; foreach (var b in _c.Buildings.Values.Where(b => b.Edge != null && !b.Base && n.N.Contains(b.Edge.A)).ToList()) { _c.Enclose(b); b0++; if (b.Civic != null) p0++; } }
+        Say($"closed ground, {when}: {b0} buildings on {s0} streets of their own, {p0} of them services; {small} small loose nets");
+    }
+
     /// <summary>Trees in the parks and woods of the map, a few on the golf courses.</summary>
     void Green()
     {
-        int n = 0; for (int j = 0; j < _uh; j += 2) for (int i = 0; i < _uw; i += 2) { byte k = _zone[j * _uw + i]; double chance = k switch { 201 => 0.085, 202 => 0.26, 203 => 0.035, _ => 0 }; if (chance == 0) continue; var p = _u0 + new Vector2(i + _r.NextSingle() * 2, j + _r.NextSingle() * 2) * _us; chance *= 0.4 + 1.6 * Math.Clamp(EnvNoise.Fbm(p.X / 90, p.Y / 90, 31, 2) + 0.5f, 0, 1); if (_r.NextDouble() > chance || !W.Inside(p.X, p.Y, 6) || _c.Hf.Sample(p.X, p.Y) < 0.8f) continue; if (_c.Net.Nearest(p, 26, out float s) is { } e && e.C.Closest(p, out float d) >= 0 && d < e.T.Half + 3.5f) continue; _c.PlaceTree(_r.Next(5) switch { 0 or 1 => 7, 2 => 6, _ => 5 }, p, 7 + 11 * _r.NextSingle(), _r.NextSingle() * 6.28f); n++; } Say($"{n} trees in parks");
+        int n = 0; for (int j = 0; j < _uh; j += 2) for (int i = 0; i < _uw; i += 2) { byte k = _zone[j * _uw + i]; double chance = k switch { 201 => 0.085, 202 => 0.26, 203 => 0.035, _ => 0 }; if (chance == 0) continue; var p = _u0 + new Vector2(i + _r.NextSingle() * 2, j + _r.NextSingle() * 2) * _us; chance *= 0.4 + 1.6 * Math.Clamp(EnvNoise.Fbm(p.X / 90, p.Y / 90, 31, 2) + 0.5f, 0, 1); if (_r.NextDouble() > chance || !W.Inside(p.X, p.Y, 6) || _c.Hf.Sample(p.X, p.Y) < 0.8f) continue; if (_c.Net.Nearest(p, 26, out float s) is { } e && e.C.Closest(p, out float d) >= 0 && d < e.T.Half + 3.5f) continue; _c.PlaceTree(_r.Next(5) switch { 0 or 1 => 7, 2 => 6, _ => 5 }, p, 7 + 11 * _r.NextSingle(), _r.NextSingle() * 6.28f); n++; } Say($"{n} trees in parks"); Wild();
+    }
+
+    /// <summary>Wild land of the map: the dense, tangled forest along rivers and creeks (206), trees with brush under them, and scrub on the hills (207), low bushes with bare ground between.</summary>
+    void Wild()
+    {
+        int trees = 0, brush = 0, scrub = 0; for (int j = 0; j < _uh; j += 2) for (int i = 0; i < _uw; i += 2)
+        {
+            byte k = _zone[j * _uw + i]; if (k == 0 && Steep(i, j)) k = 208; /* the sides of the valleys and canyons, where the map says nothing: scrub there too, a little thinner */ if (k is not (206 or 207 or 208)) continue; float thick = Math.Clamp(EnvNoise.Fbm(i / 11f, j / 11f, 37, 2) + 0.5f, 0, 1); double roll = _r.NextDouble();
+            if (k == 206) { if (roll < 0.62 + 0.36 * thick && Put(_r.Next(20) switch { < 7 => 2, < 12 => 0, < 16 => 7, _ => 4 }, 6 + 8 * _r.NextSingle())) trees++; if (_r.NextDouble() < 0.75 && Put(4, 1.4f + 1.6f * _r.NextSingle())) brush++; }
+            else if (roll < (k == 207 ? 0.16 + 0.5 * thick : 0.06 + 0.42 * thick) && Put(_r.Next(3) == 0 ? 4 : 8, 0.8f + 1.1f * _r.NextSingle())) scrub++;
+            bool Put(int kind, float tall)
+            {
+                var p = _u0 + new Vector2(i + _r.NextSingle() * 2, j + _r.NextSingle() * 2) * _us; if (kind == 4 && tall > 4) tall *= 0.3f; if (!W.Inside(p.X, p.Y, 6) || _c.Hf.Sample(p.X, p.Y) < 0.8f) return false;
+                foreach (var net in new[] { _c.Net, _c.Rail }) if (net.Nearest(p, 26, out _) is { } e) { e.C.Closest(p, out float d); if (d < e.T.Half + (kind is 4 or 8 ? 2 : 3.5f)) return false; }
+                _c.PlaceTree(kind, p, tall, _r.NextSingle() * 6.28f); return true;
+            }
+        }
+        bool Steep(int i, int j) { var p = _u0 + new Vector2(i, j) * _us; if (!W.Inside(p.X, p.Y, 12)) return false; float y = _c.Hf.Sample(p.X, p.Y), dx = _c.Hf.Sample(p.X + 8, p.Y) - y, dz = _c.Hf.Sample(p.X, p.Y + 8) - y; return y > 2 && dx * dx + dz * dz > 64 * 0.05f; /* more than 22 m up on 100 */ }
+        Say($"wild land: {trees} trees and {brush} bushes along rivers and creeks, {scrub} bushes of scrub");
     }
 
     /// <summary>Each landmark where it really stands, its front to the street nearest to it. Where a street runs through its lot it moves aside a little.</summary>

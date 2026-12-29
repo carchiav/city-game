@@ -45,7 +45,8 @@ public sealed class Building
     /// <summary>Share of its children in school and how well they are taught, by level. For schools: pupils and places.</summary>
     public readonly float[] Schooled = new float[3], Taught = new float[3]; public float Users, Places;
     /// <summary>Placed by hand: never replaced. With unlimited money also always full and supplied. Gift: costs the city nothing to run.</summary>
-    public bool Fixed, Gift;
+    public bool Fixed, Gift; /// <summary>Stands on closed ground such as an air base: not the city's people, jobs or worries (Bases.cs).</summary>
+    public bool Base;
     /// <summary>What to draw: the lot together with where its cars are.</summary>
     public BuildingSpec Shape { get { var s = Civic != null || Zone is not (Zone.ResMed or Zone.ComMed or Zone.OffMed) && !Garage ? Spec : Spec with { Park = Garage ? (byte)1 : (byte)2 }; return Core && Civic == null && !Fixed && BuildingFactory.Glassy(Look) ? s with { Core = 1 } : s; } }
     /// <summary>Inside a city center or the ring around it: middle density puts its cars underground there. Set by the city.</summary>
