@@ -16,7 +16,7 @@ namespace CityGame;
 /// </summary>
 public partial class Flight : Node3D
 {
-    sealed class Key { public float T, Dist, Pitch, Yaw, Up; public Vector2 P; } sealed class Shot { public string Name; public float Secs; public List<Key> K = new(); public float[] Y; }
+    sealed class Key { public float T, Dist, Pitch, Yaw, Up; public Vector2 P; } sealed class Shot { public string Name; public float Secs; public List<Key> K = new(); public float[] Y; public float Hour = -1; public string Ride; public Vector2 Near; } (TransitLine l, int unit)? _train; Vector3? _ride;
     Game _g; Process _child; static readonly System.Globalization.CultureInfo Inv = System.Globalization.CultureInfo.InvariantCulture; static float F(string s) => float.Parse(s, Inv);
     async Task Frame() => await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); async Task Drawn() => await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
     public override async void _Ready()
@@ -33,7 +33,7 @@ public partial class Flight : Node3D
 
     static List<Shot> Plan(string file)
     {
-        var all = new List<Shot>(); foreach (string raw in File.ReadLines(file)) { string l = raw.Split('#')[0].Trim(); if (l == "") continue; var w = l.Split(' ', StringSplitOptions.RemoveEmptyEntries); if (w[0] == "shot") { all.Add(new Shot { Name = w[1], Secs = F(w[2]) }); continue; }
+        var all = new List<Shot>(); foreach (string raw in File.ReadLines(file)) { string l = raw.Split('#')[0].Trim(); if (l == "") continue; var w = l.Split(' ', StringSplitOptions.RemoveEmptyEntries); if (w[0] == "shot") { all.Add(new Shot { Name = w[1], Secs = F(w[2]), Hour = w.Length > 3 ? F(w[3]) : -1 }); continue; } if (w[0] == "ride") { var n = w[2].Split(","); all[^1].Ride = w[1]; all[^1].Near = new Vector2(F(n[0]), F(n[1])) - new Vector2(20480, 53248) - W.Origin; continue; }
             var q = w[1].Split(','); float a = F(q[0]), b = F(q[1]); var p = b < 0 ? RealLandTest.Spot(double.Parse(q[0], Inv), double.Parse(q[1], Inv)) : new Vector2(a, b) - new Vector2(20480, 53248); all[^1].K.Add(new Key { T = F(w[0]), P = p - W.Origin, Dist = MathF.Log(F(w[2])), Pitch = Mathf.DegToRad(F(w[3])), Yaw = Mathf.DegToRad(F(w[4])), Up = w.Length > 5 ? F(w[5]) : 0 }); }
         return all;
     }
@@ -46,7 +46,7 @@ public partial class Flight : Node3D
     static Vector2 At(Shot s, float t) => new(Curve(s, t, k => k.P.X), Curve(s, t, k => k.P.Y));
     /// <summary>The height of what the camera looks at: that of the land, evened out over two seconds, so that it does not bob.</summary>
     static void Level(Shot s, City c, int fps) { int n = (int)(s.Secs * fps); float H(int i) { var p = At(s, Math.Clamp(i / (float)fps, 0, s.Secs)); return Math.Max(0, c.Hf.Sample(p.X, p.Y)); } var raw = Enumerable.Range(0, n + 1).Select(H).ToArray(); s.Y = new float[n + 1]; int r = fps * 2; for (int i = 0; i <= n; i++) { float a = 0, b = 0; for (int j = -r; j <= r; j++) { float w = 1 + MathF.Cos(j * MathF.PI / (r + 1)); a += w * raw[Math.Clamp(i + j, 0, n)]; b += w; } s.Y[i] = a / b; } }
-    (Vector3 focus, float dist, float pitch, float yaw, Vector3 eye) View(Shot s, int i, int fps) { float t = i / (float)fps; var p = At(s, t); var f = new Vector3(p.X, s.Y[Math.Min(i, s.Y.Length - 1)] + Curve(s, t, k => k.Up), p.Y); float d = MathF.Exp(Curve(s, t, k => k.Dist)), a = Curve(s, t, k => k.Pitch), y = Curve(s, t, k => k.Yaw); return (f, d, a, y, f + d * new Vector3(MathF.Sin(y) * MathF.Cos(a), MathF.Sin(a), MathF.Cos(y) * MathF.Cos(a))); }
+    (Vector3 focus, float dist, float pitch, float yaw, Vector3 eye) View(Shot s, int i, int fps) { float t = i / (float)fps; var p = At(s, t); var f = new Vector3(p.X, s.Y[Math.Min(i, s.Y.Length - 1)] + Curve(s, t, k => k.Up), p.Y); if (_ride is { } on) f = on; float d = MathF.Exp(Curve(s, t, k => k.Dist)), a = Curve(s, t, k => k.Pitch), y = Curve(s, t, k => k.Yaw); return (f, d, a, y, f + d * new Vector3(MathF.Sin(y) * MathF.Cos(a), MathF.Sin(a), MathF.Cos(y) * MathF.Cos(a))); }
     void Look(Shot s, int i, int fps) { var (f, d, a, y, _) = View(s, i, fps); var r = _g.Rig; r.Follow = f; r.Focus = f; r.Dist = d; r.Pitch = a; r.Yaw = y; r.Jump(); }
 
     /// <summary>How much room there is under and around the camera on its way: land, buildings, trees (as if 14 m tall everywhere), roads and bridges.</summary>
@@ -69,17 +69,24 @@ public partial class Flight : Node3D
         foreach (var s in plan)
         {
             if (stills > 0 ? File.Exists(Path.Combine(dir, $"{s.Name} {stills - 1}.jpg")) : File.Exists(Path.Combine(dir, s.Name + ".mp4"))) continue; if (!counted && (s.Name != "county" || stills > 0)) { counted = true; await Count(); } /* a run that was cut off goes on where it stopped */
-            if (!s.K.All(k => W.Inside(k.P.X, k.P.Y, -700))) { GD.Print($"{s.Name}: not in this city"); continue; } Level(s, c, fps); Room(s, c, fps); int n = (int)(s.Secs * fps); c.SetHour(hour); c.WarmUp();
+            if (!s.K.All(k => W.Inside(k.P.X, k.P.Y, -700))) { GD.Print($"{s.Name}: not in this city"); continue; } Level(s, c, fps); _train = null; _ride = null; Room(s, c, fps); int n = (int)(s.Secs * fps); { float h = s.Hour >= 0 ? s.Hour : hour; _g.HoldHour = h; c.SetHour(h); } c.WarmUp(); for (int q = 0; s.Ride != null && _train == null && q < 1500; q++) { Calm(c); c.Speed = 3; Look(s, 0, fps); await Frame(); Track(s); } c.Speed = 1;
             if (stills > 0) { for (int k = 0; k < stills; k++) { int i = stills == 1 ? n / 2 : n * k / (stills - 1); await Settled(s, i, fps, 2.5); await Drawn(); var im = GetViewport().GetTexture().GetImage(); im.Resize(1280, 720, Image.Interpolation.Lanczos); im.SaveJpg(Path.Combine(dir, $"{s.Name} {k}.jpg"), 0.88f); GD.Print($"  {s.Name} {k}: {_g.Life.Cars.Count} cars, {clock.Elapsed.TotalSeconds:0} s"); } continue; }
             await Settled(s, 0, fps, 6); await Film(s, n, fps, dir, c); GD.Print($"  {s.Name}: {n} pictures, {clock.Elapsed.TotalSeconds:0} s after the start, {_g.Life.Cars.Count} cars");
         }
         GD.Print($"FLIGHT DONE, memory at most {Process.GetCurrentProcess().PeakPagedMemorySize64 / 1e9:0.0} GB");
     }
     static void Calm(City c) { while (c.Current is { } m) c.Answer(m, 0); if (c.Paused) c.Paused = false; }
+    /// <summary>Keeps the camera with a train: the one of that line that is nearest to the given place when the shot begins.</summary>
+    void Track(Shot s)
+    {
+        if (s.Ride == null) return; var all = _g.Life.Trains.Where(t => t.l.Name.Contains(s.Ride)).ToList(); if (all.Count == 0) return;
+        if (_train is not { } me || !all.Any(t => t.l == me.l && t.unit == me.unit)) { var close = all.Where(t => new Vector2(t.p.X, t.p.Z).DistanceTo(s.Near) < 5000).ToList(); /* the list is still that of the last place for a moment */ if (close.Count == 0) return; var first = close.OrderBy(t => new Vector2(t.p.X, t.p.Z).DistanceTo(s.Near)).First(); _train = me = (first.l, first.unit); _ride = first.p; GD.Print($"  {s.Name}: with {first.l.Name}, train {first.unit}, {new Vector2(first.p.X, first.p.Z).DistanceTo(s.Near):0} m from the place"); }
+        var p = all.First(t => t.l == me.l && t.unit == me.unit).p; _ride = _ride is { } was && was.DistanceTo(p) < 150 ? was.Lerp(p, 0.2f) : p;
+    }
     /// <summary>Stays at one place until everything around is built and its streets are full, at least three seconds of the city.</summary>
     async Task Settled(Shot s, int i, int fps, double most)
     {
-        var w = Stopwatch.StartNew(); int calm = 0; for (int f = 0; w.Elapsed.TotalSeconds < most * 3 && (f < 90 || calm < 10); f++) { Calm(_g.City); Look(s, i, fps); await Frame(); calm = _g.Blds.Waiting + _g.Roads.Waiting + _g.Yards.Near < 40 && (_g.Life.AllThere || w.Elapsed.TotalSeconds > most) ? calm + 1 : 0; }
+        var w = Stopwatch.StartNew(); int calm = 0; for (int f = 0; w.Elapsed.TotalSeconds < most * 3 && (f < 90 || calm < 10); f++) { Calm(_g.City); Track(s); Look(s, i, fps); await Frame(); calm = _g.Blds.Waiting + _g.Roads.Waiting + _g.Yards.Near < 40 && (_g.Life.AllThere || w.Elapsed.TotalSeconds > most) ? calm + 1 : 0; }
         GD.Print($"  {s.Name}: ready after {w.Elapsed.TotalSeconds:0.0} s; waiting buildings {_g.Blds.Waiting}, roads {_g.Roads.Waiting}, yards {_g.Yards.Near}");
     }
     async Task Film(Shot s, int n, int fps, string dir, City c)
@@ -87,7 +94,7 @@ public partial class Flight : Node3D
         Process ff = null; Stream to = null; Task last = Task.CompletedTask; int late = 0; var w = Stopwatch.StartNew();
         for (int i = 0; i < n; i++)
         {
-            Calm(c); Look(s, i, fps); await Frame(); Look(s, i, fps); await Drawn(); var im = GetViewport().GetTexture().GetImage(); if (im.GetFormat() != Image.Format.Rgba8) im.Convert(Image.Format.Rgba8); late = Math.Max(late, _g.Blds.Waiting + _g.Yards.Near);
+            Calm(c); Track(s); Look(s, i, fps); await Frame(); Look(s, i, fps); await Drawn(); var im = GetViewport().GetTexture().GetImage(); if (im.GetFormat() != Image.Format.Rgba8) im.Convert(Image.Format.Rgba8); late = Math.Max(late, _g.Blds.Waiting + _g.Yards.Near);
             if (ff == null)
             {
                 var p = new ProcessStartInfo(@"C:\ffmpeg\bin\ffmpeg.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, Arguments = $"-y -v error -f rawvideo -pix_fmt rgba -s {im.GetWidth()}x{im.GetHeight()} -r {fps} -i - -vf \"crop=w=min(iw\\,trunc(ih*8/9)*2):h=ih,scale=1920:1080:flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuv420p\" -c:v libx264 -preset fast -crf 15 -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv \"{Path.Combine(dir, s.Name + ".part.mp4")}\"" };

@@ -98,7 +98,7 @@ public partial class RealCity
 
     void Live(int days)
     {
-        _c.SetHour(12); for (int d = 0; d < days; d++) { _c.StepDay(); if (d % 4 == 3) { _c.TrafficNow(); _c.TrafficDone(); } while (_c.Current is { } l) _c.Answer(l, 0); if (d % 4 == 3 || d == days - 1) { var b = _c.Buildings.Values; Say($"day {d + 1}: {_c.Population:N0} people, {_c.Jobs:N0} jobs, {b.Count} buildings, {b.Count(x => x.State == BuildState.Abandoned)} given up, power {_c.PowerMade:0}/{_c.PowerUsed:0}, water {_c.WaterMade:0}/{_c.WaterUsed:0}, {_c.Hoods.Count} neighborhoods"); } }
+        _c.SetHour(12); for (int d = 0; d < days; d++) { _c.StepDay(); if (d % 4 == 3) { _c.TrafficNow(); _c.TrafficDone(); if (d is 7 or 11) Humbler(); } while (_c.Current is { } l) _c.Answer(l, 0); if (d % 4 == 3 || d == days - 1) { var b = _c.Buildings.Values; Say($"day {d + 1}: {_c.Population:N0} people, {_c.Jobs:N0} jobs, {b.Count} buildings, {b.Count(x => x.State == BuildState.Abandoned)} given up, power {_c.PowerMade:0}/{_c.PowerUsed:0}, water {_c.WaterMade:0}/{_c.WaterUsed:0}, {_c.Hoods.Count} neighborhoods"); } }
         foreach (var b in _c.Buildings.Values.Where(b => b.State == BuildState.Abandoned).ToArray()) _c.TearDown(b);
         Care(); Books(); // again: the neighborhoods have only now found their borders
     }

@@ -204,7 +204,8 @@ public partial class RoadView : Node3D
     static void Wire(List<Transform3D>[] props, Vector3 a, Vector3 b) { var f = b - a; float l = f.Length(); if (l < 0.05f) return; f /= l; props[(int)Prop.TramWire].Add(new Transform3D(new Basis(f.Cross(Vector3.Up).Normalized(), Vector3.Up, -f * l), a)); }
 
     /// <summary>The two legs of a pillar, for a road 16 m wide: from the middle of the road to their inner and outer side, and half as thick as they are along it. Wider roads have wider pillars.</summary>
-    public const float LegIn = 2.85f, LegOut = 4.35f, LegDeep = 0.8f; const float Span = 28, Most = 44;
+    public const float LegIn = 2.85f, LegOut = 4.35f, LegDeep = 0.8f; const float Span = 28, Most = 44; /// <summary>Meters from one pillar to the next: 28 for ordinary bridges, up to 70 where the road is 50 m and more above its footings. A high bridge on short spans looks like a comb.</summary>
+    static float SpanAt(float high) => Span + 42 * Math.Clamp((high - 16) / 34, 0, 1);
     /// <summary>
     /// The pillars of a bridge: where along it, how high its foot lies and how tall it is. One every 28 m. Where a leg would stand on a road or on tracks below, the pillar moves up to 12 m along
     /// or is left out. Only where that leaves a long stretch without any it may stand on the sidewalk or the verge, but never in the lanes.
@@ -224,10 +225,10 @@ public partial class RoadView : Node3D
             }
             foot = g - 1.5f; high = p.Y - 1.45f - foot; return fits;
         }
-        for (float s = 14; s < len - 8; s += Span) for (int i = 0; i < 13; i++) { float at = s + (i + 1) / 2 * ((i & 1) == 0 ? -2 : 2); int fits = Fits(at, out float foot, out float high); if (i == 0 && fits < 0) break; if (fits < 2 || l.Count > 0 && at - l[^1].s < 16) continue; l.Add((at, foot, high)); break; }
+        for (float s = 14, step; s < len - 8; s += step) { step = Span; for (int i = 0; i < 13; i++) { float at = s + (i + 1) / 2 * ((i & 1) == 0 ? -2 : 2); int fits = Fits(at, out float foot, out float high); if (i == 0 && fits < 0) break; if (fits < 2 || l.Count > 0 && at - l[^1].s < 16) continue; l.Add((at, foot, high)); step = SpanAt(high); break; } }
         for (float a = 0, b = 2; b <= len; b += 2)
         {
-            if (e.BridgeAt(b) && b + 2 <= len && !l.Exists(q => MathF.Abs(q.s - b) <= 1)) continue; bool more = false; if (b - a >= Most) for (int j = 0; j * 2 < b - a - 32 && !more; j++) { float at = (a + b) / 2 + (j + 1) / 2 * ((j & 1) == 0 ? -2 : 2); if (Fits(at, out float foot, out float high) < 1) continue; l.Add((at, foot, high)); more = true; } if (more) b = a; else a = b;
+            if (e.BridgeAt(b) && b + 2 <= len && !l.Exists(q => MathF.Abs(q.s - b) <= 1)) continue; bool more = false; if (b - a >= Most && b - a >= Most - Span + SpanAt(e.Pos((a + b) / 2) is var mid ? mid.Y - hf.Sample(mid.X, mid.Z) : 0)) for (int j = 0; j * 2 < b - a - 32 && !more; j++) { float at = (a + b) / 2 + (j + 1) / 2 * ((j & 1) == 0 ? -2 : 2); if (Fits(at, out float foot, out float high) < 1) continue; l.Add((at, foot, high)); more = true; } if (more) b = a; else a = b;
         }
         l.Sort((a, b) => a.s.CompareTo(b.s)); return l;
     }
