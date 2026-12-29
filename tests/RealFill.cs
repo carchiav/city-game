@@ -15,14 +15,14 @@ public partial class RealCity
     void ReadUses(string file)
     {
         using var f = new BinaryReader(new BufferedStream(new GZipStream(File.OpenRead(file), CompressionMode.Decompress), 1 << 20)); if (f.ReadString() != "USES1") throw new InvalidDataException(file); _uw = f.ReadInt32(); _uh = f.ReadInt32(); _u0 = new Vector2(f.ReadSingle(), f.ReadSingle()) - new Vector2(W.TX, W.TZ) * W.Tile; _us = f.ReadSingle(); int n = _uw * _uh; _zone = f.ReadBytes(n); _floors = f.ReadBytes(n); _rich = f.ReadBytes(n);
-        for (int k = f.ReadInt32(); k > 0; k--) { string kind = f.ReadString(), name = f.ReadString(); var p = new Vector2(f.ReadSingle(), f.ReadSingle()) - new Vector2(W.TX, W.TZ) * W.Tile; _places.Add(new(kind, name, p, f.ReadSingle(), f.ReadSingle(), f.ReadSingle())); }
+        for (int k = f.ReadInt32(); k > 0; k--) { string kind = f.ReadString(), name = f.ReadString(); var p = new Vector2(f.ReadSingle(), f.ReadSingle()) - new Vector2(W.TX, W.TZ) * W.Tile; _places.Add(new(kind, name, p, f.ReadSingle(), f.ReadSingle(), f.ReadSingle())); } ReadLots(f);
     }
     int Use(Vector2 p) { int i = (int)((p.X - _u0.X) / _us), j = (int)((p.Y - _u0.Y) / _us); return i < 0 || j < 0 || i >= _uw || j >= _uh ? -1 : j * _uw + i; }
     IEnumerable<ZoneCell> Plots() => _c.Zones.Strips.Values.SelectMany(q => q).SelectMany(s => s.Cells).Where(c => c != null);
 
     void Fill(string file)
     {
-        ReadUses(file); Assumed(); Green(); Landmarks(); Civics(); Zones(); Houses(); SayAssumed(); Around(); Live(int.Parse(ShotRig.Arg("days", "12"))); if (_c.MyLines.Count > 0) { TransitReport("after some days"); CheckTracks(); }
+        ReadUses(file); Assumed(); Green(); Landmarks(); Civics(); Zones(); NoteFronts(); RealLots(); Houses(); SayAssumed(); Compare(); Around(); Live(int.Parse(ShotRig.Arg("days", "12"))); if (_c.MyLines.Count > 0) { TransitReport("after some days"); CheckTracks(); }
     }
 
     /// <summary>Who lives and works beyond the outline, as it really is: workers a day in both directions and minutes from the edge. Worked out from the 2023 job and home counts for each city around, county surveys of 2016 to 2020 and a border survey of 2020; the parts inside the outline are estimates. Counted for about 1.5 million people inside, so it shrinks with the city.</summary>

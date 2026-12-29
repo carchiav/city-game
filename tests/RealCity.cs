@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -146,7 +146,7 @@ public partial class RealCity : Node // the second half is RealFill.cs
 
     void Rest()
     {
-        int bad = 0; System.Threading.Tasks.Parallel.ForEach(_s.Where(s => s.C == null).ToList(), s => { s.P[0] = s.A.P; s.P[^1] = s.B.P; float least = Math.Max(s.T.Half + 5, s.T.MinRadius); s.C = Few(s.P, least, 2.6f) ?? Few(s.P, least, 4.5f) ?? Fit(s.P, null, null, least); }); foreach (var s in _s) { if (s.Link || s.Main) continue; if (s.C.Any(c => c.IsArc && c.R < s.T.Half + 3.9f)) { bad++; } } foreach (var s in _s) { s.C.RemoveAll(c => c.Length < 0.05f); if (s.C.Count == 0) s.C.Add(Curve2.Line(s.A.P, s.B.P)); } Say($"{_s.Sum(s => s.C.Count)} curves, {bad} streets with a bend that is too tight");
+        int bad = 0; System.Threading.Tasks.Parallel.ForEach(_s.Where(s => s.C == null).ToList(), s => { s.P[0] = s.A.P; s.P[^1] = s.B.P; float least = Math.Max(s.T.Half + 5, s.T.MinRadius); s.C = Few(s.P, least, 2.6f) ?? Few(s.P, least, 4.5f) ?? Fit(s.P, null, null, least); }); foreach (var s in _s) if (s.C == null) { GD.Print($"   no curve for {s.Name} at {s.A.P.Round()} to {s.B.P.Round()}, {s.P.Count} points"); s.C = new() { Curve2.Line(s.A.P, s.B.P) }; } foreach (var s in _s) { if (s.Link || s.Main) continue; if (s.C.Any(c => c.IsArc && c.R < s.T.Half + 3.9f)) { bad++; } } foreach (var s in _s) { s.C.RemoveAll(c => c.Length < 0.05f); if (s.C.Count == 0) s.C.Add(Curve2.Line(s.A.P, s.B.P)); } Say($"{_s.Sum(s => s.C.Count)} curves, {bad} streets with a bend that is too tight");
     }
 
     // ------------------------------------------------------------ pieces, crossings, heights

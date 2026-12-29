@@ -34,10 +34,11 @@ public sealed partial class City
     /// <summary>Areas as the city has them now without saying so: a side of the map each, sharing what the automatic numbers give, so nothing jumps.</summary>
     public void NameAreas()
     {
-        if (Areas.Count > 0) return; float jobs = OutsideJobs(), workers = Math.Max(InCommuters, OutsideWorkers() * 0.15f); var ways = WaysOut().ToList(); if (ways.Count == 0) return; var side = new[] { "North", "East", "South", "West" };
+        if (Areas.Count > 0) return; float was = InCommuters, jobs = OutsideJobs(), workers = Math.Max(InCommuters, OutsideWorkers() * 0.15f); var ways = WaysOut().ToList(); if (ways.Count == 0) return; var side = new[] { "North", "East", "South", "West" };
         int SideOf(Vector2 p) { p -= W.Origin; float n = p.Y, w = p.X, s = W.Size - p.Y, e = W.Size - p.X, m = Math.Min(Math.Min(n, s), Math.Min(e, w)); if (m > 40) { var d = p - new Vector2(W.Size, W.Size) / 2; return MathF.Abs(d.X) > MathF.Abs(d.Y) ? d.X > 0 ? 1 : 3 : d.Y > 0 ? 2 : 0; } return m == n ? 0 : m == e ? 1 : m == s ? 2 : 3; }
         float Size(RoadNode n) => n.Legs[0].E.T.Rank >= 4 ? 3 : n.Legs[0].E.T.Rank == 3 ? 2 : 1; float all = ways.Sum(w => Size(w.n));
         foreach (var g in ways.GroupBy(w => SideOf(w.spot)).OrderBy(g => g.Key)) { float f = g.Sum(w => Size(w.n)) / all; var a = new Beyond { Name = side[g.Key], Jobs = MathF.Round(jobs * f), Workers = MathF.Round(workers * f) }; a.Ways.AddRange(g.Select(w => w.spot)); Areas.Add(a); } AreasChanged();
+        for (int i = 0; i < 5 && was > 20; i++) { Labour(); if (InCommuters > was * 0.97f) break; float more = Math.Clamp(was / Math.Max(1, InCommuters), 1.02f, 3); foreach (var a in Areas) a.Workers = MathF.Round(a.Workers * more); } // not every trade finds work, so it takes a few more people for as many to come as before
     }
     public void AreasChanged() { AreasVersion++; } /// <summary>Who works where, worked out at once instead of with the next day.</summary>
     public void WorkNow() { Labour(); ShareAreas(); }
