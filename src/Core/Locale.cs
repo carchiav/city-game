@@ -31,7 +31,7 @@ public sealed class Locale
     public static readonly Locale SanDiego = new()
     {
         Name = "San Diego", Blurb = "Coast, mesas and dry hills. Homes sell for a fortune, and everything you build costs one.", About = "Prices, wages and taxes as they are in San Diego in 2026.", Climate = 1,
-        Maps = new[] { (4, "Coast", "Beaches, bluffs and a sheltered bay"), (5, "Mesas and canyons", "Flat tops, steep canyons and one wide valley"), (6, "Inland valley", "A dry riverbed under boulder hills") }
+        Maps = new[] { (4, "Coast", "Beaches, bluffs and a sheltered bay"), (5, "Mesas and canyons", "Flat tops, steep canyons and one wide valley"), (6, "Inland valley", "A dry riverbed under boulder hills"), (7, "The real San Diego", "The land as it is, with nothing built on it: you start with downtown, the bay and Coronado, and can buy your way up the coast to Oceanside and inland to Poway") }
     };
     public static readonly Locale Heartland = new()
     {

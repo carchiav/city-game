@@ -44,7 +44,7 @@ public static class W
     public static Vector2 Origin => new(TX * Tile, TZ * Tile);
 
     /// <summary>The longest side the land may have. Every tile costs about 60 MB of memory, owned or not, once it lies inside the square.</summary>
-    public static int Most { get; } = (int)(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / (1L << 30)) switch { >= 44 => 16, >= 22 => 10, >= 11 => 6, _ => 4 };
+    public static int Most { get; } = (int)(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / (1L << 30)) switch { >= 44 => 18, >= 22 => 10, >= 11 => 6, _ => 4 };
     /// <summary>The smallest square around land that is owned and land that is added. Everything counts in tiles; "more" from the corner of the square as it is.</summary>
     public static (int tiles, int tx, int tz, bool[] own) Frame(int n, int tx, int tz, bool[] own, IEnumerable<(int x, int z)> more)
     {

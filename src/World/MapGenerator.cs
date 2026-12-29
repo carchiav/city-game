@@ -6,7 +6,7 @@ using static CityGame.EnvNoise;
 namespace CityGame;
 
 /// <summary>Saves store the number, so only ever add to the end.</summary>
-public enum MapKind { RiverValley, Coast, Lakes, Plains, SanDiegoCoast, SanDiegoMesas, SanDiegoValley }
+public enum MapKind { RiverValley, Coast, Lakes, Plains, SanDiegoCoast, SanDiegoMesas, SanDiegoValley, /* the real land, see RealLand */ SanDiegoReal }
 
 /// <summary>
 /// Makes a natural landscape. The land is grown with a stream-power erosion model (uplift against river incision),
@@ -106,6 +106,7 @@ public static partial class MapGenerator
     public static void Generate(int seed, MapKind kind, HeightField hf, TreeField trees)
     {
         EnvShared.SetRegion(kind);
+        if (kind == MapKind.SanDiegoReal) { new FarLand(seed, kind, new float[FarLand.Around]).First(hf, trees); return; }
         if (kind >= MapKind.SanDiegoCoast) { SanDiego(seed, kind, hf, trees); return; }
         var lay = MakeLayout(seed, kind);
         int n = C * C;

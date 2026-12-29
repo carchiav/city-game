@@ -19,11 +19,11 @@ public sealed partial class FarLand
     public readonly float[] Rim;
     readonly double[] _sum = new double[2 * Around + 1];
     readonly List<(float a, float len)> _seas = new(); readonly List<(int side, float at, float half)> _rivers = new();
-    readonly int _seed; readonly MapKind _kind; readonly bool _dry;
+    readonly int _seed; readonly MapKind _kind; readonly bool _dry; readonly RealLand _real;
 
     public FarLand(int seed, MapKind kind, float[] rim)
     {
-        _seed = seed * 31 + (int)kind * 977 + 4243; _kind = kind; _dry = kind >= MapKind.SanDiegoCoast; Rim = rim;
+        _seed = seed * 31 + (int)kind * 977 + 4243; _kind = kind; _dry = kind >= MapKind.SanDiegoCoast; Rim = rim; if (kind == MapKind.SanDiegoReal) { _real = RealLand.SanDiego; return; }
         for (int i = 0; i < 2 * Around; i++) _sum[i + 1] = _sum[i] + Math.Max(rim[i % Around], 0);
         // stretches of water along the edge: wide ones are sea, narrow ones rivers
         int start = -1; for (int i = 0; i < Around; i++) if (rim[i] >= 0) { start = i; break; }
@@ -56,6 +56,7 @@ public sealed partial class FarLand
     /// <summary>Height without the finest detail. Water: about how far it is to the shore, negative in the water.</summary>
     public float At(float x, float z, out float water)
     {
+        if (_real != null) { float y = _real.At(x, z); water = y * 8; return y; }
         // just inside the first map, where a smooth curve looks back over the edge: as at the edge
         if (x > 0 && z > 0 && x < S && z < S) { float w = Math.Min(x, S - x), n = Math.Min(z, S - z); if (w < n) x = x < S / 2 ? 0 : S; else z = z < S / 2 ? 0 : S; }
         float qx = Math.Clamp(x, 0, S), qz = Math.Clamp(z, 0, S), d = MathF.Sqrt((x - qx) * (x - qx) + (z - qz) * (z - qz)), s = qz <= 0 ? qx : qx >= S ? S + qz : qz >= S ? 3 * S - qx : 4 * S - qz;
@@ -196,7 +197,7 @@ public sealed partial class FarLand
         {
             for (int i = 0; i <= qx; i++)
             {
-                int a = i + 2 * pad, b = j + 2 * pad; float y = G(a, b); if (y > 1.5f)
+                int a = i + 2 * pad, b = j + 2 * pad; float y = G(a, b); if (y > 1.5f && _real == null)
                 {
                     int ca = a >> 1, cb = b >> 1; float gx = (g[cb * c + ca + 1] - g[cb * c + ca - 1]) / 16, gz = (g[(cb + 1) * c + ca] - g[(cb - 1) * c + ca]) / 16, slope = MathF.Sqrt(gx * gx + gz * gz), rough = Smooth(0.16f, 0.55f, slope) * Smooth(2, 9, y) * (bold?.Invoke(i, j) ?? 1), x = ox + i * 4, z = oz + j * 4;
                     if (rough > 0.01f) y += rough * ((_dry ? 4.5f : 7) * (Ridged(x / (_dry ? 62 : 75), z / (_dry ? 62 : 75), _seed + 81, 3) - 0.5f) + 0.9f * Perlin(x / 11, z / 11, _seed + 82)); y += 0.2f * Smooth(2, 6, y) * Perlin(x / 85, z / 85, _seed + 83);
@@ -208,6 +209,12 @@ public sealed partial class FarLand
     }
 
     // ------------------------------------------------------------ what grows on it
+
+    /// <summary>The first map itself, where the land is real and nothing has to be made up.</summary>
+    public void First(HeightField hf, TreeField trees)
+    {
+        int n = W.HomeN; Array.Copy(Whole(0, 0, n - 1, n - 1), hf.H, n * n); int side = (int)(W.Home / 128); Parallel.For(0, side * side, c => { var l = trees.Chunks[c]; l.Clear(); Plant(l, c % side, c / side, trees, null, hf.Sample, hf.Normal); });
+    }
 
     /// <summary>Trees for one tile that was bought, in the city's own coordinates.</summary>
     public int Plant(HeightField hf, TreeField trees, int tx, int tz)

@@ -24,7 +24,7 @@ public static class EnvShared
     {
         Climate = kind >= MapKind.SanDiegoCoast ? 1 : 0;
         Boulders = kind == MapKind.SanDiegoValley ? 1 : 0;
-        Surf = kind == MapKind.SanDiegoCoast ? 1 : 0;
+        Surf = kind is MapKind.SanDiegoCoast or MapKind.SanDiegoReal ? 1 : 0;
     }
 
     /// <summary>Shade under trees, one byte per height sample (same layout as HeightField.H). Filled by TreeView.</summary>
