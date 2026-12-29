@@ -44,7 +44,7 @@ public partial class Life
             for (int i = t.Edges.Length - 1; i >= 0; i--)
             {
                 if (!_c.Net.Edges.TryGetValue(t.Edges[i], out var e) || e.T.Fast) { why = "freeway first"; break; } if (Flat(e.Pos(e.Length / 2)).DistanceTo(at) > reach) { why = "too far"; break; } if (e.Length < 25 || Shown(e.Pos(0)) || Shown(e.Pos(e.Length / 4)) || Shown(e.Pos(e.Length / 2)) || Shown(e.Pos(e.Length * 3 / 4)) || Shown(e.Pos(e.Length))) continue;
-                int had = Cars.Count; if (AddCar(e, t.Dirs[i], _c.Traffic.CarTrips, false, false, 0, false, t)) { room--; if (Cars.Count > had) _lotCars.Add(Cars[^1]); why = "sent there"; break; } why = "street full";
+                int had = Cars.Count; if (AddCar(e, t.Dirs[i], _c.Traffic.CarTrips, false, false, 0, false, t)) { room--; if (Cars.Count > had) _lotCars.Add(Cars[^1]); why = "sent there"; break; } why = "street full"; i = Math.Min(i, t.Edges.Length); /* AddCar may have given it a shorter way round (OnItsSide) */
             } }
             Lot(why);
         }

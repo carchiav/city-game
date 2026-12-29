@@ -8,7 +8,7 @@ namespace CityGame;
 /// <summary>How to play: topics at the left, short steps at the right, with buttons that open what a step is about. The first two pages look at the city that is open and say what is done and what it lacks.</summary>
 public partial class Hud
 {
-    static readonly (string id, string name, string icon)[] Topics = { ("start", "Your first town", "star"), ("now", "What my city needs now", "hood"), ("zones", "Zones and demand", "homes"), ("roads", "Drawing roads", "road"), ("traffic", "Fixing traffic", "signal"), ("transit", "Buses and trains", "bus"), ("services", "Services, and when", "shield"), ("money", "Money", "money"), ("tall", "Tall buildings", "tower"), ("friends", "Playing with friends", "people"), ("keys", "Keys and camera", "gear") };
+    static readonly (string id, string name, string icon)[] Topics = { ("start", "Your first town", "star"), ("now", "What my city needs now", "hood"), ("zones", "Zones and demand", "homes"), ("roads", "Drawing roads", "road"), ("traffic", "Fixing traffic", "signal"), ("transit", "Buses and trains", "bus"), ("services", "Services, and when", "shield"), ("money", "Money", "money"), ("tall", "Tall buildings", "tower"), ("friends", "Playing with friends", "people"), ("keys", "Keys and camera", "gear"), ("sources", "Where San Diego is from", "news") };
     VBoxContainer _helpBox; ScrollContainer _helpScroll; string _helpAt = ""; Action _helpLive; readonly Dictionary<string, Button> _helpTabs = new();
     const float HelpWide = 760;
 
@@ -113,6 +113,12 @@ public partial class Hud
                 Step("people", "Friends elsewhere, with the server's password", "Choose Friends with a code and send them the code, like ABC-DEF. Or Everybody on the server: then your city is in the list under Join a city. You let each of them in.", ("Play together", OpenParty));
                 Step("pin", "Friends elsewhere, without the password", "Your computer is the host, and you open one port on your router. You do that only once."); _helpBox.AddChild(B("Show me how", OpenHosting, "pin"));
                 Step("money", "One city, one budget", "Everybody spends the same money, and the clock is the same for all. Ctrl+Z only takes back your own work. Enter writes to the others, and a click on a name at the top takes you there. The eye beside it shows you what they see until you move the view."); break;
+            case "sources":
+                Intro("The real San Diego, as a map and as a finished city, is made from public data. It is simplified for the game, and nobody answers for it being right.");
+                Step("road", "Roads, paths, transit and buildings", "\u00a9 OpenStreetMap contributors, openstreetmap.org/copyright. The shoreline, lawns and beaches come from there too. The data is free to use under the Open Database License.");
+                Step("homes", "Land use", "Derived from data of SANDAG, the regional planning agency, and changed for the game. Their data uses parcels from SanGIS, www.sangis.org. This is not a product of SANDAG or SanGIS.");
+                Step("eye", "Hills and canyons", "Heights from the U.S. Geological Survey, 3D Elevation Program.");
+                Step("people", "People from outside the map", "How many come in and go out to work is an estimate, based on figures of the U.S. Census Bureau, SANDAG and Caltrans."); break;
             case "keys":
                 var g = new GridContainer { Columns = 4 }; g.AddThemeConstantOverride("h_separation", 18); g.AddThemeConstantOverride("v_separation", 7); _helpBox.AddChild(g);
                 foreach (var (k, what) in new[] { ("W A S D", "Move, faster with Shift"), ("R", "Roads"), ("Wheel", "Zoom"), ("T", "Transit"), ("Right drag, Q E", "Turn"), ("Z", "Zones"), ("Middle drag", "Move"), ("U", "Power, water, garbage"), ("Space", "Pause"), ("C", "Services"), ("1 2 3 4", "Speed"), ("P", "Parks"), ("Ctrl+Z", "Undo"), ("K", "Buy land"), ("PgUp PgDn", "Raise or lower a road"), ("L", "Layouts"), ("Esc", "Stop, close, menu"), ("G", "Put up buildings"), ("F5, Ctrl+S", "Save"), ("V", "Move a building"), ("F12", "Take a picture"), ("B", "Demolish"), ("H", "Hide the interface"), ("M", "City as a map"), ("`", "Hide the bubbles"), ("N", "Underground"), ("Enter", "Write to the others"), ("F", "Follow who you clicked") })

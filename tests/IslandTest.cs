@@ -76,7 +76,7 @@ public partial class IslandTest : Node3D
     {
         float bx = 0, bz = 0; bool found = false; for (int z = 400; z < W.Size - 700 && !found; z += 60) for (int x = 400; x < W.Size - 700 && !found; x += 60)
         {
-            var r = new Rect2(x, z, 330, 260); bool ok = true; for (int i = 0; i <= 330 && ok; i += 30) for (int k = 0; k <= 260 && ok; k += 26) ok = c.Hf.Sample(x + i, z + k) > 2 && c.Hf.Slope(x + i, z + k) < 0.12f; if (!ok || c.Net.EdgesIn(r.Grow(60)).Any() || c.BuildingsIn(r.Grow(40)).Any() || c.Rail.EdgesIn(r.Grow(40)).Any()) continue; (bx, bz, found) = (x, z, true);
+            var r = new Rect2(x, z, 330, 260); bool ok = true; for (int i = 0; i <= 330 && ok; i += 30) for (int k = 0; k <= 260 && ok; k += 26) ok = W.Inside(x + i, z + k, 20) && c.Hf.Sample(x + i, z + k) > 2 && c.Hf.Slope(x + i, z + k) < 0.12f; if (!ok || c.Net.EdgesIn(r.Grow(60)).Any() || c.BuildingsIn(r.Grow(40)).Any() || c.Rail.EdgesIn(r.Grow(40)).Any()) continue; (bx, bz, found) = (x, z, true);
         }
         Check("found open land", found); if (!found) return null; bool free = c.Free; c.Free = true; var n = new[] { new Vector2(bx + 15, bz + 40), new Vector2(bx + 315, bz + 40), new Vector2(bx + 315, bz + 200), new Vector2(bx + 15, bz + 200) }; var made = new List<Building>();
         for (int i = 0; i < 4; i++) { var plan = c.Planner.Plan(new List<Curve2> { Curve2.Line(n[i], n[(i + 1) % 4]) }, RoadType.Of(RoadKind.Street), 0, 0); if (!plan.Ok || c.BuildRoad(plan) == null) GD.Print("   road: " + plan.Error); }

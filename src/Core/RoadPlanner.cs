@@ -695,7 +695,7 @@ public sealed partial class RoadPlanner
                 if (h > under) h = low ? Math.Min(h0, Math.Max(under, h0 - 1.6f)) : Math.Max(h0, under); if (h != h0) hf.H[iz * W.HN + ix] = h;
             }
         });
-        return new Rect2I(x0, z0, x1 - x0 + 1, z1 - z0 + 1);
+        UnderJunctions.Clear(hf, near.Where(q => !q.e.T.IsRail).SelectMany(q => new[] { q.e.A, q.e.B }), x0, z0, x1, z1); return new Rect2I(x0, z0, x1 - x0 + 1, z1 - z0 + 1);
     }
 }
 

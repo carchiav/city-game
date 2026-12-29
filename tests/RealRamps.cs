@@ -37,7 +37,7 @@ public partial class RealCity
     {
         int n = 0, tight = 0; foreach (var k in _k.ToArray())
         {
-            if (k.Edge || k.S.Any(s => s.Main || s.T.Fast && !s.Link) || !k.S.Any(s => !s.Link)) continue; foreach (var link in k.S.Where(s => s.Link).ToList())
+            if (k.Edge || k.Go != null || k.S.Any(s => s.Main || s.T.Fast && !s.Link) || !k.S.Any(s => !s.Link)) continue; foreach (var link in k.S.Where(s => s.Link).ToList())
             {
                 if (link.A == link.B || link.T.Kind != RoadKind.Ramp) continue; bool start = link.A == k; float ll = Along(link.P); var go = start ? DirAt(link.P, 10, 10) : -DirAt(link.P, ll - 10, 10); float near = k.S.Where(s => !s.Link).Min(s => MathF.Abs((s.A == k ? DirAt(s.P, 10, 10) : -DirAt(s.P, Along(s.P) - 10, 10)).AngleTo(go)));
                 if (!k.Lights && near < 0.65f) continue; if (ll < 48) { tight++; continue; } float cut = Math.Clamp(ll * 0.45f, 21, 90), at = start ? cut : ll - cut; var m = new Kn { P = At(link.P, at).p }; (List<Vector2>, List<sbyte>) Bit(float a, float b) { var p = Part(link.P, a, b); var l = new List<sbyte>(); float d = a; for (int i = 0; i < p.Count; i++) { float w = i + 1 < p.Count ? p[i].DistanceTo(p[i + 1]) : 0; l.Add((sbyte)Level(link, d + w / 2)); d += w; } return (p, l); }
@@ -63,14 +63,15 @@ public partial class RealCity
     /// <summary>The game takes two streets that meet at less than 32 degrees for a merge, without signals and crosswalks. The lesser one turns a little in its last meters.</summary>
     void Sharp()
     {
-        const float least = 0.62f, goal = 0.78f; int n = 0, left = 0; foreach (var k in _k)
+        int n = 0, left = 0; bool old = ShotRig.Arg("flat") == "1"; foreach (var k in _k)
         {
-            if (k.S.Count < 3 || k.S.Any(s => s.Main || s.Link || s.A == s.B || s.C == null)) continue; float Way(St s) => (s.A == k ? s.C[0].Dir(0) : -s.C[^1].Dir(s.C[^1].Length)).Angle(); bool open = false; foreach (var s in k.S.OrderBy(s => s.T.Rank).ThenBy(s => s.T.Asphalt).ToArray())
+            if (k.S.Count < 3 || k.Fork || k.S.Any(s => s.Main || s.Link || s.A == s.B || s.C == null)) continue; /* wide roads need a wider angle before the game can round the corner between them, and without that there are no signals */ float wide = k.S.Select(s => s.T.Asphalt).OrderByDescending(a => a).Take(2).Sum(), more = k.Lights && !old ? Math.Clamp((wide - 11) / 14, 0.3f, 1) : 0, least = 0.62f + 0.26f * more, goal = 0.78f + 0.24f * more; float Way(St s) => (s.A == k ? s.C[0].Dir(0) : -s.C[^1].Dir(s.C[^1].Length)).Angle(); bool open = false; /* the biggest road that runs straight through keeps its line, whatever joins it */ var main = k.S.SelectMany(a => k.S.Where(b => b != a && !b.Exit && !a.Exit && MathF.Abs(Mathf.AngleDifference(Way(a), Way(b))) > 2.75f).Select(b => (a, b))).OrderByDescending(q => Math.Min(q.a.T.Rank, q.b.T.Rank) * 100 + Math.Min(q.a.T.Asphalt, q.b.T.Asphalt)).FirstOrDefault(); foreach (var s in k.S.OrderBy(s => s.T.Rank).ThenBy(s => s.T.Asphalt).ToArray())
             {
+                if (!old && (s == main.a || s == main.b)) continue;
                 for (int turn = 0; turn < 4; turn++)
                 {
                     float me = Way(s), len = Along(s.P); var o = k.S.Where(q => q != s).Select(q => Mathf.AngleDifference(me, Way(q))).OrderBy(MathF.Abs).ToArray(); if (MathF.Abs(o[0]) >= least) break; float side = o[0] > 0 ? -1 : 1, room = o.Where(q => MathF.Sign(q) == (int)side).Select(MathF.Abs).DefaultIfEmpty(9).Min() - least, by = Math.Min(goal - MathF.Abs(o[0]), room); if (len < 34 || turn == 3 || MathF.Abs(o[0]) + by < least + 0.01f) { open = true; break; }
-                    var dir = Vector2.FromAngle(me + side * by); bool start = s.A == k; float reach = Math.Min(24, len * 0.3f), rest = Math.Min(60, len * 0.7f); var p = new List<Vector2> { k.P, k.P + dir * reach * 0.5f, k.P + dir * reach }; var l = new List<sbyte> { (sbyte)Level(s, start ? 1 : len - 1), (sbyte)Level(s, start ? reach : len - reach), (sbyte)Level(s, start ? rest : len - rest) }; var far = start ? Part(s.P, rest, len) : Part(s.P, 0, len - rest); if (!start) far.Reverse(); float d = rest; for (int i = 0; i < far.Count; i++) { if (i > 0) d += far[i].DistanceTo(far[i - 1]); p.Add(far[i]); l.Add((sbyte)Level(s, start ? Math.Min(len - 0.5f, d + 1) : Math.Max(0.5f, len - d - 1))); }
+                    var dir = Vector2.FromAngle(me + side * by); bool start = s.A == k; float reach = Math.Min(24 + 12 * more, len * 0.3f), rest = Math.Min(60 + 25 * more, len * 0.7f); var p = new List<Vector2> { k.P, k.P + dir * reach * 0.5f, k.P + dir * reach }; var l = new List<sbyte> { (sbyte)Level(s, start ? 1 : len - 1), (sbyte)Level(s, start ? reach : len - reach), (sbyte)Level(s, start ? rest : len - rest) }; var far = start ? Part(s.P, rest, len) : Part(s.P, 0, len - rest); if (!start) far.Reverse(); float d = rest; for (int i = 0; i < far.Count; i++) { if (i > 0) d += far[i].DistanceTo(far[i - 1]); p.Add(far[i]); l.Add((sbyte)Level(s, start ? Math.Min(len - 0.5f, d + 1) : Math.Max(0.5f, len - d - 1))); }
                     if (!start) { p.Reverse(); l.Reverse(); } s.P = p; s.L = l; s.C = Pieces(s.P, s.T) ?? new() { Curve2.Line(s.A.P, s.B.P) }; s.C.RemoveAll(c => c.Length < 0.05f); if (s.C.Count == 0) s.C.Add(Curve2.Line(s.A.P, s.B.P)); if (turn == 0) n++;
                 }
             }
