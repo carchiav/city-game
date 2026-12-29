@@ -392,6 +392,8 @@ public static class RoadMesher
         }
 
         var carried = k == 2 && blend == null ? RoadBlend.Corner(n) : null; var rim = new List<(Vector2 p, float y)>();
+        // On a hilltop or in a dip the roads bend up or down before they reach the junction's edge, and the land with them: a flat fan would lie under the land there, so it gets rings that follow the roads.
+        bool bow = false; if (carried == null) foreach (var l in L) for (int q = 1; q < 4; q++) bow |= MathF.Abs(l.Y(l.Cut * q / 4) - Mathf.Lerp(n.Y, l.Y(l.Cut), q / 4f)) > 0.04f;
         for (int i = 0; i < k; i++)
         {
             var li = L[i]; var lj = L[(i + 1) % k];
@@ -407,9 +409,21 @@ public static class RoadMesher
             else if (n.Shape != JunctionShape.Merge)
             {
                 int c = Flat(n.P, n.Y, SPlain, Vector3.Up, kind);
-                int prev = Flat(li.At(li.Cut), li.Y(li.Cut), SPlain, Vector3.Up, kind);
-                foreach (var (p, y) in kerb) { int v = Flat(p, y, SPlain, Vector3.Up, kind); m.Tri(c, prev, v); prev = v; }
-                int last = Flat(lj.At(lj.Cut), lj.Y(lj.Cut), SPlain, Vector3.Up, kind); m.Tri(c, prev, last);
+                if (bow)
+                {
+                    var way = new List<(Vector2 p, float y)> { (li.At(li.Cut), li.Y(li.Cut)) }; way.AddRange(kerb); way.Add((lj.At(lj.Cut), lj.Y(lj.Cut))); int[] was = null;
+                    for (int q = 0; q < way.Count; q++)
+                    {
+                        float w = q / (float)(way.Count - 1), off = way[q].y - Mathf.Lerp(li.Y(li.Cut), lj.Y(lj.Cut), w); var now = new int[4]; for (int u = 0; u < 4; u++) { float t = (u + 1) / 4f; now[u] = Flat(n.P.Lerp(way[q].p, t), Mathf.Lerp(li.Y(li.Cut * t), lj.Y(lj.Cut * t), w) + off * t, SPlain, Vector3.Up, kind); }
+                        if (was != null) { m.Tri(c, was[0], now[0]); for (int u = 1; u < 4; u++) { m.Tri(was[u - 1], was[u], now[u]); m.Tri(was[u - 1], now[u], now[u - 1]); } } was = now;
+                    }
+                }
+                else
+                {
+                    int prev = Flat(li.At(li.Cut), li.Y(li.Cut), SPlain, Vector3.Up, kind);
+                    foreach (var (p, y) in kerb) { int v = Flat(p, y, SPlain, Vector3.Up, kind); m.Tri(c, prev, v); prev = v; }
+                    int last = Flat(lj.At(lj.Cut), lj.Y(lj.Cut), SPlain, Vector3.Up, kind); m.Tri(c, prev, last);
+                }
                 if (carried != null) { rim.Add((li.At(li.Cut), li.Y(li.Cut))); rim.AddRange(kerb); if (i == 1) { rim.Add(rim[0]); carried.Draw(m, F, FNoPark, KerbH, p => OnFan(n, rim, p) + 0.016f); } }
             }
             bool walk = li.E.T.HasWalk || lj.E.T.HasWalk;
