@@ -10,7 +10,7 @@ namespace CityGame;
 /// Builds the real San Diego on the real land. Headless. --roads file: the streets, cleaned by _engine/work/san diego/tool (geo.exe folder roads name x0 z0 x1 z1), --file where the city is saved, --whole 1 all the land.
 /// The road data is © OpenStreetMap contributors (ODbL).
 /// </summary>
-public partial class RealCity : Node
+public partial class RealCity : Node // the second half is RealFill.cs
 {
     sealed class Kn { public Vector2 P; public byte Set; public bool Edge, Lights; public List<St> S = new(); /* the freeway that runs through here: which way, how it bends, and its pieces before and after */ public Vector2? Dir; public float Bend; public St In, Out; public Nd N; }
     sealed class St { public Kn A, B; public RoadType T; public int Rank; public string Name; public List<Vector2> P = new(); public List<sbyte> L = new(); public List<Curve2> C; public bool Link => Rank == 8; public bool Main => T.Fast && T.OneWay && !Link; public bool Tied; public float Far; public float Len => C.Sum(c => c.Length); }
@@ -23,11 +23,11 @@ public partial class RealCity : Node
     void Go()
     {
         BuildingFactory.Init(); _c = Game.Fresh("San Diego", MapKind.SanDiegoReal, 1, Difficulty.Relaxed, true); if (ShotRig.Arg("whole") == "1") _c = RealLand.Whole(_c); _c.CivicSize = BuildingFactory.CivicSize; _c.NameMaker = Names.Make; _c.Prepare(); _c.ChapterNo = City.Chapters.Length; _c.NextEvent = 1e9;
-        Look("new"); Read(ShotRig.Arg("roads")); Say($"{_s.Count} streets, {_k.Count} junctions"); Push(true); Freeways(); Push(false); Ramps(); Rest(); Cut(); Heights(); Lay(); Lanes(); Draw(); Report(); Look("built");
+        Levels("new"); Read(ShotRig.Arg("roads")); Say($"{_s.Count} streets, {_k.Count} junctions"); Push(true); Freeways(); Push(false); Ramps(); Rest(); Cut(); Heights(); Lay(); Lanes(); Draw(); Report(); Levels("built"); if (ShotRig.Arg("uses") is { } uses) Fill(uses);
         if (ShotRig.Arg("file") is { } to) { _c.Free = false; _c.Money = 250e6; SaveGame.Save(_c, "San Diego").Wait(); File.Copy(Path.Combine(SaveGame.Dir, "San Diego.city"), to, true); Say($"saved {to}, {new FileInfo(to).Length / 1e6:0.0} MB"); }
     }
 
-    void Look(string when) => Say($"{when}: " + string.Join(", ", new[] { ("Coronado", 32.6859, -117.1831), ("Broadway and 5th", 32.7158, -117.1603), ("airport", 32.7336, -117.19), ("Balboa Park", 32.7315, -117.1465), ("bay", 32.70, -117.172) }.Select(q => { var q0 = RealLandTest.Spot(q.Item2, q.Item3); var p = q0 - new Vector2(W.TX, W.TZ) * W.Tile; return $"{q.Item1} ({p.X:0},{p.Y:0}) {_c.Hf.Sample(p.X, p.Y):0.0} m, file {RealLand.SanDiego.At(q0.X, q0.Y):0.0}"; })));
+    void Levels(string when) => Say($"{when}: " + string.Join(", ", new[] { ("Coronado", 32.6859, -117.1831), ("Broadway and 5th", 32.7158, -117.1603), ("airport", 32.7336, -117.19), ("Balboa Park", 32.7315, -117.1465), ("bay", 32.70, -117.172) }.Select(q => { var q0 = RealLandTest.Spot(q.Item2, q.Item3); var p = q0 - new Vector2(W.TX, W.TZ) * W.Tile; return $"{q.Item1} ({p.X:0},{p.Y:0}) {_c.Hf.Sample(p.X, p.Y):0.0} m, file {RealLand.SanDiego.At(q0.X, q0.Y):0.0}"; })));
     void Read(string file)
     {
         var shift = new Vector2(-W.TX, -W.TZ) * W.Tile; /* the corner of the land moves when there is more of it */ using var f = new BinaryReader(new BufferedStream(File.OpenRead(file), 1 << 20)); if (f.ReadString() != "STREETS1") throw new InvalidDataException(file); for (int n = f.ReadInt32(); n > 0; n--) { var k = new Kn { P = new Vector2(f.ReadSingle(), f.ReadSingle()) + shift, Set = f.ReadByte() }; int b = f.ReadByte(); k.Edge = (b & 1) > 0; k.Lights = (b & 2) > 0; _k.Add(k); }

@@ -267,6 +267,8 @@ public sealed partial class City
     }
 
     /// <summary>Shapes the ground to a whole network that was put in at once, place by place.</summary>
+    /// <summary>A building on this plot today, for a city that is drawn from a map instead of grown. floors: about how tall, 0 for whatever suits the place.</summary>
+    internal bool BuiltAtOnce(ZoneCell at, Dev dev, float floors) { var z = at.Zone; Demand[(int)dev] = 1e6f; var (s0, s1) = Lots.Stages(z); if (z == Zone.ResHigh || HighRise(z)) { float f = floors > 0 ? floors : FloorsAt(at.C) ?? 5; if (GrowTall(at, dev, z, f, Math.Max(2, f * 0.45f), 0.6f)) return true; Demand[(int)dev] = 1e6f; return GrowAt(at, dev, z, s0, 0.6f); } int s = floors >= 4 ? s1 : _rng.Next(s0, Math.Min(s1, s0 + 2) + 1); return GrowAt(at, dev, z, s, 0.6f); }
     internal void LaidAtOnce(IEnumerable<RoadEdge> made) { foreach (var g in made.GroupBy(e => ((int)(e.C.At(e.Length / 2).X / 384), (int)(e.C.At(e.Length / 2).Y / 384))).OrderBy(g => g.Key).ToList()) AfterRoads(g.ToList(), null); }
 
     void AfterRoads(IEnumerable<RoadEdge> made, UndoStep u)
