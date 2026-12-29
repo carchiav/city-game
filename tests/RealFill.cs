@@ -22,7 +22,7 @@ public partial class RealCity
 
     void Fill(string file)
     {
-        ReadUses(file); Assumed(); Green(); Landmarks(); Skyline(); Civics(); Sites(); Zones(); Bases(); NoteFronts(); RealLots(); Houses(); Middles(); SayAssumed(); Compare(); Around(); Live(int.Parse(ShotRig.Arg("days", "12"))); SkylineCheck(); SiteWork(); if (_c.MyLines.Count > 0) { TransitReport("after some days"); CheckTracks(); }
+        if (_zone == null) ReadUses(file); Assumed(); Shore(); Green(); Marks(); Skyline(); Civics(); Sites(); Zones(); Bases(); NoteFronts(); RealLots(); Houses(); Middles(); SayAssumed(); Compare(); Around(); Live(int.Parse(ShotRig.Arg("days", "12"))); SkylineCheck(); SiteWork(); if (_c.MyLines.Count > 0) { TransitReport("after some days"); CheckTracks(); }
     }
 
     /// <summary>Who lives and works beyond the outline, as it really is: workers a day in both directions and minutes from the edge. Worked out from the 2023 job and home counts for each city around, county surveys of 2016 to 2020 and a border survey of 2020; the parts inside the outline are estimates. Counted for about 1.5 million people inside, so it shrinks with the city.</summary>
@@ -80,7 +80,7 @@ public partial class RealCity
             {
                 Array.Clear(count); int all = 0; var cells = new List<ZoneCell>(); for (int c = c0; c < Math.Min(st.Cols, c0 + 3); c++) for (int r = 0; r < Strip.Rows; r++) if (st.At(c, r) is { } x) { cells.Add(x); int u = Use(x.C); if (r > 3) continue; all++; if (u >= 0 && _zone[u] < (byte)Zone.Count) count[_zone[u]] += r == 0 ? 2 : 1; }
                 if (all == 0) continue; int best = 0; for (int z = 1; z < (int)Zone.Count; z++) if (count[z] > count[best] || best == 0 && count[z] > 0) best = z; int built = count.Sum() - count[0]; if (best == 0 || built < all * 0.36f) continue; var zone = (Zone)best; if (City.HighRise(zone) && !_c.TownAllowed(cells[0].C)) zone = zone == Zone.ResTower ? Zone.ResHigh : zone == Zone.ComTower ? Zone.OffMed : Zone.ComMed;
-                if (!by.TryGetValue(zone, out var l)) by[zone] = l = new(); l.AddRange(cells.Where(x => x.B == null));
+                if (!by.TryGetValue(zone, out var l)) by[zone] = l = new(); l.AddRange(cells.Where(x => x.B == null && !Beach(x.C)));
             }
         }
         foreach (var (z, l) in by) if (_c.PaintZone(l, z) < 0) GD.Print($"BAD  {z} refused"); Say("zones: " + string.Join(", ", by.OrderByDescending(k => k.Value.Count).Select(k => $"{k.Key} {k.Value.Count}")));

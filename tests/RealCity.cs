@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -15,7 +15,7 @@ public partial class RealCity : Node // the second half is RealFill.cs
     sealed class Kn { public Vector2 P; public byte Set; public bool Edge, Lights; public List<St> S = new(); /* the freeway that runs through here: which way, how it bends, and its pieces before and after */ public Vector2? Dir; public float Bend; public St In, Out; public Nd N; }
     sealed class St { public Kn A, B; public RoadType T; public int Rank; public string Name; public List<Vector2> P = new(); public List<sbyte> L = new(); public List<Curve2> C; public bool Link => Rank == 8; public bool Main => T.Fast && T.OneWay && !Link; public bool Tied; public float Far; public float Len => C.Sum(c => c.Length); }
     sealed class Nd { public Vector2 P; public float Y, G; public Kn K; public readonly List<(Pc p, bool start)> L = new(); public RoadNode N; }
-    sealed class Pc { public St S; public Curve2 C; public float From; public Nd A, B; public float[] Y, G, Lb; public bool[] Air, Br; public float Ds => C.Length / (Y.Length - 1); public RoadEdge E; public int I(float s) => Math.Clamp((int)MathF.Round(s / C.Length * (Y.Length - 1)), 0, Y.Length - 1); }
+    sealed class Pc { public St S; public Curve2 C; public float From; public Nd A, B; public float[] Y, G, Lb; public bool[] Air, Br, Fill; public float Ds => C.Length / (Y.Length - 1); public RoadEdge E; public int I(float s) => Math.Clamp((int)MathF.Round(s / C.Length * (Y.Length - 1)), 0, Y.Length - 1); }
     City _c; readonly List<Kn> _k = new(); readonly List<St> _s = new(); readonly List<Pc> _p = new(); readonly List<Nd> _n = new(); readonly System.Diagnostics.Stopwatch _w = System.Diagnostics.Stopwatch.StartNew();
     void Say(string s) => GD.Print($"{_w.Elapsed.TotalSeconds,6:0.0} s  {s}");
     public override void _Ready() { try { if (ShotRig.Arg("check") is { Length: > 3 } done) CheckOnly(done, ShotRig.Arg("uses")); else Go(); } catch (Exception e) { GD.Print("BAD  stopped: " + e); } GetTree().Quit(); }
@@ -23,7 +23,7 @@ public partial class RealCity : Node // the second half is RealFill.cs
     void Go()
     {
         BuildingFactory.Init(); if (ShotRig.Arg("open") is { Length: > 3 } old) { _c = SaveGame.Load(old); _c.CivicSize = BuildingFactory.CivicSize; _c.NameMaker = Names.Make; _c.Prepare(); _c.LineChanged(); TransitReport("opened"); CheckTracks(); return; } _c = ShotRig.Arg("tiles") is { Length: > 3 } some ? Area(some) : Game.Fresh("San Diego", MapKind.SanDiegoReal, 1, Difficulty.Relaxed, true); if (ShotRig.Arg("whole") == "1") _c = RealLand.Whole(_c); _c.CivicSize = BuildingFactory.CivicSize; _c.NameMaker = Names.Make; _c.Prepare(); _c.ChapterNo = City.Chapters.Length; _c.NextEvent = 1e9;
-        Levels("new"); Read(ShotRig.Arg("roads")); Say($"{_s.Count} streets, {_k.Count} junctions"); Push(true); Gores(); Freeways(); Push(false); Ramps(); Rest(); Circles(); if (ShotRig.Arg("only") == "curves") return; Cut(); Heights(); Pairs(); Lay(); Lanes(); Draw(); Report(); Levels("built"); if (ShotRig.Arg("transit") is { Length: > 3 } rails) { Transit(rails); CheckTracks(); } if (ShotRig.Arg("uses") is { Length: > 3 } uses) Fill(uses);
+        Levels("new"); Read(ShotRig.Arg("roads")); if (ShotRig.Arg("uses") is { Length: > 3 } u0) { ReadUses(u0); Yards(); } Say($"{_s.Count} streets, {_k.Count} junctions"); Push(true); Gores(); Freeways(); Push(false); Ramps(); Rest(); Circles(); if (ShotRig.Arg("only") == "curves") return; Cut(); Water(); Heights(); Pairs(); Lay(); Lanes(); Draw(); Report(); Levels("built"); if (ShotRig.Arg("transit") is { Length: > 3 } rails) { Transit(rails); CheckTracks(); } if (ShotRig.Arg("uses") is { Length: > 3 } uses) Fill(uses);
         if (ShotRig.Arg("file") is { Length: > 3 } to) { _c.Free = false; _c.Money = 250e6; SaveGame.Save(_c, "San Diego").Wait(); File.Copy(Path.Combine(SaveGame.Dir, "San Diego.city"), to, true); Say($"saved {to}, {new FileInfo(to).Length / 1e6:0.0} MB"); }
     }
 
@@ -146,7 +146,7 @@ public partial class RealCity : Node // the second half is RealFill.cs
 
     void Rest()
     {
-        int bad = 0; System.Threading.Tasks.Parallel.ForEach(_s.Where(s => s.C == null).ToList(), s => { s.P[0] = s.A.P; s.P[^1] = s.B.P; float least = Math.Max(s.T.Half + 5, s.T.MinRadius); s.C = Few(s.P, least, 2.6f) ?? Few(s.P, least, 4.5f) ?? Fit(s.P, null, null, least); }); foreach (var s in _s) if (s.C == null) { GD.Print($"   no curve for {s.Name} at {s.A.P.Round()} to {s.B.P.Round()}, {s.P.Count} points"); s.C = new() { Curve2.Line(s.A.P, s.B.P) }; } foreach (var s in _s) { if (s.Link || s.Main) continue; if (s.C.Any(c => c.IsArc && c.R < s.T.Half + 3.9f)) { bad++; } } foreach (var s in _s) { s.C.RemoveAll(c => c.Length < 0.05f); if (s.C.Count == 0) s.C.Add(Curve2.Line(s.A.P, s.B.P)); } Say($"{_s.Sum(s => s.C.Count)} curves, {bad} streets with a bend that is too tight");
+        int bad = 0; System.Threading.Tasks.Parallel.ForEach(_s.Where(s => s.C == null).ToList(), s => { s.P[0] = s.A.P; s.P[^1] = s.B.P; float least = Math.Max(s.T.Half + 5, s.T.MinRadius); s.C = Few(s.P, least, 2.6f) ?? Few(s.P, least, 4.5f) ?? Fit(s.P, null, null, least) ?? new() { Curve2.Line(s.A.P, s.B.P) }; }); foreach (var s in _s) if (s.C == null) { GD.Print($"   no curve for {s.Name} at {s.A.P.Round()} to {s.B.P.Round()}, {s.P.Count} points"); s.C = new() { Curve2.Line(s.A.P, s.B.P) }; } foreach (var s in _s) { if (s.Link || s.Main) continue; if (s.C.Any(c => c.IsArc && c.R < s.T.Half + 3.9f)) { bad++; } } foreach (var s in _s) { s.C.RemoveAll(c => c.Length < 0.05f); if (s.C.Count == 0) s.C.Add(Curve2.Line(s.A.P, s.B.P)); } Say($"{_s.Sum(s => s.C.Count)} curves, {bad} streets with a bend that is too tight");
     }
 
     // ------------------------------------------------------------ pieces, crossings, heights
@@ -157,7 +157,7 @@ public partial class RealCity : Node // the second half is RealFill.cs
         {
             float from = 0, poly = Along(s.P), len = s.Len; var at = s.A.N; for (int i = 0; i < s.C.Count; i++)
             {
-                var c = s.C[i]; var end = i == s.C.Count - 1 ? s.B.N : Node(c.B, null); int n = RoadNetwork.ProfileCount(c.Length); var p = new Pc { S = s, C = c, From = from, A = at, B = end, Y = new float[n], G = new float[n], Lb = new float[n], Air = new bool[n], Br = new bool[n] }; _p.Add(p); at.L.Add((p, true)); end.L.Add((p, false));
+                var c = s.C[i]; var end = i == s.C.Count - 1 ? s.B.N : Node(c.B, null); int n = RoadNetwork.ProfileCount(c.Length); var p = new Pc { S = s, C = c, From = from, A = at, B = end, Y = new float[n], G = new float[n], Lb = new float[n], Air = new bool[n], Br = new bool[n], Fill = new bool[n] }; _p.Add(p); at.L.Add((p, true)); end.L.Add((p, false));
                 for (int j = 0; j < n; j++) { float d = c.Length * j / (n - 1); p.G[j] = Ground(_c.Hf, c.At(d), c.Right(d), s.T.Half * 0.7f); p.Air[j] = Level(s, (from + d) / len * poly) > 0; p.Lb[j] = p.G[j] < W.Water - 0.4f ? W.Water + 5.2f : W.Water + 1.1f; p.Y[j] = Math.Max(p.G[j], p.Lb[j]); } from += c.Length; at = end;
             }
         }
@@ -188,7 +188,7 @@ public partial class RealCity : Node // the second half is RealFill.cs
         }
         static void Shift(Pc p, int at, float d, float wide) { int r = Math.Max(1, (int)(wide / p.Ds)); for (int i = Math.Max(0, at - r); i <= Math.Min(p.Y.Length - 1, at + r); i++) p.Y[i] += d; if (at - r <= 0) p.A.Y += d * 0.5f; if (at + r >= p.Y.Length - 1) p.B.Y += d * 0.5f; }
         foreach (var (up, su, low, sl) in _over) { float h = up.Y[up.I(su)]; if (h > up.G[up.I(su)] + 16) GD.Print($"   high: {up.S.T.Kind} {up.S.Name} at {up.C.At(su).Round()} {h:0} m over {low.S.T.Kind} {low.S.Name} {low.Y[low.I(sl)]:0} m, ground {up.G[up.I(su)]:0}, map levels {Near(up, su)} and {Near(low, sl)}"); }
-        int tight = 0, steep = 0; foreach (var (up, su, low, sl) in _over) if (up.Y[up.I(su)] - low.Y[low.I(sl)] < 5) tight++; foreach (var p in _p) { p.Y[0] = p.A.Y; p.Y[^1] = p.B.Y; float m = 0; for (int i = 1; i < p.Y.Length; i++) m = Math.Max(m, MathF.Abs(p.Y[i] - p.Y[i - 1]) / p.Ds); if (m > p.S.T.MaxGrade * 1.1f) { steep++; if (steep < 12) GD.Print($"   steep {m:0.00} {p.S.T.Kind} {p.S.Name} at {p.C.At(p.C.Length / 2).Round()}, {p.C.Length:0} m, ground {string.Join(" ", p.G.Select(g => $"{g:0}"))}, road {string.Join(" ", p.Y.Select(g => $"{g:0}"))}"); } for (int i = 0; i < p.Y.Length; i++) { float up = p.Y[i] - p.G[i]; if (p.G[i] < W.Water - 0.4f || up > (p.S.T.Zonable && !p.Air[i] ? 9 : 3.4f)) p.Br[i] = true; } for (int i = 1; i < p.Y.Length - 1; i++) if (p.Br[i - 1] && p.Br[i + 1]) p.Br[i] = true; }
+        int tight = 0, steep = 0; foreach (var (up, su, low, sl) in _over) if (up.Y[up.I(su)] - low.Y[low.I(sl)] < 5) tight++; foreach (var p in _p) { p.Y[0] = p.A.Y; p.Y[^1] = p.B.Y; float m = 0; for (int i = 1; i < p.Y.Length; i++) m = Math.Max(m, MathF.Abs(p.Y[i] - p.Y[i - 1]) / p.Ds); if (m > p.S.T.MaxGrade * 1.1f) { steep++; if (steep < 12) GD.Print($"   steep {m:0.00} {p.S.T.Kind} {p.S.Name} at {p.C.At(p.C.Length / 2).Round()}, {p.C.Length:0} m, ground {string.Join(" ", p.G.Select(g => $"{g:0}"))}, road {string.Join(" ", p.Y.Select(g => $"{g:0}"))}"); } for (int i = 0; i < p.Y.Length; i++) { float up = p.Y[i] - p.G[i]; if (p.Fill[i]) continue; if (p.G[i] < W.Water - 0.4f || up > (p.S.T.Zonable && !p.Air[i] ? 9 : 3.4f)) p.Br[i] = true; } for (int i = 1; i < p.Y.Length - 1; i++) if (p.Br[i - 1] && p.Br[i + 1]) p.Br[i] = true; }
         Say($"heights: {tight} crossings with less than 5 m of room, {steep} of {_p.Count} pieces steeper than such a road should be");
     }
 

@@ -1,0 +1,71 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+
+namespace CityGame;
+
+/// <summary>Part of RealCity: the landmarks of San Diego where they really stand, turned as they really are.</summary>
+public partial class RealCity
+{
+    /// <summary>Which way the front of each looks (degrees on the map: 0 east, 90 south, 180 west, 270 north), and the middle of its lot in coordinates of the first map where that is not the middle of the outline in the map data.
+    /// The outline says how exactly it is turned (Snap); a shape with no clear long side, or one that lies crosswise, gets the plain angle.</summary>
+    static readonly Dictionary<Look, (float Front, float X, float Z, bool Snap)> Turned = new()
+    {
+        [Look.LmHotelDel] = (315, 3654, 8351, true), [Look.LmMidway] = (0, 3944, 4710, false), [Look.LmStarOfIndia] = (0, 4078, 3995, false), [Look.LmCrystalPier] = (344.4f, -3813, -4415, false), [Look.LmCalifornia] = (90, 6086, 2726, false), [Look.LmBotanical] = (90, 6383, 2682, false), [Look.LmOrgan] = (270, 6271, 2955, false),
+        [Look.LmMission] = (135, 0, 0, true), [Look.LmCabrillo] = (90, -2043, 9121, false), [Look.LmSalk] = (0, 0, 0, false), [Look.LmGeisel] = (90, 0, 0, false), [Look.LmCoaster] = (0, -3278, -1592, false), [Look.LmDepot] = (0, 0, 0, false), [Look.LmBallpark] = (90, 0, 0, false), [Look.LmConvention] = (303, 0, 0, true),
+        [Look.LmCounty] = (0, 0, 0, false), [Look.LmElCortez] = (90, 0, 0, false), [Look.LmObelisk] = (90, 4551, 4444, false), [Look.LmEmerald] = (90, 0, 0, false), [Look.LmHarborHotels] = (302, 0, 0, true)
+    };
+    readonly record struct MarkSite(Place M, Look Look, SpecialDef Def, Vector2 P, float Angle, bool Known);
+    IEnumerable<MarkSite> MarkSites()
+    {
+        foreach (var m in _places.Where(p => p.Kind.StartsWith("mark:")))
+        {
+            if (!Enum.TryParse<Look>(m.Kind[5..], out var look) || Special.Of(look) is not { } def) continue; float a = m.Angle * MathF.PI / 180; var p = m.P; bool known = Turned.TryGetValue(look, out var t); if (!known) { yield return new(m, look, def, p, def.W >= def.D ? a + MathF.PI / 2 : a, false); continue; }
+            float front = t.Front * MathF.PI / 180; if (t.X != 0) p = new Vector2(t.X, t.Z) - new Vector2(W.TX, W.TZ) * W.Tile; if (t.Snap) { float best = 9; for (int k = 0; k < 4; k++) { float off = MathF.Abs(Mathf.AngleDifference(a + k * MathF.PI / 2, front)); if (off < best) { best = off; a += 0; front = off < MathF.PI / 4 ? a + k * MathF.PI / 2 : front; } } } yield return new(m, look, def, p, front, true);
+        }
+    }
+
+    /// <summary>The map draws the drives on the grounds of a landmark as streets. Dead ends that reach into its lot stop at its edge; a little street that lies in it for the most part goes, if one gets around without it.</summary>
+    void Yards()
+    {
+        int gone = 0, cut = 0; foreach (var site in MarkSites())
+        {
+            var q = City.FreeQuad(site.P, site.Angle, site.Def.W, site.Def.D); bool In(Vector2 p, float wide) { for (int i = 0, j = 3; i < 4; j = i++) { var d = (q[i] - q[j]).Normalized(); if ((p - q[j]).Dot(Curve2.RightOf(d)) * Side(q) > wide) return false; } return true; }
+            foreach (var s in _s.Where(s => !s.Main && !s.Link && s.Rank <= 4 && (s.A.P.DistanceTo(site.P) < 900 || s.B.P.DistanceTo(site.P) < 900)).ToList())
+            {
+                if (!_s.Contains(s)) continue;
+                float l = Along(s.P), wide = s.T.Half * 0.8f, inside = 0; var on = new List<float>(); for (float d = 0; d <= l; d += 3) if (In(At(s.P, d).p, wide)) { inside += 3; on.Add(d); } if (inside < 9) continue; if (site.Def.Water && inside > l * 0.3f) { var ends = new[] { s.A, s.B }; Out(s); gone++; GD.Print($"   {site.Def.Name}: {s.T.Kind} {s.Name}, {inside:0} of {l:0} m on its lot, left out: the pier comes with it"); foreach (var k in ends) Loose(k); continue; } bool endA = s.A.S.Count == 1 && !s.A.Edge, endB = s.B.S.Count == 1 && !s.B.Edge; string what = $"   {site.Def.Name}: {s.T.Kind} {s.Name} at {At(s.P, on[on.Count / 2]).p.Round()}, {inside:0} of {l:0} m on its lot";
+                if (endA || endB)
+                {
+                    float left = endB ? on[0] - 3 : l - on[^1] - 3; if (left < 45) { Out(s); gone++; GD.Print(what + ", left out"); continue; } var k = new Kn { P = At(s.P, endB ? left : l - left).p }; _k.Add(k); var part = endB ? Part(s.P, 0, left) : Part(s.P, l - left, l); var lev = part.Select((_, i) => (sbyte)0).ToList(); s.P = part; s.L = lev; if (endB) { s.B.S.Remove(s); s.B = k; } else { s.A.S.Remove(s); s.A = k; } k.S.Add(s); cut++; GD.Print(what + ", ends before it"); continue;
+                }
+                if (inside > l * 0.45f && s.Rank <= 3 && Around(s)) { Out(s); gone++; GD.Print(what + ", left out"); } else GD.Print(what + ", stays");
+            }
+        }
+        _k.RemoveAll(k => k.S.Count == 0); if (gone + cut > 0) Say($"{gone} drives on the lots of landmarks left out, {cut} end before them");
+        void Out(St s) { _s.Remove(s); s.A.S.Remove(s); s.B.S.Remove(s); }
+        static float Side(Vector2[] q) => (q[2] - q[1]).Dot(Curve2.RightOf((q[1] - q[0]).Normalized())) > 0 ? -1 : 1;
+        // a one-way street that leads nowhere now, or comes from nowhere
+        void Loose(Kn k) { while (k.S.Count > 0 && !k.Edge && (k.S.TrueForAll(s => s.T.OneWay && s.A == k) || k.S.TrueForAll(s => s.T.OneWay && s.B == k)) && !k.S.Exists(s => s.Main)) { var s = k.S[0]; var o = s.A == k ? s.B : s.A; Out(s); gone++; GD.Print($"   {s.T.Kind} {s.Name} leads nowhere without it, left out"); Loose(o); } }
+        // whether its two ends still hang together near by when it is gone
+        static bool Around(St s) { var seen = new Dictionary<Kn, float> { [s.A] = 0 }; var work = new PriorityQueue<Kn, float>(); work.Enqueue(s.A, 0); while (work.TryDequeue(out var k, out float at)) { if (k == s.B) return true; if (at > 900) return false; foreach (var t in k.S) { if (t == s || t.T.OneWay) continue; var o = t.A == k ? t.B : t.A; float d = at + Along(t.P); if (seen.TryGetValue(o, out float was) && was <= d) continue; seen[o] = d; work.Enqueue(o, d); } } return false; }
+    }
+
+    /// <summary>Each landmark at its real spot, or as near to it as there is room, its front the way it really looks. The big ones first.</summary>
+    void Marks()
+    {
+        int n = 0; foreach (var site in MarkSites().OrderByDescending(s => s.Def.W * s.Def.D).ToList())
+        {
+            var (m, look, def, at, angle, known) = site; if (_c.HasUnique(look)) continue; var best = default((Vector2 p, float a)); float least = 1e9f; string why = null; var edge = known ? null : _c.Net.Nearest(at, 400, out float es, x => x.T.Zonable); var to = edge == null ? Vector2.Zero : (edge.C.At(edge.C.Closest(at, out _)) - at).Normalized();
+            for (int turn = 0; turn < 4; turn++)
+            {
+                float front = angle + turn * MathF.PI / 2, base0 = known ? turn == 0 ? 0 : 90 : (turn % 2 == 1 && Math.Abs(def.W - def.D) > 1 ? 60 : 0) + 30 - 30 * Curve2.Unit(front).Dot(to);
+                for (float r = 0; r <= 160 && r + base0 < least; r += r < 48 ? 4 : 8) for (int k = 0, all = r == 0 ? 1 : r < 24 ? 12 : 24; k < all; k++) { var p = at + Curve2.Unit(k * MathF.Tau / all) * r; if (r + base0 >= least) break; if (_c.PlaceError(City.FreeQuad(p, front, def.W, def.D), look) is { } e) { if (r == 0 && turn == 0) why = e; continue; } least = r + base0; best = (p, front); }
+            }
+            if (least > 1e8f) { GD.Print($"BAD  no room for {def.Name} at {at.Round()}: {why}"); continue; } var b = _c.PlaceFree(look, 4, Lots.WealthOf(def.Dev), 7, best.p, best.a, def.W, def.D, true); if (b == null) { GD.Print($"BAD  {def.Name} was refused"); continue; } n++;
+            GD.Print($"   {def.Name} at {best.p.Round()}, {best.p.DistanceTo(at):0} m from its spot{(why == null ? "" : $" ({why})")}, front to {Compass(best.a)}{(known && MathF.Abs(Mathf.AngleDifference(best.a, angle)) > 0.1f ? ", which is not its real side" : "")}, ground {b.Y:0.0} m, street {(b.Edge == null ? "none" : b.Edge.Name)}");
+        }
+        Say($"{n} landmarks"); static string Compass(float a) => new[] { "east", "southeast", "south", "southwest", "west", "northwest", "north", "northeast" }[(int)MathF.Round(Mathf.PosMod(a, MathF.Tau) / (MathF.PI / 4)) % 8];
+    }
+}

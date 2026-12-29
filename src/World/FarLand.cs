@@ -19,7 +19,7 @@ public sealed partial class FarLand
     public readonly float[] Rim;
     readonly double[] _sum = new double[2 * Around + 1];
     readonly List<(float a, float len)> _seas = new(); readonly List<(int side, float at, float half)> _rivers = new();
-    readonly int _seed; readonly MapKind _kind; readonly bool _dry; readonly RealLand _real;
+    readonly int _seed; readonly MapKind _kind; public MapKind Kind => _kind; readonly bool _dry; readonly RealLand _real;
 
     public FarLand(int seed, MapKind kind, float[] rim)
     {

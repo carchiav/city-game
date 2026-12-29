@@ -4,6 +4,7 @@ render_mode cull_back, ambient_light_disabled, specular_disabled, fog_disabled;
 #include "env_common.gdshaderinc"
 #include "env_terrain_shape.gdshaderinc"
 #include "map_common.gdshaderinc"
+#include "env_real.gdshaderinc"
 
 uniform sampler2D map_land_tex : filter_linear, repeat_disable; // R light on the hills (0.5 is level ground), G woods, B 1 dry land, 0 water, 0.5 near a shore; one texel every 8 m
 uniform sampler2D overlay_tex : source_color, filter_linear, repeat_disable;
@@ -22,6 +23,7 @@ void fragment() {
 		wet = clamp(0.5 - h / max(steep * per, 0.001), 0.0, 1.0);
 	}
 	vec3 c = mix(map_rgb(0xF5F3EF), map_rgb(0xDCEBD2), smoothstep(0.12, 0.45, t.g) * 0.85);
+	vec2 real = real_here(v_world.xz, 0.0); c = mix(mix(c, map_rgb(0xCFE8C0), real.x), map_rgb(0xF6EBC4), real.y);
 	c = lit < 0.0 ? mix(c, c * map_rgb(0xDAD7D1), min(-lit * 1.2, 1.0)) : mix(c, vec3(1.0), min(lit, 1.0) * 0.45);
 	c = mix(c, map_rgb(0xAFD9F2), wet);
 	if (overlay_strength > 0.0) { vec4 o = texture(overlay_tex, v_world.xz / map_dims.x); c = mix(c, o.rgb, o.a * overlay_strength * 0.8); }

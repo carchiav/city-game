@@ -57,6 +57,7 @@ public partial class TerrainView : Node3D
             m.SetShaderParameter("meadow_tex", GD.Load<Texture2D>("res://assets/env/meadow.res"));
             m.SetShaderParameter("ground_normal", GD.Load<Texture2DArray>("res://assets/env/ground_normal.res"));
         }
+        RealGround.Hand(_far.Kind, _mat, _backMat);
         BuildGrid();
         _scenario = GetWorld3D().Scenario;
         for (int l = 0; l < Levels; l++) { int n = (Leaves >> l) + 2 * Rim[l]; _min[l] = new float[n * n]; _max[l] = new float[n * n]; }

@@ -10,10 +10,29 @@ vec4 g_tex(float layer, vec2 uv, vec2 dx, vec2 dy) { return textureGrad(ground_a
 vec2 g_nrm(float layer, vec2 uv, vec2 dx, vec2 dy) { return textureGrad(ground_normal, vec3(uv, layer), dx, dy).rg * 2.0 - 1.0; }
 
 #include "env_ground_dry.gdshaderinc"
+#include "env_real.gdshaderinc"
+
+// Watered lawn and wide beaches over the dry ground of the real San Diego.
+void ground_real(vec3 wp, vec3 n, float cover, inout vec3 albedo, inout float rough) {
+	if (real_box.w < 0.5) { return; }
+	vec2 p = wp.xz, dx = dFdx(p), dy = dFdy(p); float dist = distance(wp, env_cam), slope = length(n.xz) / max(n.y, 0.05);
+	vec4 a = texture(meadow_tex, p * 0.00667); vec2 w = real_here(p, (a.r - 0.5) * 0.22);
+	w.x *= smoothstep(0.35, 0.8, wp.y) * (1.0 - smoothstep(0.40, 0.65, slope)); w.y *= 1.0 - smoothstep(0.24, 0.46, slope);
+	if (w.x > 0.01) {
+		vec4 g = g_tex(0.0, p * 0.58, dx * 0.58, dy * 0.58); float b = texture(meadow_tex, vec2(p.x * 0.8 + p.y * 0.6, p.y * 0.8 - p.x * 0.6) * 0.0021).g, blade = mix(0.5, g.a, 1.0 - smoothstep(400.0, 900.0, dist));
+		vec3 c = mix(vec3(0.082, 0.132, 0.040), vec3(0.128, 0.166, 0.058), smoothstep(0.3, 0.75, a.g * 0.5 + b * 0.5)) * (0.62 + 0.76 * blade) * (0.84 + 0.32 * a.r);
+		c = mix(c, vec3(0.088, 0.067, 0.040) * (0.5 + blade), cover * 0.35); albedo = mix(albedo, mix(c, vec3(0.62), 0.85 * data_view), w.x);
+	}
+	if (w.y > 0.01) {
+		float g = mix(0.5, g_tex(4.0, p * 0.31, dx * 0.31, dy * 0.31).a, 1.0 - smoothstep(500.0, 1200.0, dist)); vec3 c = vec3(0.430, 0.352, 0.240) * (0.50 + 1.0 * g) * (0.86 + 0.22 * a.r);
+		c = mix(c, vec3(0.150, 0.142, 0.095) * (0.7 + 0.6 * a.r), smoothstep(-1.5, -6.0, wp.y)); c *= mix(vec3(0.48, 0.47, 0.48), vec3(1.0), smoothstep(0.10, 0.75, wp.y + (a.r - 0.5) * 0.30));
+		albedo = mix(albedo, mix(c, vec3(0.62), 0.85 * data_view), w.y); rough = mix(rough, mix(0.38, 0.95, smoothstep(0.05, 0.70, wp.y)), w.y);
+	}
+}
 
 // n: smooth world normal (updated with small-scale bumps). cavity: 0 crest .. 1 hollow. cover: 0..1 shade under trees.
 void ground_surface(vec3 wp, inout vec3 n, float cavity, float cover, out vec3 albedo, out float rough) {
-	if (env_region.x > 0.5) { ground_dry(wp, n, cavity, cover, albedo, rough); return; }
+	if (env_region.x > 0.5) { ground_dry(wp, n, cavity, cover, albedo, rough); ground_real(wp, n, cover, albedo, rough); return; }
 	vec2 p = wp.xz, dx = dFdx(p), dy = dFdy(p);
 	float dist = distance(wp, env_cam);
 	float close = 1.0 - smoothstep(70.0, 190.0, dist);
