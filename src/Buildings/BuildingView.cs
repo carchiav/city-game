@@ -24,7 +24,7 @@ public partial class BuildingView : Node3D
     /// <summary>One 256 m square of the map. Version goes up with every building that comes or goes; Is says which version each mesh shows. Want is the level that suits the distance.</summary>
     sealed class Block
     {
-        public Vector3 Origin; public readonly FarRows Rows = new(); public readonly List<View> Views = new(); public readonly List<(int row, int version)> Gone = new(); public float Lo = 1e9f, Hi = -1e9f, Extra;
+        public Vector3 Origin; public readonly FarRows Rows = new(); public readonly List<View> Views = new(), /* those that are never merged: a handful in a whole city */ Lone = new(); public readonly List<(int row, int version)> Gone = new(); public float Lo = 1e9f, Hi = -1e9f, Extra;
         public int Version, Want = Levels - 1; public readonly int[] Is = { -1, -1, -1 }; public readonly ArrayMesh[] Mesh = new ArrayMesh[Levels]; public ArrayMesh On; public Rid Inst; public bool Busy, Soon, Off;
         public bool Old(int level) => Is[level] != Version && (level == Want || level == Levels - 1);
     }
@@ -82,7 +82,7 @@ public partial class BuildingView : Node3D
     {
         if (b.View is View old) Forget(old); var (wf, wb) = b.Warp(); int i = Math.Clamp((int)(b.Center.Y / Side), 0, N - 1) * N + Math.Clamp((int)(b.Center.X / Side), 0, N - 1); var k = _blocks[i] ??= new Block { Origin = new Vector3((i % N + 0.5f) * Side, 0, (i / N + 0.5f) * Side) };
         var v = new View { B = b, Shape = s, In = k, X = b.Xform(), Front = wf, Back = wb, Box = BuildingFactory.WarpBounds(b.Shape, s.Bounds, wf, wb), Extra = s.Height * 1.5f, Row = s.Turns ? -1 : k.Rows.Take() }; if (s.Blind) v.Open = new Vector2(OpenSide(b, true), OpenSide(b, false));
-        v.Line = new Outline(v.Size, wf, wb); v.Mid = v.X * v.Box.GetCenter(); b.View = v; k.Views.Add(v); k.Lo = Math.Min(k.Lo, b.Y); k.Hi = Math.Max(k.Hi, b.Y + s.Height); k.Extra = Math.Max(k.Extra, v.Extra); _unseen++;
+        v.Line = new Outline(v.Size, wf, wb); v.Mid = v.X * v.Box.GetCenter(); b.View = v; k.Views.Add(v); if (v.Single) k.Lone.Add(v); k.Lo = Math.Min(k.Lo, b.Y); k.Hi = Math.Max(k.Hi, b.Y + s.Height); k.Extra = Math.Max(k.Extra, v.Extra); _unseen++;
         if (!v.Single) { k.Rows.Place(v.Row, v.X.Basis.X, b.Y); k.Version++; _stale.Add(k); } _again = true; Refresh(b);
     }
     static float TintSeed(Building b) => (b.Id * 0.6180339f + b.Spec.Seed * 0.113f) % 1f;
@@ -112,7 +112,7 @@ public partial class BuildingView : Node3D
     {
         v.Asked = false; if (v.Near.IsValid) { _near.Remove(v); Unnear(v); } if (!v.Shown) _unseen--;
         // Off at once; the row is free again when no mesh on screen mentions it.
-        var k = v.In; k.Views.Remove(v); if (v.Single) return; k.Rows.State(v.Row, 0, false, true, 0, 0); _fresh.Add(k); k.Soon = true; k.Version++; k.Gone.Add((v.Row, k.Version)); _stale.Add(k);
+        var k = v.In; k.Views.Remove(v); if (v.Single) { k.Lone.Remove(v); return; } k.Rows.State(v.Row, 0, false, true, 0, 0); _fresh.Add(k); k.Soon = true; k.Version++; k.Gone.Add((v.Row, k.Version)); _stale.Add(k);
     }
     public void Highlight(Building b) { if (_row.Count > 0) HighlightAll(Array.Empty<Building>()); if (_lit == b) return; var was = _lit; _lit = b; if (was != null) Refresh(was); if (b != null) Refresh(b); }
     /// <summary>Lights up several buildings at once: everything along a road that is about to go.</summary>
@@ -177,10 +177,10 @@ public partial class BuildingView : Node3D
         {
             if (k == null) continue; float dx = Math.Max(MathF.Abs(p.X - k.Origin.X) - Side / 2, 0), dz = Math.Max(MathF.Abs(p.Z - k.Origin.Z) - Side / 2, 0), dy = Math.Max(Math.Max(k.Lo - p.Y, p.Y - k.Hi), 0), d = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
             int want = d < mid * (k.Want == 0 ? 1.06f : 1) ? 0 : d < far * (k.Want == 1 ? 1.06f : 1) ? 1 : 2; if (want != k.Want) { k.Want = want; if (k.Old(want)) _stale.Add(k); Put(k); } if (d > mid * 1.5f) Lose(k, 0); if (d > far * 1.5f) Lose(k, 1);
-            bool single = false; if (d > reach + k.Extra + 60 && !(single = k.Views.Exists(v => v.Single && !v.Near.IsValid))) continue;
-            foreach (var v in k.Views)
+            // Far away only those that are never merged. Looking through all buildings of a county took longer than there is room for in a frame, so it never got done.
+            foreach (var v in d > reach + k.Extra + 60 ? k.Lone : k.Views)
             {
-                if (v.Near.IsValid || single && !v.Single) continue; float r = v.Single ? 1e6f : reach + v.Extra * NearScale, e = v.Mid.DistanceSquaredTo(p); if (e > r * r) continue;
+                if (v.Near.IsValid) continue; float r = v.Single ? 1e6f : reach + v.Extra * NearScale, e = v.Mid.DistanceSquaredTo(p); if (e > r * r) continue;
                 if (sw.Elapsed.TotalMilliseconds > room) { _again = true; continue; } if (v.Asked) continue; var m = v.Alone ? null : BuildingFactory.Take(v.B.Shape); if (m == null) _ask.Add((e, v)); else Detail(v, m, false);
             }
         }

@@ -63,7 +63,7 @@ sealed partial class Lot
     {
         float hb = bands ? h * 0.72f : h, rb = Mathf.Lerp(r0, r1, hb / h); Cyl(x, z, 0, hb, r0, rb, 18, m, !bands, Black); var s = To;
         if (bands) for (int i = 0; i < 4; i++) { float a = i / 4f, b = (i + 1) / 4f; Cyl(x, z, Mathf.Lerp(hb, h, a), Mathf.Lerp(hb, h, b), Mathf.Lerp(rb, r1, a), Mathf.Lerp(rb, r1, b), 18, M(Tex.Plain, i % 2 == 0 ? 0xA8342Au : 0xD0CEC8u), i == 3, Black); }
-        To &= Lod.Near; for (int k = 1; k <= 3; k++) { float y = h * (0.3f * k + 0.06f), r = Mathf.Lerp(r0, r1, y / h); Cyl(x, z, y, y + 0.25f, r + 1f, r + 1f, 18, DarkSteel); Cyl(x, z, y + 0.25f, y + 1.2f, r + 1f, r + 1f, 18, M(Tex.Plain, 0x6E7476), false); for (int q = 0; q < 4; q++) { float a = q * MathF.PI / 2; Dome(x + MathF.Sin(a) * (r + 1), y + 1.25f, z + MathF.Cos(a) * (r + 1), 0.3f, 1, 6, 2, RedBeacon, -0.8f); } }
+        To &= Lod.Near; for (int k = 1; k <= 3; k++) { float y = h * (0.3f * k + 0.06f), r = Mathf.Lerp(r0, r1, y / h); Cyl(x, z, y, y + 0.25f, r + 1f, r + 1f, 18, DarkSteel); Cyl(x, z, y + 0.25f, y + 1.2f, r + 1f, r + 1f, 18, M(Tex.Plain, 0x6E7476), false); Lathe(x, z, stackalloc Vector2[] { new(y + 0.25f, r + 0.95f), new(y + 1.2f, r + 0.95f) }, 18, M(Tex.Plain, 0x5A6062), true); for (int q = 0; q < 4; q++) { float a = q * MathF.PI / 2; Dome(x + MathF.Sin(a) * (r + 1), y + 1.25f, z + MathF.Cos(a) * (r + 1), 0.3f, 1, 6, 2, RedBeacon, -0.8f); } }
         Box(x - 0.3f, 0, z + r0 * 0.9f, x + 0.3f, h * 0.36f, z + r0 + 0.25f, DarkSteel, Side.Front | Side.Left | Side.Right); To = s; Top = MathF.Max(Top, h);
     }
     void CoolingTower(float x, float z, float r, float h)
@@ -71,12 +71,12 @@ sealed partial class Lot
         var con = M(Tex.Concrete, 0xB4B1A8); Span<Vector2> p = stackalloc Vector2[13]; for (int i = 0; i < 13; i++) { float t = i / 12f, k = (t - 0.72f) / 0.72f; p[i] = new(6 + t * (h - 6), r * MathF.Sqrt(0.36f + 0.55f * k * k) / MathF.Sqrt(0.36f + 0.55f)); }
         Lathe(x, z, p, 40, con); var s = To; To &= Lod.Near; Lathe(x, z, p[8..], 40, M(Tex.Concrete, 0x6E6C66), true); float rt = p[12].Y; Ring(x, z, h, rt - 0.5f, rt + 0.3f, 40, con); Cyl(x, z, h - 1.2f, h, rt + 0.3f, rt + 0.3f, 40, con, false);
         for (int i = 0; i < 20; i++) { float a = i * MathF.Tau / 20, b = a + MathF.Tau / 40; Bar(new(x + MathF.Sin(a) * r * 1.02f, 0, z + MathF.Cos(a) * r * 1.02f), new(x + MathF.Sin(b) * r, 6.2f, z + MathF.Cos(b) * r), 0.8f, 0.8f, con); Bar(new(x + MathF.Sin(b + 0.157f) * r * 1.02f, 0, z + MathF.Cos(b + 0.157f) * r * 1.02f), new(x + MathF.Sin(b) * r, 6.2f, z + MathF.Cos(b) * r), 0.8f, 0.8f, con); }
-        To = s; Cyl(x, z, 0, 1.2f, r + 2, r + 2, 32, ConcDark, false); Disc(x, z, 1.1f, r + 1.9f, 16, Pond); Disc(x, z, h * 0.8f, rt * 1.0f, 16, M(Tex.Plain, 0x22262A)); To = Lod.Near & s; Cyl(x, z, 1f, 6.2f, r * 0.9f, r * 0.88f, 24, M(Tex.Plain, 0x2C3032), false); To = s;
+        To = s; Cyl(x, z, 0, 1.2f, r + 2, r + 2, 32, ConcDark, false); To = s & Lod.Near; Ring(x, z, 1.2f, r + 1.6f, r + 2, 32, ConcDark); Lathe(x, z, stackalloc Vector2[] { new(1.1f, r + 1.6f), new(1.2f, r + 1.6f) }, 32, ConcDark, true); To = s; Disc(x, z, 1.1f, r + 1.9f, 16, Pond); Disc(x, z, h * 0.8f, rt * 1.0f, 16, M(Tex.Plain, 0x22262A)); To = Lod.Near & s; Cyl(x, z, 1f, 6.2f, r * 0.9f, r * 0.88f, 24, M(Tex.Plain, 0x2C3032), false); To = s;
     }
     /// <summary>Big storage tank with stairs, rim and dome or floating roof.</summary>
     void Tank(float x, float z, float r, float h, Mat m, bool dome = true)
     {
-        Cyl(x, z, 0, h, r, r, 28, m, !dome, M(Tex.SeamRoof, 0xA9ADAE)); if (dome) Dome(x, h, z, r, 0.22f, 28, 3, M(Tex.SeamRoof, 0xB4B8B9)); var s = To; To &= Lod.Near; Cyl(x, z, h - 0.15f, h + 0.1f, r + 0.15f, r + 0.15f, 28, DarkSteel, false);
+        Cyl(x, z, 0, h, r, r, 28, m, !dome, M(Tex.SeamRoof, 0xA9ADAE)); if (dome) Dome(x, h, z, r, 0.22f, 28, 3, M(Tex.SeamRoof, 0xB4B8B9)); var s = To; To &= Lod.Near; Cyl(x, z, h - 0.15f, h + 0.1f, r + 0.15f, r + 0.15f, 28, DarkSteel, false); Ring(x, z, h + 0.1f, r - 0.02f, r + 0.15f, 28, DarkSteel);
         for (int i = 0; i < 14; i++) { float a = 0.6f + i * 0.13f, y = h * (i + 0.5f) / 14; Push(x + MathF.Sin(a) * (r + 0.5f), y, z + MathF.Cos(a) * (r + 0.5f), Mathf.RadToDeg(a)); BoxC(0, 0, 0, r * 0.13f + 0.1f, 0.12f, 0.9f, DarkSteel, Side.All); BoxC(0, 0.12f, 0.42f, r * 0.13f, 0.9f, 0.05f, M(Tex.Plain, 0xB08A2A), Side.Front | Side.Back); Pop(); } To = s; Top = MathF.Max(Top, h + (dome ? r * 0.22f : 0));
     }
     /// <summary>Overhead pipes on frames.</summary>
@@ -158,9 +158,9 @@ sealed partial class Lot
                 for (int i = 0; i <= seg; i++)
                 {
                     float t = (float)i / seg, y = 1.2f + 43f * t, chord = t < 0.2f ? Mathf.Lerp(1.5f, 3.7f, t / 0.2f) : Mathf.Lerp(3.7f, 0.7f, (t - 0.2f) / 0.8f), th = Mathf.Lerp(1.3f, 0.14f, MathF.Sqrt(t)), tw = Mathf.Lerp(0.42f, 0.02f, t), lead = -0.32f; var ux = new Vector3(MathF.Cos(tw), 0, MathF.Sin(tw)); var uz = new Vector3(-MathF.Sin(tw), 0, MathF.Cos(tw)); float bend = 1.6f * t * t;
-                    for (int q = 0; q <= 4; q++) { var (px, pz, nx, nz) = q switch { 0 => (lead, 0f, -1f, 0f), 1 => (0f, 0.5f, 0f, 1f), 2 => (0.68f, 0f, 0.9f, 0.4f), 3 => (0f, -0.5f, 0f, -1f), _ => (lead, 0f, -1f, 0f) }; var p = ux * px * chord + uz * pz * th + new Vector3(0, y, bend); Vert(buf, X * p, (X.Basis * (ux * nx + uz * nz)).Normalized(), new Vector2(q, y), default, white, 1, 0); }
+                    for (int q = 0; q <= 4; q++) { var (px, pz, nx, nz) = q switch { 0 => (lead, 0f, -1f, 0f), 1 => (0f, 0.5f, 0f, 1f), 2 => (0.68f, 0f, 1f, 0f), 3 => (0f, -0.5f, 0f, -1f), _ => (lead, 0f, -1f, 0f) }; var p = ux * px * chord + uz * pz * th + new Vector3(0, y, bend); Vert(buf, X * p, (X.Basis * (ux * nx + uz * nz)).Normalized(), new Vector2(q, y), default, white, 1, 0); }
                 }
-                for (int i = 0; i < seg; i++) for (int q = 0; q < 4; q++) { int k = i0 + i * 5 + q; buf.Tri(k, k + 1, k + 6); buf.Tri(k, k + 6, k + 5); }
+                for (int i = 0; i < seg; i++) for (int q = 0; q < 4; q++) { int k = i0 + i * 5 + q; buf.Tri(k, k + 6, k + 1); buf.Tri(k, k + 5, k + 6); }
             }
             Pop();
         }
@@ -173,7 +173,7 @@ sealed partial class Lot
         for (int r = 0; r < rows; r++) for (int s = 0; s < 2; s++)
             {
                 float z = -hd + 6 + r * pitch, x0 = s == 0 ? -hw + 3 : 4, x1 = s == 0 ? -4 : hw - 3; if (Var == 1 && r >= rows - 2 && s == 1) continue; const float lo = 0.7f, hi = 2.7f, dz = 3.44f;
-                Quad(new(x0, lo, z + dz), new(x1, lo, z + dz), new(x1, hi, z), new(x0, hi, z), pan); To = lod & Lod.Near; Quad(new(x1, lo - 0.05f, z), new(x0, lo - 0.05f, z), new(x0, lo - 0.05f, z), new(x1, lo - 0.05f, z), Steel); Quad(new(x1, hi - 0.04f, z), new(x0, hi - 0.04f, z), new(x0, lo - 0.04f, z + dz), new(x1, lo - 0.04f, z + dz), M(Tex.Plain, 0x7E8486), 0.7f, 0.7f);
+                Quad(new(x0, lo, z + dz), new(x1, lo, z + dz), new(x1, hi, z), new(x0, hi, z), pan); To = lod & Lod.Near; Quad(new(x0, hi - 0.04f, z), new(x1, hi - 0.04f, z), new(x1, lo - 0.04f, z + dz), new(x0, lo - 0.04f, z + dz), M(Tex.Plain, 0x7E8486), 0.7f, 0.7f);
                 for (float x = x0 + 2; x < x1; x += 8) { BoxC(x, 0, z + 0.7f, 0.14f, 2.25f, 0.14f, Steel, Side.Ring); BoxC(x, 0, z + 2.6f, 0.14f, 1.1f, 0.14f, Steel, Side.Ring); } To = lod;
             }
         for (int i = 0; i < 2; i++) { float x = i == 0 ? -9 : 9, z = hd - 11; Prop(x, z - 0.5f, 0, () => { BoxC(0, 0, 0, 6.05f, 0.3f, 2.6f, Conc); BoxC(0, 0.3f, 0, 6f, 2.6f, 2.44f, M(Tex.MetalRib, 0xC2C4C2)); for (int q = 0; q < 3; q++) BoxC(-2 + q * 2, 0.8f, 1.24f, 1.2f, 1.4f, 0.08f, DarkSteel, Side.Front); }); } SiteFence(-3, 3, 2f); Rigid(12, hd - 5); PylonSign("POWER", 7, hd - 2, 3f, 0.9f, 2.2f, 0x2F6A4A, Trim.White); Warped();

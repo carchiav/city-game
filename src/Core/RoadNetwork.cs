@@ -5,7 +5,7 @@ using Godot;
 
 namespace CityGame;
 
-public enum RoadKind : byte { Street, Road, OneWay, Avenue, Highway, Ramp, Path, Road4, OneWay3, Boulevard, HighwayWide, Rail, Subway, Angled, AngledOneWay, RoadWide, AvenueWide, Road4Wide, BoulevardWide, Highway1, Highway2, HighwayNarrow, Count }
+public enum RoadKind : byte { Street, Road, OneWay, Avenue, Highway, Ramp, Path, Road4, OneWay3, Boulevard, HighwayWide, Rail, Subway, Angled, AngledOneWay, RoadWide, AvenueWide, Road4Wide, BoulevardWide, Highway1, Highway2, HighwayNarrow, /* a foot path as wide as a road */ Promenade, Count }
 
 /// <summary>What the player has added to a stretch of road. Saved with it, and drawn by the road shader.</summary>
 [Flags] public enum RoadOpt : ushort { None = 0, BusLane = 1, Tram = 2, NoParking = 4, TurnA = 8, TurnB = 16, NoTrucks = 32, /* what grows beside the lanes: trees when neither is set, both together are shrubs */ Grass = 64, Paved = 128, Verge = 192, /* streetcar track in one direction only, along the road or against it; with neither there is a track each way */ TramFwd = 256, TramBack = 512, OneRail = 768, /* the outer lane is parking outside rush hour (RushLane.cs) */ RushLane = 1024 }
@@ -28,7 +28,7 @@ public sealed class RoadType
     public float MinRadius; /// <summary>Bigger roads win corners, greens and the right of way.</summary>
     public int Rank;
     public bool OneWay => Back == 0;
-    public bool IsPath => Kind == RoadKind.Path;
+    public bool IsPath => Kind is RoadKind.Path or RoadKind.Promenade;
     public bool Fast => Kind is RoadKind.Highway or RoadKind.Ramp or RoadKind.HighwayWide or RoadKind.HighwayNarrow or RoadKind.Highway1 or RoadKind.Highway2; /// <summary>One-way highways and ramps: traffic joins and leaves in motion, nobody ever stops.</summary>
     public bool Merges => Fast && OneWay; /// <summary>The road this one is a repainted version of. Same width, same kerbs, one more lane each way instead of parking.</summary>
     public RoadKind Shape => Kind switch { RoadKind.RoadWide => RoadKind.Road, RoadKind.AvenueWide => RoadKind.Avenue, RoadKind.Road4Wide => RoadKind.Road4, RoadKind.BoulevardWide => RoadKind.Boulevard, _ => Kind };
@@ -50,7 +50,7 @@ public sealed class RoadType
     public float Stall => Slant ? 3.0f : 6.2f;
     public float WalkW => Half - Asphalt;
     /// <summary>Middle of the walkway, measured from the centre line.</summary>
-    public float WalkOffset => IsPath ? 0.62f : Asphalt + (Shape is RoadKind.Avenue or RoadKind.Boulevard ? 3.2f : Shape == RoadKind.Road4 ? 2.4f : 1.95f);
+    public float WalkOffset => IsPath ? Asphalt * 0.41f : Asphalt + (Shape is RoadKind.Avenue or RoadKind.Boulevard ? 3.2f : Shape == RoadKind.Road4 ? 2.4f : 1.95f);
 
     /// <summary>Lateral offset (right positive, seen along the travel direction) of a lane. Lane 0 is the innermost.</summary>
     public float LaneOffset(int lane)
@@ -105,6 +105,8 @@ public sealed class RoadType
             Half = 12, Asphalt = 10.8f, MedianHalf = 1.2f, LaneW = 3.6f, Fwd = 2, Back = 2, SpeedKmh = 105, Capacity = 16500, MaxGrade = 0.09f, Rank = 7 },
         new() { Kind = RoadKind.HighwayNarrow, Name = "Narrow highway", Blurb = "Two fast one-way lanes. For quieter links, and for interchanges: two ramps can part from it or run into it, each with a lane of its own. Where it joins a highway from the right, both lanes run on beside it and end one after the other.",
             Half = 6.2f, Asphalt = 5.5f, LaneW = 3.6f, Fwd = 2, Back = 0, SpeedKmh = 100, Capacity = 14000, MaxGrade = 0.09f, Rank = 6 },
+        new() { Kind = RoadKind.Promenade, Name = "Promenade", Blurb = "A paved walk as wide as a street, with benches and lamps. For the middle of a campus, a park or a waterfront, where crowds go on foot.",
+            Half = 8, Asphalt = 6.5f, LaneW = 6.5f, Fwd = 1, Back = 1, SpeedKmh = 5, Capacity = 1e6f, MaxGrade = 0.16f, MinRadius = 14, HasWalk = true },
     };
     public static RoadType Of(RoadKind k) => All[(int)k];
 }

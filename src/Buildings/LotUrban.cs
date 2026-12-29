@@ -170,7 +170,7 @@ sealed partial class Lot
             Wall(new(x1, 0, zB), new(x0, 0, zB), ye, wall.Facade(kind == Terrace.Modern ? Fac.SlabPunched : Fac.BrickSash, ft), uw / 2, floors);
             // rear wing, narrower and a floor lower than the house
             bool ell = zB + hd > 8 && kind != Terrace.Modern; float ex0 = flip ? x0 + 0.05f : x1 - uw * 0.5f, ex1 = flip ? x0 + uw * 0.5f : x1 - 0.05f; if (ell) { var fp = Rect(ex0, zB - 3.4f, ex1, zB + 0.02f); float h = y0 + (floors - 1) * fh; Walls(fp, 0, h, wall.Mul(0.94f).Facade(Fac.BrickSash, ft), 2.9f, floors - 1); FlatRoof(fp, h, 0.35f, Roofing, wall, Conc, 0.2f); }
-            TerraceRoof(kind, x0, x1, zB, zF, ye, wall, roof, trim, ft, flip, last, floors > 2 || v == 1);
+            Push(ell ? (flip ? x1 - uw * 0.25f + 1.2f : x0 + uw * 0.25f - 1.2f) : cx, 0, zB, 180); BackDoor(0, y0 > 0.8f ? 0.12f : y0, trim, true, 0.85f); Pop(); TerraceRoof(kind, x0, x1, zB, zF, ye, wall, roof, trim, ft, flip, last, floors > 2 || v == 1);
             // front garden
             if (kind == Terrace.Modern) { Pave(x0, zF, x1, hd, Setts, 0.075f); float gx = x0 + (flip ? uw * 0.36f : uw * 0.64f); if (drive) Put(new(new(gx, 0.08f, zF + 2.7f), Vector3.Back)); if (drive) Route((gx, hd), (gx, zF + 2.7f)); }
             else FrontPlot(x0, x1, zF, x0 + doorX, flip, kind == Terrace.Brownstone ? 0 : kind == Terrace.Georgian ? 1 : 2, wall);

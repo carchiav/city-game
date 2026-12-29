@@ -163,8 +163,8 @@ sealed partial class Lot
     void Bar(Vector3 a, Vector3 b, float w, float h, in Mat m, bool caps = false)
     {
         var f = (b - a); float len = f.Length(); if (len < 1e-4f) return; f /= len;
-        var r = MathF.Abs(f.Y) > 0.99f ? Vector3.Right : f.Cross(Vector3.Up).Normalized(); var u = r.Cross(f);
-        r *= w / 2; u *= h / 2;
+        var r = MathF.Abs(f.Y) > 0.99f ? Vector3.Right : Vector3.Up.Cross(f).Normalized(); var u = f.Cross(r); // this way round the faces look outwards
+        r *= w / 2; u *= h / 2; caps |= w > 0.24f && h > 0.15f;
         Quad(a - r - u, b - r - u, b - r + u, a - r + u, m); Quad(b + r - u, a + r - u, a + r + u, b + r + u, m);
         Quad(a - r + u, b - r + u, b + r + u, a + r + u, m); Quad(b - r - u, a - r - u, a + r - u, b + r - u, m);
         if (caps) { Quad(a + r - u, a - r - u, a - r + u, a + r + u, m); Quad(b - r - u, b + r - u, b + r + u, b - r + u, m); }
@@ -215,6 +215,7 @@ sealed partial class Lot
                 Vert(buf, a + n * r, n, new Vector2(an * r, 0), default, m, 1, 0); Vert(buf, b + n * r, n, new Vector2(an * r, len), default, m, 1, 0);
             }
             for (int i = 0; i < sg; i++) { int k = i0 + i * 2; buf.Tri(k, k + 1, k + 3); buf.Tri(k, k + 3, k + 2); }
+ if (r < 0.15f || l == 1) continue; for (int e = 0; e < 2; e++) { int j = buf.Verts; for (int i = 0; i < sg; i++) { float an = MathF.Tau * i / sg; var n = s * MathF.Cos(an) + u * MathF.Sin(an); Vert(buf, (e == 0 ? a : b) + n * r, e == 0 ? -f : f, new Vector2(MathF.Cos(an), MathF.Sin(an)) * r, default, m, 1, 0); } for (int i = 2; i < sg; i++) if (e == 0) buf.Tri(j, j + i - 1, j + i); else buf.Tri(j, j + i, j + i - 1); } // the ends of thick ones
         }
     }
 

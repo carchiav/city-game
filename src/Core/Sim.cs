@@ -92,7 +92,7 @@ public sealed partial class City
     void Beat()
     {
         int b = _beat++; Day = Math.Round((Day + 1.0 / Beats) * Beats) / Beats; bool date = Day == Math.Floor(Day); int d = (int)Day;
-        _jobs.Enqueue(() => { if (ServicesDirty) { UpdateServices(); ServicesDirty = false; } }); _jobs.Enqueue(GrowConstruction); _jobs.Enqueue(Census); _jobs.Enqueue(HoodCensus); _jobs.Enqueue(Labour); if (date) _jobs.Enqueue(FriendsDay); if (b % 7 == 5) { _jobs.Enqueue(Enroll); for (int k = 0; k < 9; k += 3) { int first = k; _jobs.Enqueue(() => Clocked("services", () => UpdateServices(first, 3))); } }
+        _jobs.Enqueue(() => { if (ServicesDirty) { UpdateServices(); ServicesDirty = false; } }); _jobs.Enqueue(GrowConstruction); _jobs.Enqueue(Census); _jobs.Enqueue(HoodCensus); _jobs.Enqueue(Labour); if (date) _jobs.Enqueue(FriendsDay); if (b % 7 == 5) { _jobs.Enqueue(Enroll); int at_ = Net.Edges.Count >= BigFrom ? 1 : 3; for (int k = 0; k < 9; k += at_) { int first = k; _jobs.Enqueue(() => Clocked("services", () => UpdateServices(first, at_))); } }
         _jobs.Enqueue((b % 6) switch { 0 => Supplies, 1 => UpdateAir, 2 => UpdateNoise, 3 => UpdateCrime, 4 => UpdateLand, _ => Aging }); _jobs.Enqueue(ComputeDemand); if (b % 3 == 1) _jobs.Enqueue(HoodNeeds); _jobs.Enqueue(Develop); if (b % 2 == 0) _jobs.Enqueue(Infill); if (b % 5 == 2) _jobs.Enqueue(LevelUp); if (date && d % 7 == 3) _jobs.Enqueue(Incidents);
         if (b % 6 == 0 || RoadsVersion != _trafficRoads) _jobs.Enqueue(StartTraffic); if (date && Date.Day == 1) _jobs.Enqueue(() => { Month(); MonthPassed?.Invoke(); }); if (date) { _jobs.Enqueue(AskAboutZones); _jobs.Enqueue(() => DayPassed?.Invoke()); }
     }

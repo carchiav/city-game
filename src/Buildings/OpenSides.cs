@@ -11,17 +11,17 @@ namespace CityGame;
 /// </summary>
 static class OpenSides
 {
-	const int Px = 200; const float Thin = 0.3f; [ThreadStatic] static float[] _any, _front; [ThreadStatic] static int[] _who, _hits;
+	const int Least = 200, Most = 560; const float Thin = 0.3f; [ThreadStatic] static float[] _any, _front; [ThreadStatic] static int[] _who, _hits;
 	static readonly (float az, float el)[] Views = Make(); static (float, float)[] Make() { var l = new List<(float, float)>(); for (int i = 0; i < 8; i++) { l.Add((MathF.Tau * i / 8 + 0.2f, 0.7f)); l.Add((MathF.Tau * i / 8 + 0.2f, 0.14f)); } l.Add((0.2f, 1.5f)); return l.ToArray(); }
 
 	/// <summary>The triangles whose back shows, as places in the list of corners.</summary>
 	public static int[] Find(MeshBuf m)
 	{
-		if (m.Mute || m.Indices == 0) return Array.Empty<int>(); var any = _any ??= new float[Px * Px]; var front = _front ??= new float[Px * Px]; var who = _who ??= new int[Px * Px]; if (_hits == null || _hits.Length < m.Indices / 3) _hits = new int[m.Indices / 3 + 1024]; var hits = _hits; Array.Clear(hits, 0, m.Indices / 3);
-		var box = m.Bounds(); var mid = box.GetCenter(); float k = Px / Math.Max(4, box.Size.Length()), half = Px / 2f;
+		if (m.Mute || m.Indices == 0) return Array.Empty<int>(); var box = m.Bounds(); float size = Math.Max(4, box.Size.Length()); int Px = Math.Clamp((int)(size * 2.6f), Least, Most); /* a fin on a tower is thinner than a 200th of the tower */ if (_any == null || _any.Length < Px * Px) { _any = new float[Px * Px]; _front = new float[Px * Px]; _who = new int[Px * Px]; } var any = _any.AsSpan(0, Px * Px); var front = _front.AsSpan(0, Px * Px); var who = _who; if (_hits == null || _hits.Length < m.Indices / 3) _hits = new int[m.Indices / 3 + 1024]; var hits = _hits; Array.Clear(hits, 0, m.Indices / 3);
+		var mid = box.GetCenter(); float k = Px / size, half = Px / 2f;
 		foreach (var (az, el) in Views)
 		{
-			var d = new Vector3(MathF.Sin(az) * MathF.Cos(el), MathF.Sin(el), MathF.Cos(az) * MathF.Cos(el)); var r = Vector3.Up.Cross(d).Normalized(); var u = d.Cross(r); Array.Fill(any, -1e9f); Array.Fill(front, -1e9f); var P = m.P; var I = m.I;
+			var d = new Vector3(MathF.Sin(az) * MathF.Cos(el), MathF.Sin(el), MathF.Cos(az) * MathF.Cos(el)); var r = Vector3.Up.Cross(d).Normalized(); var u = d.Cross(r); any.Fill(-1e9f); front.Fill(-1e9f); var P = m.P; var I = m.I;
 			for (int i = 0; i < m.Indices; i += 3)
 			{
 				Vector3 a = P[I[i]] - mid, b = P[I[i + 2]] - mid, c = P[I[i + 1]] - mid; float ax = a.Dot(r) * k + half, ay = a.Dot(u) * k + half, bx = b.Dot(r) * k + half, by = b.Dot(u) * k + half, cx = c.Dot(r) * k + half, cy = c.Dot(u) * k + half, area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax); if (MathF.Abs(area) < 1e-4f) continue; bool good = area > 0;

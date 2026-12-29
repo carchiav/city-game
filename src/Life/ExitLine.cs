@@ -25,7 +25,6 @@ public partial class Life
     /// <summary>The share of this lane that is free of the line, for those who drive past it.</summary>
     public static float Free(RoadEdge e, int w, int ln) => 1 - LineIn(e, w, ln) / Math.Max(1, LineRoom(e, w, ln));
 
-    readonly Dictionary<int, (float at, object of, List<(Trip t, float upTo)> l)> _leavers = new();
     readonly Dictionary<int, int> _lineFull = new(); /// <summary>Whether this trip, on its k-th road, belongs in the line that stands there: it takes a ramp the line reaches back from.</summary>
     bool Exits(Trip t, int k)
     {
@@ -35,12 +34,8 @@ public partial class Life
     Trip ForLine(RoadEdge e, int way, List<Trip> all)
     {
         float want = InLine(e, way); if (want < 0.5f) return null; int have = 0; for (int ln = Math.Max(1, ExitLane(e, way) - 1); ln <= ExitLane(e, way); ln++) if (LineIn(e, way, ln) > 0) foreach (var v in Queue(e.Id, way, ln)) if (v.V < 4 && Exits(v.T, v.I)) have++; if (have + 0.5f > want * 0.92f /* trucks take more room than the equations think */) return null;
-        int key = e.Id * 2 + way; if (_lineFull.TryGetValue(key, out int skip) && skip > 0) { _lineFull[key] = skip - 1; return null; } /* no room a moment ago: a few for the lanes beside it first, then another try */ if (!_leavers.TryGetValue(key, out var got) || got.of != all || _clock - got.at > 5 || _clock < got.at)
-        {
-            if (_leavers.Count > 600) _leavers.Clear(); var l = new List<(Trip, float)>(); float h = _c.Hour, a = Junctions.At(Junctions.Out, h), b = Junctions.At(Junctions.Home, h), o = Junctions.At(Junctions.Other, h), f = Junctions.At(Junctions.Lorry, h), sum = 0;
-            foreach (var t in all) for (int k = 0; k < t.Edges.Length; k++) if (t.Edges[k] == e.Id && t.Dirs[k] == way) { if (Exits(t, k)) { sum += Likely(t, a, b, o, f); l.Add((t, sum)); } break; } _leavers[key] = got = (_clock, all, l);
-        }
-        if (got.l.Count == 0) return null; float u = (float)_r.NextDouble() * got.l[^1].upTo; int lo = 0, hi = got.l.Count - 1; while (lo < hi) { int m = (lo + hi) / 2; if (got.l[m].upTo < u) lo = m + 1; else hi = m; } return got.l[lo].t;
+        int key = e.Id * 2 + way; if (_lineFull.TryGetValue(key, out int skip) && skip > 0) { _lineFull[key] = skip - 1; return null; } /* no room a moment ago: a few for the lanes beside it first, then another try */ // The same few hundred of the trips over this road that all cars are picked from: in a county tens of thousands drive here, each along hundreds of streets.
+        return PickAt(all, key, 8, t => { for (int k = 0; k < t.Edges.Length; k++) if (t.Edges[k] == e.Id && t.Dirs[k] == way) return Exits(t, k); return false; });
     }
     /// <summary>Puts a car at the end of the line of its exit on this road. False when there is no room, or when the player would see it appear.</summary>
     bool StandInLine(Car v, RoadEdge e, int way, Func<int, float, bool> fits)

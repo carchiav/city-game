@@ -26,20 +26,20 @@ varying vec3 v_w;
 varying float v_top;
 
 // Indexed by RoadKind: street, road, one-way, avenue, highway, ramp, path, four-lane road, wide one-way, boulevard, wide highway, rail, subway, angled parking, one-way angled parking,
-// then road, avenue, four-lane road and boulevard with an extra lane each way instead of parking, two-lane highway, four-lane highway, narrow highway.
-const float ASPH[22] = float[](4.8, 5.6, 5.6, 11.0, 7.3, 3.3, 1.5, 8.4, 5.2, 14.2, 9.1, 4.6, 3.1, 8.9, 8.8, 5.6, 11.0, 8.4, 14.2, 6.3, 10.8, 5.5);
-const float PARK[22] = float[](1.9, 2.2, 2.2, 2.4, 0.0, 0.0, 0.0, 2.0, 0.0, 2.3, 0.0, 0.0, 0.0, 5.3, 5.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-const float LANEW[22] = float[](2.9, 3.4, 3.4, 3.3, 3.6, 3.8, 1.5, 3.2, 3.3, 3.3, 3.6, 4.4, 4.6, 3.6, 3.5, 2.8, 3.0, 2.8, 3.05, 3.7, 3.6, 3.6);
-const float MEDH[22] = float[](0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 2.0, 0.0, 1.2, 0.0);
-const int LANES[22] = int[](1, 1, 2, 2, 3, 1, 1, 2, 3, 3, 4, 1, 1, 1, 2, 2, 3, 3, 4, 1, 2, 2); // each way, or all of them on one-way roads
-const int ONEW[22] = int[](0, 0, 1, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1);
+// then road, avenue, four-lane road and boulevard with an extra lane each way instead of parking, two-lane highway, four-lane highway, narrow highway, promenade.
+const float ASPH[23] = float[](4.8, 5.6, 5.6, 11.0, 7.3, 3.3, 1.5, 8.4, 5.2, 14.2, 9.1, 4.6, 3.1, 8.9, 8.8, 5.6, 11.0, 8.4, 14.2, 6.3, 10.8, 5.5, 6.5);
+const float PARK[23] = float[](1.9, 2.2, 2.2, 2.4, 0.0, 0.0, 0.0, 2.0, 0.0, 2.3, 0.0, 0.0, 0.0, 5.3, 5.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+const float LANEW[23] = float[](2.9, 3.4, 3.4, 3.3, 3.6, 3.8, 1.5, 3.2, 3.3, 3.3, 3.6, 4.4, 4.6, 3.6, 3.5, 2.8, 3.0, 2.8, 3.05, 3.7, 3.6, 3.6, 6.5);
+const float MEDH[23] = float[](0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 2.0, 0.0, 1.2, 0.0, 0.0);
+const int LANES[23] = int[](1, 1, 2, 2, 3, 1, 1, 2, 3, 3, 4, 1, 1, 1, 2, 2, 3, 3, 4, 1, 2, 2, 1); // each way, or all of them on one-way roads
+const int ONEW[23] = int[](0, 0, 1, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0);
 // Flags on a stretch of road
 const int F_STOP_A = 1, F_STOP_B = 2, F_JUNCTION = 4, F_BUS = 8, F_TRAM = 16, F_NOPARK = 32, F_TURN_A = 64, F_TURN_B = 128, F_NOTRUCK = 256, F_RIGHT_A = 512, F_RIGHT_B = 1024, F_GRASS = 2048, F_PAVED = 4096, F_ON_A = 8192, F_ON_B = 16384, F_BEND = 32768; // ON: the same street goes on at this end
 const int F_LOOP_A = 65536, F_LOOP_B = 131072, F_SWAP_A = 262144, F_SWAP_B = 524288, F_RAIL_A = 1048576, F_RAIL_B = 2097152; // streetcars turn back at this end: around a loop, or over to the other track. The numbers are those of TramTurns.cs
 const int F_BARE = 4194304; // no lines of its own: LanePaint.cs draws them from the lanes
-const float LOOPR[22] = float[](0.0, 0.0, 0.0, 9.4, 0.0, 0.0, 0.0, 0.0, 0.0, 12.4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 9.4, 0.0, 12.4, 0.0, 0.0, 0.0);
+const float LOOPR[23] = float[](0.0, 0.0, 0.0, 9.4, 0.0, 0.0, 0.0, 0.0, 0.0, 12.4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 9.4, 0.0, 12.4, 0.0, 0.0, 0.0, 0.0);
 // How wide the grass beside the kerb is.
-const float VERGE[22] = float[](1.15, 0.0, 0.0, 1.6, 0.0, 0.0, 0.0, 1.0, 0.0, 2.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.6, 1.0, 2.0, 0.0, 0.0, 0.0);
+const float VERGE[23] = float[](1.15, 0.0, 0.0, 1.6, 0.0, 0.0, 0.0, 1.0, 0.0, 2.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.6, 1.0, 2.0, 0.0, 0.0, 0.0, 0.0);
 const float LOOP_SET = 4.0, LOOP_EASE = 12.0, OPEN_FROM = 1.8, OPEN_TO = 7.6;
 const float POCKET = 40.0, TAPER = 12.0; // length of a turn pocket and of the bit where it opens; the same numbers steer the cars (Lanes.cs)
 void vertex() {
@@ -320,9 +320,15 @@ void fragment() {
 		float tread = junction ? 0.6 : exp(-x * x * 1.1);
 		alb = (vec3(0.30, 0.262, 0.205) + (g - 0.12) * 0.9) * mix(0.84, 1.10, macro) * mix(0.90, 1.05, tread);
 		nrm = texture(asphalt_nrm, w * 0.33).rgb; nd = 0.5; rough = 0.95; spec = 0.2;
+		if (type == 22) {
+			// Promenade: pale concrete slabs with a dark band across every 6 m and along both sides.
+			vec2 g2 = junction ? w : vec2(x, s); vec2 fw = fwidth(g2) + 0.0001, m = abs(fract(g2 / 1.5 + 0.5) - 0.5) * 1.5, l = clamp((0.022 - m) / fw + 0.5, 0.0, 1.0) * clamp(0.044 / fw, 0.0, 1.0);
+			float tone = gc_cell(ivec2(floor(g2 / 1.5))), far = clamp(max(fw.x, fw.y) * 0.7, 0.0, 1.0), band = junction ? 0.0 : max(span(abs(x), 5.0, 5.75, fw.x), span(mod(s, 6.0), 0.0, 0.75, fw.y));
+			alb = vec3(0.47, 0.445, 0.405) * mix(mix(0.90, 1.06, tone), 0.98, far) * mix(0.88, 1.06, macro) + (g - 0.12) * 0.35; alb = mix(alb, vec3(0.235, 0.215, 0.195), band * 0.8); alb *= 1.0 - 0.45 * max(l.x, l.y); rough = 0.85; nd = 0.25;
+		}
 	} else {
 		// Grass strips and medians: thirsty turf that thins out to bare soil along its edges and where feet cross it.
-		float off = abs(x), from = ASPH[type] + 0.2, wide = max(VERGE[type], (fl & F_GRASS) != 0 ? 1.25 : 0.0), edge = junction || type == 6 ? 9.0 : off < MEDH[type] ? MEDH[type] - 0.2 - off : min(off - from, from + wide - off);
+		float off = abs(x), from = ASPH[type] + 0.2, wide = max(VERGE[type], (fl & F_GRASS) != 0 ? 1.25 : 0.0), edge = junction || type == 6 || type == 22 ? 9.0 : off < MEDH[type] ? MEDH[type] - 0.2 - off : min(off - from, from + wide - off);
 		float rag = px < 0.5 ? mix(gc_noise(w * 2.7) * 0.6 + gc_noise(w * 8.3) * 0.4, 0.5, smoothstep(0.1, 0.5, px)) : 0.5, blade = texture(grass_col, w * 0.35).g;
 		alb = turf(texture(grass_col, vec2(w.x * 0.8 + w.y * 0.6, w.y * 0.8 - w.x * 0.6) * 0.62).rgb * mix(vec3(1.0), vec3(1.20, 0.90, 0.88), dry_land) * (0.55 + 3.6 * blade), w, 0.45, dry_land, px);
 		float bare = max(smoothstep(0.34, 0.06, edge + (rag - 0.5) * 0.55), 0.8 * smoothstep(0.66, 0.80, gc_noise(vec2(w.x * 0.6 - w.y * 0.8, w.x * 0.8 + w.y * 0.6) * 0.41 + 31.0) * 0.70 + rag * 0.30));
@@ -343,6 +349,8 @@ void fragment() {
 		else if (type == 11 || type == 12) pool = 0.0;
 		else if (type == 6) {
 			vec2 r = vec2(x - 1.7, mod(s, 28.0) - 14.0); pool = exp(-dot(r, r) / 22.0);
+		} else if (type == 22) {
+			vec2 r = vec2(abs(x) - 6.0, mod(s, 28.0) - 14.0); pool = exp(-dot(r, r) / 30.0);
 		} else {
 			float side = ASPH[type] - 1.2;
 			vec2 r = vec2(x - side, abs(mod(s - 9.0 + 18.0, 36.0) - 18.0)), l = vec2(x + side, abs(mod(s - 27.0 + 18.0, 36.0) - 18.0));

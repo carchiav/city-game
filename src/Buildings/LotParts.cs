@@ -188,7 +188,7 @@ sealed partial class Lot
         var lod = To; To &= Lod.Near;
         Quad(new(x0, yFront, z1), new(x1, yFront, z1), new(x1, yFront + th, z1), new(x0, yFront + th, z1), trim);
         Quad(new(x1, yFront, z1), new(x1, yBack, z0), new(x1, yBack + th, z0), new(x1, yFront + th, z1), trim); Quad(new(x0, yBack, z0), new(x0, yFront, z1), new(x0, yFront + th, z1), new(x0, yBack + th, z0), trim);
-        if (under) Quad(new(x1, yFront, z1), new(x0, yFront, z1), new(x0, yBack, z0), new(x1, yBack, z0), trim, 0.5f, 0.5f);
+        if (under) Quad(new(x1, yFront, z1), new(x0, yFront, z1), new(x0, yBack, z0), new(x1, yBack, z0), trim, 0.5f, 0.5f); Quad(new(x1, yBack, z0), new(x0, yBack, z0), new(x0, yBack + th, z0), new(x1, yBack + th, z0), trim);
         To = lod;
     }
 
@@ -201,11 +201,11 @@ sealed partial class Lot
         // The outer face goes to both meshes so the outline matches; the wall below ends at the roof level.
         for (int i = 0; i < p.Length; i++) { int j = (i + 1) % p.Length; Quad(new(p[i].X, y, p[i].Y), new(p[j].X, y, p[j].Y), new(p[j].X, y + parapet, p[j].Y), new(p[i].X, y + parapet, p[i].Y), wall); }
         var inner = Grow(p, -thick); var lod = To;
-        if (p.Length > 6) To &= Lod.Near;
         for (int i = 0; i < p.Length; i++)
         {
-            int j = (i + 1) % p.Length;
-            Quad(new(inner[j].X, y, inner[j].Y), new(inner[i].X, y, inner[i].Y), new(inner[i].X, y + parapet, inner[i].Y), new(inner[j].X, y + parapet, inner[j].Y), wall, 0.6f);
+            int j = (i + 1) % p.Length; float yt = y + parapet + 0.09f; To = lod & Lod.Near; // up to the top of the coping, or one looks through below it
+            Quad(new(inner[j].X, y, inner[j].Y), new(inner[i].X, y, inner[i].Y), new(inner[i].X, yt, inner[i].Y), new(inner[j].X, yt, inner[j].Y), wall, 0.6f);
+            To = lod & Lod.Far; yt = y + parapet; Quad(new(inner[j].X, y, inner[j].Y), new(inner[i].X, y, inner[i].Y), new(p[i].X, yt, p[i].Y), new(p[j].X, yt, p[j].Y), wall, 0.6f); // far away one slope is the back and the top
         }
         To = lod & Lod.Near;
         Band(p, y + parapet, y + parapet + 0.09f, 0.06f, coping, thick + 0.06f, true);
@@ -248,11 +248,11 @@ sealed partial class Lot
     {
         var s = To; To &= Lod.Near; float len = (b - a).Length(); if (len < 0.2f) { To = s; return; }
         var up = Vector3.Up * h; Bar(a + up, b + up, 0.07f, 0.06f, m, true); Bar(a + Vector3.Up * 0.12f, b + Vector3.Up * 0.12f, 0.05f, 0.05f, m);
-        int n = (int)(len / gap); var dir = (b - a) / len; var side = dir.Cross(Vector3.Up) * 0.015f; var hw2 = dir * 0.02f;
+        int n = (int)(len / gap); var dir = (b - a) / len; var hw2 = dir * 0.02f;
         for (int i = 1; i < n; i++)
         {
             var p = a + (b - a) * ((float)i / n); var lo = p + Vector3.Up * 0.12f; var hi = p + up;
-            Quad(lo - hw2 + side, lo + hw2 + side, hi + hw2 + side, hi - hw2 + side, m); Quad(lo + hw2 - side, lo - hw2 - side, hi - hw2 - side, hi + hw2 - side, m);
+            Quad(lo - hw2, lo + hw2, hi + hw2, hi - hw2, m); Quad(lo + hw2, lo - hw2, hi - hw2, hi + hw2, m);
         }
         To = s;
     }
@@ -290,12 +290,12 @@ sealed partial class Lot
         if (glass)
         {
             var g = M(Tex.Plain, 0x8FA9A8); g.Kind = Kind.Surface;
-            Box(x0 + 0.04f, y + 0.06f, d - 0.05f, x1 - 0.04f, y + railH, d - 0.03f, g, Side.Front | Side.Back); Box(x0 + 0.03f, y + 0.06f, 0, x0 + 0.05f, y + railH, d - 0.04f, g, Side.Left | Side.Right); Box(x1 - 0.05f, y + 0.06f, 0, x1 - 0.03f, y + railH, d - 0.04f, g, Side.Left | Side.Right);
-            Box(x0, y + railH, d - 0.08f, x1, y + railH + 0.05f, d, Steel, Side.Front | Side.Top | Side.Back);
+            Box(x0 + 0.04f, y + 0.06f, d - 0.04f, x1 - 0.04f, y + railH, d - 0.04f, g, Side.Front | Side.Back); Box(x0 + 0.04f, y + 0.06f, 0, x0 + 0.04f, y + railH, d - 0.04f, g, Side.Left | Side.Right); Box(x1 - 0.04f, y + 0.06f, 0, x1 - 0.04f, y + railH, d - 0.04f, g, Side.Left | Side.Right);
+            Box(x0, y + railH, d - 0.08f, x1, y + railH + 0.05f, d, Steel);
         }
         else
         {
-            Box(x0, y, d - 0.09f, x1, y + railH, d, f, Side.Front | Side.Back | Side.Top); Box(x0, y, 0, x0 + 0.09f, y + railH, d - 0.09f, f, Side.Left | Side.Right | Side.Top); Box(x1 - 0.09f, y, 0, x1, y + railH, d - 0.09f, f, Side.Left | Side.Right | Side.Top);
+            Box(x0, y, d - 0.09f, x1, y + railH, d, f); Box(x0, y, 0, x0 + 0.09f, y + railH, d - 0.09f, f, Side.Left | Side.Right | Side.Top); Box(x1 - 0.09f, y, 0, x1, y + railH, d - 0.09f, f, Side.Left | Side.Right | Side.Top);
         }
         To = s; Hang(Haunt.Balcony, x0, 0.05f, x1, d - 0.05f, y, railH);
     }
@@ -421,7 +421,7 @@ sealed partial class Lot
             if ((To & (Lod)(1 << l)) == 0) continue;
             var buf = l == 0 ? Near : Far; int i0 = buf.Verts;
             for (int i = 0; i < 4; i++) { if (i < 2) Warped(); else Rigid(pivot.X, pivot.Y); Vert(buf, X * p[i], n, new Vector2(p[i].X, -p[i].Z), default, m, 1, 0); }
-            buf.Tri(i0, i0 + 1, i0 + 2); buf.Tri(i0, i0 + 2, i0 + 3);
+            if ((x1 - x0) * (zRoad - zHouse) < 0) { buf.Tri(i0, i0 + 2, i0 + 1); buf.Tri(i0, i0 + 3, i0 + 2); } else { buf.Tri(i0, i0 + 1, i0 + 2); buf.Tri(i0, i0 + 2, i0 + 3); }
         }
         Warped();
     }
@@ -471,7 +471,7 @@ sealed partial class Lot
         Fenced(az, bz); var s = Save(); To &= Lod.Near; _prop = true; int from = Near.Verts; var a = new Vector3(ax, 0, az); var b = new Vector3(bx, 0, bz); float len = (b - a).Length(); if (len < 0.3f) { Load(s); return; }
         Push(OnWall(a, b)); var m = M(Tex.Plank, col, true); int n = Math.Max(1, (int)MathF.Round(len / 2.4f));
         Box(0, 0.06f, -0.03f, len, h, 0.03f, m, Side.Front | Side.Back | Side.Top, m, 0.7f);
-        for (int i = 0; i <= n; i++) BoxC(len * i / n, 0, 0, 0.12f, h + 0.08f, 0.12f, m.Mul(0.9f), Side.Open);
+        for (int i = 0; i <= n; i++) BoxC(len * i / n, 0, 0, 0.12f, h + 0.08f, 0.12f, m.Mul(0.9f));
         Pop(); Note(Stay.Line, from, 0, ax, az, bx, bz); Load(s);
     }
     void FencePicket(float ax, float az, float bx, float bz, uint col = 0xD8D5CC)
@@ -479,7 +479,7 @@ sealed partial class Lot
         Fenced(az, bz); var s = Save(); To &= Lod.Near; _prop = true; var a = new Vector3(ax, 0, az); var b = new Vector3(bx, 0, bz); float len = (b - a).Length(); if (len < 0.5f) { Load(s); return; }
         Push(OnWall(a, b)); var m = M(Tex.Plain, col); int n = (int)(len / 0.2f);
         Box(0, 0.25f, -0.02f, len, 0.33f, 0.02f, m, Side.Front | Side.Back | Side.Top); Box(0, 0.68f, -0.02f, len, 0.76f, 0.02f, m, Side.Front | Side.Back | Side.Top);
-        for (int i = 0; i < n; i++) { float x = (i + 0.5f) * len / n; Quad(new(x - 0.045f, 0.08f, 0.03f), new(x + 0.045f, 0.08f, 0.03f), new(x + 0.045f, 0.95f, 0.03f), new(x - 0.045f, 0.95f, 0.03f), m); Quad(new(x + 0.045f, 0.08f, -0.03f), new(x - 0.045f, 0.08f, -0.03f), new(x - 0.045f, 0.95f, -0.03f), new(x + 0.045f, 0.95f, -0.03f), m); }
+        for (int i = 0; i < n; i++) { float x = (i + 0.5f) * len / n; Quad(new(x - 0.045f, 0.08f, 0.03f), new(x + 0.045f, 0.08f, 0.03f), new(x + 0.045f, 0.95f, 0.03f), new(x - 0.045f, 0.95f, 0.03f), m); Quad(new(x + 0.045f, 0.08f, 0.03f), new(x - 0.045f, 0.08f, 0.03f), new(x - 0.045f, 0.95f, 0.03f), new(x + 0.045f, 0.95f, 0.03f), m); }
         Pop(); Load(s);
     }
     /// <summary>Steel mesh fence drawn as posts, rails and sparse uprights.</summary>
@@ -488,7 +488,7 @@ sealed partial class Lot
         Fenced(az, bz); var s = Save(); To &= Lod.Near; _prop = true; var a = new Vector3(ax, 0, az); var b = new Vector3(bx, 0, bz); float len = (b - a).Length(); if (len < 0.5f) { Load(s); return; }
         Push(OnWall(a, b)); var m = M(Tex.Plain, col); int n = Math.Max(1, (int)MathF.Round(len / 3f));
         Box(0, h - 0.06f, -0.025f, len, h, 0.025f, m, Side.Front | Side.Back | Side.Top); Box(0, 0.15f, -0.025f, len, 0.2f, 0.025f, m, Side.Front | Side.Back | Side.Top);
-        for (int i = 0; i <= n; i++) BoxC(len * i / n, 0, 0, 0.08f, h + 0.05f, 0.08f, m, Side.Open);
+        for (int i = 0; i <= n; i++) BoxC(len * i / n, 0, 0, 0.08f, h + 0.05f, 0.08f, m);
         int k = Math.Min(90, (int)(len / gap)); for (int i = 0; i < k; i++) { float x = (i + 0.5f) * len / k; Quad(new(x - 0.014f, 0.2f, 0), new(x + 0.014f, 0.2f, 0), new(x + 0.014f, h, 0), new(x - 0.014f, h, 0), m); Quad(new(x + 0.014f, 0.2f, 0), new(x - 0.014f, 0.2f, 0), new(x - 0.014f, h, 0), new(x + 0.014f, h, 0), m); }
         Pop(); Load(s);
     }

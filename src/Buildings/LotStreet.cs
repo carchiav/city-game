@@ -93,12 +93,12 @@ sealed partial class Lot
     }
 
     /// <summary>Flat roof with a parapet and coping that stay inside the lot at party walls.</summary>
-    void StreetRoof(Vector2[] p, bool[] open, float y, float parapet, Mat skin, Mat wall, Mat party, Mat coping)
+    void StreetRoof(Vector2[] p, bool[] open, float y, float parapet, Mat skin, Mat wall, Mat party, Mat coping, bool[] face = null)
     {
         Cap(p, y, skin); float yt = y + parapet; Top = MathF.Max(Top, yt); int n = p.Length; var o = Shift(p, i => open[i] ? 0.06f : 0); var q = Shift(p, _ => -0.32f); var lod = To;
         for (int i = 0; i < n; i++)
         {
-            int j = (i + 1) % n; var m = open[i] ? wall : party; Quad(V3(p[i], y), V3(p[j], y), V3(p[j], yt), V3(p[i], yt), m); Quad(V3(q[j], y), V3(q[i], y), V3(q[i], yt), V3(q[j], yt), m, 0.6f);
+            int j = (i + 1) % n; var m = (face ?? open)[i] ? wall : party; for (int l = 1; l <= 2; l++) { To = lod & (Lod)l; float ym = l == 2 ? yt + 0.08f : yt; Quad(V3(p[i], y), V3(p[j], y), V3(p[j], ym), V3(p[i], ym), m); Quad(V3(q[j], y), V3(q[i], y), V3(q[i], ym), V3(q[j], ym), m, 0.6f); } To = lod;
             Quad(V3(o[i], yt + 0.08f), V3(o[j], yt + 0.08f), V3(q[j], yt + 0.08f), V3(q[i], yt + 0.08f), coping);
             To = lod & Lod.Near; Quad(V3(o[i], yt - 0.02f), V3(o[j], yt - 0.02f), V3(o[j], yt + 0.08f), V3(o[i], yt + 0.08f), coping); Quad(V3(q[j], yt), V3(q[i], yt), V3(q[i], yt + 0.08f), V3(q[j], yt + 0.08f), coping); To = lod;
         }
@@ -152,7 +152,7 @@ sealed partial class Lot
                     }
                 Pop(); break;
             case Idiom.Frame:
-                Piers(a, b, n, y0, y3, 0.2f, 0.52f, f.Wall); Push(OnWall(a, b)); for (int k = 0; k <= all; k++) { float y = y0 + k * fh; Box(0, y - 0.3f, 0, len, y + 0.18f, 0.2f, f.Wall, Side.Front | Side.Top | Side.Bottom); } Pop(); break;
+                Piers(a, b, n, y0, y3, 0.2f, 0.52f, f.Wall); Push(OnWall(a, b)); for (int k = 0; k <= all; k++) { float y = y0 + k * fh; Box(0, y - 0.3f, 0, len, y + 0.18f, 0.2f, f.Wall, Side.All & ~Side.Back); } Pop(); break;
         }
     }
 
@@ -212,7 +212,7 @@ sealed partial class Lot
         }
         else
         {
-            float par = attic ? 0.45f : f.Id is Idiom.Panel or Idiom.Frame ? 0.65f : 0.95f; var cope = f.Id == Idiom.Stucco ? f.Trim : f.Id is Idiom.Panel or Idiom.Frame ? f.Trim : M(Tex.Ashlar, 0x9C9384); StreetRoof(p, open, ye, par, R.Pick(Roofing, Roofing, RoofLight, RoofGravel), f.Id == Idiom.Panel ? f.Crown : f.Wall, f.Party, cope);
+            float par = attic ? 0.45f : f.Id is Idiom.Panel or Idiom.Frame ? 0.65f : 0.95f; var cope = f.Id == Idiom.Stucco ? f.Trim : f.Id is Idiom.Panel or Idiom.Frame ? f.Trim : M(Tex.Ashlar, 0x9C9384); StreetRoof(p, open, ye, par, R.Pick(Roofing, Roofing, RoofLight, RoofGravel), f.Id == Idiom.Panel ? f.Crown : f.Wall, f.Party, cope, street);
             Push(OnWall(new(x0, 0, zF), new(x1, 0, zF))); bool centre = c.NotchN == 0 && n >= 3;
             switch (f.Id)
             {
@@ -226,7 +226,7 @@ sealed partial class Lot
                     if (centre) { float a = b * (n / 2 - (n % 2 == 0 ? 1 : 0)), e = b * (n / 2 + 1); Box(a, ye + par, -0.32f, e, ye + par + 0.9f, 0.02f, f.Wall, Side.Ring); Box(a - 0.06f, ye + par + 0.9f, -0.38f, e + 0.06f, ye + par + 1.0f, 0.1f, cope, Side.All); Top = MathF.Max(Top, ye + par + 1); } break;
                 case Idiom.Stucco: Pop(); CrownMould(p, street, ye + 0.1f, 0.5f, f.Trim, 0); Push(OnWall(new(x0, 0, zF), new(x1, 0, zF))); break;
                 case Idiom.Deco: if (c.NotchN == 0) for (int i = 0; i <= n; i++) { float x = Math.Clamp(i * b, 0.3f, w - 0.3f), up = par + 0.35f + 1.5f * MathF.Max(0, 1 - MathF.Abs(i - n / 2f) / (n / 2f)); Box(x - 0.3f, ye, -0.32f, x + 0.3f, ye + up, 0.3f, f.Wall, Side.Ring | Side.Top, f.Trim); Top = MathF.Max(Top, ye + up); } break;
-                case Idiom.Panel: Pop(); Ledge(p, street, ye + par - 0.02f, ye + par + 0.16f, 0.45f, f.Trim); Push(OnWall(new(x0, 0, zF), new(x1, 0, zF))); break;
+                case Idiom.Panel: Pop(); Ledge(p, street, ye + par - 0.02f, ye + par + 0.16f, 0.45f, f.Trim); for (int i = 0; i < k; i++) if (street[i]) { int j = (i + 1) % k; Quad(V3(p[j], ye + par), V3(p[i], ye + par), V3(p[i], ye + par + 0.16f), V3(p[j], ye + par + 0.16f), f.Trim); } Push(OnWall(new(x0, 0, zF), new(x1, 0, zF))); break;
             }
             Pop();
             if (attic) { Penthouse(x0 + (w > 9 ? 1f : 0.4f), x1 - (w > 9 ? 1f : 0.4f), zB + 0.8f, (c.NotchN > 0 ? zn : zF) - 2.5f, ye, fh, f, zF - 0.5f); yr = ye + fh; }
@@ -337,7 +337,7 @@ sealed partial class Lot
     int Storefronts(in Front f, float x0, float x1, float zB, float zF, float h, bool hall, int k0, bool sides = true)
     {
         var lod = To; if (sides) { Blind(new(x1, 0, zF), new(x1, 0, zB), h, f.Party, Fac.Shopfront, Trim.DarkGrey, 4f, 1); Blind(new(x0, 0, zB), new(x0, 0, zF), h, f.Party, Fac.Shopfront, Trim.DarkGrey, 4f, 1); }
-        Quad(new(x1, 0, zB), new(x0, 0, zB), new(x0, h, zB), new(x1, h, zB), f.Party); To = lod & Lod.Far; Quad(new(x0, 0, zF), new(x1, 0, zF), new(x1, h, zF), new(x0, h, zF), f.Base); To = lod;
+        Quad(new(x1, 0, zB), new(x0, 0, zB), new(x0, h, zB), new(x1, h, zB), f.Party); BackWall(x0, x1, zB, h, Steel, 9f, true, x1 - x0 > 12f, S.Look != Look.ShopSmall); To = lod & Lod.Far; Quad(new(x0, 0, zF), new(x1, 0, zF), new(x1, h, zF), new(x0, h, zF), f.Base); To = lod;
         float w = x1 - x0, b = w; const float rec = 0.75f; Push(OnWall(new(x0, 0, zF), new(x1, 0, zF)));
         if (hall && w > 6.8f)
         {
@@ -453,7 +453,7 @@ sealed partial class Lot
             int fl = Math.Clamp(floors + (apart ? StepUp[(v + i * 2) % 7] : middle ? 1 : i % 2 == 1 ? -1 : 0), 2, low ? 3 : 99), n = Math.Max(1, (int)MathF.Round((x1 - x0) / f.Bay)); float b = (x1 - x0) / n, z = zF - (middle ? 1.5f : 0);
             var c = new Cut { Left = true, Right = true, Plinth = true, Low = 1, Well = x1 - x0 > 9.5f ? 1.4f : 0, Extra = ExtraFor(f.Id, v + i), Top = TopFor(f.Id, v / 2 + i), Roof = (v + i * 2) % 5, Rear = S.Wealth > 1 }; if (low && c.Top == Topper.Attic) c.Top = Topper.Flat;
             int door = n / 2; if (c.Extra == Extra.Loggia && n >= 2) { c.Notch = n / 2; c.NotchN = 1; c.NotchD = 1.6f; } else if (c.Extra == Extra.Loggia) c.Extra = Extra.Balconies;
-            Slice(f, x0, x1, zB, z, y0, fh, fl, c); float dx = x0 + (door + 0.5f) * b; bool main = apart || m == 1 || (m >= 3 ? middle : i == 0);
+            Slice(f, x0, x1, zB, z, y0, fh, fl, c); if (x1 - x0 > 4.9f) { Push(OnWall(new(x1, 0, zB), new(x0, 0, zB))); BackDoor((x1 - x0) / MathF.Round((x1 - x0) / 3.2f) * 0.85f, y0, f.Trim); Pop(); } float dx = x0 + (door + 0.5f) * b; bool main = apart || m == 1 || (m >= 3 ? middle : i == 0);
             if (main) { Push(dx, 0, c.NotchN > 0 ? z - c.NotchD : z); Entry(y0, (v + i) % 3, f); Pop(); }
             FrontYard(x0, x1, z, main ? dx : x0 - 5, (v + i) % 4, f); if (main) { if (c.NotchN > 0) Pave(dx - 1.1f, z - c.NotchD, dx + 1.1f, z, Slabs, 0.082f); if (x1 - x0 > 11) BikeRack(dx + 3.2f, hd - 1f, 0, 4); }
         }

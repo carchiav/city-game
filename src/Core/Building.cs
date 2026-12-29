@@ -244,7 +244,7 @@ public static class Lots
     /// <summary>Homes on a lot. Detached and attached types have a fixed number; flats follow homes per acre for their height.</summary>
     public static int HomesOf(Look look, int stage, float area, int wealth)
     {
-        if (Special.Of(look) is { } odd) return odd.Homes;
+        if (Special.Of(look) is { } odd) return (int)MathF.Round(odd.Homes * odd.Share(stage, area));
         int PerAcre(float u) => Math.Max(4, (int)MathF.Round(area / 4047f * u * (wealth == 1 ? 1.12f : wealth == 3 ? 0.72f : 1f)));
         return look switch
         {
@@ -275,7 +275,7 @@ public static class Lots
     /// <summary>Residents or jobs on a lot of the given area.</summary>
     public static int CapacityOf(Look look, Dev d, int stage, float area)
     {
-        int w = WealthOf(d), homes = HomesOf(look, stage, area, w); if (Special.Of(look) is { Homes: 0 } odd) return odd.Jobs;
+        int w = WealthOf(d), homes = HomesOf(look, stage, area, w); if (Special.Of(look) is { Homes: 0 } odd) return Math.Max(2, (int)MathF.Round(odd.Jobs * odd.Share(stage, area)));
         if (homes > 0) return Math.Max(2, (int)MathF.Round(homes * Household(look, w)));
         var (far, per) = Workspace(look, stage); return Math.Max(2, (int)(area * far / per));
     }

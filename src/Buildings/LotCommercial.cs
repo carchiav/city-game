@@ -17,7 +17,7 @@ sealed partial class Lot
             float x0 = -hw + W * at[i], x1 = -hw + W * at[i + 1], w = x1 - x0; var f = PickFront((Idiom)((v + i * 3) % 7)); int up = floors - 1 + (floors > 1 && (v + i) % 4 == 1 ? 1 : 0), slot = shop; shop += Storefronts(f, x0, x1, zB, zF, gh, up > 0, shop);
             if (up > 0) { Slice(f, x0, x1, zB, zF, gh, 3.2f, up, new Cut { Left = true, Right = true, Well = w > 11 ? 1.4f : 0, Extra = (v + i) % 3 == 0 ? Extra.Bays : Extra.None, Top = (v + i) % 8 == 3 ? Topper.Pitched : Topper.Flat, Roof = (v + i) % 5 }); continue; }
             // one storey: the parapet carries the character
-            var p = Rect(x0, zB, x1, zF); bool[] front = { true, false, false, false }, open = { true, false, true, false }; int kind = (v + i) % 4; float par = kind == 0 ? 1.1f : 0.8f; StreetRoof(p, open, gh, par, R.Pick(Roofing, RoofLight), f.Wall, f.Party, M(Tex.Ashlar, 0x9C9384)); float yt = gh + par, c = w / 2, r = MathF.Min(w * 0.3f, 2.6f);
+            var p = Rect(x0, zB, x1, zF); bool[] front = { true, false, false, false }, open = { true, false, true, false }; int kind = (v + i) % 4; float par = kind == 0 ? 1.1f : 0.8f; StreetRoof(p, open, gh, par, R.Pick(Roofing, RoofLight), f.Wall, f.Party, M(Tex.Ashlar, 0x9C9384), front); float yt = gh + par, c = w / 2, r = MathF.Min(w * 0.3f, 2.6f);
             if (kind == 0) CrownMould(p, front, yt + 0.04f, 0.6f, f.Metal, 1.2f); Push(OnWall(new(x0, 0, zF), new(x1, 0, zF)));
             if (kind == 1) { Box(c - r, yt, -0.32f, c + r, yt + 0.9f, 0.02f, f.Wall, Side.Ring); Box(c - r - 0.07f, yt + 0.9f, -0.38f, c + r + 0.07f, yt + 1.02f, 0.1f, f.Trim, Side.All); BrandSign(slot, c, yt + 0.42f, 0.84f, 0.84f, 0.06f, true, Logo.Icon); Top = MathF.Max(Top, yt + 1); }
             else if (kind == 2) { float g = MathF.Min(w * 0.16f, 1.7f); Tri(new(0, yt, 0.02f), new(w, yt, 0.02f), new(c, yt + g, 0.02f), f.Wall); Tri(new(w, yt, -0.25f), new(0, yt, -0.25f), new(c, yt + g, -0.25f), f.Wall); To = lod & Lod.Near; for (int k = -1; k <= 1; k += 2) Bar(new(c + k * w / 2, yt + 0.02f, -0.12f), new(c, yt + g + 0.02f, -0.12f), 0.5f, 0.12f, f.Trim); To = lod; Top = MathF.Max(Top, yt + g); }
@@ -33,8 +33,8 @@ sealed partial class Lot
     {
         int v = Var; Base(Lawn, 0x86827A); float bd = Math.Clamp(D * 0.36f, 12f, 17f), zB = -hd + 3.5f, zF = zB + bd, h = 5.2f; bool ell = v % 3 == 1 && W > 45; float wing = ell ? 13f : 0; Mat wall = v % 3 == 0 ? M(Tex.Brick, R.Pick(Bricks), true) : M(Tex.Plaster, R.Pick(Renders), true); Mat trim = M(Tex.Plain, R.Pick<uint>(0xC9C5B9, 0x4A4C4F, 0x6E4A34)); var lod = To;
         Vector2[] fp = ell ? new Vector2[] { new(-hw + 1, zF), new(hw - 1 - wing, zF), new(hw - 1 - wing, zF + 12), new(hw - 1, zF + 12), new(hw - 1, zB), new(-hw + 1, zB) } : Rect(-hw + 1, zB, hw - 1, zF); Walls(fp, 0, h, wall); FlatRoof(fp, h, 0.6f, RoofLight, wall, trim);
-        // arcade with columns and lit fascia, shop units behind it
-        float x0 = -hw + 1, x1 = ell ? hw - 1 - wing : hw - 1, len = x1 - x0; int n = Math.Max(3, (int)MathF.Round(len / 8.5f)); float u = len / n; int anchor = v % 2 == 0 ? 0 : n - 1; Pave(x0 - 1, zF, hw, zF + 3.4f, Slabs, 0.11f); Glow(0.25f, 0.8f); Push(OnWall(new(x0, 0, zF), new(x1, 0, zF)));
+        // arcade with columns and lit fascia, shop units behind it, each with a door at the back
+        float x0 = -hw + 1, x1 = ell ? hw - 1 - wing : hw - 1, len = x1 - x0; int n = Math.Max(3, (int)MathF.Round(len / 8.5f)); float u = len / n; int anchor = v % 2 == 0 ? 0 : n - 1; BackWall(-hw + 1, hw - 1, zB, h, Steel, u, false); Pave(x0 - 1, zF, hw, zF + 3.4f, Slabs, 0.11f); Glow(0.25f, 0.8f); Push(OnWall(new(x0, 0, zF), new(x1, 0, zF)));
         for (int i = 0; i < n; i++)
         {
             bool big = i == anchor; Shopwindow(i * u + 0.2f, (i + 1) * u - 0.2f, 3.4f, wall, R.Chance(0.5f));

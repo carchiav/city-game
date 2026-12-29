@@ -516,7 +516,7 @@ public static class RoadMesher
     /// <summary>Where only foot paths meet: a small paved patch with rounded grass edges.</summary>
     static void PathNode(RoadBuf m, RoadNode n)
     {
-        var L = n.PathLegs; int k = L.Length; if (k == 0 || n.Shape == JunctionShape.Through || (k == 1 && n.Outside)) return; const float F = FJunction, T = (float)RoadKind.Path; float y = n.Y + KerbH;
+        var L = n.PathLegs; int k = L.Length; if (k == 0 || n.Shape == JunctionShape.Through || (k == 1 && n.Outside)) return; const float F = FJunction, P0 = (float)RoadKind.Path; float T = P0; foreach (var q in L) if (q.E.T.Kind == RoadKind.Promenade) T = (float)RoadKind.Promenade; float y = n.Y + KerbH;
         int At(Vector2 p, float h, float surf) => m.Add(V(p, h), Vector3.Up, p.X - n.P.X, p.Y - n.P.Y, surf, -1, T, 99, 99, F);
         var pts = new List<Vector2>(); var outs = new List<Vector2>();
         if (k == 1)

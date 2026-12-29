@@ -95,7 +95,7 @@ public partial class Life
         {
             var q = _fw[_fwNext++ % _fw.Count]; if (q.Far <= reach || q.Ahead > _fwR * 1.12f) continue; /* Spawn and SpawnFast look after the near ones, and those behind only keep what they have */ var e = q.E; int key = e.Id * 2 + q.Way; if (_fwCars.GetValueOrDefault(key) >= q.Goal || !_c.Net.Edges.ContainsKey(e.Id) || Closed(e, q.Way)) continue;
             if (!Gather(e, q.Way)) { q.State.Tries = 99; continue; }
-            for (int k = 0; k < 8 && _fwBand < cap && _fwCars.GetValueOrDefault(key) < q.Goal; k++) { if (!AddCar(e, q.Way, _c.Traffic.CarTrips, false, false, q.Queue, !q.State.Open, Gathered())) { q.State.Tries++; break; } _fwBand++; }
+            for (int k = 0; k < 8 && _fwBand < cap && _fwCars.GetValueOrDefault(key) < q.Goal && (k == 0 || System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds < most) /* the way of one car through a county has hundreds of streets */; k++) { if (!AddCar(e, q.Way, _c.Traffic.CarTrips, false, false, q.Queue, !q.State.Open, Gathered())) { q.State.Tries++; break; } _fwBand++; }
             if (System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds > most) break;
         }
     }
@@ -137,13 +137,14 @@ public partial class Life
     /// <summary>A few hundred of the trips over a road, weighed for this hour: looked through every few seconds and not for each car. In a very big city tens of thousands drive on one piece of freeway. "kind" says what they were asked for.</summary>
     List<(Trip t, float upTo)> Choice(List<Trip> all, int key, int kind, Func<Trip, bool> ok)
     {
-        if (_choices.TryGetValue((key, kind), out var c) && c.of == all && _clock >= c.at && _clock - c.at < 6) return c.l; if (_choices.Count > 4000) _choices.Clear();
+        if (_choices.TryGetValue((key, kind), out var c) && c.of == all && _clock >= c.at && _clock - c.at < (c.whole ? 30 : 6)) return c.l; bool whole = false; if (_choices.Count > 4000) _choices.Clear();
         var l = c.of == null ? new List<(Trip t, float upTo)>() : c.l; l.Clear(); float h = _c.Hour, a = Junctions.At(Junctions.Out, h), b = Junctions.At(Junctions.Home, h), o = Junctions.At(Junctions.Other, h), f = Junctions.At(Junctions.Lorry, h), sum = 0; const int Some = 300;
         // From a long list every n-th, beginning anywhere. Who asks for something rare gets the whole list.
-        int step = Math.Max(1, all.Count / (Some * 2)), from = step > 1 ? _r.Next(step) : 0; for (int i = from; i < all.Count; i += step) { var t = all[i]; if (ok(t)) { sum += Likely(t, a, b, o, f); l.Add((t, sum)); } } if (step > 1 && l.Count < 40) { l.Clear(); sum = 0; for (int i = 0; i < all.Count && l.Count < Some * 2; i++) { var t = all[i]; if (ok(t)) { sum += Likely(t, a, b, o, f); l.Add((t, sum)); } } }
-        _choices[(key, kind)] = (_clock, all, l); return l;
+        // Who asks for something rare gets eight times as many looked through, and the whole list only if that finds hardly anybody.
+        int least = 40; for (int step = Math.Max(1, all.Count / (Some * 2)); ; step = Math.Max(1, step / 8), least = 5) { l.Clear(); sum = 0; for (int i = step > 1 ? _r.Next(step) : 0; i < all.Count && l.Count < Math.Max(Some * 2, all.Count / step); i += step) { var t = all[i]; if (ok(t)) { sum += Likely(t, a, b, o, f); l.Add((t, sum)); } } if (step == 1 || l.Count >= least) break; whole = true; /* that takes long, so it is kept for longer */ }
+        _choices[(key, kind)] = (_clock, all, l, whole); return l;
     }
-    readonly Dictionary<(int, int), (float at, object of, List<(Trip t, float upTo)> l)> _choices = new();
+    readonly Dictionary<(int, int), (float at, object of, List<(Trip t, float upTo)> l, bool whole)> _choices = new();
     Trip PickAt(List<Trip> all, int key, int kind, Func<Trip, bool> ok) { var l = Choice(all, key, kind, ok); return l.Count == 0 ? null : OneOf(l); }
     Trip Gathered() => OneOf(_fwPicks); Trip OneOf(List<(Trip t, float upTo)> l) { float u = (float)_r.NextDouble() * l[^1].upTo; int lo = 0, hi = l.Count - 1; while (lo < hi) { int m = (lo + hi) / 2; if (l[m].upTo < u) lo = m + 1; else hi = m; } return l[lo].t; }
 

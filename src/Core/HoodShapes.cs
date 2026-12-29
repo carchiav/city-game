@@ -32,7 +32,7 @@ public sealed partial class City
 
     void UpdateHoods()
     {
-        if (Guest) return; bool roads = _hoodRoads != RoadsVersion; if (!roads && Day - _shapedAt < 2.9 && Day >= _shapedAt) return; _hoodRoads = RoadsVersion; bool moved = false;
+        if (Guest) return; _moreShapes++; bool roads = _hoodRoads != RoadsVersion; if (!roads && Day - _shapedAt < 2.9 && Day >= _shapedAt) return; _hoodRoads = RoadsVersion; bool moved = false; foreach (var h in Hoods) h.Moved = true;
         _along.Clear(); float total = 0; foreach (var b in Buildings.Values) if (b.Edge != null && !b.Base && b.State != BuildState.Abandoned) { var l = _along.GetValueOrDefault(b.Edge.Id); float c = b.State == BuildState.Construction ? b.Capacity * 0.6f : b.Count; l.Act += c; if (b.IsHome) l.Home += c; _along[b.Edge.Id] = l; total += c; }
         foreach (int id in _along.Keys.ToArray()) { var l = _along[id]; l.Home = l.Act > 0 ? l.Home / l.Act : 0; l.Dense = Net.Edges.TryGetValue(id, out var e) ? Math.Min(1, l.Act / Math.Max(20, e.Length) / 2.2f) : 0; _along[id] = l; } HoodWish = Math.Clamp(120 + 6 * MathF.Sqrt(total), 200, 3500);
         if (roads)
@@ -46,7 +46,13 @@ public sealed partial class City
             moved = true; foreach (var h in Hoods.ToArray()) Mend(h);
         }
         // One round of the slow shuffle, or as many as it takes when a whole city arrives at once.
-        bool settle = _shapedAt < 0 || Hoods.Count(h => h.Edges.Count >= 4 && Span(h.Edges) > HoodSpan * 1.35f) > Hoods.Count / 5; /* a city from before neighborhoods were this small */ _shapedAt = Day; for (int k = 0; k < (settle ? 60 : roads ? 3 : 1); k++) if (Reshape()) moved = true; else if (settle || k > 0) break;
+        bool settle = _shapedAt < 0 || Hoods.Count(h => h.Edges.Count >= 4 && Span(h.Edges) > HoodSpan * 1.35f) > Hoods.Count / 5; /* a city from before neighborhoods were this small */ _shapedAt = Day; int rounds = settle ? 60 : roads ? 3 : 1, now = _opening || Net.Edges.Count < BigFrom ? rounds : 1, k0 = 0; bool done = false; for (; k0 < now; k0++) if (Reshape()) moved = true; else if (settle || k0 > 0) { done = true; break; }
+        Tidy(moved); if (!done && now < rounds) MoreShapes(rounds - now, _moreShapes);
+    }
+    /// <summary>The rest of a long shuffle in a very big city: one round a frame, after everything else of this beat. A new beat that shuffles by itself ends it.</summary>
+    void MoreShapes(int left, int of) => _jobs.Enqueue(() => Clocked("hoods reshaped", () => { if (of != _moreShapes) return; bool any = Reshape(); Tidy(any); if (any && left > 1) MoreShapes(left - 1, of); })); int _moreShapes;
+    void Tidy(bool moved)
+    {
         foreach (var h in Hoods.Where(h => h.Edges.Count == 0).ToArray()) { Hoods.Remove(h); _hoodById.Remove(h.Id); moved = true; }
         for (int i = 0; i < Hoods.Count; i++) { var h = Hoods[i]; h.Index = i; float w = 0; var c = Vector2.Zero; foreach (var e in h.Edges) { float x = 2 + _along.GetValueOrDefault(e.Id).Act + e.Length * 0.05f; c += e.C.At(e.Length / 2) * x; w += x; } h.Center = c / Math.Max(1, w); h.Span = Span(h.Edges); } if (moved) HoodVersion++;
     }
@@ -54,7 +60,7 @@ public sealed partial class City
     {
         var h = new Hood { Id = _nextHood++ }; if (from != null) { foreach (var (a, b) in new[] { (from.Wage, h.Wage), (from.Income, h.Income), (from.Jobless, h.Jobless), (from.Vacant, h.Vacant), (from.Bar, h.Bar), (from.Staffed, h.Staffed), (from.Need, h.Need) }) a.CopyTo(b, 0); h.Exit = from.Exit; h.Education = from.Education; h.Land = from.Land; h.Born = Day; } Hoods.Add(h); _hoodById[h.Id] = h; return h;
     }
-    void Put(RoadEdge e, Hood h) { if (e.Hood != null && e.Hood != h) e.Hood.Edges.Remove(e); e.Hood = h; _hoodMemo[e.Id] = h.Id; h.Edges.Add(e); }
+    void Put(RoadEdge e, Hood h) { if (e.Hood != null && e.Hood != h) { e.Hood.Edges.Remove(e); e.Hood.Moved = true; } h.Moved = true; e.Hood = h; _hoodMemo[e.Id] = h.Id; h.Edges.Add(e); }
     float Act(Hood h) { float a = 0; foreach (var e in h.Edges) a += _along.GetValueOrDefault(e.Id).Act; return a; }
 
     /// <summary>The neighborhood a street is tied to most, and how strongly it hangs on to its own.</summary>
@@ -79,14 +85,14 @@ public sealed partial class City
     /// <summary>The most pressing change: one split, one merger, and a few streets that change sides.</summary>
     bool Reshape()
     {
-        bool any = false; var act = Hoods.ToDictionary(h => h, Act); foreach (var h in Hoods) h.Span = Span(h.Edges);
+        bool any = false; Weigh(); void Weigh() { foreach (var h in Hoods) if (h.Moved) { h.Moved = false; h.Going = Act(h); h.Span = Span(h.Edges); } }
         // Too much going on for one neighborhood, or it stretches too far.
-        Hood big = null; float worst = 1; foreach (var h in Hoods) { if (h.Edges.Count < 4) continue; float x = Math.Max(act[h] / (HoodWish * 1.9f), h.Span / HoodSpan); if (x > worst) { worst = x; big = h; } } if (big != null && Split(big)) { any = true; act = Hoods.ToDictionary(h => h, Act); foreach (var h in Hoods) h.Span = Span(h.Edges); }
+        Hood big = null; float worst = 1; foreach (var h in Hoods) { if (h.Edges.Count < 4) continue; float x = Math.Max(h.Going / (HoodWish * 1.9f), h.Span / HoodSpan); if (x > worst) { worst = x; big = h; } } if (big != null && Split(big)) { any = true; Weigh(); }
         // Too little: it joins the neighbor it has most in common with.
-        Hood small = null; float least = HoodWish * 0.28f; foreach (var h in Hoods) { float a = act.GetValueOrDefault(h) + h.Edges.Count * 6; if (h != big && h.Edges.Count > 0 && Day - h.Born > (h.Edges.Count < 4 ? -1 : 25) && a < least) { least = a; small = h; } }
+        Hood small = null; float least = HoodWish * 0.28f; foreach (var h in Hoods) { float a = h.Going + h.Edges.Count * 6; if (h != big && h.Edges.Count > 0 && Day - h.Born > (h.Edges.Count < 4 ? -1 : 25) && a < least) { least = a; small = h; } }
         if (small != null)
         {
-            Hood to = null; float bt = 0; foreach (var (o, t) in Touching(small.Edges, small)) { if (act.GetValueOrDefault(o) + act.GetValueOrDefault(small) > HoodWish * 1.6f || Span(o.Edges.Concat(small.Edges)) > HoodSpan) continue; float x = t / MathF.Sqrt(small.Edges.Count); if (x > bt) { bt = x; to = o; } } if (to != null && bt > 0.25f) { foreach (var e in small.Edges.ToArray()) Put(e, to); any = true; }
+            Hood to = null; float bt = 0; foreach (var (o, t) in Touching(small.Edges, small)) { if (o.Going + small.Going > HoodWish * 1.6f || Span(o.Edges.Concat(small.Edges)) > HoodSpan) continue; float x = t / MathF.Sqrt(small.Edges.Count); if (x > bt) { bt = x; to = o; } } if (to != null && bt > 0.25f) { foreach (var e in small.Edges.ToArray()) Put(e, to); any = true; }
         }
         // Streets on the border.
         int left = Math.Max(4, Net.Edges.Count / 150); var touched = new HashSet<Hood>(); foreach (var e in Net.Edges.Values) { if (left == 0) break; if (e.Hood == null || !Counts(e) || !OnBorder(e)) continue; var to = Best(e, out _); if (to == null || e.Hood.Edges.Count < 3) continue; touched.Add(e.Hood); Put(e, to); left--; any = true; } foreach (var h in touched) Mend(h); return any;

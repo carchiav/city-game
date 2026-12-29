@@ -32,11 +32,11 @@ public sealed partial class City
         b.SetGround(quad); var e = Net.Nearest(b.FrontMid, 14, out float s, x => x.T.Zonable); if (e != null) b.Y = e.HeightAt(s) + 0.08f; bool afloat = Special.Of(look) is { Water: true }; if (afloat) b.Y = e == null ? 2.2f : Math.Clamp(b.Y, 1.6f, 4); /* over the water, whose bed stays as it is */ if (level && !afloat) LevelLot(b, u); Attach(b); Register(b); u.Added.Add(b); ServicesDirty = true; return b;
     }
     /// <summary>Whether this is one of the unique buildings and the city has it already.</summary>
-    public bool HasUnique(Look l) => Special.Of(l) is { Rare: false } && Buildings.Values.Any(b => b.Look == l);
+    public bool HasUnique(Look l) => Special.Of(l) is { Rare: false, Many: false } && Buildings.Values.Any(b => b.Look == l);
     /// <summary>What the city pays to put up a building itself: most of what it would sell for here.</summary>
     public double PlaceCost(Look look, int stage, int wealth, int seed, Vector2 at, int w, int d)
     {
-        if (CivicDef.Of(look) is { } civ) return PriceOf(civ); if (Special.Of(look) is { } odd) return odd.Cost * Prices; var quad = FreeQuad(at, 0, w, d); var dev = DevOf(look, wealth); float area = Poly.Area(quad); int wl = Lots.WealthOf(dev);
+        if (CivicDef.Of(look) is { } civ) return PriceOf(civ); if (Special.Of(look) is { } odd) return odd.Cost * odd.Share(stage, w * d * 64f) * Prices; var quad = FreeQuad(at, 0, w, d); var dev = DevOf(look, wealth); float area = Poly.Area(quad); int wl = Lots.WealthOf(dev);
         var b = new Building { Spec = new BuildingSpec(look, (byte)w, (byte)d, (byte)stage, (byte)wl, seed), Zone = Zone.Civic, Dev = dev, State = BuildState.Active, Capacity = Lots.CapacityOf(look, dev, stage, area), Homes = Lots.HomesOf(look, stage, area, wl), Level = 1 }; b.SetGround(quad); return Worth(b) * 0.6;
     }
     /// <summary>Why a building can not stand here, or null.</summary>

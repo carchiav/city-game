@@ -161,9 +161,9 @@ public partial class RoadView : Node3D
         var t = e.T; float len = e.Length;
         if (t.IsPath)
         {
-            for (float s = 14; s < len - e.CutB - 1; s += 28)
+            float edge = t.Asphalt + 0.22f; bool broad = t.Kind == RoadKind.Promenade; for (float s = 14; s < len - e.CutB - 1; s += 28)
             {
-                if (s < e.CutA + 1) continue;
+                if (s < e.CutA + 1) continue; if (broad) { for (int sd = -1; sd <= 1; sd += 2) { props[(int)Prop.PathLamp].Add(new Transform3D(Facing(-e.C.Right(s) * sd), e.Pos(s, edge * sd) + Vector3.Up * 0.08f)); foreach (float d in new[] { 7f, 12f }) if (s + d < len - e.CutB - 2 && !e.BridgeAt(s + d)) props[(int)Prop.Bench].Add(new Transform3D(Facing(-e.C.Right(s + d) * sd), e.Pos(s + d, (t.Asphalt - 0.75f) * sd) + Vector3.Up * 0.14f)); } continue; }
                 props[(int)Prop.PathLamp].Add(new Transform3D(Facing(-e.C.Right(s)), e.Pos(s, 1.72f) + Vector3.Up * 0.08f));
                 float b = s + 9; if (((int)(s / 28) & 1) == 0 && b < len - e.CutB - 2 && !e.BridgeAt(b)) props[(int)Prop.Bench].Add(new Transform3D(Facing(e.C.Right(b)), e.Pos(b, -1.9f) + Vector3.Up * 0.1f));
             }

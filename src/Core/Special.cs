@@ -7,14 +7,16 @@ namespace CityGame;
 /// <summary>A building there is only one kind of. Unique ones are put up by the player, one of each in a city; rare ones turn up by themselves now and then between ordinary buildings of low and medium zones.</summary>
 public sealed record SpecialDef(Look Look, string Name, string Blurb, string Group, Dev Dev, int W, int D, float Height, int Homes, int Jobs, double Cost)
 {
-    public bool Rare; /* stands in the water with its front at a street on the shore */ public bool Water; public int W1, D1; /* rare ones fit lots from W by D up to W1 by D1 */ public int MaxW => Math.Max(W, W1); public int MaxD => Math.Max(D, D1);
+    public bool Rare; /* may be built again and again, in any size and with more or fewer floors */ public bool Many; /* stands in the water with its front at a street on the shore */ public bool Water; public int W1, D1; /* rare ones fit lots from W by D up to W1 by D1 */ public int MaxW => Math.Max(W, W1); public int MaxD => Math.Max(D, D1);
     /// <summary>How much people like to live near it: added to the land value around, like a landmark of the city but smaller.</summary>
-    public float Value => Rare ? 0 : 0.16f; public float Radius => 420;
+    public float Value => Rare || Many ? 0 : 0.16f; public float Radius => 420;
+    /// <summary>How much of the homes, jobs and price of the usual size a building has. Only those that come in many sizes differ.</summary>
+    public float Share(int stage, float area) => Many ? area / (W * D * 64f) * Lot.CampusFloors(Look, stage) / Lot.CampusFloors(Look, 4) : 1;
 }
 
 public static class Special
 {
-    public const string Landmarks = "Landmarks"; static SpecialDef U(Look l, string name, string blurb, string group, Dev d, int w, int dp, float h, int homes, int jobs, double millions) => new(l, name, blurb, group, d, w, dp, h, homes, jobs, millions * 1e6);
+    public const string Landmarks = "Landmarks", Campus = "Campus"; static SpecialDef U(Look l, string name, string blurb, string group, Dev d, int w, int dp, float h, int homes, int jobs, double millions) => new(l, name, blurb, group, d, w, dp, h, homes, jobs, millions * 1e6);
     static SpecialDef Odd(Look l, string name, string blurb, Dev d, int w0, int w1, int d0, float h, int homes, int jobs) => new(l, name, blurb, "Rare", d, w0, d0, h, homes, jobs, homes * 520000 + jobs * 60000) { Rare = true, W1 = w1, D1 = 6 };
 
     public static readonly SpecialDef[] All =
@@ -74,6 +76,18 @@ public static class Special
         U(Look.LmObelisk, "One America Plaza", "The tallest tower of San Diego, folded to a point at the top. The trolley stops at its foot.", Landmarks, Dev.CO3, 7, 7, 153, 0, 2300, 430),
         U(Look.LmEmerald, "Emerald Plaza", "Seven hexagons of different heights with slanted tops that glow green at night.", Landmarks, Dev.CO3, 8, 8, 135, 0, 1900, 360),
         U(Look.LmHarborHotels, "Harbor towers", "Two hotel towers with green roofs, right on the bay.", Landmarks, Dev.CS3, 14, 9, 158, 0, 1500, 640),
+
+        // The university on the mesa (Buildings/LotCampus.cs). The last four may be built as often as one likes.
+        U(Look.UcUnion, "Student center", "A square with a fountain, terraces to sit on, and food on every side of it.", Campus, Dev.CS2, 14, 23, 20, 0, 520, 190),
+        U(Look.UcPortal, "Engineering gate", "Seven floors with an arch through them. A small blue house came down crooked on the roof and was left there.", Campus, Dev.CO3, 13, 11, 40, 0, 820, 230),
+        U(Look.UcTheater, "Campus theater", "A stage between the eucalyptus, with a tower that lifts whole houses off it.", Campus, Dev.CS2, 9, 8, 25, 0, 90, 68),
+        U(Look.UcArena, "Campus arena", "Five thousand seats under steel trusses. On the days between, everybody comes to the gym.", Campus, Dev.CS2, 21, 13, 24, 0, 240, 145),
+        U(Look.UcHospital, "Blue glass hospital", "Ten floors in two long curves, with a pad for the helicopter. A place to work: it does not count as a hospital of the city.", Campus, Dev.CO3, 13, 12, 50, 0, 2100, 940),
+        U(Look.UcSunBird, "Bird on the arch", "All the colors there are, and a golden crown. Students hang things on it.", Campus, Dev.CS1, 3, 3, 12, 0, 2, 1.6),
+        U(Look.UcConcrete, "Concrete hall", "Lecture halls of the seventies: columns below, deep windows above. Comes in any size.", Campus, Dev.CO2, 7, 5, 26, 0, 260, 58) with { Many = true, W1 = 14, D1 = 12 },
+        U(Look.UcScience, "Science hall", "Laboratories behind ribbons of glass, with more machines on the roof than anywhere else.", Campus, Dev.CO3, 9, 7, 31, 0, 480, 145) with { Many = true, W1 = 17, D1 = 16 },
+        U(Look.UcHall, "Residence hall", "Long wings with stripes of color around a lawn. Quiet hours begin at eleven.", Campus, Dev.R1, 8, 6, 25, 120, 0, 52) with { Many = true, W1 = 16, D1 = 14 },
+        U(Look.UcTower, "Residence tower", "Fifteen floors of students, and an ocean view for whoever studies longest.", Campus, Dev.R1, 5, 4, 50, 130, 0, 60) with { Many = true, W1 = 12, D1 = 12 },
 
         Odd(Look.RareRuin, "Half-collapsed house", "One half fell down years ago. Somebody still lives in the other.", Dev.R1, 2, 3, 3, 7, 1, 0),
         Odd(Look.RareTrailer, "Trailer on a lot", "A silver trailer, an awning and a family of plastic flamingos.", Dev.R1, 2, 3, 3, 4, 1, 0),

@@ -77,7 +77,7 @@ sealed partial class Lot
                         if (f == 0 && front && v.GarageFront) continue;
                         if (!front && !back && !v.Sides && R.Chance(0.3f)) continue;
                         bool big = f == 0 && (front || back) && bw > 2.7f && R.Chance(0.35f);
-                        float w = Math.Clamp(bw * 0.4f, 0.85f, 1.35f);
+                        float w = Math.Clamp(bw * 0.4f, 0.85f, 1.35f); if (back && f == 0 && v.HasDoor && i == bays / 2) { bool wide = bw > 2.7f; Door(u, y0, wide ? 1.7f : 0.95f, 2.1f, h.DoorCol, h.Casing, true, true); BoxC(u, 0, 0.5f, wide ? 2.3f : 1.5f, y0 - 0.02f, 1f, Conc); continue; }
                         if (big) Window(u, y - 0.2f, MathF.Min(bw * 0.68f, 2.1f), 1.6f, Fac.WinPicture, h.Frame, h.Casing); else Window(u, y, w, 1.4f, h.Win, h.Frame, h.Casing, h.Shutters && front && bw > 2.2f, h.ShutterCol);
                     }
             }
@@ -385,7 +385,7 @@ sealed partial class Lot
     /// <summary>Two-tier fountain centred on the current frame.</summary>
     void Fountain(float r)
     {
-        var st = M(Tex.Ashlar, 0xA9A294); Cyl(0, 0, 0, 0.55f, r, r, 20, st, false); Ring(0, 0, 0.55f, r - 0.28f, r, 20, st); Disc(0, 0, 0.42f, r - 0.27f, 20, Pond);
+        var st = M(Tex.Ashlar, 0xA9A294); Cyl(0, 0, 0, 0.55f, r, r, 20, st, false); Ring(0, 0, 0.55f, r - 0.28f, r, 20, st); Lathe(0, 0, stackalloc Vector2[] { new(0.4f, r - 0.28f), new(0.55f, r - 0.28f) }, 20, st, true); Disc(0, 0, 0.42f, r - 0.27f, 20, Pond);
         Cyl(0, 0, 0.3f, 1.3f, r * 0.14f, r * 0.1f, 8, st, false); Cyl(0, 0, 1.25f, 1.5f, r * 0.12f, r * 0.42f, 14, st, false); Disc(0, 0, 1.49f, r * 0.4f, 14, Pond); Cyl(0, 0, 1.45f, 2.1f, r * 0.07f, r * 0.05f, 6, st, false); Cyl(0, 0, 2.05f, 2.2f, r * 0.05f, r * 0.18f, 10, st, true, Pond);
     }
 
@@ -420,7 +420,7 @@ sealed partial class Lot
         Flat(x0, z0, x1, z1, 0.08f, M(Tex.Crops, col)); if (!tall) return;
         // rows of plants with some height, seen from low cameras
         var s = Save(); To &= Lod.Near; _prop = true; var m = M(Tex.Crops, col); int n = Math.Min(26, (int)((x1 - x0) / 1.5f));
-        for (int i = 0; i < n; i++) { float x = Mathf.Lerp(x0, x1, (i + 0.5f) / n); const float h = 0.75f, w = 0.42f; Quad(new(x - w, 0.06f, z0), new(x - w, 0.06f, z1), new(x, h, z1), new(x, h, z0), m, 0.5f, 1); Quad(new(x + w, 0.06f, z1), new(x + w, 0.06f, z0), new(x, h, z0), new(x, h, z1), m, 0.5f, 1); Tri(new(x - w, 0.06f, z1), new(x + w, 0.06f, z1), new(x, h, z1), m); }
+        for (int i = 0; i < n; i++) { float x = Mathf.Lerp(x0, x1, (i + 0.5f) / n); const float h = 0.75f, w = 0.42f; Quad(new(x - w, 0.06f, z0), new(x - w, 0.06f, z1), new(x, h, z1), new(x, h, z0), m, 0.5f, 1); Quad(new(x + w, 0.06f, z1), new(x + w, 0.06f, z0), new(x, h, z0), new(x, h, z1), m, 0.5f, 1); Tri(new(x - w, 0.06f, z1), new(x + w, 0.06f, z1), new(x, h, z1), m); Tri(new(x + w, 0.06f, z0), new(x - w, 0.06f, z0), new(x, h, z0), m); }
         Load(s);
     }
     void FenceRail(float ax, float az, float bx, float bz)

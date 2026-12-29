@@ -41,7 +41,7 @@ sealed class MeshBuf
     public Vector2[] U = new Vector2[4096], G = new Vector2[4096];
     public byte[] C0 = new byte[16384], C1 = new byte[16384], C2 = new byte[16384], C3 = new byte[16384];
     public int[] I = new int[12288];
-    public int Verts, Indices;
+    public int Verts, Indices; public Action<int> Watch;
 
     /// <summary>Only the size of what is added counts: corners go round and round in the first few thousand places. Set before Clear.</summary>
     public bool Mute; Vector3 _lo, _hi; bool _any;
@@ -52,7 +52,7 @@ sealed class MeshBuf
     {
         if (Mute) { if (!_any) { _lo = _hi = p; _any = true; } else { _lo = _lo.Min(p); _hi = _hi.Max(p); } if (Verts > 3000) Verts = 64; }
         if (Verts == P.Length) Widen(Verts * 2);
-        int i = Verts++, k = i * 4;
+        int i = Verts++, k = i * 4; Watch?.Invoke(i);
         P[i] = p; N[i] = n; U[i] = uv; G[i] = g;
         C0[k] = m.R; C0[k + 1] = m.G; C0[k + 2] = m.B; C0[k + 3] = (byte)m.Tex;
         C1[k] = (byte)m.Kind; C1[k + 1] = m.Style; C1[k + 2] = (byte)Math.Clamp(m.Bay * 16 + 0.5f, 0, 255); C1[k + 3] = (byte)Math.Clamp(m.Floor * 32 + 0.5f, 0, 255);

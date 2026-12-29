@@ -132,7 +132,7 @@ public sealed partial class City
         if (l.Flows) { var f = new Spot(Hf, at, turn, half, true); foreach (var r in l.Roads) for (int i = 0; i < r.H.Length; i++) { var q = r.C.At(r.C.Length * i / (r.H.Length - 1)); r.H[i] += s.Height(q) - f.Height(q); } }
         foreach (var n in Net.Edges.Values.Where(e => whole.Contains(e.Id)).SelectMany(e => new[] { e.A, e.B }).Distinct()) if (n.Set != 0) l.Signs.Add((s.In(n.P), n.Set));
         if (zones) foreach (var c in Zones.CellsIn(box)) if (c.Zone != Zone.None && c.Zone != Zone.Civic && Inside(c.C)) l.Zones.Add((s.In(c.C), c.Zone, c.Only));
-        if (lots) foreach (var b in BuildingsIn(box)) if ((b.Civic != null || b.Fixed) && b.Civic?.Stop == null && Special.Of(b.Look) is not { Rare: false } /* there is only one of those */ && Inside(b.Center)) l.Lots.Add(new Layout.Lot { Look = b.Spec.Look, Stage = b.Spec.Stage, Wealth = b.Spec.Wealth, W = b.Spec.WidthCells, D = b.Spec.DepthCells, Seed = b.Spec.Seed, P = s.In(b.Center), Front = s.In(s.At + b.Front), Service = b.Civic != null && !b.Fixed });
+        if (lots) foreach (var b in BuildingsIn(box)) if ((b.Civic != null || b.Fixed) && b.Civic?.Stop == null && Special.Of(b.Look) is not { Rare: false, Many: false } /* there is only one of those */ && Inside(b.Center)) l.Lots.Add(new Layout.Lot { Look = b.Spec.Look, Stage = b.Spec.Stage, Wealth = b.Spec.Wealth, W = b.Spec.WidthCells, D = b.Spec.DepthCells, Seed = b.Spec.Seed, P = s.In(b.Center), Front = s.In(s.At + b.Front), Service = b.Civic != null && !b.Fixed });
         return l;
     }
 

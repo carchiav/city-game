@@ -146,7 +146,7 @@ sealed partial class Lot
     void Gateway(in Front f, float zB, float zF, float gh, float fh, int floors)
     {
         if (_lane == 0) return; _gate = zF; _gateH = gh; var lod = To; float a = _lane > 0 ? hw : -hw - _laneW, b = a + _laneW, w0 = _lane > 0 ? b - 0.3f : a; Slice(f, a, b, zB, zF, gh, fh, floors, new Cut { Left = _lane < 0, Right = _lane > 0, Roof = -1 }); Quad(new(a, gh, zB), new(b, gh, zB), new(b, gh, zF), new(a, gh, zF), OffWhite.Lit(0.25f), 0.6f, 0.6f);
-        Box(w0, 0, zB, w0 + 0.3f, gh, zF, f.Base, Side.Ring); Box(a, gh - 0.4f, zF - 0.3f, b, gh, zF + 0.02f, f.Base, Side.Front | Side.Back | Side.Bottom); To = lod & Lod.Near; for (float z = zF - 2.5f; z > zB + 1; z -= 5) BoxC((a + b) / 2, gh - 0.06f, z, 0.9f, 0.06f, 0.2f, LampGlow, Side.Bottom | Side.Front | Side.Back); To = lod;
+        Box(w0, 0, zB, w0 + 0.3f, gh, zF, f.Base, Side.Ring); Box(a, gh - 0.4f, zF - 0.3f, b, gh, zF + 0.02f, f.Base, Side.All); To = lod & Lod.Near; for (float z = zF - 2.5f; z > zB + 1; z -= 5) BoxC((a + b) / 2, gh - 0.06f, z, 0.9f, 0.06f, 0.2f, LampGlow, Side.Bottom | Side.Front | Side.Back); To = lod;
     }
 
     /// <summary>Walls that may end up in a drive on a bent lot. Walls that follow the ground can't: they stay beside it.</summary>

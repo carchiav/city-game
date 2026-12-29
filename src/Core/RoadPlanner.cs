@@ -68,7 +68,7 @@ public sealed partial class RoadPlanner
 
     public RoadPlanner(RoadNetwork net, HeightField hf) { _net = net; _hf = hf; }
 
-    static float CornerRadius(RoadType t) => t.Kind switch { RoadKind.Avenue => 40, RoadKind.Highway => 72, RoadKind.Ramp => 40, RoadKind.Path => 10, RoadKind.Boulevard => 48, RoadKind.Road4 => 32, RoadKind.HighwayWide => 80, RoadKind.HighwayNarrow => 60, RoadKind.Rail => 140, _ => 24 };
+    static float CornerRadius(RoadType t) => t.Kind switch { RoadKind.Avenue => 40, RoadKind.Highway => 72, RoadKind.Ramp => 40, RoadKind.Path => 10, RoadKind.Promenade => 18, RoadKind.Boulevard => 48, RoadKind.Road4 => 32, RoadKind.HighwayWide => 80, RoadKind.HighwayNarrow => 60, RoadKind.Rail => 140, _ => 24 };
 
     /// <summary>Where the two streets of a rounded corner would meet if they ran on straight, or null when this is no such corner.</summary>
     public static Vector2? Tip(RoadEdge arc)

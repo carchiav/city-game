@@ -153,7 +153,7 @@ public static partial class BuildingFactory
     // ------------------------------------------------------------ variants
 
     /// <summary>How many different models one look has per size, stage and wealth.</summary>
-    public static int Variants(Look look) => look >= Look.UqStacked ? Special.Of(look)?.Rare == true ? 3 : 1 : look switch
+    public static int Variants(Look look) => look >= Look.UqStacked ? Special.Of(look) is { Many: true } ? 8 : Special.Of(look)?.Rare == true ? 3 : 1 : look switch
     {
         Look.CottageLow or Look.House or Look.SmallHouse or Look.RowHouse or Look.ShopSmall or Look.MixedUse or Look.WalkUp or Look.ApartmentSlab or Look.OfficeLow => 8,
         >= Look.Duplex and <= Look.LiveWork or Look.GardenApartment => 8,
@@ -187,6 +187,7 @@ public static partial class BuildingFactory
             case >= Look.OfficeSmall and <= Look.Distribution: stage = stage < 3 ? 2 : stage < 6 ? 4 : 7; wealth = 2; break;
             case Look.Flagship or Look.DepartmentStore or Look.MedicalPlaza: stage = stage < 5 ? 3 : 6; break;
             case >= Look.GasStation and <= Look.MedicalPlaza: stage = 4; break; // one size of building, three levels of wealth
+            case >= Look.UcConcrete and <= Look.UcTower: stage = Math.Min(stage, 5); wealth = 2; break; // more or fewer floors
             case >= Look.CoalPlant: stage = 4; wealth = 2; break;
             case >= Look.Farm: stage = stage < 3 ? 2 : stage < 6 ? 5 : 8; wealth = 2; break;
             case Look.ShopSmall or Look.Diner or Look.StripMall: stage = stage < 5 ? 2 : 6; break;
@@ -261,7 +262,7 @@ public static partial class BuildingFactory
     }
 
     /// <summary>Typical height in metres, for planning views and shadows.</summary>
-    public static float HeightFor(Look look, int stage) => Special.Of(look) is { } odd ? odd.Height : look switch
+    public static float HeightFor(Look look, int stage) => Special.Of(look) is { } odd ? odd.Many ? Lot.CampusHeight(look, stage) : odd.Height : look switch
     {
         Look.CottageLow => 6.5f, Look.SmallHouse => 7f, Look.House => stage < 4 ? 7f : 9.5f, Look.Mansion => 13f,
         Look.RowHouse => Floors(look, stage) * 3.1f + 3f,
