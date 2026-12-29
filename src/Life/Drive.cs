@@ -90,8 +90,9 @@ public partial class Life
     /// <summary>The line a car takes through the junction at the end of its road. Turning back needs all the width there is, and at a dead end it stays on the asphalt.</summary>
     static void WayOver(Car v, RoadEdge e, RoadEdge f, int w2, int lane, out Vector3 a, out Vector3 da, out Vector3 b, out Vector3 c, out Vector3 d, out Vector3 dd)
     {
-        float into = CutIn(f, w2), side = Side(f, w2, lane, into); bool back = f == e && v.Line is not { Kind: TransitKind.Streetcar }; if (back) side = Math.Max(side, Math.Min(f.T.Asphalt - 1.25f, Math.Min(side + 1.7f, 9.5f - v.Lat)));
+        float into = CutIn(f, w2), side = Side(f, w2, lane, into); bool back = f == e && v.Line is not { Kind: TransitKind.Streetcar }; if (back) side = Math.Max(side, Math.Min(f.T.Asphalt - (OldSwing ? 1.25f : 1.6f), Math.Min(side + (OldSwing || f.T.Lanes(w2) < 2 ? 1.7f : 1.1f), 9.5f - v.Lat)));
         a = Place(e, v.Way, e.Length - CutOut(e, v.Way), v.Lat, out da); d = Place(f, w2, into, side, out dd); Curve(a, da, d, dd, out b, out c); if (back && (v.Way == 0 ? e.B : e.A).Legs.Length == 1) { float h = Math.Min(a.DistanceTo(d) * 0.66f, (Math.Min(4.2f, e.T.Asphalt * 0.7f) - 1) / 0.75f); b = a + da * h; c = d - dd * h; }
+        else if (back && !OldSwing) { /* a little further into the junction before it comes around, or its nose would still be over the curb on the far side */ float h = Math.Min(a.DistanceTo(d) * 0.95f, CutOut(e, v.Way) * 0.8f); if (h > a.DistanceTo(d) * 0.667f) { b = a + da * h; c = d - dd * h; } }
     }
 
     // ------------------------------------------------------------ one step for everybody
@@ -222,7 +223,7 @@ public partial class Life
         if (ds < 0.01f) v.Wait += dt; else if (v.V > 2) v.Wait = v.Stuck = 0;
         // Nothing should ever hold a car in the middle of a free road. If something does after all, it doesn't stay there.
         if (v.Wait > 120 && ds < 0.001f && !halt && v.Line == null && v.Fire == null && (lead == null || lead.Tail - v.Nose > 9) && !_gates.Any(x => x.Road == e && x.Gate > 0.05f)) { Calm(v); Vanish(v); return; }
-        float lat = Side(e, v.Way, v.Lane, v.S), was = v.Lat; if (v.Turn < -3 && !last && !e.T.Divided && line - v.S < 11) lat = Math.Max(lat, Math.Min(e.T.Asphalt - 1.25f, lat + 1.3f)); /* swings out before it turns back */ if (v.Urgent && !e.T.Divided && !e.T.OneWay) lat *= 0.35f; else if (v.Line == null && v.Lane >= 0 && !(last && v.End > 0 && v.End - v.S < 40)) lat += Drift(v, e); if (_urgent.Count > 0 && !v.Urgent) foreach (var u in _urgent) if (!u.Crossing && u.Edge == v.Edge && u.Way == v.Way && u.S < v.S + 4 && v.S - u.S < 45) { lat += Math.Min(0.9f, e.T.Parking * 0.4f); }
+        float lat = Side(e, v.Way, v.Lane, v.S), was = v.Lat; if (v.Turn < -3 && !last && !e.T.Divided && line - v.S < 11 && (OldSwing || v.Lane >= e.T.Lanes(v.Way) - 1)) lat = Math.Max(lat, Math.Min(e.T.Asphalt - 1.25f, lat + 1.3f)); /* swings out before it turns back, but never into a lane beside its own */ if (v.Urgent && !e.T.Divided && !e.T.OneWay) lat *= 0.35f; else if (v.Line == null && v.Lane >= 0 && !(last && v.End > 0 && v.End - v.S < 40)) lat += Drift(v, e); if (_urgent.Count > 0 && !v.Urgent) foreach (var u in _urgent) if (!u.Crossing && u.Edge == v.Edge && u.Way == v.Way && u.S < v.S + 4 && v.S - u.S < 45) { lat += Math.Min(0.9f, e.T.Parking * 0.4f); }
         if (v.Line is { Kind: TransitKind.Streetcar }) lat = v.Lat = was = Side(e, v.Way, 0, v.S); /* rails don't give way to anybody */ else Glide(v, lat, ds, dt); v.Between = MathF.Abs(v.Lat - lat) > 0.5f; var pd = v.Dir; v.Pos = Place(e, v.Way, v.S, v.Lat, out var dir); if (ds > 0.001f) { var r = new Vector3(-dir.Z, 0, dir.X); dir = (dir + r * Math.Clamp((v.Lat - was) / Math.Max(ds, 0.01f), -0.35f, 0.35f)).Normalized(); }
         v.Dir = pd.Lerp(dir, Math.Min(1, dt * 12)).Normalized(); if (e.T.Divided && v.Line is not { Kind: TransitKind.Streetcar })
         {
@@ -481,6 +482,8 @@ public partial class Life
     }
     /// <summary>Turning back goes from the lane beside the median only, or from the turn lane where there is one. Everybody else has to go on another way: see GiveUp.</summary>
     static bool WideTurnBack(Car v, RoadEdge e, RoadEdge f, int w2, RoadNode n) => !OldBends && f == e && w2 != v.Way && n.Legs.Length > 1 && v.Line == null && !v.Urgent && v.Lane != (Lanes.Pocket(e, v.Way) ? -1 : 0);
+    /// <summary>For tests: whoever turns around swings out over the lane beside, as up to 7.1.</summary>
+    public static bool OldSwing;
     /// <summary>For tests: a bend in a road counts as a turn, as up to 6.1.2.</summary>
     public static bool OldBends;
     /// <summary>The lane this car needs at the next junction. Turn pockets count as lane -1; the outer lane is closed where only buses may use it.</summary>
