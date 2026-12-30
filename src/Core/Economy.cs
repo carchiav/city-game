@@ -71,16 +71,20 @@ public sealed partial class City
     void Enroll()
     {
         var homes = _grown.Where(b => b.IsHome && b.State == BuildState.Active && b.Count > 0).ToArray(); double fam = 0, ppl = 0; foreach (var b in homes) { fam += b.Count * KidFactor(b.Look); ppl += b.Count; } _kidNorm = ppl > 0 ? (float)(fam / ppl) : 1;
-        for (int lv = 0; lv < 3; lv++)
+        if (Net.Edges.Count >= BigFrom && !_wholeDay && !_opening) for (int lv = 0; lv < 3; lv++) { var steps = EnrollIn(lv, homes).GetEnumerator(); for (int k = 0; k < 5; k++) _jobs.Enqueue(() => Clocked("Enroll", () => steps.MoveNext())); } else for (int lv = 0; lv < 3; lv++) foreach (int _ in EnrollIn(lv, homes)) { }
+    }
+    /// <summary>One kind of school, in five steps: who there is, and four rounds of finding a place. In a very big city each step has a frame of its own.</summary>
+    IEnumerable<int> EnrollIn(int lv, Building[] homes)
+    {
         {
-            var sch = Buildings.Values.Where(b => b.Civic != null && !b.Base && b.State == BuildState.Active && SeatsOf(b.Civic, lv) > 0).ToArray(); int S = sch.Length; var seats = new float[S]; var bal = new float[S]; var app = new float[S]; Array.Fill(bal, 1); float total = 0;
+            var sch = Civics.Where(b => b.Civic != null && !b.Base && b.State == BuildState.Active && SeatsOf(b.Civic, lv) > 0).ToArray(); int S = sch.Length; var seats = new float[S]; var bal = new float[S]; var app = new float[S]; Array.Fill(bal, 1); float total = 0;
             for (int s = 0; s < S; s++) { seats[s] = SeatsOf(sch[s].Civic, lv) * Math.Min(1.05f, 0.35f + 0.65f * Fund(sch[s].Civic)) * (sch[s].Powered ? 1 : 0.3f) * SchoolStaff; total += seats[s]; }
-            Seats[lv] = total; SchoolAge[lv] = 0; Enrolled[lv] = 0; var kids = new float[homes.Length]; int stage = lv; Fast.InParts(kids.Length, (_, from, to) => { for (int h = from; h < to; h++) kids[h] = Pupils(homes[h], stage); }); foreach (float k in kids) SchoolAge[lv] += k;
-            if (S == 0) { foreach (var b in homes) { b.Schooled[lv] = 0; b.Taught[lv] = 0; } continue; }
+            Seats[lv] = total; SchoolAge[lv] = 0; var kids = new float[homes.Length]; int stage = lv; Fast.InParts(kids.Length, (_, from, to) => { for (int h = from; h < to; h++) kids[h] = Pupils(homes[h], stage); }); foreach (float k in kids) SchoolAge[lv] += k;
+            if (S == 0) { Enrolled[lv] = 0; foreach (var b in homes) { b.Schooled[lv] = 0; b.Taught[lv] = 0; } yield break; }
             var close = InReach(sch, 1.25f); var at = sch.Select(x => x.Center).ToArray(); var wide = sch.Select(x => x.Civic.Radius).ToArray(); var apps = new float[Fast.Parts][]; var went = new float[Fast.Parts]; int level = lv;
             for (int it = 0; it < 4; it++)
             {
-                Array.Clear(app); bool last = it == 3; if (last) Array.Clear(_seatUse = new float[S]);
+                yield return it; Array.Clear(app); bool last = it == 3; if (last) Enrolled[lv] = 0; if (last) Array.Clear(_seatUse = new float[S]);
                 Fast.InParts(homes.Length, (part, from, to) => { var app = apps[part] = new float[S]; var w = new float[S]; int lv = level; float placed = 0; for (int h = from; h < to; h++)
                 {
                     var b = homes[h]; float sum = 0, near = 1; var mine = close[ReachCell(b.Center)]; foreach (int s in mine) { float x = b.Center.DistanceTo(at[s]) / wide[s]; w[s] = x < 1.25f ? seats[s] * bal[s] * MathF.Exp(-2.2f * x * x) : 0; sum += w[s]; near = Math.Min(near, x); }
@@ -153,7 +157,11 @@ public sealed partial class City
     static int ServiceOf(CivicDef d) => Serves(d) <= 0 ? 0 : d.Police > 0.5f ? 1 : d.Fire > 0 ? 2 : d.Health > 0 ? 3 : d.Look == Look.Museum ? 5 : 4;
 
     readonly List<Building>[] _serving = Enumerable.Range(0, 6).Select(_ => new List<Building>()).ToArray(); /* the same buildings by what they do: looking for them among all others for every single one took two seconds in a city of a million */
-    void ListServing() { foreach (var l in _serving) l.Clear(); foreach (var o in Buildings.Values) if (!o.Base && o.Civic is { } d && o.State == BuildState.Active && ServiceOf(d) is > 0 and var kind) _serving[kind].Add(o); }
+    /// <summary>The few buildings that serve others or are special, in the order in which Buildings has them: in a county one in a hundred.</summary>
+    Building[] _civics; Building[] Civics => _civics ??= Buildings.Values.Where(Serving).ToArray(); static bool Serving(Building b) => b.Civic != null || b.Look >= Look.UqStacked;
+    /// <summary>Every building in a row, for steps that share their work out over the processor (Fast.InParts): what takes long for each is looked up side by side and then added up in this order, so that the sums stay the same to the last digit. Returns how many there are.</summary>
+    int Everybody() { int n = Buildings.Count, had = _allCount; if (_all.Length < n) _all = new Building[n + n / 16 + 64]; Buildings.Values.CopyTo(_all, 0); if (had > n) Array.Clear(_all, n, had - n); return _allCount = n; } Building[] _all = Array.Empty<Building>(); int _allCount;
+    void ListServing() { foreach (var l in _serving) l.Clear(); foreach (var o in Civics) if (!o.Base && o.Civic is { } d && o.State == BuildState.Active && ServiceOf(d) is > 0 and var kind) _serving[kind].Add(o); }
     /// <summary>How far what each of them can take reaches for who comes, for all of them side by side.</summary>
     Dictionary<int, float> Loads() { var all = _serving.SelectMany(l => l).ToArray(); var how = new float[all.Length]; System.Threading.Tasks.Parallel.For(0, all.Length, i => how[i] = Load(all[i], new())); var d = new Dictionary<int, float>(); for (int i = 0; i < all.Length; i++) d[all[i].Id] = how[i]; return d; }
     float Load(Building b, List<(Vector2 at, float reach, float can)> _beside)

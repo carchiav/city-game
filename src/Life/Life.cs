@@ -37,7 +37,7 @@ public partial class Life : Node3D
     public bool Following; public event Action SelectionChanged;
 
     public YardView Yards;
-    public void Init(City c, PedRenderer p, VehicleRenderer v, RailRenderer r = null) { _c = c; _pr = p; _vr = v; _rr = r; }
+    public void Init(City c, PedRenderer p, VehicleRenderer v, RailRenderer r = null) { _c = c; _pr = p; _vr = v; _rr = r; _c.Shakes += Rumble; }
     public void Clear() { Walkers.Clear(); ClearOutside(); Cars.Clear(); _on.Clear(); _inside.Clear(); _manoeuvre.Clear(); _lots.Clear(); _lotBusy.Clear(); _bays.Clear(); _standing.Clear(); _stood.Clear(); _recall.Clear(); Select(null); _warm = 2; _roads = -1; _calling.Clear(); _coming.Clear(); _filled.Clear(); _fill.Clear(); _ways.Clear(); _fwNew.Clear(); _fwMet.Clear(); ForgetFreeways(Vector2.Zero); ForgetStreets(); }
     static (int cars, int peds, float reach, float feet) Limits => Gfx.Preset switch { GfxPreset.Low => (110, 90, 420, 170), GfxPreset.Medium => (210, 180, 620, 240), GfxPreset.High => (900, 800, 1300, 420), _ => (2800, 4000, 2600, 1100) }; public static double StepMs, StepWorst;
 
@@ -56,7 +56,7 @@ public partial class Life : Node3D
     {
         bool back = _unseen && !map; _unseen = map; if (!map) _prime = true; else if (Who == null && !(_prime = camDist < (_prime ? PrimeOff : PrimeOn))) camDist = 1e5f;
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp(); var (maxCars, maxPeds, reach, feet) = Limits; if (FarCars.On) reach = Math.Min(reach, _fits); var at = new Vector2(focus.X, focus.Z); var ahead = LeadOf(at, dt, reach);
-        if (_roads != _c.RoadsVersion) { _roads = _c.RoadsVersion; DropLost(); Recount(); _tour.Clear(); _parkScan = 0; }
+        if (_roads != _c.RoadsVersion) using (City.Lapse("life after an edit")) { SeeEdits(); _roads = _c.RoadsVersion; DropLost(); Recount(); _tour.Clear(); _parkScan = 0; }
         if (at.DistanceTo(_warmAt) > reach * 0.45f) { _warm = 1; _warmAt = at; _parkScan = 0; _scan = 0; _fastAt = 0; /* the nearest freeways first */ }
         dt = Math.Min(dt, 0.1f); float move = StepOf(_c, dt); bool near = camDist < Math.Max(2600, reach * 1.8f);
         // On the zoomed-out map and from far up nobody is sent out, and those on their way arrive one by one: whoever looks at the streets again finds them filled at once, with the jams that are there.
@@ -65,12 +65,12 @@ public partial class Life : Node3D
         _lineReach = Real > 0 ? reach : 0; if (_away || Empty) ForgetStreets();
         long t1 = t0, held = City.Weighed == null ? 0 : GC.GetAllocatedBytesForCurrentThread(); void Lap(int k) { long t = System.Diagnostics.Stopwatch.GetTimestamp(); double ms = (t - t1) * 1000.0 / System.Diagnostics.Stopwatch.Frequency; Laps[k] += ms; City.Timed?.Invoke(LapNames[k], ms); if (City.Weighed != null) { long now = GC.GetAllocatedBytesForCurrentThread(); City.Weighed(LapNames[k], now - held); held = now; } t1 = t; } Lap(5);
         if ((_parkScan -= dt) <= 0) { _parkScan = 1.5f; if (camDist < 900 * Math.Max(1, Gfx.Reach * 0.7f)) Park(at, Math.Min(reach, 420 * Math.Max(1, Gfx.Reach * 0.8f)), cam); else _standing.Clear(); } Lap(9);
-        if ((_scan -= dt) <= 0) { _scan = 0.4f; Scan(at, ahead, reach, feet); DropOldLines(); if (near) SpawnTrams(at, reach); if (_c.Blazes.Count > 0) StepEngines(at, reach); } else if (!_away && Hurries(ahead, reach, dt)) Scan(at, ahead, reach, feet, true); /* a fast camera covers 400 m between two counts */
+        if ((_scan -= dt) <= 0) { _scan = 0.4f; Scan(at, ahead, reach, feet); DropOldLines(); if (near) SpawnTrams(at, reach); if (_c.Blazes.Count + _fireLine.Count > 0) StepEngines(at, reach); } else if (!_away && Hurries(ahead, reach, dt)) Scan(at, ahead, reach, feet, true); /* a fast camera covers 400 m between two counts */
         Lap(10); LookOut(cam);
         // Freeways are filled a little before the camera is close enough for the streets, and before the streets when it gets there: whoever zooms in on one finds it moving.
         if (FarCars.On && _c.Counted && (near ? _warm > 0 : camDist < Math.Max(2600, reach * 1.8f) * 1.8f)) SpawnFast(maxCars, Opening.On ? Opening.Room : near && !map && !Flies ? 5 : 1.5);
         if (near) { FillStreets(maxCars); Spawn(at, maxCars, maxPeds, cam); if (move > 0 && _warm <= 0 && !_unseen) FillLots(at, reach, cam, move); StationFolk(at, feet, move, maxPeds); if (!_away && !Empty) Reveal(at, reach, dt, map || back || Opening.On); } Lap(0); StepFreeways(at, dt, reach, camDist, near, cam); Lap(11);
-        StepGates(move, at, reach); if (_goes.Count > 0) StepLeaving(dt, move); _urgent.Clear(); foreach (var v in Cars) if (v.Urgent) _urgent.Add(v);
+        StepTrouble(dt, move, at); StepGates(move, at, reach); if (_goes.Count > 0) StepLeaving(dt, move); _urgent.Clear(); foreach (var v in Cars) if (v.Urgent) _urgent.Add(v);
         // Small steps however fast the clock runs, so nobody drives through anybody at triple speed on a slow computer.
         if (move > 0) { int n = Math.Max(1, (int)MathF.Ceiling(move / 0.12f)); float h = move / n; Lap(1); for (int k = 0; k < n; k++) { CrossingPeople(); StepButtons(h); foreach (var w in Walkers) StepWalker(w, h); Lap(2); Drive(h); Lap(3); } StepIndoors(move); Lap(4); }
         if (move > 0) foreach (var v in Cars) if (v.Fade > 0 && !v.Gone && (v.Fade += dt / 1.1f) >= 1) { GiveBay(v); Quit(v); v.Gone = true; }
@@ -189,7 +189,7 @@ public partial class Life : Node3D
             if (Cars.Count < maxCars && Chance(q.Cars - here) && !Crowded(Flat(e.Pos(e.Length / 2))) && AddCar(e, q.Way, _c.Traffic.CarTrips, false, seen, q.Queue, Bare(e, here, q.Cars))) { if (q.Way == 0) have.c0++; else have.c1++; _count[e.Id] = have; var b = BlockOf(Flat(e.Pos(e.Length / 2))); var a = _area.GetValueOrDefault(b); a.have++; _area[b] = a; }
             else if (seen && Cars.Count < maxCars && _overfull.Contains(e.Id) && here < q.Cars * 1.5f + 3 && !Crowded(Flat(e.Pos(e.Length / 2))) && AddCar(e, q.Way, _c.Traffic.CarTrips, false, true, 0)) { if (q.Way == 0) have.c0++; else have.c1++; _count[e.Id] = have; } /* more cars stand here than belong here at this hour: one of them leaves, so that the next to come finds a place */
             if (Cars.Count < maxCars && Chance(q.Bus - have.b) && AddCar(e, _r.Next(2), _c.Traffic.BusTrips, true, seen, 0)) { have.b++; _count[e.Id] = have; }
-            if (Walkers.Count < maxPeds && Chance(q.Walk - have.w) && AddWalker(e, seen)) { have.w++; _count[e.Id] = have; }
+            if (Walkers.Count < maxPeds && Chance(q.Walk - have.w) && !(_heat.Count > 0 && InHeat(Flat(e.Pos(e.Length / 2)))) /* nobody sets out on foot beside a wildfire */ && AddWalker(e, seen)) { have.w++; _count[e.Id] = have; }
         }
     }
     /// <summary>A freeway that lacks some of its cars. It gets them also when there is a jam further on: they do drive up to it, and the road would be empty otherwise.</summary>
@@ -312,7 +312,7 @@ public partial class Life : Node3D
                 // Quiet streets are crossed anywhere. Anything bigger only where there is a crosswalk, even if that means walking to the corner and back.
                 if (Quiet(e)) { off = e.T.WalkOffset * side; } else if (Detour(e, ref from, side, to)) { side = tb.EdgeSide; off = e.T.WalkOffset * side; }
             }
-            float len = MathF.Abs(to - from); int steps = Math.Max(1, (int)(len / (e.C.IsArc ? 2.5f : 9f)));
+            float len = MathF.Abs(to - from); int steps = Math.Max(1, (int)(len / (!e.C.Straight(from, to) ? 2.5f : 9f)));
             for (int q = 0; q <= steps; q++) { float s = Mathf.Lerp(from, to, q / (float)steps); Add(e.C.Offset(s, off), e.HeightAt(s) + K); }
             if (i == last)
             {
@@ -353,7 +353,7 @@ public partial class Life : Node3D
         {
             int k = n.Legs.Length, best = 99; if (from < 0) return best; foreach (int sd in new[] { 1, -1 }) { int c1 = Port(n, to, way > 0, sd, out _); if (c1 < 0) continue; foreach (int step in new[] { 1, -1 }) { int cost = 0, c = from; while (c != c1 && cost < 99) { var l = n.Legs[step > 0 ? (c + 1) % k : c]; cost += l.Crosswalk || n.Zebra || Quiet(l.E) || !l.E.T.HasWalk ? 1 : 20; c = Mathf.PosMod(c + step, k); } best = Math.Min(best, cost); } } return best;
         }
-        void Strip(RoadEdge e, float f0, float f1, int d) { int steps = Math.Max(1, (int)(MathF.Abs(f1 - f0) / (e.C.IsArc ? 2.5f : 9f))); for (int q = 0; q <= steps; q++) { float s = Mathf.Lerp(f0, f1, q / (float)steps); Add(e.C.Offset(s, e.T.WalkOffset * d), e.HeightAt(s) + K); } }
+        void Strip(RoadEdge e, float f0, float f1, int d) { int steps = Math.Max(1, (int)(MathF.Abs(f1 - f0) / (!e.C.Straight(f0, f1) ? 2.5f : 9f))); for (int q = 0; q <= steps; q++) { float s = Mathf.Lerp(f0, f1, q / (float)steps); Add(e.C.Offset(s, e.T.WalkOffset * d), e.HeightAt(s) + K); } }
         // Along the pavement to a crosswalk between two junctions, and over.
         void Over_(RoadEdge e, float f0, float mark, int sd) { Strip(e, f0, mark, sd); float w0 = e.T.Asphalt + 0.5f, y = e.HeightAt(mark); int i1 = Math.Max(0, pts.Count - 1); Add(e.C.Offset(mark, w0 * sd), y + K); Add(e.C.Offset(mark, (w0 - 0.9f) * sd), y + 0.02f); Add(e.C.Offset(mark, -(w0 - 0.9f) * sd), y + 0.02f); Add(e.C.Offset(mark, -e.T.WalkOffset * sd), y + K); cross.Add((i1, -e.Id, (int)(mark * 10))); }
 
@@ -419,7 +419,7 @@ public partial class Life : Node3D
     void StepWalker(Walker w, float dt)
     {
         if (w.Stage == 1) { StepWaiting(w, dt); return; } if (w.Stage == 2 && w.S < w.Cum[1] && !_calling.ContainsKey((w.House.Id, w.Side))) { w.Stage = 1; return; } /* the train is gone */ float want = w.Pace * (w.Stage == 2 ? 1.25f : 1); foreach (var c in w.Cross) { float d = w.Cum[c.seg] - w.S; if (d < -0.2f || d > 1.0f) continue; if (!MayWalk(c.node, c.leg, w.Wait > 9)) { want = 0; w.Wait += dt; } break; }
-        if (want > 0 && want < Brisk && w.Stage == 0 && CrossAt(w, out var on) && on.node > 0 && _c.Net.Nodes.TryGetValue(on.node, out var lit) && lit.Control == NodeControl.Signals) want = Brisk; if (want > 0) { w.Wait = 0; w.Room = Vector3.Zero; } w.V = Mathf.MoveToward(w.V, want, dt * 3.5f); w.S += w.V * dt; w.Phase += w.V > 0.15f ? dt * w.V / Math.Max(0.4f, w.Pace) * (w.Pace / PedRenderer.AnimSpeed(PedAnim.Walk, w.P.Female)) : dt;
+        if (Frozen(w.P.Seed) && !CrossAt(w, out var _)) want = 0; else if (want > 0 && _heat.Count > 0 && InHeat(Flat(w.Pos))) want *= 1.5f; if (want > 0 && want < Brisk && w.Stage == 0 && CrossAt(w, out var on) && on.node > 0 && _c.Net.Nodes.TryGetValue(on.node, out var lit) && lit.Control == NodeControl.Signals) want = Brisk; if (want > 0) { w.Wait = 0; w.Room = Vector3.Zero; } w.V = Mathf.MoveToward(w.V, want, dt * 3.5f); w.S += w.V * dt; w.Phase += w.V > 0.15f ? dt * w.V / Math.Max(0.4f, w.Pace) * (w.Pace / PedRenderer.AnimSpeed(PedAnim.Walk, w.P.Female)) : dt;
         if (w.S >= w.Total) { w.S = w.Total; if (w.T.Ends && w.House != null && w.Stage == 0) { w.Stage = 1; w.Wait = 0; PlaceWalker(w, dt); return; } if (!w.Gone && w.T.Ends && w.T.Station != 0) { WentDown++; if (w.Stage == 2) Boarded++; } w.Gone = true; } PlaceWalker(w, dt);
     }
     void PlaceWalker(Walker w, float dt = 10)
@@ -475,7 +475,7 @@ public partial class Life : Node3D
     /// <summary>Two engines for every fire: on their way for as long as the city says the crew is, then in front of the burning building until it is out.</summary>
     void StepEngines(Vector2 at, float reach)
     {
-        foreach (var f in _c.Blazes)
+        foreach (var f in _fireLine.Count > 0 ? _c.Blazes.Concat(_fireLine) : _c.Blazes)
         {
             if (f.Station?.Edge == null || f.B.Edge == null || f.Eta < 0 && !f.Crew || !f.Crew && f.Eta > 200) continue; int have = 0; foreach (var v in Cars) { var x = v.Fire; while (x?.Next != null) x = x.Next; if (x == f) have++; } if (have >= 2) continue; var t = _c.Route(f.Station, f.B, Mode.Car, Purpose.Work, false); var crew = Anyone(f.Station.Id * 7 + f.B.Id); if (t == null || crew == null || t.Edges.Any(id => !_c.Net.Edges.ContainsKey(id))) continue;
             // Where they are by now: as far from the fire as the seconds that are left. 11 m/s with bends, junctions and traffic: at 16 they left the station too late and came after the crew had done its work.
@@ -488,7 +488,7 @@ public partial class Life : Node3D
     {
         for (int i = from; i + 1 < t.Edges.Length; i++)
         {
-            if (!_c.Net.Edges.TryGetValue(t.Edges[i], out var e) || !_c.Net.Edges.TryGetValue(t.Edges[i + 1], out var f)) return false; var n = t.Dirs[i] == 0 ? e.B : e.A; if (n.Legs.Length < 2 && e != f) return false;
+            if (!_c.Net.Edges.TryGetValue(t.Edges[i], out var e) || !_c.Net.Edges.TryGetValue(t.Edges[i + 1], out var f) || f.ShutFor > 0) return false; var n = t.Dirs[i] == 0 ? e.B : e.A; if (n.Legs.Length < 2 && e != f) return false;
             int a = LegOf(n, e, t.Dirs[i] == 1), b = LegOf(n, f, t.Dirs[i + 1] == 0); if (a < 0 || b < 0 || (a == b ? float.IsInfinity(City.TurnBack(n, a, t.Mode == Mode.Truck)) : !n.May(a, b))) return false;
         }
         return true;
@@ -496,20 +496,20 @@ public partial class Life : Node3D
     /// <summary>Finds another way for a car whose own is not allowed any more. False while it is inside a junction or parking: then it is asked again once it is back on a road.</summary>
     bool NewWay(Car v)
     {
-        if (v.Crossing || v.Parking != 0) return false; if (!_c.Net.Edges.TryGetValue(v.Edge, out var on) || Allowed(v.T, v.I)) return true; if (_c.Onward(on, (byte)v.Way, v.Way == 0 ? v.S : on.Length - v.S, v.T) is not { } t || !Allowed(t, 0)) return true;
+        if (v.Crossing || v.Parking != 0) return false; if (!_c.Net.Edges.TryGetValue(v.Edge, out var on) || Allowed(v.T, v.I)) return true; if (Around(on, (byte)v.Way, v.Way == 0 ? v.S : on.Length - v.S, v.T, v.I) is not { } t || !Allowed(t, 0)) return true;
         v.T = t; v.I = 0; v.Turn = TurnAhead(v); v.Want = PickLane(v, on); v.End = -1; v.Ask = 0; if (_c.Buildings.TryGetValue(t.To, out var b) && b.Edge != null && b.Edge.Id == t.Edges[^1]) v.End = Math.Clamp(t.Dirs[^1] == 0 ? b.EdgeS : b.Edge.Length - b.EdgeS, Math.Min(7, b.Edge.Length - 1), b.Edge.Length - 1); return true;
     }
     /// <summary>After roads changed: everyone who can still get there takes another way, the rest are gone with their road.</summary>
     void DropLost()
     {
         // A median, a new sign or joined lanes: the road is still there, but the way over the next junctions may not be allowed any more.
-        foreach (var v in Cars) if (v.Line == null && v.Fire == null && !v.Gone) v.Recheck = !NewWay(v);
-        bool Bad(Trip t) { foreach (int id in t.Edges) if (!_c.Net.Edges.ContainsKey(id)) return true; return false; }
+        foreach (var v in Cars) if (v.Line == null && v.Fire == null && !v.Gone && (v.Recheck || Concerned(v.T))) v.Recheck = !NewWay(v);
+        bool Bad(Trip t) { if (!Concerned(t)) return false; foreach (int id in t.Edges) if (!_c.Net.Edges.ContainsKey(id)) return true; return false; }
         for (int i = Walkers.Count - 1; i >= 0; i--) if (Bad(Walkers[i].T)) { var w = Walkers[i]; Walkers.RemoveAt(i); if (w == Selected) Reroute(w); }
         foreach (var v in _manoeuvre) if (!_c.Net.Edges.ContainsKey(v.Edge)) GiveBay(v); _manoeuvre.RemoveAll(v => !_c.Net.Edges.ContainsKey(v.Edge));
         for (int i = Cars.Count - 1; i >= 0; i--)
         {
-            var v = Cars[i]; if (!Bad(v.T)) continue; var on = _c.Net.Nearest(Flat(v.Pos), 7, out float s, x => !x.T.IsPath); Trip t = null; byte way = 0; if (on != null && v.Line == null && v.Parking == 0) { on.C.Closest(Flat(v.Pos), out _); way = (byte)(new Vector2(v.Dir.X, v.Dir.Z).Dot(on.C.Dir(s)) >= 0 || on.T.OneWay ? 0 : 1); t = _c.Onward(on, way, s, v.T); }
+            var v = Cars[i]; if (!Bad(v.T)) continue; var on = _c.Net.Nearest(Flat(v.Pos), 7, out float s, x => !x.T.IsPath); Trip t = null; byte way = 0; if (on != null && v.Line == null && v.Parking == 0) { on.C.Closest(Flat(v.Pos), out _); way = (byte)(new Vector2(v.Dir.X, v.Dir.Z).Dot(on.C.Dir(s)) >= 0 || on.T.OneWay ? 0 : 1); t = Around(on, way, s, v.T, Math.Clamp(v.I, 0, v.T.Edges.Length - 1)); }
             if (t != null) { v.T = t; v.I = 0; v.Crossing = false; v.S = way == 0 ? s : on.Length - s; v.Lane = Math.Clamp(v.Lane, 0, LanesNow(on, way) - 1); v.Want = PickLane(v, on); v.End = -1; GiveBay(v); v.Ask = 0; if (_c.Buildings.TryGetValue(t.To, out var b) && b.Edge != null && b.Edge.Id == t.Edges[^1]) v.End = Math.Clamp(t.Dirs[^1] == 0 ? b.EdgeS : b.Edge.Length - b.EdgeS, Math.Min(7, b.Edge.Length - 1), b.Edge.Length - 1); continue; }
             GiveBay(v); v.Gone = true; _manoeuvre.Remove(v); Cars.RemoveAt(i); if (v == Selected) Reroute(v);
         }
@@ -519,7 +519,7 @@ public partial class Life : Node3D
             int next = v.I + 1 < v.T.Edges.Length ? v.I + 1 : 0, w2 = v.T.Dirs[next]; v.From = v.To = -1; if (_c.Net.Nodes.TryGetValue(v.Node.Id, out var n) && _c.Net.Edges.TryGetValue(v.Edge, out var e) && _c.Net.Edges.TryGetValue(v.T.Edges[next], out var f)) { v.Node = n; v.From = LegOf(n, e, v.Way == 1); v.To = LegOf(n, f, w2 == 0); v.NextLane = Math.Min(v.NextLane, f.T.Lanes(w2) - (f.Merge(w2) ? 0 : 1)); }
             if (v.From < 0 || v.To < 0) Vanish(v);
         }
-        foreach (var w in Walkers) if (w.Stage == 0 && !w.Deep && MakeWalker(w.P, w.T) is { } fresh) { w.Pts = fresh.Pts; w.Cum = fresh.Cum; w.Cross = fresh.Cross; w.House = fresh.House; w.Side = fresh.Side; w.Seg = 0; w.S = Math.Min(w.S, w.Total); }
+        foreach (var w in Walkers) if (w.Stage == 0 && !w.Deep && Concerned(w.T) && MakeWalker(w.P, w.T) is { } fresh) { w.Pts = fresh.Pts; w.Cum = fresh.Cum; w.Cross = fresh.Cross; w.House = fresh.House; w.Side = fresh.Side; w.Seg = 0; w.S = Math.Min(w.S, w.Total); }
     }
 
     // ------------------------------------------------------------ picking and following

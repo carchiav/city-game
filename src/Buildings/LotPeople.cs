@@ -5,7 +5,7 @@ using Godot;
 namespace CityGame;
 
 /// <summary>Where people spend a while outside: at home, or in a park.</summary>
-enum Haunt : byte { Balcony, Porch, Patio, Roof, Court, Lawn, Play, Walk }
+enum Haunt : byte { Balcony, Porch, Patio, Roof, Court, Lawn, Play, Walk, /* in front of a damaged building */ Street }
 
 /// <summary>
 /// A place for one person on a lot, in lot space: the floor between their feet and the way they look. Rail: height of the railing right in front

@@ -1,5 +1,6 @@
 // Shared by the tree meshes and the far impostors: per-tree colour, LOD fades, leaf lighting.
 #include "env_common.gdshaderinc"
+#include "dis_scar.gdshaderinc"
 
 uniform float fade_in = 0.0;     // this LOD appears between fade_in * 0.86 and fade_in
 uniform float fade_out = 1e6;    // and leaves between fade_out * 0.86 and fade_out
@@ -21,7 +22,7 @@ vec3 tree_tint(float r, float kind) {
 // Streets of one part of town were planted together: deep green here, olive or fresh there.
 vec3 grove_tint(vec2 xz) {
 	vec2 p = xz * 0.0021, i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f); vec4 h = fract(sin(vec4(dot(i, vec2(12.9898, 78.233)), dot(i + vec2(1.0, 0.0), vec2(12.9898, 78.233)), dot(i + vec2(0.0, 1.0), vec2(12.9898, 78.233)), dot(i + vec2(1.0), vec2(12.9898, 78.233)))) * 4375.85);
-	float a = mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y); return mix(vec3(0.80, 0.93, 0.92), vec3(1.20, 1.07, 0.86), smoothstep(0.2, 0.8, a));
+	float a = mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y); vec2 sc = scar_here(xz); return mix(mix(vec3(0.80, 0.93, 0.92), vec3(1.20, 1.07, 0.86), smoothstep(0.2, 0.8, a)), vec3(0.24, 0.15, 0.11), 0.95 * smoothstep(0.12, 0.7, sc.x));
 }
 
 // x: 0..1 share of pixels still to fill while appearing, y: 0..1 share already gone. Below zero = drop the tree.

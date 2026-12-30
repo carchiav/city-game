@@ -94,7 +94,7 @@ public partial class Birds : Node3D
             else if (_r.Next(3) == 0 && _life.ParkPath(_r, at, within, out var pp, out var pd)) { land = pp; along = pd; var side = new Vector3(-pd.Z, 0, pd.X); one = () => land + along * F(-3.2f, 3.2f) + side * F(-0.8f, 0.8f) + Vector3.Up * 0.03f; }
             else
             {
-                var es = _c.Net.EdgesIn(new Rect2(at, Vector2.Zero).Grow(within)); RoadEdge e = null; int seen = 0; foreach (var x in es) if ((x.T.IsPath || x.T.HasWalk) && !x.T.Fast && !x.C.IsArc && !x.AnyBridge && x.Length - x.CutA - x.CutB > 34 && x.C.At(x.Length / 2).DistanceTo(at) < within + 30 && _r.Next(++seen) == 0) e = x; if (e == null) return false;
+                var es = _c.Net.EdgesIn(new Rect2(at, Vector2.Zero).Grow(within)); RoadEdge e = null; int seen = 0; foreach (var x in es) if ((x.T.IsPath || x.T.HasWalk) && !x.T.Fast && x.C.IsLine && !x.AnyBridge && x.Length - x.CutA - x.CutB > 34 && x.C.At(x.Length / 2).DistanceTo(at) < within + 30 && _r.Next(++seen) == 0) e = x; if (e == null) return false;
                 float s = F(e.CutA + 12, e.Length - e.CutB - 12); if (e.CrossNear(s, 8)) continue; int sd = _r.Next(2) * 2 - 1; float off = e.T.IsPath ? 0 : e.T.WalkOffset * sd, lat = e.T.IsPath ? 0.8f : 0.7f; land = e.Pos(s, off) + Vector3.Up * high; over = e.C.At(s); /* they come in over the middle of the street */ var d = e.C.Dir(s) * (_r.Next(2) * 2 - 1); along = new(d.X, 0, d.Y); one = () => { float q = Math.Clamp(s + F(-4.5f, 4.5f), e.CutA + 2, e.Length - e.CutB - 2); return e.Pos(q, off + F(-lat, lat)) + Vector3.Up * high; };
             }
             // They need an open lane in the air, longer between tall buildings.

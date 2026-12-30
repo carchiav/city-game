@@ -27,14 +27,14 @@ public partial class Menus : Node3D
         foreach (string g in new[] { "Roads", "Zones", "Utilities", "Services", "Parks", "Transit", "Unique" })
         {
             await Click(g); await Look_(g);
-            if (g == "Roads") foreach (string t in new[] { "One-way and angled", "Highways", "Extras", "Junctions", "Parking", "Streets" }) { await Click(t); await Look_("Roads " + t); if (t != "Parking" && t != "Extras" && t != "Junctions") { bool high = _g.RoadT.Kind is RoadKind.Ramp or RoadKind.Highway or RoadKind.HighwayWide or RoadKind.Highway1 or RoadKind.Highway2; Check(t + " holds the right road", high == (t == "Highways"), $"{_g.RoadT.Kind}"); } }
+            if (g == "Roads") foreach (string t in new[] { "Highways", "Extras", "Junctions", "Streets" }) { await Click(t); await Look_("Roads " + t); if (t != "Extras" && t != "Junctions") { bool high = _g.RoadT.Kind is RoadKind.Ramp or RoadKind.Highway or RoadKind.HighwayWide or RoadKind.Highway1 or RoadKind.Highway2; Check(t + " holds the right road", high == (t == "Highways"), $"{_g.RoadT.Kind}"); } }
             if (g == "Unique") { foreach (string t in new[] { "Shops and food", "Offices", Special.Landmarks, Special.Campus, "Apartments" }) { await Click(t); await Look_("Unique " + t); } Check("every unique building has a card", Special.Unique.All(d => _cards.Contains(d.Name))); await Click("Stacked boxes"); Check("a unique building is in hand", _g.Tool == _g.AssetT && _g.AssetT.Look == Look.UqStacked); }
             if (g == "Zones") { await Click("Exact type"); await Look_("Zones exact"); await Click("Middle density"); await Look_("Zones exact medium"); await Click("Exact type"); }
             if (g == "Services") { await Click("City lots"); await Look_("Services city"); await Click("City elementary school"); Check("the city school is in hand", _g.CivicT.Def?.Look == Look.CitySchool); await Click("Roomy lots"); Check("roomy lots swaps it for the ordinary one", _g.CivicT.Def?.Look == Look.ElementarySchool, $"{_g.CivicT.Def?.Name}"); }
         }
         var lost = CivicDef.All.Where(d => !_cards.Contains(d.Name) && (d.Look != Look.CoalPlant || _c.Here.Coal || _c.Free)).Select(d => d.Name).ToList(); Check("every service, park, station and garage has a card", lost.Count == 0, string.Join(", ", lost));
         await Click("Roads"); await Click("Highways"); await Click("Zones"); await Click("Roads"); Check("the road tray opens again", _g.Tool == _g.RoadT, $"{_g.RoadT.Kind}");
-        await Click("Highway ramp"); await Click("Highway ramp"); Check("a card stays lit when clicked twice", Seen.Any(b => Words(b) == "Highway ramp" && b.ButtonPressed)); while (_g.Tool != null) _g.SetTool(null);
+        await Click("Highways"); await Click("Ramp, 1 lane"); await Click("Ramp, 1 lane"); Check("a card stays lit when clicked twice", Seen.Any(b => Words(b) == "Ramp, 1 lane" && b.ButtonPressed)); while (_g.Tool != null) _g.SetTool(null);
         bool was = _g.Hud.ShowIcons; Input.ParseInputEvent(new InputEventKey { Keycode = Key.Quoteleft, PhysicalKeycode = Key.Quoteleft, Pressed = true }); await Frame(); await Frame(); Check("` hides the bubbles", _g.Hud.ShowIcons != was); await Shot("bubbles off");
     }
 }

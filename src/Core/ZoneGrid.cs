@@ -230,7 +230,7 @@ public sealed class ZoneGrid
                 if (ok)
                 {
                     near.Clear();
-                    Range(Poly.Bounds(c.P, 14), i => { foreach (var o in _hash[i]) if (o.St != c.St && o.C.DistanceSquaredTo(mid) < (far + o.Far) * (far + o.Far)) near.Add(o); });
+                    Range(Poly.Bounds(c.P, 14), i => { foreach (var o in _hash[i]) if ((o.St != c.St || Elsewhere(o, c)) && o.C.DistanceSquaredTo(mid) < (far + o.Far) * (far + o.Far)) near.Add(o); });
                     foreach (var o in near)
                     {
                         if (o.B != null || Poly.Penetration(c.P, o.P) < 0.25f) continue;
@@ -240,14 +240,14 @@ public sealed class ZoneGrid
                 if (ok) ok = GoodGround(c);
             }
             // Under a building two streets must not both claim the same ground: it would come free twice when the building goes.
-            else Range(Poly.Bounds(c.P, 14), i => { if (ok) foreach (var o in _hash[i]) if (o.St != c.St && o.C.DistanceSquaredTo(mid) < (far + o.Far) * (far + o.Far) && Poly.Penetration(c.P, o.P) > 1.5f) { ok = false; break; } });
+            else Range(Poly.Bounds(c.P, 14), i => { if (ok) foreach (var o in _hash[i]) if ((o.St != c.St || Elsewhere(o, c)) && o.C.DistanceSquaredTo(mid) < (far + o.Far) * (far + o.Far) && Poly.Penetration(c.P, o.P) > 1.5f) { ok = false; break; } });
             if (!ok) { c.St.Cells[c.Col * Strip.Rows + c.Row] = null; continue; }
             c.Area = Poly.Area(c.P); c.C = Poly.Centroid(c.P); c.Fullness = Math.Clamp(c.Area / full, 0, 1); c.Far = ZoneCell.FarOf(c.P, c.C);
             c.B = owner; if (owner != null) { owner.Cells.Add(c); c.Zone = owner.Zone == Zone.Civic ? Zone.None : owner.Zone; }
             Add(c);
         }
         // A road or a ramp that runs between two plots of the same row of lots parts them: what lies behind it can't be reached from this street.
-        foreach (var (st, i) in _parted) { float sm = (st.S[i] + st.S[i + 1]) * 0.5f; var from = st.E.C.At(sm) + st.E.C.Right(sm) * st.Side * (st.E.T.Half + 0.5f); for (int r = 0; r < Strip.Rows; r++) { if (st.At(i, r) is not { } c) break; if (c.B == null && Between(st.E, from, c.C)) { for (int q = r; q < Strip.Rows; q++) if (st.At(i, q) is { B: null } far) { _hash[HashOf(far.C)].Remove(far); st.Cells[i * Strip.Rows + q] = null; } break; } from = c.C; } } _parted.Clear();
+        foreach (var (st, i) in _parted) { float sm = (st.S[i] + st.S[i + 1]) * 0.5f; var from = st.E.C.At(sm) + st.E.C.Right(sm) * st.Side * (st.E.T.Half + 0.5f); for (int r = 0; r < Strip.Rows; r++) { if (st.At(i, r) is not { } c) break; if (c.B == null && Between(st.E, sm, from, c.C)) { for (int q = r; q < Strip.Rows; q++) if (st.At(i, q) is { B: null } far) { _hash[HashOf(far.C)].Remove(far); st.Cells[i * Strip.Rows + q] = null; } break; } from = c.C; } } _parted.Clear();
         // A strip one plot deep is a verge, not a building site.
         foreach (var st in cand.Select(c => c.St).Distinct()) for (int i = 0; i < st.Cols; i++) if (st.At(i, 0) is { B: null } lone && st.At(i, 1) == null) { _hash[HashOf(lone.C)].Remove(lone); st.Cells[i * Strip.Rows] = null; }
         // Carry zones over to whichever new plot now covers the old one.
@@ -299,7 +299,9 @@ public sealed class ZoneGrid
     }
 
     readonly HashSet<(Strip st, int col)> _parted = new();
-    bool Between(RoadEdge own, Vector2 a, Vector2 b) { var box = new Rect2(a, Vector2.Zero).Expand(b).Grow(1); foreach (var e in Rail == null || Rail.Edges.Count == 0 ? _net.EdgesIn(box) : _net.EdgesIn(box).Concat(Rail.EdgesIn(box))) { if (e == own || e.T.IsSubway || e.T.IsPath) continue; for (int k = 0; k <= 8; k++) { float s = e.C.Closest(a.Lerp(b, k / 8f), out float d); if (d < e.Side - 0.8f && s > 0.01f && s < e.Length - 0.01f) return true; } } return false; }
+    /// <summary>On a road that winds: two plots that belong to different pieces of it. It may come back to where it has been.</summary>
+    static bool Elsewhere(ZoneCell a, ZoneCell b) => a.St.E.C.Links != null && Piece(a) != Piece(b); static int Piece(ZoneCell c) => c.St.E.C.Links?.Of((c.St.S[c.Col] + c.St.S[c.Col + 1]) * 0.5f) ?? 0;
+    bool Between(RoadEdge own, float at, Vector2 a, Vector2 b) { var box = new Rect2(a, Vector2.Zero).Expand(b).Grow(1); foreach (var e in Rail == null || Rail.Edges.Count == 0 ? _net.EdgesIn(box) : _net.EdgesIn(box).Concat(Rail.EdgesIn(box))) { if (e == own && e.C.Links == null || e.T.IsSubway || e.T.IsPath) continue; for (int i = 0, m = e.C.Count(), mine = e == own ? e.C.PartOf(at) : -1; i < m; i++) { if (i == mine) continue; var ec = e.C.Part(i); for (int k = 0; k <= 8; k++) { float s = ec.Closest(a.Lerp(b, k / 8f), out float d); if (d < e.Side - 0.8f && s > 0.01f && s < ec.Length - 0.01f) return true; } } } return false; }
 
     static bool Good(ZoneCell c, float full)
     {
@@ -324,23 +326,28 @@ public sealed class ZoneGrid
     {
         parts = false; var box = Poly.Bounds(c.P, 1); foreach (var e in Rail == null || Rail.Edges.Count == 0 ? _net.EdgesIn(box) : _net.EdgesIn(box).Concat(Rail.EdgesIn(box)))
         {
-            if (e == c.St.E || e.T.IsSubway) continue;
-            float s = e.C.Closest(c.C, out float d);
+            if (e == c.St.E && e.C.Links == null || e.T.IsSubway) continue;
+            // A road that winds is as many roads here as it has pieces, and only the one the plot lies at is its own.
+            for (int part = 0, count = e.C.Count(), own = e == c.St.E ? Piece(c) : -1; part < count; part++)
+            {
+            if (part == own) continue; var ec = e.C.Part(part); if (count > 1 && !ec.Bounds(e.Side + 1).Intersects(box)) continue;
+            float s = ec.Closest(c.C, out float d);
             // Nothing is built under a raised road either: whatever grew there would sooner or later stick out through the deck.
-            var on = e.C.At(s); bool end = s < 0.01f || s > e.Length - 0.01f;
-            float lim = end && (s < 1 ? e.A : e.B).Edges.Count == 1 ? (e.T.IsPath ? 2f : 7.6f) : e.Side;
-            var n = end ? (c.C - on).Normalized() : e.C.Right(s) * MathF.Sign((c.C - on).Dot(e.C.Right(s)));
+            var on = ec.At(s); bool end = s < 0.01f || s > ec.Length - 0.01f;
+            float lim = end && (s < 1 ? part == 0 && e.A.Edges.Count == 1 : part == count - 1 && e.B.Edges.Count == 1) ? (e.T.IsPath ? 2f : 7.6f) : e.Side;
+            var n = end ? (c.C - on).Normalized() : ec.Right(s) * MathF.Sign((c.C - on).Dot(ec.Right(s)));
             bool hit = false;
-            foreach (var p in c.P) { e.C.Closest(p, out float dp); if (dp < lim - 0.15f) { hit = true; break; } }
+            foreach (var p in c.P) { ec.Closest(p, out float dp); if (dp < lim - 0.15f) { hit = true; break; } }
             if (!hit && d >= lim - 0.15f) continue;
             if (d < 0.5f) return false; parts = true;
             c.P = Poly.Clip(c.P, on + n * lim, n);
             if (!Good(c, full)) return false;
             // A plot on the inside of a bend is trimmed once more at every corner that still sticks out into the road.
-            if (e.C.IsArc && !end && (c.C - e.C.C).Length() < e.C.R) for (int cut = 0; cut < 4; cut++)
+            if (ec.IsArc && !end && (c.C - ec.C).Length() < ec.R) for (int cut = 0; cut < 4; cut++)
             {
-                float worst = lim - 0.12f; Vector2? at = null; foreach (var p in c.P) { float ps = e.C.Closest(p, out float dp); if (dp < worst && ps > 0.01f && ps < e.Length - 0.01f) { worst = dp; at = p; } } if (at is not { } q) break;
-                float qs = e.C.Closest(q, out _); var m = (e.C.C - e.C.At(qs)).Normalized(); c.P = Poly.Clip(c.P, e.C.At(qs) + m * lim, m); if (!Good(c, full)) return false;
+                float worst = lim - 0.12f; Vector2? at = null; foreach (var p in c.P) { float ps = ec.Closest(p, out float dp); if (dp < worst && ps > 0.01f && ps < ec.Length - 0.01f) { worst = dp; at = p; } } if (at is not { } q) break;
+                float qs = ec.Closest(q, out _); var m = (ec.C - ec.At(qs)).Normalized(); c.P = Poly.Clip(c.P, ec.At(qs) + m * lim, m); if (!Good(c, full)) return false;
+            }
             }
         }
         return true;
@@ -351,13 +358,15 @@ public sealed class ZoneGrid
     /// <summary>At a square corner one street owns the whole corner and the other starts behind its lots. Bigger roads win, then the one running closer to north-south.</summary>
     static bool Yields(RoadNode n, Leg me, Leg other)
     {
-        if (!other.E.T.Zonable || other.E.C.IsArc && other.E.C.R < 40) return false; if (me.E.T.Capacity != other.E.T.Capacity) return me.E.T.Capacity < other.E.T.Capacity; float a = MathF.Abs(me.Dir(2).X), b = MathF.Abs(other.Dir(2).X); return MathF.Abs(a - b) > 0.05f ? a > b : me.E.Id > other.E.Id;
+        var there = Near(other); if (!other.E.T.Zonable || there.IsArc && there.R < 40) return false; if (me.E.T.Capacity != other.E.T.Capacity) return me.E.T.Capacity < other.E.T.Capacity; float a = MathF.Abs(me.Dir(2).X), b = MathF.Abs(other.Dir(2).X); return MathF.Abs(a - b) > 0.05f ? a > b : me.E.Id > other.E.Id;
     }
+    /// <summary>The straight or arc with which a road comes to a node.</summary>
+    static Curve2 Near(Leg l) => l.E.C.Links == null ? l.E.C : l.E.C.Piece(l.AtStart ? 0 : l.E.Length);
     const float CornerDepth = 4 * W.Cell; /// <summary>Too tight for two rows of plots along the inside.</summary>
     static bool Tight(float ro) => ro * 0.55f < 2 * W.Cell;
 
     /// <summary>Whether a straight street runs on into this bend and lays its own plots into the corner on the inside.</summary>
-    static bool Reached(RoadEdge e, int side) { foreach (var n in new[] { e.A, e.B }) if (n.Legs.Length == 2 && n.Shape == JunctionShape.Through) foreach (var l in n.Legs) if (l.E != e && !l.E.C.IsArc && l.E.T.Zonable) return true; return false; }
+    static bool Reached(RoadEdge e, int side) { foreach (var n in new[] { e.A, e.B }) if (n.Legs.Length == 2 && n.Shape == JunctionShape.Through) foreach (var l in n.Legs) if (l.E != e && !Near(l).IsArc && l.E.T.Zonable) return true; return false; }
 
     /// <summary>
     /// How one end of a strip is shaped: where it begins along the road, how far the first plots fan out per metre of depth (0 or less), the line that cuts off what belongs to the
@@ -369,10 +378,10 @@ public sealed class ZoneGrid
     {
         var L = n.Legs; int k = L.Length;
         int me = Array.FindIndex(L, l => l.E == e && l.AtStart == atStart);
-        if (k == 2 && me >= 0 && n.Shape == JunctionShape.Through && !e.C.IsArc)
+        if (k == 2 && me >= 0 && n.Shape == JunctionShape.Through && !Near(L[me]).IsArc)
         {
             // Inside a tight bend the curve has no plots of its own. The streets on both sides reach into the corner instead, right up to the curve.
-            var o = L[1 - me].E; if (o.C.IsArc && Tight(o.C.R - o.T.Half) && (o.C.C - n.P).Dot(e.C.Right(atStart ? 0 : e.Length) * side) > 0) { float reach = (o.C.R - o.T.Half) * MathF.Tan(Math.Min(MathF.Abs(o.C.Sweep), 2.2f) / 2); return new(-Math.Min(MathF.Round(reach / W.Cell) * W.Cell, 32)); }
+            var o = L[1 - me].E; var oc = Near(L[1 - me]); if (oc.IsArc && Tight(oc.R - o.T.Half) && (oc.C - n.P).Dot(e.C.Right(atStart ? 0 : e.Length) * side) > 0) { float reach = (oc.R - o.T.Half) * MathF.Tan(Math.Min(MathF.Abs(oc.Sweep), 2.2f) / 2); return new(-Math.Min(MathF.Round(reach / W.Cell) * W.Cell, 32)); }
         }
         if (k <= 1 || me < 0 || n.Shape == JunctionShape.Through) return default;
         // Side as seen looking out from the node.
@@ -400,13 +409,29 @@ public sealed class ZoneGrid
 
     Strip MakeStrip(RoadEdge e, int side)
     {
+        var ea = EndOf(e.A, e, true, side); var eb = EndOf(e.B, e, false, side); if (e.C.Links is not { } l) return Lay(e, side, e.C, e.C, 0, ea, eb);
+        // Along a road that winds every piece lays its own row, as if it were a road by itself, and the rows are strung together. Where a piece has no room for plots one column stays empty.
+        // A short bend that only takes the edge off a corner has no row: the rows on both sides meet in its middle.
+        var cut = new List<float> { 0 }; bool Eases(int i) => i > 0 && i < l.P.Length - 1 && l.P[i].IsArc && l.P[i].Length < 18 && MathF.Abs(l.P[i].Sweep) < 0.22f;
+        for (int i = 0; i < l.P.Length; i++) { if (Eases(i)) cut.Add((l.S[i] + l.S[i + 1]) * 0.5f); else if (i < l.P.Length - 1 && !Eases(i + 1)) cut.Add(l.S[i + 1]); } cut.Add(e.Length);
+        var s = new List<float>(); var cells = new List<ZoneCell>(); var st = new Strip { E = e, Side = side }; for (int i = 0; i < cut.Count - 1; i++)
+        {
+            float from = cut[i], to = cut[i + 1]; int a = l.Of(from + 0.001f), b = Math.Max(a, l.Of(to - 0.001f)), main = a; for (int q = a + 1; q <= b; q++) if (l.P[q].Length > l.P[main].Length) main = q;
+            var one = Lay(e, side, a == b && from == l.S[a] && to == l.S[a + 1] ? l.P[a] : l.Sub(from, to), l.P[main], from, i == 0 ? ea : default, i == cut.Count - 2 ? eb : default); if (one.Cols == 0) { if (s.Count > 0) { s.Add(to); for (int r = 0; r < Strip.Rows; r++) cells.Add(null); } continue; }
+            int first = Math.Max(0, s.Count - 1); if (s.Count > 0) s.RemoveAt(s.Count - 1); foreach (float x in one.S) s.Add(from + x); foreach (var x in one.Cells) { if (x != null) { x.St = st; x.Col += first; } cells.Add(x); }
+        }
+        if (s.Count == 0) s.Add(0); st.S = s.ToArray(); st.Cells = cells.ToArray(); st.Cols = s.Count - 1; return st;
+    }
+
+    /// <summary>The plots along one stretch of a road, which begins at a distance along it and is one straight or arc, but for the easing at its ends.</summary>
+    static Strip Lay(RoadEdge e, int side, Curve2 c, Curve2 main, float at, End ea, End eb)
+    {
         var st = new Strip { E = e, Side = side, Cells = Array.Empty<ZoneCell>(), S = new[] { 0f } };
-        float half = e.T.Half, len = e.Length; var c = e.C;
-        var ea = EndOf(e.A, e, true, side); var eb = EndOf(e.B, e, false, side);
+        float half = e.T.Half, len = c.Length;
         float sa = ea.S, sb = len - eb.S;
         // Metres along the property line per metre along the centre line.
-        float inner = c.IsArc ? side * MathF.Sign(c.Sweep) : 0, ro = c.R - inner * half, k = c.IsArc ? ro / c.R : 1;
-        bool tight = inner > 0 && Tight(ro); if (c.IsArc && ro < 6f || tight && (ro < 20f || Reached(e, side))) return st;
+        float inner = main.IsArc ? side * MathF.Sign(main.Sweep) : 0, ro = main.R - inner * half, k = main.IsArc ? ro / main.R : 1;
+        bool tight = inner > 0 && Tight(ro); if (main.IsArc && ro < 6f || tight && (ro < 20f || Reached(e, side))) return st;
         // Nobody builds on the island of a roundabout.
         if (inner > 0 && e.T.OneWay && ro < 50f) return st;
         float front = (sb - sa) * k;
@@ -427,7 +452,7 @@ public sealed class ZoneGrid
                 float o0 = r * W.Cell, o1 = o0 + W.Cell;
                 if (inner > 0 && (tight ? r > 1 : ro - o1 < ro * 0.45f)) break;
                 float mid = (st.S[i] + st.S[i + 1]) * 0.5f;
-                if (e.BridgeAt(mid) || e.BridgeAt(st.S[i]) || e.BridgeAt(st.S[i + 1])) break;
+                if (e.BridgeAt(at + mid) || e.BridgeAt(at + st.S[i]) || e.BridgeAt(at + st.S[i + 1])) break;
                 float l0 = st.S[i], l1 = l0, r0 = st.S[i + 1], r1 = r0;
                 // Outside corners: the end plots fan out to meet the neighbour's.
                 if (i == 0) { l0 += ea.Fan * o0; l1 += ea.Fan * o1; }
@@ -454,7 +479,7 @@ public sealed class ZoneGrid
     /// </summary>
     public static float StandBack(Vector2[] q, RoadEdge e)
     {
-        float moved = 0; if (!e.C.IsArc) return 0; var l = q[3] - q[0]; var r = q[2] - q[1]; float ll = l.Length(), rl = r.Length(); if (ll < 1 || rl < 1) return 0; l /= ll; r /= rl;
+        float moved = 0; if (e.C.IsLine || e.C.Links != null && e.C.Straight(e.C.Closest(q[0], out _), e.C.Closest(q[1], out _))) return 0; var l = q[3] - q[0]; var r = q[2] - q[1]; float ll = l.Length(), rl = r.Length(); if (ll < 1 || rl < 1) return 0; l /= ll; r /= rl;
         for (int turn = 0; turn < 6; turn++)
         {
             float worst = 0.02f; var away = Vector2.Zero; for (int i = 0; i <= 16; i++) { var p = q[0].Lerp(q[1], i / 16f); float s = e.C.Closest(p, out float d); if (s <= 0 || s >= e.Length || e.BridgeAt(s) || e.T.Half - d <= worst) continue; worst = e.T.Half - d; away = (p - e.C.At(s)) / Math.Max(d, 0.01f); if (away.Dot(l + r) < 0) { worst = e.T.Half + d; away = -away; } }

@@ -45,7 +45,7 @@ public sealed partial class City
 {
     RoadEdge[] _flex = Array.Empty<RoadEdge>(); int _flexFor = -1;
     /// <summary>Opens and shuts the rush-hour lanes by the clock.</summary>
-    void TurnLanes() { if (_flexFor != RoadsVersion) { _flexFor = RoadsVersion; _flex = Net.Edges.Values.Where(e => e.Flex).ToArray(); } if (_flex.Length == 0) return; bool parks = !RushLane.Rush(Hour); foreach (var e in _flex) e.Parks = parks; }
+    void TurnLanes() { if (_flexFor != RoadsVersion && !Touched(_flexFor, e => e.Flex || Array.IndexOf(_flex, e) >= 0)) _flexFor = RoadsVersion; if (_flexFor != RoadsVersion) { _flexFor = RoadsVersion; _flex = Net.Edges.Values.Where(e => e.Flex).ToArray(); } if (_flex.Length == 0) return; bool parks = !RushLane.Rush(Hour); foreach (var e in _flex) e.Parks = parks; }
     /// <summary>Runs one step of a junction by the lanes that are open at its own hour, which need not be the one on the clock.</summary>
     void Pass(RoadNode n, float h, float dt, bool plan) { RoadEdge.AtHour = RushLane.Rush(h) ? (sbyte)1 : (sbyte)2; try { Pass1(n, h, dt, plan); } finally { RoadEdge.AtHour = 0; } }
 

@@ -152,7 +152,7 @@ public sealed partial class City
     /// </summary>
     sealed class WaveNote
     {
-        public float[] Feet, Turns, Flow, FlowW, FlowR, FlowC, Mode; public int[] Road, Hoods; public readonly float[][] Bal = new float[4][], Arr = new float[3][]; public readonly Dictionary<int, float> Rides = new(); public readonly List<Trip> Trips = new(); public double Car, Foot, Rail;
+        public float[] Feet, Turns, Flow, FlowW, FlowR, FlowC, Mode; public int[] Road, Hoods, NewRoads, NewNodes /* Outlive.cs */; public readonly float[][] Bal = new float[4][], Arr = new float[3][]; public readonly Dictionary<int, float> Rides = new(); public readonly List<Trip> Trips = new(); public double Car, Foot, Rail;
     }
     /// <summary>Paper that goes from one count of this city to the next.</summary>
     sealed class Desks { public Tally[] Heaps; }
@@ -187,7 +187,7 @@ public sealed partial class City
         r.Notes = notes; r.NextWave = (s.FirstWave + count) % Waves;
         double tc = 0, tw = 0, tr = 0; foreach (var n in notes) { tc += n.Car; tw += n.Foot; tr += n.Rail; trips.AddRange(n.Trips); foreach (var (k, f) in n.Rides) r.RailOD[k] += f; for (int c = 0; c < 3; c++) for (int k = 0; k < n.Road.Length; k++) { arr[c][n.Road[k]] += n.Arr[c][k]; bal[n.Road[k] * 4 + c + 1] += n.Bal[c + 1][k]; } } cars = (float)tc; walked = (float)tw; railed = (float)tr;
         Crew(threads, threads, (j, _) => { int a = (int)((long)m * j / threads), b = (int)((long)m * (j + 1) / threads); foreach (var n in notes) for (int i = a; i < b; i++) { r.Walk0[i] += n.Feet[i * 2]; r.Walk1[i] += n.Feet[i * 2 + 1]; } a = (int)((long)s.TurnSize * j / threads); b = (int)((long)s.TurnSize * (j + 1) / threads); foreach (var n in notes) Fast.Add(r.Turn.AsSpan(a, b - a), n.Turns.AsSpan(a, b - a)); });
-        // Neighborhoods come and go while a wave waits for its turn: its numbers go to the same ones, wherever they are in the list today.
+        FillNew(s, notes, r); // Neighborhoods come and go while a wave waits for its turn: its numbers go to the same ones, wherever they are in the list today.
         flow = new float[H * H]; flowW = new float[H * H]; flowR = new float[H * H]; flowC = new float[H * H]; mode = new float[H * 8]; foreach (var n in notes) { int was = n.Hoods.Length; var now = n.Hoods.Select(id => s.HoodAt.TryGetValue(id, out int at) ? at : -1).ToArray(); Crew(threads, threads, (j, _) => { for (int a = j; a < was; a += threads) { int na = now[a]; if (na < 0) continue; for (int k = 0; k < 8; k++) mode[na * 8 + k] += n.Mode[a * 8 + k]; for (int b = 0; b < was; b++) { int nb = now[b]; if (nb < 0) continue; int x = a * was + b, y = na * H + nb; flow[y] += n.Flow[x]; flowW[y] += n.FlowW[x]; flowR[y] += n.FlowR[x]; flowC[y] += n.FlowC[x]; } } }); }
         r.HoodMode = mode; Crew(threads, threads, (j, _) => { for (int a = j; a < H; a += threads) for (int b = 0; b < H; b++) { int x = a * H + b, y = b * H + a; r.FlowWork[x] = flowW[x] + flowW[y]; r.FlowRide[x] = flowR[x] + flowR[y]; r.FlowCar[x] = flowC[x] + flowC[y]; r.FlowAll[x] = r.FlowWork[x] + flow[x] + flow[y]; } });
 

@@ -35,7 +35,7 @@ public sealed class Layout
     public string Write()
     {
         var o = new StringBuilder(); o.Append("layout ").Append(F(Half.X)).Append(' ').Append(F(Half.Y)).Append(' ').Append(Name.Replace('\n', ' ').Replace('\r', ' ')).Append('\n');
-        foreach (var r in Roads) { o.Append($"r {(int)r.Kind} {r.Opt} {F(r.A.X)} {F(r.A.Y)} {F(r.B.X)} {F(r.B.Y)} {F(r.MergeA)} {F(r.MergeB)} "); o.Append(r.C.IsArc ? $"a {F(r.C.C.X)} {F(r.C.C.Y)} {F(r.C.R)} {r.C.A0.ToString("0.######", CultureInfo.InvariantCulture)} {r.C.Sweep.ToString("0.######", CultureInfo.InvariantCulture)}" : $"l {F(r.C.A.X)} {F(r.C.A.Y)} {F(r.C.B.X)} {F(r.C.B.Y)} 0"); foreach (float h in r.H) o.Append(' ').Append(h.ToString("0.##", CultureInfo.InvariantCulture)); o.Append('\n'); }
+        foreach (var r in Roads) { o.Append($"r {(int)r.Kind} {r.Opt} {F(r.A.X)} {F(r.A.Y)} {F(r.B.X)} {F(r.B.Y)} {F(r.MergeA)} {F(r.MergeB)} "); if (r.C.Links is { } many) { o.Append($"k {many.P.Length}"); foreach (var c in many.P) o.Append(' ').Append(Line(c)); } else o.Append(Line(r.C)); static string Line(Curve2 c) => c.IsArc ? $"a {F(c.C.X)} {F(c.C.Y)} {F(c.R)} {c.A0.ToString("0.######", CultureInfo.InvariantCulture)} {c.Sweep.ToString("0.######", CultureInfo.InvariantCulture)}" : $"l {F(c.A.X)} {F(c.A.Y)} {F(c.B.X)} {F(c.B.Y)} 0"; foreach (float h in r.H) o.Append(' ').Append(h.ToString("0.##", CultureInfo.InvariantCulture)); o.Append('\n'); }
         foreach (var (p, z, only) in Zones) o.Append($"z {(int)z} {F(p.X)} {F(p.Y)}{(only != 0 ? $" {only}" : "")}\n");
         foreach (var l in Lots) o.Append($"b {(int)l.Look} {l.Stage} {l.Wealth} {l.W} {l.D} {l.Seed} {F(l.P.X)} {F(l.P.Y)} {F(l.Front.X)} {F(l.Front.Y)} {(l.Service ? 1 : 0)}\n");
         foreach (var (p, s) in Signs) o.Append($"c {s} {F(p.X)} {F(p.Y)}\n"); return o.ToString();
@@ -50,7 +50,7 @@ public sealed class Layout
                 switch (w[0])
                 {
                     case "layout": at = new Layout { Half = new(P(w[1]), P(w[2])), Name = string.Join(" ", w.Skip(3)) }; all.Add(at); break;
-                    case "r": { var r = new Road { Kind = (RoadKind)int.Parse(w[1]), Opt = ushort.Parse(w[2]), A = new(P(w[3]), P(w[4])), B = new(P(w[5]), P(w[6])), MergeA = P(w[7]), MergeB = P(w[8]) }; if (r.Kind >= RoadKind.Count) throw new FormatException(); r.C = w[9] == "a" ? Curve2.Arc(new(P(w[10]), P(w[11])), P(w[12]), P(w[13]), P(w[14])) : Curve2.Line(new(P(w[10]), P(w[11])), new(P(w[12]), P(w[13]))); r.H = w.Skip(15).Select(P).ToArray(); if (r.H.Length < 2) throw new FormatException(); at?.Roads.Add(r); break; }
+                    case "r": { var r = new Road { Kind = (RoadKind)int.Parse(w[1]), Opt = ushort.Parse(w[2]), A = new(P(w[3]), P(w[4])), B = new(P(w[5]), P(w[6])), MergeA = P(w[7]), MergeB = P(w[8]) }; if (r.Kind >= RoadKind.Count) throw new FormatException(); Curve2 Line(int i) => w[i] == "a" ? Curve2.Arc(new(P(w[i + 1]), P(w[i + 2])), P(w[i + 3]), P(w[i + 4]), P(w[i + 5])) : Curve2.Line(new(P(w[i + 1]), P(w[i + 2])), new(P(w[i + 3]), P(w[i + 4]))); int many = w[9] == "k" ? int.Parse(w[10]) : 0; if (w[9] == "k" && many is < 2 or > 4000) throw new FormatException(); r.C = many > 0 ? Chain.Exact(Enumerable.Range(0, many).Select(i => Line(11 + 6 * i)).ToArray()) : Line(9); r.H = w.Skip(many > 0 ? 11 + 6 * many : 15).Select(P).ToArray(); if (r.H.Length < 2) throw new FormatException(); at?.Roads.Add(r); break; }
                     case "z": at?.Zones.Add((new(P(w[2]), P(w[3])), (Zone)int.Parse(w[1]), w.Length > 4 ? byte.Parse(w[4]) : (byte)0)); break;
                     case "b": at?.Lots.Add(new Lot { Look = (Look)int.Parse(w[1]), Stage = byte.Parse(w[2]), Wealth = byte.Parse(w[3]), W = byte.Parse(w[4]), D = byte.Parse(w[5]), Seed = int.Parse(w[6]), P = new(P(w[7]), P(w[8])), Front = new(P(w[9]), P(w[10])), Service = w[11] == "1" }); break;
                     case "c": at?.Signs.Add((new(P(w[2]), P(w[3])), byte.Parse(w[1]))); break;
@@ -109,8 +109,8 @@ public readonly struct Spot
         }
         return h;
     }
-    public Curve2 OutC(Curve2 c) => c.IsArc ? Curve2.Arc(Out(c.C), c.R, c.A0 + Turn, c.Sweep) : Curve2.Line(Out(c.A), Out(c.B));
-    public Curve2 InC(Curve2 c) => c.IsArc ? Curve2.Arc(In(c.C), c.R, c.A0 - Turn, c.Sweep) : Curve2.Line(In(c.A), In(c.B));
+    public Curve2 OutC(Curve2 c) => c.Links is { } l ? Chain.Exact(l.P.Select(OutC).ToArray()) : c.IsArc ? Curve2.Arc(Out(c.C), c.R, c.A0 + Turn, c.Sweep) : Curve2.Line(Out(c.A), Out(c.B));
+    public Curve2 InC(Curve2 c) => c.Links is { } l ? Chain.Exact(l.P.Select(InC).ToArray()) : c.IsArc ? Curve2.Arc(In(c.C), c.R, c.A0 - Turn, c.Sweep) : Curve2.Line(In(c.A), In(c.B));
 }
 
 public sealed partial class City
@@ -165,7 +165,7 @@ public sealed partial class City
             var ramps = new List<Layout.Road>(); foreach (var (r, _) in s.Plans)
             {
                 var p = PlanRoad(r, at); var made = p.Ok ? BuildRoad(p) : null; if (made == null || made.Count == 0) { no++; continue; } built++; if (r.MergeA + r.MergeB > 0) ramps.Add(r);
-                var opt = (RoadOpt)r.Opt; if (opt != 0 && Net.Nearest(at.Out(r.C.At(r.C.Length / 2)), 1.5f, out _) is { } e && e.T.Kind == r.Kind) { float m = r.C.Length / 2; var go = at.Out(r.C.At(m + 0.5f)) - at.Out(r.C.At(m - 0.5f)); Net.Nearest(at.Out(r.C.At(m)), 1.5f, out float es); Net.SetOpt(e, e.Opt | (go.Dot(e.C.Dir(es)) < 0 ? RoadNetwork.Turned(opt) : opt)); }
+                var opt = (RoadOpt)r.Opt; for (int k = 0; opt != 0 && k < r.C.Count(); k++) if (r.C.Start(k) + r.C.Part(k).Length / 2 is var m && Net.Nearest(at.Out(r.C.At(m)), 1.5f, out _) is { } e && e.T.Kind == r.Kind) { var go = at.Out(r.C.At(m + 0.5f)) - at.Out(r.C.At(m - 0.5f)); Net.Nearest(at.Out(r.C.At(m)), 1.5f, out float es); Net.SetOpt(e, e.Opt | (go.Dot(e.C.Dir(es)) < 0 ? RoadNetwork.Turned(opt) : opt)); }
             }
             foreach (var r in ramps) foreach (var (p, len, hand) in new[] { (r.A, r.MergeA, ((RoadOpt)r.Opt & RoadOpt.TurnA) != 0), (r.B, r.MergeB, ((RoadOpt)r.Opt & RoadOpt.TurnB) != 0) }) if (len > 1 && Net.NearestNode(at.Out(p), 2, x => x.Legs.Length > 2) is { } n) foreach (var e in RampsAt(n).ToArray()) if (e.T.IsRamp && Net.Edges.ContainsKey(e.Id) && MergeLane.Length(n, e) < 1) SetMergeLane(n, e, len, hand);
             foreach (var (p, set) in l.Signs) if (Net.NearestNode(at.Out(p), 2, x => x.Legs.Length > 2) is { } n && !n.Legs.Any(q => q.E.T.Merges) && n.Set != set) Net.SetControl(n, set); Net.Commit();

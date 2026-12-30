@@ -27,7 +27,7 @@ public partial class Life
         {
             if (b.State != BuildState.Active || b.Edge == null || b.Center.DistanceTo(at) > reach) continue; if (LotOf(b) is not { } lot) continue; var spots = lot.Spots;
             // Public lots as full as the equations say, homes full at night, workplaces by day. Apartment blocks have no places of their own.
-            float fill = b.Civic?.Bays > 0 ? _c.LotUse.TryGetValue(b.Id, out var u) ? Mathf.Lerp(u.night, u.day, day) : 0.05f : b.IsHome ? City.OwnBays(b) <= 0 ? 0 : Math.Min(0.95f, _c.CarsPerHome(b) * b.Homes / spots.Length) * (1 - 0.55f * day) : (0.10f + 0.75f * day * b.Occupancy);
+            float fill = b.Civic?.Bays > 0 ? _c.LotUse.TryGetValue(b.Id, out var u) ? Mathf.Lerp(u.night, u.day, day) : 0.05f : b.IsHome ? City.OwnBays(b) <= 0 ? 0 : Math.Min(0.95f, _c.CarsPerHome(b) * b.Homes / spots.Length) * (1 - 0.55f * day) : (0.10f + 0.75f * day * b.Occupancy); if (InHeat(b.Center)) fill *= 0.2f;
             for (int i = 0; i < spots.Length; i++)
             {
                 var (o, d, way, along) = spots[i]; long id = LotBay | (long)b.Id << 16 | (uint)i; int h = b.Id * 7919 + i * 6151; if (_bays.TryGetValue(id, out var same)) { o = same.P; d = same.D; } else if ((h & 7) == 1 && !b.IsHome) d = -d; /* a few back in */ var bay = Put(LotBay | (long)b.Id << 16 | (uint)i, o, d, b.Edge, b.EdgeS, b.EdgeSide > 0 || b.Edge.T.OneWay ? 0 : 1, fill, b.Wealth, b); if (bay == null) break; bay.LotId = b.Id; bay.Lane = way >= 0 && lot.Ways[way].Length > 1 ? lot.Ways[way] : null; bay.LaneAt = along;
@@ -37,7 +37,7 @@ public partial class Life
         if (Yards != null) foreach (var (q, d) in Yards.Spots(new Rect2(at, Vector2.Zero).Grow(reach))) if (Flat(q).DistanceTo(at) < reach) Put(YardBay | (long)(q.X * 4) << 20 | (long)(q.Z * 4), Settle(q, d, out var tilt), tilt, null, 0, 0, 0.15f + 0.4f * day, 2, null);
         foreach (var e in _c.Net.EdgesIn(new Rect2(at, Vector2.Zero).Grow(reach)))
         {
-            if (!e.Kerb) continue; e.C.Closest(at, out float dd); if (dd > reach) continue; float fill = _c.KerbUse(e); int seed = e.Id * 97; _c.KerbStops.TryGetValue(e.Id, out var stops);
+            if (!e.Kerb) continue; e.C.Closest(at, out float dd); if (dd > reach) continue; float fill = _c.KerbUse(e); if (InHeat(Flat(e.Pos(e.Length / 2)))) fill *= 0.2f; int seed = e.Id * 97; _c.KerbStops.TryGetValue(e.Id, out var stops);
             for (int side = e.KerbSides < 2 ? 1 : -1; side <= 1; side += 2)
             {
                 // Clear of corners, and of the lane that replaces parking before a junction.

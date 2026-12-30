@@ -62,12 +62,12 @@ public partial class DriveTest : Node
     }
     static void Check(BuildingSpec s, (string name, Vector4 front, Vector4 back)[] shapes, Sum sum)
     {
-        var near = _near ??= new MeshBuf(); var far = _far ??= new MeshBuf { Mute = true }; var lot = new Lot(s, s.Seed, near, far); lot.Build(); int nv = near.Verts; if (_p == null || _p.Length < nv) { _p = new Vector3[nv * 2]; _n = new Vector3[nv * 2]; } Array.Copy(near.P, _p, nv); Array.Copy(near.N, _n, nv); var size = new Vector2(s.WidthCells, s.DepthCells) * 8; var plan = LotPlan.Of(lot);
+        var near = _near ??= new MeshBuf(); var far = _far ??= new MeshBuf { Mute = true }; var lot = new Lot(s, s.Seed, near, far); lot.Build(); int nv = near.Verts; if (_p == null || _p.Length < nv) { _p = new Vector3[nv * 2]; _n = new Vector3[nv * 2]; } var hill = Terraces.Of(s.Look); float fall = Terraces.Fall(s.Seed); if (hill != null) for (int i = 0; i < nv; i++) near.P[i].Y -= hill.Lot(near.P[i].X, near.P[i].Z) * fall; Array.Copy(near.P, _p, nv); Array.Copy(near.N, _n, nv); var size = new Vector2(s.WidthCells, s.DepthCells) * 8; var plan = LotPlan.Of(lot);
         for (int k = 0; k < shapes.Length; k++)
         {
             var (name, wf, wb) = shapes[k]; var o = new Outline(size, wf, wb); if (!o.Plain) { Array.Copy(_p, near.P, nv); Array.Copy(_n, near.N, nv); FarBaker.Fit(near, new FarLot(new FarShape { Plan = plan }, Transform3D.Identity, wf, wb, size, Vector2.One, 0.5f, 0), lot.Pieces); }
             if (ShotRig.Arg("dump") != "") { var q = plan.Lay(o); GD.Print($"{s} {name} fl {o.Fl} fr {o.Fr} bl {o.Bl} br {o.Br} snug {o.Sl} {o.Sr}"); foreach (var d in q.Drives) GD.Print("   drive " + string.Join(" ", d.Select(p => $"({p.X:0.0} {p.Z:0.0})"))); foreach (var c in q.Spots) GD.Print($"   car ({c.Pos.X:0.0} {c.Pos.Z:0.0}) drive {c.Drive} along {c.Along:0.0}"); }
-            Judge(s, name, near, lot, o, plan.Lay(o), sum);
+            var laid = plan.Lay(o); if (hill != null) { Vector3 Down(Vector3 p) => new(p.X, p.Y - hill.Lot(p.X, p.Z) * fall, p.Z); laid = new LotParking(laid.Spots.Select(q => q with { Pos = Down(q.Pos) }).ToArray(), laid.Drives.Select(d => d.Select(Down).ToArray()).ToArray()); } Judge(s, name, near, lot, o, laid, sum);
         }
     }
 

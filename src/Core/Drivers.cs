@@ -30,8 +30,8 @@ public sealed partial class City
     /// <summary>The quickest way from a point on one road to a point on another, by the same times the equations use. "way" and "way2" say in which direction it must begin and end, -1 when that doesn't matter. "leave" keeps it from ending on the first road before it has been driven to its end. "first" adds seconds to each way out of the first junction, infinity to rule it out.</summary>
     Trip Drive(RoadEdge from, float s, int way, RoadEdge to, float s2, int way2, int who, bool truck = false, bool leave = false, Func<RoadEdge, int, float> first = null, int most = int.MaxValue)
     {
-        if (from.T.IsPath || to.T.IsPath) return null; float Cost(RoadEdge e, int d) => (e.Time[d] + 3) * TasteOf(who, e.Id) * (truck && e.Has(RoadOpt.NoTrucks) ? 8 : 1); static float Share(RoadEdge e, int d, float at) => Math.Clamp((d == 0 ? at : e.Length - at) / Math.Max(1, e.Length), 0, 1);
-        var best = new Dictionary<int, float>(); var prev = new Dictionary<int, int>(); var done = new HashSet<int>(); var q = new PriorityQueue<int, float>(); float end = float.MaxValue; int last = -1, lastD = 0; void Reach(int k, float c, int by) { if (done.Contains(k) || best.TryGetValue(k, out float o) && o <= c) return; best[k] = c; prev[k] = by; q.Enqueue(k, c); }
+        if (from.T.IsPath || to.T.IsPath) return null; using var _lapse = Lapse("a way for one driver"); var paper = SearchPaper.Take(); try { float Cost(RoadEdge e, int d) => (e.Time[d] + 3) * TasteOf(who, e.Id) * (truck && e.Has(RoadOpt.NoTrucks) ? 8 : 1); static float Share(RoadEdge e, int d, float at) => Math.Clamp((d == 0 ? at : e.Length - at) / Math.Max(1, e.Length), 0, 1);
+        var best = paper.Best; var prev = paper.Prev; var done = paper.Done; var q = paper.Q; float end = float.MaxValue; int last = -1, lastD = 0; void Reach(int k, float c, int by) { if (done.Contains(k) || best.TryGetValue(k, out float o) && o <= c) return; best[k] = c; prev[k] = by; q.Enqueue(k, c); }
         for (int d = 0; d < 2; d++)
         {
             if (way >= 0 && way != d || d == 1 && from.T.OneWay) continue; float at = Share(from, d, s); if (!leave && from == to && (way2 < 0 || way2 == d) && Share(to, d, s2) >= at && (Share(to, d, s2) - at) * Cost(from, d) < end) { end = (Share(to, d, s2) - at) * Cost(from, d); last = -1; lastD = d; } Reach(from.Id * 2 + d, Cost(from, d) * (1 - at), -1);
@@ -46,15 +46,21 @@ public sealed partial class City
             }
         }
         if (end == float.MaxValue) return null; var es = new List<int> { to.Id }; var ds = new List<byte> { (byte)lastD }; float len = to.Length * 0.5f; for (int u = last, guard = 0; u >= 0 && guard < 8000; u = prev[u], guard++) { es.Add(u >> 1); ds.Add((byte)(u & 1)); len += Net.Edges[u >> 1].Length; }
-        es.Reverse(); ds.Reverse(); return new Trip { Mode = truck ? Mode.Truck : Mode.Car, Edges = es.ToArray(), Dirs = ds.ToArray(), Meters = last < 0 ? MathF.Abs(s2 - s) : len, Seconds = end, Weight = 1, Sided = true };
+        es.Reverse(); ds.Reverse(); return new Trip { Mode = truck ? Mode.Truck : Mode.Car, Edges = es.ToArray(), Dirs = ds.ToArray(), Meters = last < 0 ? MathF.Abs(s2 - s) : len, Seconds = end, Weight = 1, Sided = true }; } finally { paper.Done_(); }
+    }
+    /// <summary>What a search for a way writes on, used again by the next one.</summary>
+    sealed class SearchPaper
+    {
+        public readonly Dictionary<int, float> Best = new(); public readonly Dictionary<int, int> Prev = new(); public readonly HashSet<int> Done = new(); public readonly PriorityQueue<int, float> Q = new(); static SearchPaper _spare;
+        public static SearchPaper Take() => System.Threading.Interlocked.Exchange(ref _spare, null) ?? new(); public void Done_() { if (Best.Count > 8000) return; /* wiping a big one takes longer than a new one */ Best.Clear(); Prev.Clear(); Done.Clear(); Q.Clear(); _spare = this; }
     }
 
     /// <summary>Another way to the same place for someone already on the road. "leave" makes them drive on first and come back, "near" to come back on the side where the building is.</summary>
-    public Trip Onward(RoadEdge at, byte way, float s, Trip was, bool leave = false, bool near = false, Func<RoadEdge, int, float> first = null)
+    public Trip Onward(RoadEdge at, byte way, float s, Trip was, bool leave = false, bool near = false, Func<RoadEdge, int, float> first = null, int most = int.MaxValue)
     {
         RoadEdge to; float s2; int w2; if (was.To != 0) { if (!Buildings.TryGetValue(was.To, out var b) || b.Edge == null || !Net.Edges.ContainsKey(b.Edge.Id)) return null; to = b.Edge; s2 = b.EdgeS; w2 = near ? NearWay(b) : SideWay(b); }
-        else { if (was.Edges.Length == 0 || !Net.Edges.TryGetValue(was.Edges[^1], out to)) return null; w2 = was.Dirs[^1]; s2 = w2 == 0 ? to.Length : 0; }
-        var t = Drive(at, s, way, to, s2, w2, was.From, was.Mode == Mode.Truck, leave, first); if (t == null) return null; t.From = was.From; t.To = was.To; t.Wealth = was.Wealth; t.Weight = was.Weight; t.Purpose = was.Purpose; t.Back = was.Back; t.Mode = was.Mode; return t;
+        else { if (was.Edges.Length == 0 || !Net.Edges.TryGetValue(was.Edges[^1], out to)) return null; w2 = was.Dirs[^1]; s2 = w2 == 0 ? to.Length : 0; } if (!near && AroundHere(at, way, s, was, leave, first, ref most) is { } here) return here;
+        var t = Drive(at, s, way, to, s2, w2, was.From, was.Mode == Mode.Truck, leave, first, most); if (t == null) return null; t.From = was.From; t.To = was.To; t.Wealth = was.Wealth; t.Weight = was.Weight; t.Purpose = was.Purpose; t.Back = was.Back; t.Mode = was.Mode; return t;
     }
 
     /// <summary>

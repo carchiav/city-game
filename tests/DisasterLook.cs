@@ -1,0 +1,67 @@
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using Godot;
+
+namespace CityGame;
+
+/// <summary>Pictures of disasters in a saved city, with a window. --city file, --out folder, --part quake|fire|menus, --hour 13, --preset 0 to 3, --size 6.6, --at x,z.</summary>
+public partial class DisasterLook : Node3D
+{
+    Game _g; City _c; string _dir; float _hour; async Task Frame() => await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+    public override async void _Ready() { try { await Run(); } catch (Exception e) { GD.Print("BAD  stopped: " + e); } GetTree().Quit(); }
+    async Task Snap(string name) { for (int i = 0; i < 3; i++) await Frame(); await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SaveJpg(System.IO.Path.Combine(_dir, name + ".jpg"), 0.85f); }
+    async Task Wait(double secs, bool letters = true) { ulong t = Time.GetTicksUsec(); while (Time.GetTicksUsec() - t < secs * 1e6) { if (letters) while (_c.Current is { } m) _c.Answer(m, 0); if (letters && _c.Paused) _c.Paused = false; await Frame(); } }
+    void Look(Vector2 at, float dist, float pitch, float yaw) { _g.Rig.Focus = new Vector3(at.X, _c.Hf.Sample(at.X, at.Y), at.Y); _g.Rig.Dist = dist; _g.Rig.Pitch = pitch; _g.Rig.Yaw = yaw; _g.Rig.Jump(); }
+    static float F(string n, float or) => float.TryParse(ShotRig.Arg(n), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float f) ? f : or;
+    async Task Run()
+    {
+        DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.NoFocus, true); DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed); DisplayServer.WindowSetSize(new Vector2I(1920, 1080)); _dir = ShotRig.Arg("out"); System.IO.Directory.CreateDirectory(_dir); string file = ShotRig.Arg("city"); Game.TestCity = () => { var q = SaveGame.Load(file); q.CivicSize = BuildingFactory.CivicSize; q.NameMaker = Names.Make; return q; };
+        _g = new Game(); AddChild(_g); while (_g.Life == null || _g.Busy) await Frame(); Gfx.Set((GfxPreset)(int)F("preset", 3)); _c = _g.City; _hour = F("hour", 13); _c.SetHour(_hour); _g.HoldHour = _hour; _c.NextEvent = 1e9; while (_c.Current is { } m) { _c.Answer(m, 0); await Frame(); } _c.Speed = 1; _c.TrafficNow(); _c.WarmUp(); string tag = $"{(_hour is > 7 and < 18 ? "day" : "night")}{(int)F("preset", 3)}";
+        var tall = _c.Buildings.Values.OrderByDescending(b => b.Capacity).Take(8).Aggregate(Vector2.Zero, (a, b) => a + b.Center) / 8; var at = ShotRig.Arg("at") is { Length: > 2 } s ? new Vector2(float.Parse(s.Split(',')[0]), float.Parse(s.Split(',')[1])) : tall;
+        foreach (string part in ShotRig.Arg("part", "quake").Split(',')) switch (part) { case "quake": await Quake(at, tag); break; case "fire": await Fire(at, tag); break; case "menus": await Menus(at, tag); break; case "folk": await Folk(at, tag); break; case "flee": await Flee(at, tag); break; } GD.Print("done");
+    }
+    /// <summary>What cars and people near the camera do while the ground shakes and after it (--part folk), and close to a wildfire (--part flee). --unmoved 1: as before 29 December 2026.</summary>
+    async Task Folk(Vector2 at, string tag)
+    {
+        Life.Unmoved = F("unmoved", 0) > 0; var l = _g.Life; var road = _c.Net.EdgesIn(new Rect2(at, Vector2.Zero).Grow(260)).Where(e => e.T.HasWalk && e.Length > 60 && !e.T.Fast).OrderByDescending(e => e.Cars[0] + e.Cars[1]).First(); var spot = road.C.At(road.Length / 2); Look(spot, 95, 0.42f, 0.7f); await Wait(9);
+        void Count(string when) { var cars = l.Cars.Where(v => !v.Urgent && v.Parking == 0 && new Vector2(v.Pos.X, v.Pos.Z).DistanceTo(spot) < 500).ToArray(); var feet = l.Walkers.Where(w => w.Stage == 0).ToArray(); GD.Print($"{when}: {cars.Length} cars, {cars.Count(v => v.V < 0.3f) * 100 / Math.Max(1, cars.Length)}% stand; {feet.Length} on foot, {feet.Count(w => w.V < 0.15f) * 100 / Math.Max(1, feet.Length)}% stand; {l.Huddled} in front of damaged buildings"); }
+        Count("before"); await Snap("folk 0 before " + tag); var d = _c.Start(Doom.Quake, F("size", 6.6f), at, 77, true); ulong t = Time.GetTicksUsec(); while (!_g.Damage.Shaking && Time.GetTicksUsec() - t < 3e7) await Frame(); await Wait(4.5, false); Count("4.5 s into the shaking"); await Snap("folk 1 shaking " + tag); await Wait(7, false); Count("11.5 s"); await Wait(13, false); Count("24.5 s"); await Snap("folk 2 after " + tag);
+        var hurt = _c.Buildings.Values.Where(b => b.Harm >= City.HurtFrom && b.Harm < 1 && b.Edge != null && b.Edge.T.HasWalk).OrderBy(b => b.Center.DistanceSquaredTo(at)).Take(60).Where(b => BuildingFactory.HeightFor(b.Look, b.Spec.Stage) < 16).OrderByDescending(b => b.Homes).Take(2).ToArray(); int k = 0; foreach (var b in hurt) { var side = b.Edge.C.At(b.EdgeS) - b.Center; Look(b.Edge.C.At(b.EdgeS), 38, 0.42f, MathF.Atan2(side.X, side.Y)); await Wait(4, false); Count("at a damaged building"); await Snap($"folk {3 + k++} outside " + tag); } GD.Print($"event hour {_c.EventHour - d.Strikes:0.0} after {(Time.GetTicksUsec() - t) / 1e6:0} s"); foreach (var i in l.Idlers.Where(i => i.Where == "Street").Take(3).ToArray()) { l.Select(i); await Wait(0.3, false); } await Snap("folk 5 who " + tag);
+        t = Time.GetTicksUsec(); while (l.Huddled > 0 && Time.GetTicksUsec() - t < 9e7) { _c.Speed = 3; while (_c.Current is { } m) _c.Answer(m, 0); await Frame(); } GD.Print($"{l.Huddled} left outside at event hour {_c.EventHour - d.Strikes:0.0}");
+    }
+    async Task Flee(Vector2 at, string tag)
+    {
+        Life.Unmoved = F("unmoved", 0) > 0; var l = _g.Life; if (ShotRig.Arg("at") == "") { int homes = -1; for (int s = 1; s < 200; s++) if (_c.FireSpotForTest(s) is { } p) { int n = _c.BuildingsIn(new Rect2(p + City.WindOf(9) * 500, Vector2.Zero).Grow(350)).Count(b => b.IsHome); if (n > homes) { homes = n; at = p; } } GD.Print($"{homes} homes downwind"); }
+        Look(at + City.WindOf(9) * 400, 500, 0.5f, 0.6f); await Wait(6); var d = _c.Start(Doom.Wildfire, F("size", 3.4f), at, 9, true); GD.Print($"start {d != null} {_c.Refused} at {at}"); if (d == null) return; Vector2 Mid() => _c.Aflame.Count > 0 && _c.Buildings.TryGetValue(_c.Aflame[0], out var b) ? b.Center : _c.Buildings.Values.Where(b => b.IsHome && b.Edge != null && b.Edge.ShutFor <= 0 && l.Close(b.Center)).OrderBy(b => b.Center.DistanceSquaredTo(at)).Select(b => b.Center).DefaultIfEmpty(at).First();
+        for (int k = 0; k < 5; k++)
+        {
+            ulong t = Time.GetTicksUsec(); _c.Speed = 3; double until = _c.EventHour + 2.2; while (_c.EventHour < until && d.Letter == 0 && Time.GetTicksUsec() - t < 4e7) { while (_c.Current is { } m) _c.Answer(m, 0); await Frame(); } _c.Speed = 1; Look(Mid(), 150, 0.45f, 0.8f); await Wait(12); var near = l.Walkers.Where(w => l.Close(new Vector2(w.Pos.X, w.Pos.Z))).ToArray();
+            GD.Print($"event hour {_c.EventHour - d.Strikes:0.0}: {_c.Aflame.Count} houses burn; close to the fire {near.Length} on foot at {(near.Length == 0 ? 0 : near.Average(w => w.V)):0.0} m/s, {l.Idlers.Count(i => l.Close(new Vector2(i.Pos.X, i.Pos.Z)))} sit or stand outside, {l.Cars.Count(v => l.Close(new Vector2(v.Pos.X, v.Pos.Z)) && !v.Urgent)} cars, {l.Fled} drove off so far, {l.Lines} places with engines, {l.Cars.Count(v => v.Urgent)} engines, {l.Cars.Count(v => v.Urgent && v.V < 0.2f)} of them there"); await Snap($"flee {k} " + tag);
+            if (l.Cars.Where(v => v.Urgent).OrderBy(v => v.V).FirstOrDefault() is { } u) { Look(new Vector2(u.Pos.X, u.Pos.Z), 60, 0.4f, 0.8f); await Wait(3); await Snap($"flee {k} engine " + tag); }
+        }
+    }
+    async Task Menus(Vector2 at, string tag)
+    {
+        Look(at, 900, 0.7f, 0.5f); await Wait(6); _g.Hud.OpenDisasters(); await Wait(0.6); await Snap("menu disasters " + tag); _g.Hud.CloseWindow(); typeof(Hud).GetMethod("OpenNew", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(_g.Hud, null); await Wait(0.8); await Snap("menu new city " + tag); _g.Hud.CloseWindow(); _g.Hud.OpenMenu(); await Wait(0.6); await Snap("menu " + tag); _g.Hud.CloseWindow(); _g.SetTool(new DisasterTool(_c, Doom.Quake, 6.1f, (_, _) => { }, () => { })); Look(at, 9000, 1.1f, 0); await Wait(2); _g.Tool.Hover(at, false); await Snap("tool " + tag); _g.SetTool(null);
+    }
+    async Task Quake(Vector2 at, string tag)
+    {
+        Look(at, 520, 0.42f, 0.6f); await Wait(8); await Snap("quake 0 before " + tag); var d = _c.Start(Doom.Quake, F("size", 6.6f), at, 77, true); GD.Print("start " + (d != null) + " " + _c.Refused); ulong t = Time.GetTicksUsec(); while (d.Stage < Disaster.Struck && Time.GetTicksUsec() - t < 2e7) await Frame(); while (_c.HarmedCount == 0 && Time.GetTicksUsec() - t < 3e7) await Frame(); await Wait(1.6, false); await Snap("quake 1 shaking " + tag); if (_c.Buildings.Values.Where(b => b.Harm >= 1).OrderBy(b => b.Center.DistanceSquaredTo(at)).FirstOrDefault() is { } first) { Look(first.Center, 260, 0.45f, 0.6f); await Wait(0.8, false); await Snap("quake 1b dust " + tag); Look(at, 520, 0.42f, 0.6f); } GD.Print($"heaps {_g.Damage.Heaps}, bars {_g.Damage.Bars}"); await Wait(3, false); await Snap("quake 2 after " + tag);
+        while (d.Stage < Disaster.Passing && Time.GetTicksUsec() - t < 4e7) await Frame(); await Wait(2, false);
+        var ruin = _c.Buildings.Values.Where(b => b.Harm >= 1).OrderBy(b => b.Center.DistanceSquaredTo(at)).ToArray(); var hurt = _c.Buildings.Values.Where(b => b.Harm is >= 0.7f and < 1).OrderBy(b => b.Center.DistanceSquaredTo(at)).ToArray(); GD.Print($"{ruin.Length} down, {hurt.Length} unsafe, {_c.Outs.Count} roads out, heaps {_g.Damage.Heaps}, bars {_g.Damage.Bars}");
+        if (ruin.Length > 0) { Look(ruin[0].Center, 90, 0.55f, 0.6f); await Wait(5, false); await Snap("quake 3 ruin " + tag); } var road = _c.Outs.OrderBy(e => e.C.At(e.Length / 2).DistanceSquaredTo(at)).FirstOrDefault(); if (road != null) { Look(road.C.At(road.Length / 2), 110, 0.6f, 0.9f); await Wait(5, false); _g.Select(null, road); await Wait(0.5, false); await Snap("quake 4 road " + tag); _g.Select(null, null); }
+        if (hurt.Length > 0) { _g.Select(hurt[0], null); Look(hurt[0].Center, 120, 0.5f, 0.4f); await Wait(4, false); await Snap("quake 5 unsafe " + tag); _g.Select(null, null); }
+        Look(at, 1800, 0.65f, 0.6f); await Wait(3, false); await Snap("quake 6 far " + tag); t = Time.GetTicksUsec(); while (!_g.Hud.LetterOpen && Time.GetTicksUsec() - t < 6e7) { _c.Speed = 3; await Frame(); } await Wait(1, false); await Snap("quake 7 letter " + tag); while (_c.Current is { } m) GD.Print("LETTER " + m.Title + "\n" + m.Text + "\n" + string.Join("\n", m.Choices.Select(x => x.label + " -- " + x.tip)) + (_c.Current == m && m.Choices.Count > 0 ? Answered(m) : ""));
+    }
+    string Answered(Letter m) { _c.Answer(m, 0); return ""; }
+    async Task Fire(Vector2 at, string tag)
+    {
+        if (ShotRig.Arg("at") == "") for (int s = 1; s < 60; s++) if (_c.FireSpotForTest(s) is { } p) { at = p; break; } Look(at, 900, 0.5f, 0.6f); await Wait(6); var d = _c.Start(Doom.Wildfire, F("size", 3.4f), at, 9, true); GD.Print($"start {d != null} {_c.Refused} at {at}"); if (d == null) return; ulong t = Time.GetTicksUsec(); async Task Until(double eh, double limit) { while (_c.EventHour < d.Strikes + eh && d.Letter == 0 && Time.GetTicksUsec() - t < limit * 1e6) { while (_c.Current is { } m) _c.Answer(m, 0); if (_c.Paused) _c.Paused = false; await Frame(); } }
+        Vector2 Front() { int n = 0; var s = Vector2.Zero; int tn = W.SimN / 64; Vector2 best = at; float far = -1; foreach (var (k, m) in _c.Scars) for (int i = 0; i < m.Length; i++) if (m[i] > City.Char) { var p = new Vector2((k % tn * 64 + i % 64) * 16, (k / tn * 64 + i / 64) * 16); s += p; n++; float w = (p - at).Dot(City.WindOf(9)); if (w > far) { far = w; best = p; } } return best; }
+        await Until(1.5, 60); await Wait(0.5); await Snap("fire 1 start " + tag); _c.Speed = 3; await Until(7, 90); _c.Speed = 1; Look(Front(), 420, 0.38f, 0.9f); await Wait(5); await Snap("fire 2 front " + tag); Look(Front(), 1900, 0.6f, 0.5f); await Wait(4); await Snap("fire 3 far " + tag); GD.Print($"{_c.BurnedSquares} squares, {_c.Aflame.Count} houses on fire, {_g.Damage.FlamesUp} flames, {Engine.GetFramesPerSecond()} frames a second");
+        t = Time.GetTicksUsec(); _c.Speed = 3; while (_c.Aflame.Count == 0 && d.Letter == 0 && Time.GetTicksUsec() - t < 3e7) await Wait(0.2); _c.Speed = 1; if (_c.Aflame.Count > 0 && _c.Buildings.TryGetValue(_c.Aflame[0], out var b)) { Look(b.Center, 130, 0.45f, 0.8f); await Wait(4); await Snap("fire 4 homes " + tag); }
+        t = Time.GetTicksUsec(); _c.Speed = 4; while (!_g.Hud.LetterOpen && _c.Trouble != null && _c.Trouble.Stage < Disaster.Told && Time.GetTicksUsec() - t < 5e7) await Frame(); var mid = Front(); Look(at + City.WindOf(9) * 500, 1500, 0.7f, 0.5f); await Wait(4, false); await Snap("fire 5 after " + tag); GD.Print($"{_c.TollOf(d)} {_c.BurnedSquares} squares"); while (_c.Current is { } m) GD.Print("LETTER " + m.Title + "\n" + m.Text + "\n" + string.Join("\n", m.Choices.Select(x => x.label + " -- " + x.tip)) + Answered(m));
+        await Wait(3); await Snap("fire 6 scar " + tag);
+    }
+}

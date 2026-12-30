@@ -9,7 +9,7 @@ namespace CityGame;
 /// <summary>What a piece of the city is, for keeping the cities of several players the same.</summary>
 public enum Shard : byte { Height, Node, Edge, RailNode, RailEdge, Lot, Life, Zones, Trees, Line, Sect, /* the exact plots along a street, only sent when a square stays different after it was put right */ Plots }
 /// <summary>Everything that lies in no place. The first ones a player may change, the ones from Vital on only the host sends.</summary>
-public enum Sect { Rules, Time, Tax, Funding, Bonds, Centers, Props, Friends, Areas, Vital = 20, Books, Hoods, HoodMap, Demand, History, Desk, Fires, Crashes, Wear, Queues, Press }
+public enum Sect { Rules, Time, Tax, Funding, Bonds, Centers, Props, Friends, Areas, Vital = 20, Books, Hoods, HoodMap, Demand, History, Desk, Fires, Crashes, Wear, Queues, Press, Trouble }
 public readonly record struct ShardKey(Shard K, int Id)
 {
     /// <summary>One of 4096 drawers, the same on every computer.</summary>
@@ -23,14 +23,14 @@ public sealed partial class City
     public bool Shared; /// <summary>The other players' computers count the traffic themselves instead of getting it from the host. Set by the host in dev mode.</summary>
     public bool GuestsCount; /// <summary>Hands something only the host can do over to it. Null for whoever runs the city.</summary>
     public Action<Wish, string, double> Ask;
-    public enum Wish : byte { Answer, Month, Hour, Fire, Crash, Reshape, Count, Repave, SetHour, Finish, Level, Land, Wear }
+    public enum Wish : byte { Answer, Month, Hour, Fire, Crash, Reshape, Count, Repave, SetHour, Finish, Level, Land, Wear, Trouble }
     bool Wishes(Wish w, string s = "", double x = 0) { if (!Guest) return false; Ask?.Invoke(w, s, x); return true; }
     /// <summary>The host does what another player asked for.</summary>
     public void Grant(Wish w, string s, double x)
     {
         int id = (int)Math.Clamp(x, int.MinValue, int.MaxValue); switch (w)
         {
-            case Wish.Answer: if (Desk.Find(l => l.Id == s) is { } let) Answer(let, Math.Clamp(id, 0, Math.Max(0, let.Choices.Count - 1))); break; case Wish.Repave: Resurface(Math.Clamp(x, 0, 1e15)); break;
+            case Wish.Trouble: GrantTrouble(s); break; case Wish.Answer: if (Desk.Find(l => l.Id == s) is { } let) Answer(let, Math.Clamp(id, 0, Math.Max(0, let.Choices.Count - 1))); break; case Wish.Repave: Resurface(Math.Clamp(x, 0, 1e15)); break;
             case Wish.Month: if (Free) DevMonth(); break; case Wish.Hour: if (Free) DevHour(); break; case Wish.SetHour: if (Free) SetHour(Math.Clamp(x, 0, 24)); break; case Wish.Reshape: if (Free) DevReshape(); break; case Wish.Count: if (Free) StartTraffic(); break; case Wish.Finish: if (Free) FinishAll(); break; case Wish.Wear: if (Free) DevWear(x > 0 ? 0.9f : 0); break;
             case Wish.Fire: if (Free && Buildings.TryGetValue(id, out var b)) Ignite(b); break; case Wish.Crash: if (Free && Net.Edges.TryGetValue(id, out var e)) DevCrash(e); break; case Wish.Level: if (Free && Buildings.TryGetValue(id, out var h)) DevLevel(h, s == "-" ? -1 : 1); break;
         }
@@ -133,11 +133,18 @@ public sealed partial class City
         static ushort Cm(float h) => (ushort)Math.Clamp(MathF.Round((h + 100) * 100), 0, 65535);
         static byte[] OfNode(NodeRec n) { var f = new Wire(); f.X(ref n.P); f.X(ref n.Y); f.X(ref n.Set); f.W.Write((ushort)n.Links.Length); foreach (var k in n.Links) { f.W.Write(k.From); f.W.Write(k.Lane); f.W.Write(k.To); f.W.Write(k.Into); } return f.Bytes; }
         static NodeRec ToNode(int id, byte[] b) { var f = new Wire(b); var n = new NodeRec { Id = id }; f.X(ref n.P); f.X(ref n.Y); f.X(ref n.Set); n.Links = new LaneLink[f.R.ReadUInt16()]; for (int i = 0; i < n.Links.Length; i++) n.Links[i] = new(f.R.ReadInt32(), f.R.ReadSByte(), f.R.ReadInt32(), f.R.ReadSByte()); return n; }
-        static byte[] OfEdge(EdgeRec e) { var f = new Wire(); f.W.Write(e.A); f.W.Write(e.B); f.W.Write(e.Kind); f.W.Write(e.C.IsArc); if (e.C.IsArc) { var c = e.C.C; f.X(ref c); f.W.Write(e.C.R); f.W.Write(e.C.A0); f.W.Write(e.C.Sweep); } else { var a = e.C.A; var b = e.C.B; f.X(ref a); f.X(ref b); } f.W.Write((ushort)e.Y.Length); for (int i = 0; i < e.Y.Length; i++) { f.W.Write(e.Y[i]); f.W.Write(e.Bridge[i]); } f.W.Write(e.Name); f.W.Write(e.Opt); f.W.Write((byte)e.Cross.Length); foreach (float x in e.Cross) f.W.Write(x); return f.Bytes; }
+        /// <summary>The line of a road: 0 a straight, 1 an arc, 2 a road that winds, with its pieces.</summary>
+        static void Way(Wire f, in Curve2 c) { if (c.Links is { } l) { f.W.Write((byte)2); f.W.Write((ushort)l.P.Length); foreach (var p in l.P) Way(f, p); return; } f.W.Write(c.IsArc); if (c.IsArc) { var m = c.C; f.X(ref m); f.W.Write(c.R); f.W.Write(c.A0); f.W.Write(c.Sweep); } else { var a = c.A; var b = c.B; f.X(ref a); f.X(ref b); } }
+        static Curve2 Way(Wire f, bool whole = true)
+        {
+            var r = f.R; byte form = r.ReadByte(); if (form == 2 && whole) { var l = new Curve2[r.ReadUInt16()]; if (l.Length is < 2 or > 4000) throw new InvalidDataException("odd road"); for (int i = 0; i < l.Length; i++) if (!float.IsFinite((l[i] = Way(f, false)).Length)) throw new InvalidDataException("odd road"); return CityGame.Chain.Exact(l); }
+            if (form != 0) { var m = Vector2.Zero; f.X(ref m); return Curve2.Arc(m, r.ReadSingle(), r.ReadSingle(), r.ReadSingle()); } Vector2 p = default, q = default; f.X(ref p); f.X(ref q); return Curve2.Line(p, q);
+        }
+        static byte[] OfEdge(EdgeRec e) { var f = new Wire(); f.W.Write(e.A); f.W.Write(e.B); f.W.Write(e.Kind); Way(f, e.C); f.W.Write((ushort)e.Y.Length); for (int i = 0; i < e.Y.Length; i++) { f.W.Write(e.Y[i]); f.W.Write(e.Bridge[i]); } f.W.Write(e.Name); f.W.Write(e.Opt); f.W.Write((byte)e.Cross.Length); foreach (float x in e.Cross) f.W.Write(x); f.W.Write((byte)e.Signs.Length); foreach (var q in e.Signs) { f.W.Write(q.S); f.W.Write((byte)q.Look); f.W.Write(q.Words); } return f.Bytes; }
         static EdgeRec ToEdge(int id, byte[] b)
         {
-            var f = new Wire(b); var r = f.R; var e = new EdgeRec { Id = id, A = r.ReadInt32(), B = r.ReadInt32(), Kind = r.ReadByte() }; if (r.ReadBoolean()) { var c = Vector2.Zero; f.X(ref c); e.C = Curve2.Arc(c, r.ReadSingle(), r.ReadSingle(), r.ReadSingle()); } else { Vector2 p = default, q = default; f.X(ref p); f.X(ref q); e.C = Curve2.Line(p, q); }
-            int n = r.ReadUInt16(); if (n < 2 || !float.IsFinite(e.C.Length) || e.C.Length > 20000) throw new InvalidDataException("odd road"); e.Y = new float[n]; e.Bridge = new bool[n]; for (int i = 0; i < n; i++) { f.X(ref e.Y[i]); e.Bridge[i] = r.ReadBoolean(); } e.Name = r.ReadString(); e.Opt = r.ReadUInt16(); e.Cross = new float[r.ReadByte()]; for (int i = 0; i < e.Cross.Length; i++) f.X(ref e.Cross[i]); return e;
+            var f = new Wire(b); var r = f.R; var e = new EdgeRec { Id = id, A = r.ReadInt32(), B = r.ReadInt32(), Kind = r.ReadByte() }; e.C = Way(f);
+            int n = r.ReadUInt16(); if (n < 2 || !float.IsFinite(e.C.Length) || e.C.Length > 20000) throw new InvalidDataException("odd road"); e.Y = new float[n]; e.Bridge = new bool[n]; for (int i = 0; i < n; i++) { f.X(ref e.Y[i]); e.Bridge[i] = r.ReadBoolean(); } e.Name = r.ReadString(); e.Opt = r.ReadUInt16(); e.Cross = new float[r.ReadByte()]; for (int i = 0; i < e.Cross.Length; i++) f.X(ref e.Cross[i]); e.Signs = new RoadSign[r.ReadByte()]; for (int i = 0; i < e.Signs.Length; i++) e.Signs[i] = new(r.ReadSingle(), (Look)r.ReadByte(), r.ReadString()); return e;
         }
         /// <summary>What a building is and where it stands.</summary>
         static void LotOf(Wire f, Building b)
@@ -149,7 +156,7 @@ public sealed partial class City
         /// <summary>How a building is doing. Its age is left out: that moves on by itself.</summary>
         static void LifeOf(Wire f, Building b)
         {
-            byte st = (byte)((byte)b.State | (b.Powered ? 16 : 0) | (b.Watered ? 32 : 0)); f.X(ref st); if (f.Reads) { b.State = (BuildState)(st & 15); b.Powered = (st & 16) > 0; b.Watered = (st & 32) > 0; } f.X(ref b.Level); f.Step(ref b.Progress, 1 / 60000f); f.Step(ref b.Occupancy, 1 / 50000f); f.Step(ref b.Desirability, 0.01f, -300); f.Tiny(ref b.Burnt, 0.01f); f.Step(ref b.Growth, 0.05f, -100); f.Step(ref b.Unhappy, 0.05f, -100);
+            byte st = (byte)((byte)b.State | (b.Powered ? 16 : 0) | (b.Watered ? 32 : 0)); f.X(ref st); if (f.Reads) { b.State = (BuildState)(st & 15); b.Powered = (st & 16) > 0; b.Watered = (st & 32) > 0; } f.X(ref b.Level); f.Step(ref b.Progress, 1 / 60000f); f.Step(ref b.Occupancy, 1 / 50000f); f.Step(ref b.Desirability, 0.01f, -300); f.Tiny(ref b.Burnt, 0.01f); f.Tiny(ref b.Harm, 0.01f); f.X(ref b.Cause); f.Step(ref b.Growth, 0.05f, -100); f.Step(ref b.Unhappy, 0.05f, -100);
             bool more = b.IsHome; f.X(ref more); if (more) { f.Tiny(ref b.Commute, 0.5f); f.Step(ref b.Education, 0.1f); for (int i = 0; i < 3; i++) { f.Tiny(ref b.Schooled[i], 0.01f); f.Tiny(ref b.Taught[i], 0.01f); } } /* who uses a clinic or a school every computer works out by itself (UpdateServices) */
         }
         static void LineOf(Wire f, MyLine l)
@@ -189,7 +196,7 @@ public sealed partial class City
                 }
                 case Sect.History: { int n = f.Count(c.History.Count); if (r) c.History.Clear(); for (int i = 0; i < n; i++) { var (d, p, j, m) = r ? default : c.History[i]; f.X(ref d); f.X(ref p); f.X(ref j); f.X(ref m); if (r) c.History.Add((d, p, j, m)); } break; }
                 case Sect.Desk: { int n = f.Count(c.Desk.Count, 100); if (!r) { foreach (var l in c.Desk) f.W.Write(l.Id); break; } var ids = new List<string>(); for (int i = 0; i < n; i++) ids.Add(f.R.ReadString()); bool gone = c.Desk.RemoveAll(l => !ids.Contains(l.Id)) > 0; foreach (string id in ids) c.Send(id); if (gone) c.DeskChanged?.Invoke(); break; }
-                case Sect.Fires: Fires(f); break;
+                case Sect.Fires: Fires(f); break; case Sect.Trouble: c.TroubleWire(f); break;
                 case Sect.Crashes: { int n = f.Count(c._crashed.Count, 10000); if (!r) { foreach (var e in c._crashed) f.W.Write(e.Id); break; } var now = new HashSet<int>(); for (int i = 0; i < n; i++) now.Add(f.R.ReadInt32()); foreach (var e in c._crashed.ToArray()) if (!now.Contains(e.Id)) { e.Crash = 0; c._crashed.Remove(e); } foreach (int id in now) if (c.Net.Edges.TryGetValue(id, out var e) && !c._crashed.Contains(e)) { e.Crash = 3; c._crashed.Add(e); c.Crashed?.Invoke(e); } break; }
                 case Sect.Wear: { int[] id = r ? null : c.Net.Edges.Values.Where(e => e.Wear > 0.004f).Select(e => e.Id).ToArray(); f.Many(ref id); var w = r ? new byte[id.Length] : id.Select(i => (byte)Math.Clamp(MathF.Round(c.Net.Edges[i].Wear * 200), 0, 255)).ToArray(); if (!r) { f.W.Write(w); break; } f.R.Read(w); foreach (var e in c.Net.Edges.Values) e.Wear = 0; for (int i = 0; i < id.Length; i++) if (c.Net.Edges.TryGetValue(id[i], out var e)) e.Wear = w[i] / 200f; break; }
                 case Sect.Queues: { int[] id = r ? null : c.Net.Edges.Values.Where(e => !e.T.IsPath).Select(e => e.Id).ToArray(); f.Many(ref id); float[] a = r ? null : new float[id.Length * 8]; if (!r) for (int i = 0; i < id.Length; i++) { var e = c.Net.Edges[id[i]]; for (int w = 0; w < 2; w++) { a[i + id.Length * w] = e.Queue[w]; a[i + id.Length * (2 + w)] = e.Fill[w]; a[i + id.Length * (4 + w)] = e.Inflow[w]; a[i + id.Length * (6 + w)] = e.Blocked[w]; } } f.Many(ref a); if (r && a.Length == id.Length * 8) for (int i = 0; i < id.Length; i++) if (c.Net.Edges.TryGetValue(id[i], out var e)) for (int w = 0; w < 2; w++) { e.Queue[w] = a[i + id.Length * w]; e.Fill[w] = a[i + id.Length * (2 + w)]; e.Inflow[w] = a[i + id.Length * (4 + w)]; e.Blocked[w] = a[i + id.Length * (6 + w)]; } break; }
@@ -213,7 +220,7 @@ public sealed partial class City
         {
             _pulse++; void Sec(Sect s) => _dirty.Add(new(Shard.Sect, (int)s)); foreach (var s in Sects) if (Two(s) && (s < Sect.Props || _pulse % 6 == (int)s % 6)) Sec(s); if (_c.LinesVersion != _linesWere || _pulse % 5 == 0) { _linesWere = _c.LinesVersion; foreach (var l in _c.MyLines) _dirty.Add(new(Shard.Line, l.Id)); foreach (var k in _seen.Keys) if (k.K == Shard.Line) _dirty.Add(k); }
             if (_guest) return; if (_ids.Length == 0 || _scan >= _ids.Length) { _ids = _c.Buildings.Keys.ToArray(); _scan = 0; } int share = Math.Max(200, _ids.Length / ScanShare); for (int i = 0; i < share && _scan < _ids.Length; i++) _dirty.Add(new(Shard.Life, _ids[_scan++]));
-            Sec(Sect.Desk); Sec(Sect.Crashes); if (_c.Blazes.Count > 0 || _pulse % 4 == 0) Sec(Sect.Fires); if (_pulse % 4 == 1) { Sec(Sect.Vital); Sec(Sect.Demand); } if (_pulse % 8 == 2) { Sec(Sect.Books); Sec(Sect.Press); } if (_pulse % 16 == 3) Sec(Sect.Hoods); if (_pulse % 24 == 5) Sec(Sect.Wear); if (_pulse % 24 == 9) Sec(Sect.HoodMap); if (_pulse % 12 == 7 && !_c.GuestsCount) Sec(Sect.Queues);
+            if (_pulse % 2 == 0) Sec(Sect.Trouble); Sec(Sect.Desk); Sec(Sect.Crashes); if (_c.Blazes.Count > 0 || _pulse % 4 == 0) Sec(Sect.Fires); if (_pulse % 4 == 1) { Sec(Sect.Vital); Sec(Sect.Demand); } if (_pulse % 8 == 2) { Sec(Sect.Books); Sec(Sect.Press); } if (_pulse % 16 == 3) Sec(Sect.Hoods); if (_pulse % 24 == 5) Sec(Sect.Wear); if (_pulse % 24 == 9) Sec(Sect.HoodMap); if (_pulse % 12 == 7 && !_c.GuestsCount) Sec(Sect.Queues);
             if (_c.HoodVersion != _hoodsWere || _c.RoadsVersion != _roadsWere) { _hoodsWere = _c.HoodVersion; _roadsWere = _c.RoadsVersion; Sec(Sect.HoodMap); } if (_c.History.Count != _historyWas) { _historyWas = _c.History.Count; Sec(Sect.History); }
         }
         List<(ShardKey k, byte[] b)> Collect()

@@ -74,7 +74,7 @@ public sealed partial class City
     /// <summary>How far down its highway each piece begins, so that a wave runs on from one piece into the one before.</summary>
     void Chain()
     {
-        _chainFor = RoadsVersion; _chain.Clear(); static bool Big(RoadEdge e) => e.T.Fast && e.T.Kind != RoadKind.Ramp;
+        static bool Big(RoadEdge e) => e.T.Fast && e.T.Kind != RoadKind.Ramp; if (_chainFor >= 0 && !Touched(_chainFor, Big)) { _chainFor = RoadsVersion; return; } _chainFor = RoadsVersion; _chain.Clear();
         (RoadEdge, int) After(RoadEdge e, int w) { var n = w == 0 ? e.B : e.A; if (n.Outside) return (null, 0); var d = w == 0 ? e.C.Dir(e.Length) : -e.C.Dir(0); RoadEdge best = null; int bw = 0; float most = 0.5f; foreach (var x in n.Edges) { if (x == e || !Big(x)) continue; int xw = x.A == n ? 0 : 1; if (xw == 1 && x.T.OneWay) continue; float c = d.Dot(xw == 0 ? x.C.Dir(0) : -x.C.Dir(x.Length)); if (c > most) { most = c; best = x; bw = xw; } } return (best, bw); }
         var all = Net.Edges.Values.Where(Big).SelectMany(e => e.T.OneWay ? new[] { (e, 0) } : new[] { (e, 0), (e, 1) }).ToList(); var led = new HashSet<int>(); foreach (var (e, w) in all) { var (x, xw) = After(e, w); if (x != null) led.Add(x.Id * 2 + xw); }
         void Walk(RoadEdge e, int w) { float at = (e.Id * 389 + w * 211) % 5000; while (e != null && _chain.TryAdd(e.Id * 2 + w, at)) { at += e.Length; (e, w) = After(e, w); } }

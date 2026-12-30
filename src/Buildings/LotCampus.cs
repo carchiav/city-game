@@ -45,7 +45,9 @@ sealed partial class Lot
         float hw = cw * 4, hd = cd * 4; if (l == Look.UcScience) return HallPlan(-hw + 3, -hd + 3, hw - 3, hd - (cd * 8 > 34 ? 6 : 4), 22, variant, out _, out _, out _); if (l == Look.UcHall) return HallPlan(-hw + 2.6f, -hd + 2.6f, hw - 2.6f, hd - 3.6f, 14.5f, variant, out _, out _, out _);
         return l == Look.UcTower || CampusFloors(l, stage) > 8 ? Rect(-hw + 2.6f, -hd + 2.6f, hw - 2.6f, hd - 3.6f) : HallPlan(-hw + 2.6f, -hd + 2.6f, hw - 2.6f, hd - (cd * 8 > 34 ? 5 : 3.4f), 17, variant, out _, out _, out _);
     }
-    static bool InPlan(Vector2[] p, float x, float z, float room = 2) { foreach (var (a, b) in new[] { (0f, 0f), (room, 0f), (-room, 0f), (0f, room), (0f, -room) }) if (CityGame.Poly.Contains(p, new Vector2(x + a, z + b))) return true; return false; }
+    static bool InPlan(Vector2[] p, float x, float z, float room = 2) { foreach (var (a, b) in new[] { (0f, 0f), (room, 0f), (-room, 0f), (0f, room), (0f, -room) }) if (Within(p, x + a, z + b)) return true; return false; }
+    /// <summary>Whether a point lies in an outline of any shape, with corners that go in as well. Poly.Contains only knows shapes without them.</summary>
+    static bool Within(Vector2[] p, float x, float z) { bool inside = false; for (int i = 0, j = p.Length - 1; i < p.Length; j = i++) if (p[i].Y > z != p[j].Y > z && x < (p[j].X - p[i].X) * (z - p[i].Y) / (p[j].Y - p[i].Y) + p[i].X) inside = !inside; return inside; }
     /// <summary>Lawn, eucalyptus and a paved way to the door around a hall.</summary>
     void HallGrounds(Vector2[] p, float doorX, float doorZ, bool court)
     {

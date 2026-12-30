@@ -41,9 +41,9 @@ public sealed partial class City
     /// </summary>
     void Flowing(double hours, double clock, bool whole = false)
     {
-        TurnLanes(); if (_flowFor != RoadsVersion) { _flowFor = RoadsVersion; _flowNodes = Net.Nodes.Values.Where(n => n.Legs.Length > 0).ToArray(); _flowAt = _planAt = 0; foreach (var e in Net.Edges.Values) { e.Now.Unlay(); e.Plan.Unlay(); } } int all = _flowNodes.Length; if (all == 0) return;
+        TurnLanes(); if (_flowFor != RoadsVersion) using (Lapse("queues after an edit")) { _flowFor = RoadsVersion; _flowNodes = Net.Nodes.Values.Where(n => n.Legs.Length > 0).ToArray(); _flowAt = _planAt = 0; foreach (var e in Net.Edges.Values) { e.Now.Unlay(); e.Plan.Unlay(); } } int all = _flowNodes.Length; if (all == 0) return;
         void Run(double by, float step, float at, bool plan, ref double owed, ref int next) { owed += by / step * all; int todo = (int)Math.Min(owed, all * 6.0); owed -= todo; for (int k = 0; k < todo; k++) { Pass(_flowNodes[next], at, step, plan); if (++next == all) next = 0; } }
-        float h = PlanHour; Run(clock, whole ? FlowStep : FlowNow, Hour, false, ref _flowOwed, ref _flowAt); Run(hours, FlowStep, h, true, ref _planOwed, ref _planAt);
+        float h = PlanHour; if (_warmAt < 0) Run(clock, whole ? FlowStep : FlowNow, Hour, false, ref _flowOwed, ref _flowAt); Run(hours, FlowStep, h, true, ref _planOwed, ref _planAt);
         // In the quiet of the night: remember how badly each road was held up yesterday. Drivers plan around it.
         // A city that was just opened goes on with what its drivers knew when it was saved.
         int day = Date.Month; if (_flowDay < 0) { _flowDay = day; foreach (var e in Net.Edges.Values) for (int w = 0; w < 2; w++) e.Held[w] = e.Blocked[w]; } if (day != _flowDay && h > 3) { _flowDay = day; Learn(); }
@@ -87,7 +87,14 @@ public sealed partial class City
         var x = e.Now; if (Junctions.OldExits || x.Meant[0] <= 0.5f) return busy; int lanes = Math.Max(1, e.CarLanes(0)); float real = Math.Max(x.Fill[0], x.Inflow[0] / (Junctions.Sat * lanes)); bool stands = x.Queue[0] * Junctions.Real * Junctions.Room / lanes >= 26; /* metres, as on the map */ return x.Runs(0, lanes) && !stands ? Math.Min(real, 0.8f) : real;
     }
     /// <summary>Fills the streets with the queues of this hour at once, after a city is opened: the last four hours in a moment.</summary>
-    public void WarmUp() { Flowing(0, 0); _flowOwed = 0; foreach (var e in Net.Edges.Values) e.Now.Empty(); for (float t = -4 + FlowStep; t < 0.01f; t += FlowStep) foreach (var n in _flowNodes) Pass(n, Mathf.PosMod(Hour + t, 24), FlowStep, false); }
+    /// <summary>The same for a very big city that is on screen already: a share of the junctions a frame, for about four seconds, instead of all of them in one frame of more than a second. The queues in the streets wait for it.</summary>
+    public void WarmSoon() { if (Net.Edges.Count < BigFrom) { WarmUp(); return; } Flowing(0, 0); foreach (var e in Net.Edges.Values) e.Now.Empty(); _warmAt = 0; _warmHour = Hour; }
+    int _warmAt = -1; float _warmHour; const int WarmSteps = 20, WarmFrames = 240;
+    void Warming()
+    {
+        if (_flowFor != RoadsVersion) { Flowing(0, 0); _warmAt -= _warmAt % Math.Max(1, _flowNodes.Length); } int all = _flowNodes.Length; for (int k = all * WarmSteps / WarmFrames + 1; k > 0; k--) { int step = all == 0 ? WarmSteps : _warmAt / all; if (step >= WarmSteps) { _warmAt = -1; _flowOwed = 0; return; } Pass(_flowNodes[_warmAt++ % all], Mathf.PosMod(_warmHour - 4 + FlowStep * (step + 1), 24), FlowStep, false); }
+    }
+    public void WarmUp() { _warmAt = -1; Flowing(0, 0); _flowOwed = 0; foreach (var e in Net.Edges.Values) e.Now.Empty(); for (float t = -4 + FlowStep; t < 0.01f; t += FlowStep) foreach (var n in _flowNodes) Pass(n, Mathf.PosMod(Hour + t, 24), FlowStep, false); }
 
     void Pass1(RoadNode n, float h, float dt, bool plan)
     {
@@ -102,7 +109,7 @@ public sealed partial class City
             _out[i] = 0; for (int j = 0; j < k; j++) _mv[i * k + j] = 0; if (!L[i].CanArrive) continue; var e = L[i].E; int w = L[i].Way; var me = On(e);
             // A full road ahead lets nobody in: that is how a jam climbs back from junction to junction.
             float shut = 0, most = 0; int ahead = 0; for (int j = 0; j < k; j++) if (_sh[i * k + j] > 0) { var o = L[j].E; int ow = L[j].AtStart ? 0 : 1; float x = _sh[i * k + j] * Mathf.SmoothStep(0.75f, 1f, Full(On(o), o, ow)); shut += x; if (x > most) { most = x; ahead = o.Id; } }
-            float cap = _cap[i] * (1 - 0.92f * shut) * GateShare(e), full;
+            float cap = _cap[i] * (1 - 0.92f * shut) * GateShare(e) * (e.ShutFor > 0 ? OutShare : 1), full;
             if (k == 2 && e.T.IsRamp && L[1 - i].CanLeave && L[1 - i].E.T.IsRamp && !Junctions.OldExits) cap = Math.Min(_cap[i] * GateShare(e), Takes(On(L[1 - i].E), L[1 - i].E, dt)); /* the next piece of the same ramp */
             if (Junctions.Exits(n, i)) full = Exiting(n, i, h, dt, plan);
             else

@@ -8,7 +8,7 @@ public partial class CameraRig : Node3D
 {
     public Camera3D Cam; public HeightField Hf; public Vector3 Focus = new(4096, 20, 4096); public float Dist = 900, Yaw = 0.6f, Pitch = 0.85f; Vector3 _f; float _d, _y, _p; public bool Locked; public bool EdgeScroll; /// <summary>Counts up whenever the player moves the view, so that whatever steers it can let go.</summary>
     public int Touched;
-    public Vector3? Follow; const float MinD = 7; float MaxD => Math.Max(5200, W.Size * 0.72f) * (Beyond ? 2.2f : 1); /// <summary>While land is being bought the view may leave the map.</summary>
+    /* added to where the camera is, by an earthquake */ public Vector3 Jolt; public Vector3? Follow; const float MinD = 7; float MaxD => Math.Max(5200, W.Size * 0.72f) * (Beyond ? 2.2f : 1); /// <summary>While land is being bought the view may leave the map.</summary>
     public bool Beyond;
 
     public override void _Ready() { Cam = new Camera3D { Near = 0.4f, Far = 26000, Fov = 48 }; AddChild(Cam); Cam.MakeCurrent(); Jump(); }
@@ -48,7 +48,7 @@ public partial class CameraRig : Node3D
     void Apply()
     {
         if (Cam == null) return; var dir = new Vector3(MathF.Sin(_y) * MathF.Cos(_p), MathF.Sin(_p), MathF.Cos(_y) * MathF.Cos(_p)); var at = _f + dir * _d; if (Hf != null) at.Y = Math.Max(at.Y, Math.Max(Hf.Sample(at.X, at.Z), 0) + 1.3f);
-        Cam.GlobalPosition = at; Cam.LookAt(_f, MathF.Abs(dir.Y) > 0.9995f ? new Vector3(-MathF.Sin(_y), 0, -MathF.Cos(_y)) : Vector3.Up); Cam.Near = Math.Clamp(_d * 0.01f, 0.15f, 6); Cam.Far = Math.Max(26000, _d * 2 + 22000);
+        Cam.GlobalPosition = at + Jolt; Cam.LookAt(_f - Jolt * 0.5f, MathF.Abs(dir.Y) > 0.9995f ? new Vector3(-MathF.Sin(_y), 0, -MathF.Cos(_y)) : Vector3.Up); Cam.Near = Math.Clamp(_d * 0.01f, 0.15f, 6); Cam.Far = Math.Max(26000, _d * 2 + 22000);
     }
     public float Shown => _d; public Vector3 ShownFocus => _f;
 }

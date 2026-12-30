@@ -33,7 +33,7 @@ public sealed class Building
     /// <summary>How much of it stands at this moment. It grows evenly, whatever the beats do, and may finish a few seconds after the city counts it as done. now: City.BeatTime.</summary>
     public float Rise(double now)
     {
-        if (!Rising) return 1; bool busy = State == BuildState.Construction; float r = PerBeat; double up = (now - _began) * r;
+        if (!Rising) return 1; if (Harm >= 1) return 0; bool busy = State == BuildState.Construction; float r = PerBeat; double up = (now - _began) * r;
         if (!(Math.Abs(up - Progress) <= 2.2 * r)) { if (!busy) { _began = double.NaN; return 1; } _began = now - Progress / r; up = Progress; } // just begun, just loaded, or set by hand
         if (up >= 1 && !busy) _began = double.NaN; return (float)Math.Clamp(up, 0, 1);
     }
@@ -56,7 +56,8 @@ public sealed class Building
     public bool Garage => Civic == null && Lots.DigsDown(Look) && (City.Dense(Zone) || Cellar && Zone is Zone.ResMed or Zone.ComMed or Zone.OffMed);
     /// <summary>1 to 5: how well the building is kept and equipped. Growth runs from -1 to 1 between two levels. Stage0 is the size it was built at.</summary>
     public byte Level = 1, Stage0; public float Growth; /// <summary>Fire damage, 0 to 1, until it is repaired.</summary>
-    public float Burnt;
+    public float Burnt; /// <summary>Damage from a disaster, 0 to 1, until it is repaired: from 0.3 on part of it is empty, from 0.7 on all of it, at 1 it is down (Disasters.cs). And which Doom it was.</summary>
+    public float Harm; public byte Cause; public float Hurt => Math.Max(Burnt, Harm);
     /// <summary>The trees that belong to the lot are in the ground.</summary>
     public bool Planted;
     // Rendering: set by BuildingView.
@@ -153,13 +154,20 @@ public sealed class CivicDef
         new() { Look = Look.ParkingLot, Group = "Parking", Name = "Parking lot", Blurb = "A surface lot. Cheap for each car, but it takes land.", Cost = 2300000, Monthly = 4500, Bays = 51, Radius = 300, Value = -0.08f },
         new() { Look = Look.ParkingSolar, Group = "Parking", Name = "Solar parking lot", Blurb = "Rows of cars under solar roofs, with chargers. Makes a little power.", Cost = 6800000, Monthly = 9000, Bays = 94, Power = 5, Radius = 320 },
         new() { Look = Look.ParkingGarage, Group = "Parking", Name = "Parking garage", Blurb = "Five decks and a roof. What a dense center needs, because apartments and towers have a garage for only one in four.", Cost = 21000000, Monthly = 38000, Jobs = 3, Bays = 290, Radius = 340, Value = -0.04f },
-        new() { Look = Look.TrainStation, Group = "Transit", Name = "Train station", Blurb = "Comes with its own piece of track at the back: join it to other stations, then draw a train line between them under Transit.", Cost = 34000000, Monthly = 85000, Jobs = 24, Stop = RoadKind.Rail, TrackZ = -7.5f, Radius = 1100, Noise = 0.25f, Value = 0.10f, CapC = 600 },
+        new() { Look = Look.TrainStation, Group = "Transit", Name = "Train station", Blurb = "Comes with its own piece of track at the back. A train line joins it to the next one.", Cost = 34000000, Monthly = 85000, Jobs = 24, Stop = RoadKind.Rail, TrackZ = -7.5f, Radius = 1100, Noise = 0.25f, Value = 0.10f, CapC = 600 },
         new() { Look = Look.TrainTransfer, Group = "Transit", Name = "Transfer station", Blurb = "Two tracks that cross at a right angle, one above the other, with stairs between the platforms. Riders change lines here in under a minute. Join each track to other stations.", Cost = 72000000, Monthly = 170000, Jobs = 46, Stop = RoadKind.Rail, TrackZ = Lot.LowTrackZ, CrossX = Lot.HighTrackX, Radius = 1500, Noise = 0.3f, Value = 0.12f, CapC = 1200 },
-        new() { Look = Look.SubwayStation, Group = "Transit", Name = "Subway station", Blurb = "Stairs and a lift down to the platform, on a small lot. Comes with its own piece of tunnel along the street: join it to the next station, then draw a subway line between them under Transit.", Cost = 46000000, Monthly = 78000, Jobs = 14, Stop = RoadKind.Subway, TrackZ = 0, Radius = 900, Value = 0.14f, CapC = 450 },
-        new() { Look = Look.TramDepot, Group = "Transit", Name = "Streetcar depot", Blurb = "Room for 30 streetcars. Lay rails in the street with the card next to it, then draw a streetcar line along them.", Cost = 29000000, Monthly = 95000, Jobs = 38, Radius = 200, Noise = 0.2f, Value = -0.05f },
-        new() { Look = Look.BusDepot, Group = "Transit", Name = "Bus depot", Blurb = "Room for 45 buses. They run on the bus lines you draw under Transit.", Cost = 38000000, Monthly = 120000, Each = 0f, Radius = 200, Jobs = 60, Noise = 0.25f, Value = -0.05f },
+        new() { Look = Look.SubwayStation, Group = "Transit", Name = "Subway station", Blurb = "Stairs and a lift down to the platform, on a small lot. A subway line joins it to the next one.", Cost = 46000000, Monthly = 78000, Jobs = 14, Stop = RoadKind.Subway, TrackZ = 0, Radius = 900, Value = 0.14f, CapC = 450 },
+        new() { Look = Look.TramDepot, Group = "Transit", Name = "Streetcar depot", Blurb = "Room for 30 streetcars. The first one comes with a streetcar line.", Cost = 29000000, Monthly = 95000, Jobs = 38, Radius = 200, Noise = 0.2f, Value = -0.05f },
+        new() { Look = Look.BusDepot, Group = "Transit", Name = "Bus depot", Blurb = "Room for 45 buses. The first one comes with a bus line.", Cost = 38000000, Monthly = 120000, Each = 0f, Radius = 200, Jobs = 60, Noise = 0.25f, Value = -0.05f },
     };
-    public static CivicDef Of(Look l) => All.FirstOrDefault(d => d.Look == l);
+    /// <summary>Landmarks that do the work of a service. They stand with the landmarks in the menu, not with the services.</summary>
+    static readonly CivicDef[] Also =
+    {
+        new() { Look = Look.LmCostaCanyon, Group = "Education", Name = "High school", Blurb = "", Cost = 260000000, Monthly = 420000, Each = 1500f, HalfState = true, High = 1f, Students = 2000, Jobs = 140, Radius = 1900, Value = 0.12f },
+        new() { Look = Look.LmDieguito, Group = "Education", Name = "High school", Blurb = "", Cost = 210000000, Monthly = 390000, Each = 1500f, HalfState = true, High = 1f, Students = 1900, Jobs = 130, Radius = 1900, Value = 0.12f },
+        new() { Look = Look.LmSdsu, Group = "Education", Name = "College", Blurb = "", Cost = 1900000000, Monthly = 4200000, Each = 1000f, HalfState = true, College = 1f, Students = 34000, Jobs = 8000, Radius = 5200, Value = 0.15f, CapC = 6000, CapI = 3000 },
+    };
+    public static CivicDef Of(Look l) => All.FirstOrDefault(d => d.Look == l) ?? (l >= Look.LmDieguito ? Also.FirstOrDefault(d => d.Look == l) : null);
 }
 
 /// <summary>What the simulation builds for a developer type on a zone at a given size.</summary>

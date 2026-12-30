@@ -34,8 +34,9 @@ public static class EnvShared
     public static event Action<Rect2I> CoverChanged;
     public static void NotifyCover(Rect2I r) => CoverChanged?.Invoke(r);
 
+    public static ImageTexture NoScar;
     /// <summary>Registers the global uniforms that the env_ shaders use. Must run before those shaders are loaded.</summary>
-    public static void EnsureGlobals()
+    public static void EnsureGlobals() /* burned ground: DisasterView fills it */
     {
         if (_ready) { PushRegion(); return; }
         _ready = true;
@@ -50,6 +51,7 @@ public static class EnvShared
         Add("env_zenith", RenderingServer.GlobalShaderParameterType.Vec3, new Vector3(0.11f, 0.29f, 0.68f));
         Add("env_horizon", RenderingServer.GlobalShaderParameterType.Vec3, new Vector3(0.62f, 0.78f, 0.95f));
         Add("env_region", RenderingServer.GlobalShaderParameterType.Vec3, Vector3.Zero);
+        Add("scar_box", RenderingServer.GlobalShaderParameterType.Vec4, Vector4.Zero); var none = Image.CreateEmpty(1, 1, false, Image.Format.Rg8); NoScar = ImageTexture.CreateFromImage(none); Add("scar_tex", RenderingServer.GlobalShaderParameterType.Sampler2D, NoScar);
         Add("map_dims", RenderingServer.GlobalShaderParameterType.Vec4, new Vector4(8192, 128, 16, 0));
         PushRegion();
     }

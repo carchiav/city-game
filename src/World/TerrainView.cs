@@ -229,7 +229,7 @@ public partial class TerrainView : Node3D
 
     void CreateTextures()
     {
-        int all = Tiles * Tiles + 4 * Tiles + 4; var hi = new Image[all]; var si = new Image[all];
+        int all = Tiles * Tiles + 4 * Tiles + 4; if (all > AtOnce) { InBatches(all); return; } var hi = new Image[all]; var si = new Image[all];
         Parallel.For(0, all, t =>
         {
             var a = new byte[TileTex * TileTex * 4]; var b = new byte[TileTex * TileTex * 4];
@@ -240,6 +240,20 @@ public partial class TerrainView : Node3D
         _heightTex = new Texture2DArray(); _heightTex.CreateFromImages(new Godot.Collections.Array<Image>(hi));
         _shapeTex = new Texture2DArray(); _shapeTex.CreateFromImages(new Godot.Collections.Array<Image>(si));
         foreach (var i in hi) i.Dispose(); foreach (var i in si) i.Dispose();
+        _mat.SetShaderParameter("height_tex", _heightTex); _mat.SetShaderParameter("shape_tex", _shapeTex);
+    }
+
+    /// <summary>From how many tiles of land on they are sent to the graphics card a batch after another, from paper that is used again: all of a county at once took about 6 GB of memory for a moment. Tests change it.</summary>
+    public static int AtOnce = 400;
+    void InBatches(int all)
+    {
+        const int Batch = 32; var a = new byte[Batch][]; var b = new byte[Batch][]; for (int i = 0; i < Batch; i++) { a[i] = new byte[TileTex * TileTex * 4]; b[i] = new byte[TileTex * TileTex * 4]; }
+        Texture2DArray Blank(Image.Format f) { using var one = Image.CreateEmpty(TileTex, TileTex, false, f); var l = new Godot.Collections.Array<Image>(); for (int t = 0; t < all; t++) l.Add(one); var x = new Texture2DArray(); x.CreateFromImages(l); return x; }
+        _heightTex = Blank(Image.Format.Rf); _shapeTex = Blank(Image.Format.Rgba8); for (int first = 0; first < all; first += Batch)
+        {
+            int n = Math.Min(Batch, all - first), at = first; Parallel.For(0, n, i => FillTile(at + i, a[i], b[i]));
+            for (int i = 0; i < n; i++) { using var h = Image.CreateFromData(TileTex, TileTex, false, Image.Format.Rf, a[i]); _heightTex.UpdateLayer(h, at + i); using var s = Image.CreateFromData(TileTex, TileTex, false, Image.Format.Rgba8, b[i]); _shapeTex.UpdateLayer(s, at + i); }
+        }
         _mat.SetShaderParameter("height_tex", _heightTex); _mat.SetShaderParameter("shape_tex", _shapeTex);
     }
 

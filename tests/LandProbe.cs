@@ -1,0 +1,7 @@
+﻿using System; using System.Linq; using Godot;
+namespace CityGame;
+/// <summary>Prints the real heights around a spot: --at lat,lon --half 200 --step 40.</summary>
+public partial class LandProbe : Node
+{
+	public override void _Ready() { var l = RealLand.SanDiego; if (ShotRig.Arg("box") is { Length: > 0 } box) { /* a table for Core/Terraces.cs: --at x,z of the middle --front degrees --box x0,z0,columns,rows, 25 m apart, in decimeters */ var o = ShotRig.Arg("at").Split((char)44).Select(float.Parse).ToArray(); var k = box.Split((char)44).Select(int.Parse).ToArray(); float a = Mathf.DegToRad(float.Parse(ShotRig.Arg("front", "90"))); var f = new Vector2(MathF.Cos(a), MathF.Sin(a)); var r = new Vector2(f.Y, -f.X); for (int j = 0; j < k[3]; j++) GD.Print("            \"" + string.Join(" ", Enumerable.Range(0, k[2]).Select(i => { var p = r * (k[0] + i * 25) + f * (k[1] + j * 25); return ((int)MathF.Round(l.At(o[0] + p.X, o[1] + p.Y) * 10)).ToString(); })) + "\","); GetTree().Quit(); return; } foreach (string s in ShotRig.Arg("at").Split(';')) { var q = s.Split(',').Select(float.Parse).ToArray(); float h = float.Parse(ShotRig.Arg("half", "200")), st = float.Parse(ShotRig.Arg("step", "40")); GD.Print("at " + s); for (float z = -h; z <= h; z += st) GD.Print($"{z,5:0} | " + string.Join(" ", Enumerable.Range(0, (int)(2 * h / st) + 1).Select(i => $"{l.At(q[0] - h + i * st, q[1] + z),5:0.0}"))); } GetTree().Quit(); }
+}

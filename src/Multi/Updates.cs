@@ -21,9 +21,17 @@ public static class Updates
     public static UpdateNote Found { get; private set; } static bool _asked; /// <summary>Whether GitHub or the room server said anything the last time.</summary>
     public static bool Answered { get; private set; }
     /// <summary>What the player gets to read once after an update, and any time from the title screen. Written anew for every version; RoomTest complains when it was forgotten.</summary>
-    public const string NewsFor = "7.3"; public static readonly string[] News =
+    public const string NewsFor = "8.0"; public static readonly string[] News =
     {
-        "New in 7.3: two one-way roads, or two highways, join one two-way road side by side, each in its own half. Roads you have already stay as they are.",
+        "New in 8: one Draw tool for every road. Two clicks, or a pull, and pull at the end to bend it. The pointer shows the price, the length and about how many cars will come. Bridges over highways and tracks come by themselves.",
+        "Lanes adds or takes away a lane along any part of a road, Move takes a junction, an end or a bend somewhere else, and drawing along a road turns it into the kind in your hand.",
+        "Highways of up to six lanes each way part and join lane by lane. Merge lanes come only where you ask for one.",
+        "Transit lines are drawn from stop to stop, and the game guesses how many people will ride before you pay.",
+        "Earthquakes and wildfires. You choose how often, or start one yourself.",
+        "From about 2,000 people on, a town without schools, doctors and safety loses families.",
+        "More of San Diego to build in any city: signs that hang over streets, the Leucadian, Captain Keno's, the Kraken, the Del Mar racetrack with its stables and fair halls, the airport, three malls, the state university and more. They stand at their real places in the new finished San Diego, a file of its own on GitHub.",
+        "Big cities save, open and change faster, and use less memory.",
+        "In 7.3: two one-way roads, or two highways, join one two-way road side by side, each in its own half. Roads you have already stay as they are.",
         "Seven more landmarks of San Diego to build in any city, among them the Central Library with its dome, The Shell on the bay, the Air and Space Museum and the Balboa Theatre. The Santa Fe Depot is new from the ground up.",
         "The finished San Diego is new as well, a file of its own beside this version on GitHub: freeways that were missing in the east, better bridges and ramps, all the new landmarks at their real places. Your own San Diego stays as it is.",
         "At driveways cars leave a gap only where they would come to stand. Nobody parks right behind an intersection in a rush-hour lane, and nobody waits on the tracks at a level crossing.",

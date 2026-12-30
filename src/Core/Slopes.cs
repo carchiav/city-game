@@ -69,15 +69,18 @@ public sealed partial class City
     /// </summary>
     internal int UnderLots(Rect2I r, Building more = null)
     {
-        int x0 = Math.Max(0, r.Position.X), z0 = Math.Max(0, r.Position.Y), x1 = Math.Min(W.HN, r.End.X) - 1, z1 = Math.Min(W.HN, r.End.Y) - 1, n = 0; if (x1 < x0 || z1 < z0) return 0; const float Far = 14;
-        foreach (var b in BuildingsIn(new Rect2(x0 * W.HStep, z0 * W.HStep, (x1 - x0) * W.HStep, (z1 - z0) * W.HStep).Grow(Far)).Append(more))
+        int x0 = Math.Max(0, r.Position.X), z0 = Math.Max(0, r.Position.Y), x1 = Math.Min(W.HN, r.End.X) - 1, z1 = Math.Min(W.HN, r.End.Y) - 1; if (x1 < x0 || z1 < z0) return 0; const float Far = 14;
+        var all = BuildingsIn(new Rect2(x0 * W.HStep, z0 * W.HStep, (x1 - x0) * W.HStep, (z1 - z0) * W.HStep).Grow(Far)).Append(more); if (z1 - z0 < 1000) return Dig(all, z0, z1);
+        // A whole map: strips of it side by side, each through the same buildings in the same order.
+        var list = all.ToList(); var dug = new int[Fast.Parts]; Fast.InParts(z1 - z0 + 1, (k, from, to) => dug[k] = Dig(list, z0 + from, z0 + to - 1)); return dug.Sum();
+        int Dig(IEnumerable<Building> blds, int z0, int z1) { int n = 0; foreach (var b in blds)
         {
-            if (b == null) continue; var g = b.Box.Grow(Far); float y = b.Y - 0.1f; for (int z = Math.Max(z0, (int)(g.Position.Y / W.HStep)); z <= Math.Min(z1, (int)(g.End.Y / W.HStep) + 1); z++) for (int x = Math.Max(x0, (int)(g.Position.X / W.HStep)); x <= Math.Min(x1, (int)(g.End.X / W.HStep) + 1); x++)
+            if (b == null) continue; var g = b.Box.Grow(Far); float flat = b.Y - 0.1f, low = flat + Terraces.Span(b.Spec).low; bool hill = Terraces.Of(b.Look) != null; for (int z = Math.Max(z0, (int)(g.Position.Y / W.HStep)); z <= Math.Min(z1, (int)(g.End.Y / W.HStep) + 1); z++) for (int x = Math.Max(x0, (int)(g.Position.X / W.HStep)); x <= Math.Min(x1, (int)(g.End.X / W.HStep) + 1); x++)
             {
-                ref float h = ref Hf.H[z * W.HN + x]; if (h < y + 0.02f) continue; var p = new Vector2(x, z) * W.HStep; float d = DistOut(b.Ground, p); if (d > Far) continue; float most = y + Math.Max(0, d - 2.9f) * 0.55f; if (h < most + 0.02f) continue; most = Math.Max(most, Footing(p)); if (h < most + 0.02f) continue; h = most; n++;
+                ref float h = ref Hf.H[z * W.HN + x]; if (h < low + 0.02f) continue; var p = new Vector2(x, z) * W.HStep; float d = DistOut(b.Ground, p); if (d > Far) continue; float y = hill ? Terraces.Under(b, p) : flat, most = y + Math.Max(0, d - 2.9f) * 0.55f; if (h < most + 0.02f) continue; most = Math.Max(most, Footing(p)); if (h < most + 0.02f) continue; h = most; n++;
             }
         }
-        return n;
+        return n; }
         // As deep as the wall of the pavement goes, and a little less.
         float Footing(Vector2 p) { float y = -1e9f; foreach (var net in new[] { Net, Rail }) foreach (var e in net.EdgesIn(new Rect2(p, Vector2.Zero).Grow(5))) { if (e.T.IsSubway) continue; float s = e.C.Closest(p, out float d); if (d < e.T.Half + 4.5f && !e.BridgeAt(s)) y = Math.Max(y, e.HeightAt(s) - (e.T.IsPath ? 0.3f : e.T.IsRail ? 0.7f : 1.1f)); } return y; }
     }
@@ -87,9 +90,9 @@ public sealed partial class City
         var box = Poly.Bounds(q); foreach (var net in new[] { Net, Rail }) foreach (var e in net.EdgesIn(box)) { if (e.T.IsSubway || e.T.IsPath) continue; float w = Math.Max(0, e.T.Half - 1.4f); for (float s = 0; s <= e.Length; s += 3) { if (e.BridgeAt(s) && grown && e.HeightAt(s) > y + 5) continue; if (Poly.Contains(q, e.C.At(s), -0.3f) || Poly.Contains(q, e.C.Offset(s, w), -0.3f) || Poly.Contains(q, e.C.Offset(s, -w), -0.3f)) return true; } } return false;
     }
     /// <summary>The road this one would lie in if it were made this wide; null when there is room.</summary>
-    RoadEdge InTheWay(RoadEdge e, RoadType t)
+    RoadEdge InTheWay(RoadEdge e, RoadType t, float from = 0, float to = 1e9f)
     {
-        var half = OtherHalf(e); for (float s = e.CutA + 2; s < e.Length - e.CutB - 2; s += 4) { var p = e.C.At(s); foreach (var o in Net.EdgesIn(new Rect2(p, Vector2.Zero).Grow(t.Half))) { if (o == e || o.T.IsPath || half.Contains(o) || o.A == e.A || o.A == e.B || o.B == e.A || o.B == e.B) continue; float q = o.C.Closest(p, out float d); if (d < t.Half + o.T.Half - 1 && d > e.T.Half + o.T.Half - 1 && MathF.Abs(o.HeightAt(q) - e.HeightAt(s)) < 4.5f) return o; } }
+        var half = OtherHalf(e); for (float s = Math.Max(from, e.CutA + 2); s < Math.Min(to, e.Length - e.CutB - 2); s += 4) { var p = e.C.At(s); foreach (var o in Net.EdgesIn(new Rect2(p, Vector2.Zero).Grow(t.Half))) { if (o == e || o.T.IsPath || half.Contains(o) || o.A == e.A || o.A == e.B || o.B == e.A || o.B == e.B) continue; float q = o.C.Closest(p, out float d); if (d < t.Half + o.T.Half - 1 && d > e.T.Half + o.T.Half - 1 && MathF.Abs(o.HeightAt(q) - e.HeightAt(s)) < 4.5f) return o; } }
         return null;
     }
 }

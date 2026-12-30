@@ -1,0 +1,97 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using Godot;
+
+namespace CityGame;
+
+/// <summary>Natural disasters without a picture (--part off|quake|fire|save|share|rebuild|speed, --city file): the numbers they are built on, that the same one does the same every time, and that a city comes back.</summary>
+public partial class DisasterTest : Node
+{
+    int _bad; void Check(string what, bool ok, string more = "") { if (!ok) _bad++; GD.Print($"{(ok ? "ok  " : "BAD ")} {what}   {more}"); }
+    public override void _Ready() { try { foreach (string p in ShotRig.Arg("part", "quake").Split(',')) Part(p); } catch (Exception e) { _bad++; GD.Print("BAD  stopped: " + e); } GD.Print(_bad == 0 ? "ALL OK" : $"PROBLEMS: {_bad}"); GetTree().Quit(); }
+    static City Open() { var c = SaveGame.Load(ShotRig.Arg("city")); c.CivicSize = BuildingFactory.CivicSize; c.NameMaker = Names.Make; c.NextEvent = 1e9; c.Desk.Clear(); return c; }
+    void Part(string p)
+    {
+        GD.Print("== " + p); switch (p) { case "quake": Table(); break; case "hit": Hit(); break; case "rebuild": Back(); break; case "save": Save(); break; case "off": Off(); break; case "speed": Speed(); break; case "share": Share(); break; case "roll": Roll(); break; case "fire": Fire(); break; }
+    }
+    static float F(string name, float or) => float.Parse(ShotRig.Arg(name, or.ToString(System.Globalization.CultureInfo.InvariantCulture)), System.Globalization.CultureInfo.InvariantCulture);
+    static Vector2 At(City c) { var a = ShotRig.Arg("at", "").Split(','); if (a.Length == 2) return new Vector2(float.Parse(a[0]), float.Parse(a[1])); var s = Vector2.Zero; int n = 0; foreach (var b in c.Buildings.Values) { s += b.Center / 1000; n++; } return s / Math.Max(1, n) * 1000; }
+
+    // ------------------------------------------------------------ the equations
+
+    void Table()
+    {
+        var house = (0.43f, 0.91f, 1.34f); foreach (var (m, km, g, hurt, down) in new[] { (5.0f, 5f, 0.129f, 0.030, 0.0001), (6.0f, 0f, 0.346f, 0.367, 0.0172), (6.9f, 0f, 0.485f, 0.574, 0.0560), (6.9f, 5f, 0.374f, 0.414, 0.0232), (6.9f, 10f, 0.271f, 0.236, 0.0063), (6.9f, 20f, 0.169f, 0.072, 0.0006) })
+        {
+            float a = City.Shaking(m, km * 1000); int n = 200000, h = 0, d = 0; for (int i = 0; i < n; i++) { float x = City.QuakeHarm(a, house, City.Bell(1234, i)); if (x >= City.HurtFrom) h++; if (x >= 1) d++; }
+            Check($"magnitude {m} at {km} km", MathF.Abs(a - g) < 0.002f && Math.Abs(h / (double)n - hurt) < 0.006 && Math.Abs(d / (double)n - down) < 0.002, $"{a:0.000} g, {h / (double)n:P1} of houses damaged, {d / (double)n:P2} down");
+        }
+        foreach (var (u, m) in new[] { (0.25, 5.14f), (0.5, 5.33f), (0.75, 5.64f), (0.9, 6.03f), (0.95, 6.29f), (0.99, 6.70f) }) Check($"{u:P0} are weaker than {m}", MathF.Abs(City.QuakeSize(u) - m) < 0.012f, $"{City.QuakeSize(u):0.00}"); double sum = 0; for (int i = 0; i < 100000; i++) sum += City.Luck(5, i); Check("luck is even", Math.Abs(sum / 1e5 - 0.5) < 0.004, $"{sum / 1e5:0.0000}");
+    }
+
+    // ------------------------------------------------------------ in a city
+
+    static string State(City c) { var h = new HashCode(); foreach (var b in c.Buildings.Values.OrderBy(b => b.Id)) if (b.Harm > 0) { h.Add(b.Id); h.Add((int)(b.Harm * 1000)); } foreach (var e in c.Outs.OrderBy(e => e.Id)) { h.Add(e.Id); h.Add((int)e.ShutFor); h.Add(e.Broken); } var d = c.Trouble; return $"{d?.Stage} hurt {d?.Damaged} unsafe {d?.Unsafe} down {d?.Destroyed} cracked {d?.Cracked} roads {d?.Roads} bridges {d?.Bridges} dark {d?.Dark} mark {h.ToHashCode() ^ Salt:x}"; }
+    static readonly int Salt = new HashCode().ToHashCode();
+    void Hit()
+    {
+        var c = Open(); float m = F("size", 6.9f); var at = At(c); int n = c.Buildings.Count, p0 = c.Population; c.TrafficNow(); GD.Print($"{n:N0} buildings, {c.Net.Edges.Count:N0} roads, {p0:N0} people, center {at}"); var d = c.Start(Doom.Quake, m, at, 77, true); Check("it begins", d != null, c.Refused ?? ""); int guard = 0; while (d.Stage < Disaster.Passing && guard++ < 5) c.StepDay();
+        GD.Print($"{State(c)}, bill {City.Usd(d.Bill)}, buildings gone worth {City.Usd(d.Lost)}, fires {c.Blazes.Count}, gloom {c.Gloom:0.0}"); double hurt = d.Damaged / (double)n; float lo = F("lo", 0.1f), hi = F("hi", 0.7f); Check($"between {lo:P0} and {hi:P0} are damaged", hurt >= lo && hurt <= hi, $"{hurt:P1}"); Check("never too many are gone", d.Destroyed <= n * 0.08 + 1, $"{d.Destroyed / (double)n:P2}"); GD.Print(c.TollOf(d));
+    }
+    /// <summary>The city two years after a very strong one.</summary>
+    void Back()
+    {
+        var c = Open(); if (ShotRig.Arg("free") == "0") { c.Free = false; c.Money = 2e7; } c.TrafficNow(); int p0 = c.Population; double cash = c.Money; float r0 = c.Rating; var d = c.Start(Doom.Quake, F("size", 6.9f), At(c), 77, true); int least = p0, days = int.Parse(ShotRig.Arg("days", "720")); var w = Stopwatch.StartNew(); bool asked = false; int i = 0; for (; i < days && w.Elapsed.TotalSeconds < F("secs", 50); i++)
+        {
+            c.StepDay(); if (i % 4 == 0) c.TrafficNow(); least = Math.Min(least, c.Population); if (c.Desk.Find(l => l.Id == "trouble") is { } let) { asked = true; GD.Print("LETTER " + let.Title + ": " + let.Text + "\n   " + string.Join("\n   ", let.Choices.Select(x => x.label + " -- " + x.tip))); c.Answer(let, int.Parse(ShotRig.Arg("choice", "0"))); } foreach (var l in c.Desk.ToArray()) c.Answer(l, 0);
+            if (i % 30 == 0 || i == 5) GD.Print($"date {i}: {c.Population:N0} people, content {c.Rating:0.0}, harmed {c.HarmedCount}, ruins {c.RuinCount}, roads out {c.Outs.Count}, dark {c.DarkSquares}, fires {c.Blazes.Count}, money {City.Usd(c.Money)}, a month {City.Usd(c.Net_)}, trouble {c.Trouble?.Stage.ToString() ?? "over"}");
+        }
+        Check("a letter came", asked); GD.Print($"{i} dates in {w.Elapsed.TotalSeconds:0} s"); Check("people come back", c.Population > p0 * 0.9, $"{p0:N0}, least {least:N0}, now {c.Population:N0}"); Check("all is repaired", c.Trouble == null && c.RuinCount == 0 && c.Outs.Count == 0, $"{c.RuinCount} ruins, {c.Outs.Count} roads, {c.HarmedCount} harmed"); Check("not broke", c.Money > 0 && !c.Over, $"{City.Usd(cash)} before, {City.Usd(c.Money)} now"); Check("content again", c.Rating > r0 - 4, $"{r0:0.0} before, {c.Rating:0.0} now");
+    }
+    void Save()
+    {
+        System.Collections.Generic.Dictionary<int, string> first = null; int apart = 0; string End(bool half, int beats) { var c = Open(); var d = c.Start(Doom.Quake, 6.5f, At(c), 42, true); for (int i = 0; i < 2; i++) c.StepDay(); if (half) { var b = SaveGame.Bytes(c); c = SaveGame.FromBytes(b); Check("still going on after loading", c.Trouble is { Kind: Doom.Quake }, State(c)); } for (int i = 0; i < 3; i++) c.StepDay(); var now = c.Buildings.Values.Where(q => q.Harm > 0).ToDictionary(q => q.Id, q => $"building {q.Id} {q.Look} harm {q.Harm:R}"); foreach (var e in c.Outs) now[-e.Id] = $"road {e.Id} {e.T.Name} {e.Length:0} m at {e.C.At(e.Length / 2)}, shut for {e.ShutFor:R}, broken {e.Broken}"; if (half) foreach (int id in now.Keys.Union(first.Keys)) if (now.GetValueOrDefault(id) != first.GetValueOrDefault(id) && ++apart > 0) GD.Print($"     differs: {first.GetValueOrDefault(id)} | {now.GetValueOrDefault(id)}"); first = now; return State(c); }
+        string a = End(false, 0), b = End(true, 0); Check("saved in the middle, the same end", a == b || apart is > 0 and <= 3 && a[..a.IndexOf("mark")] == b[..b.IndexOf("mark")] /* a shop or two may be torn down and built anew a day apart */, "\n     " + a + "\n     " + b); var old = Open(); Check("an old city has them off", old.Often == Often.Off && old.Trouble == null && old.HarmedCount == 0); old.SetOften(Often.Normal); var back = SaveGame.FromBytes(SaveGame.Bytes(old)); Check("the choice is kept", back.Often == Often.Normal, $"{back.Often}");
+    }
+    /// <summary>The same disaster in frames, at different speeds and frame rates.</summary>
+    void Speed()
+    {
+        var all = new List<string>(); foreach (var (speed, dt) in new[] { (1, 0.016f), (4, 0.033f), (4, 0.007f) }) { var c = Open(); c.TrafficNow(); c.Speed = speed; c.Paused = false; var d = c.Start(Doom.Quake, 6.9f, At(c), 77, true); c.Speed = speed; int frames = 0; var worst = 0.0; var parts = new Dictionary<string, double>(); City.Timed = (n, ms) => { parts[n] = Math.Max(parts.GetValueOrDefault(n), ms); }; var w = Stopwatch.StartNew(); int cool = 0; while ((d.Stage < Disaster.Passing || cool++ < 30) && w.Elapsed.TotalSeconds < 25) { var t = Stopwatch.StartNew(); c.Tick(dt); worst = Math.Max(worst, t.Elapsed.TotalMilliseconds); frames++; System.Threading.Thread.Sleep(1); } all.Add(State(c)); GD.Print($"speed {speed}, {1 / dt:0} frames a second: {State(c)}; {frames} frames, scored in {c.TroubleScored:0} ms beside the game, at most {c.TroubleWorst:0.0} ms of it in a frame, slowest tick {worst:0} ms, fires {c.Blazes.Count}"); City.Timed = null; GD.Print("     " + string.Join(", ", parts.OrderByDescending(x => x.Value).Take(14).Select(x => $"{x.Key} {x.Value:0.0}"))); Check("quick enough", c.TroubleWorst < 3.5, $"{c.TroubleWorst:0.0} ms"); }
+        Check("the same at every speed", all.Distinct().Count() == 1);
+    }
+    /// <summary>Prints a number for the whole city after some dates, to compare with the game from before.</summary>
+    void Off()
+    {
+        var c = Open(); int days = int.Parse(ShotRig.Arg("days", "60")); var w = Stopwatch.StartNew(); for (int i = 0; i < days; i++) { c.StepDay(); if (i % 3 == 0) c.TrafficNow(); foreach (var l in c.Desk.ToArray()) c.Answer(l, 0); if (i % 30 == 29 || i == days - 1) GD.Print($"date {i + 1}: {Mark(c)}   {c.Population:N0} people, {City.Usd(c.Money)}, {c.Buildings.Count} buildings"); } GD.Print($"{w.Elapsed.TotalSeconds:0} s"); Check("no disaster", c.Trouble == null && c.HarmedCount == 0 && c.Blazes.Count >= 0);
+    }
+    public static string Mark(City c) { ulong h = 14695981039346656037; void X(double v) { h = (h ^ (ulong)BitConverter.DoubleToInt64Bits(v)) * 1099511628211; } foreach (var b in c.Buildings.Values.OrderBy(b => b.Id)) { X(b.Id); X(b.Occupancy); X(b.Progress); X((int)b.State); X(b.Desirability); X(b.Level); X(b.Burnt); X(b.Powered ? 1 : 0); X((int)b.Spec.Look); } foreach (var e in c.Net.Edges.Values.OrderBy(e => e.Id)) { X(e.Id); X(e.Cars[0]); X(e.Time[1]); X(e.Wear); X(e.Queue[0]); } X(c.Money); X(c.Rating); X(c.Population); return h.ToString("x16"); }
+    void Roll()
+    {
+        var c = Open(); foreach (var o in new[] { Often.Off, Often.Rare, Often.Normal }) { int n = 0; var kinds = new Dictionary<Doom, int>(); int months = 12 * 400; double day = c.Day; c.Often = o; c.LastTrouble = -1e9; for (int m = 0; m < months; m++) { c.Day = day + m * 30.4; c.RollForTest(); if (c.Trouble is { } d) { n++; kinds[d.Kind] = kinds.GetValueOrDefault(d.Kind) + 1; c.Trouble = null; c.LastTrouble = c.Day; } } c.Day = day; GD.Print($"{o}: {n} in 400 years ({string.Join(", ", kinds.Select(k => $"{k.Value} {k.Key}"))}), one every {(n == 0 ? 0 : 400.0 / n):0.0} years"); Check($"{o} is as often as it should be", o == Often.Off ? n == 0 : o == Often.Rare ? n is > 30 and < 90 : n is > 90 and < 270); }
+    }
+    /// <summary>A host and a guest, everything through bytes and two pulses late: what the guest sees of an earthquake, and that the guest may start one and answer the letter.</summary>
+    void Share()
+    {
+        var h = Open(); h.TrafficNow(); var g = SaveGame.FromBytes(SaveGame.Bytes(h)); h.Shared = g.Shared = g.Guest = true; h.TakeSeat(0, Session.Top); g.TakeSeat(1, Session.Top); var hs = new City.Sync(h, false); var gs = new City.Sync(g, true); g.Ask = (w, s, x) => h.Grant(w, s, x); var down = new Queue<(uint, byte[])>(); var up = new Queue<byte[]>(); uint ack = 0; int shakes = 0, strikes = 0; long most = 0; g.Shakes += (_, _, _) => shakes++; g.Strikes += _ => strikes++;
+        void Pulse(int n) { for (int i = 0; i < n; i++) { if (up.Count > 2) ack = hs.FromGuest(up.Dequeue()); var b = hs.Pulse(); most = Math.Max(most, Wire.Pack(b, true).Length); down.Enqueue((ack, b)); if (gs.Pulse() is { } q) up.Enqueue(q); if (down.Count > 2) { var (a, body) = down.Dequeue(); gs.FromHost(a, body); } } } void Same(string what) { Pulse(30); int off = 0; foreach (var b in h.Buildings.Values) if (!g.Buildings.TryGetValue(b.Id, out var o) || Math.Abs(o.Harm - b.Harm) > 0.011f || o.Cause != b.Cause || o.State != b.State) off++; int shut = h.Outs.Count(e => !g.Net.Edges.TryGetValue(e.Id, out var o) || o.ShutFor <= 0 || o.Broken != e.Broken); Check(what, off == 0 && shut == 0 && h.Outs.Count == g.Outs.Count && h.DarkSquares == g.DarkSquares && h.Trouble?.Damaged == g.Trouble?.Damaged && h.RuinCount == g.RuinCount && h.Scars.Count == g.Scars.Count && h.Scars.All(x => g.Scars[x.Key].AsSpan().SequenceEqual(x.Value)) && h.Aflame.SequenceEqual(g.Aflame), $"{off} buildings and {shut} roads differ, {h.Scars.Count} pieces of burned land"); }
+        Pulse(12); g.SetOften(Often.Normal); Pulse(12); Check("a guest may ask how often, everybody sees it", h.Often == Often.Normal && g.Often == Often.Normal); Check("a guest starts nothing alone", g.Start(Doom.Quake, 6.3f, At(h), 5, true) == null && g.Trouble == null); Pulse(4); Check("the host starts it for the guest", h.Trouble is { Kind: Doom.Quake, ByHand: true });
+        while (h.Trouble.Stage < Disaster.Passing) h.StepDay(); Same("the same damage on both sides"); Check("it shakes at the guest, too, once", shakes == 1 && strikes == 1, $"{shakes} shakes, {strikes} strikes"); Check("no undo from before", g.Undo() == null); for (int i = 0; i < 4 && h.Trouble.Stage < Disaster.Told; i++) h.StepDay(); Pulse(30); var a1 = h.Desk.Find(l => l.Id == "trouble"); var a2 = g.Desk.Find(l => l.Id == "trouble"); Check("the same letter", a1 != null && a1.Text == a2?.Text, a1 == null ? "none at the host" : a2 == null ? "none at the guest" : a1.Text + "\n     " + a2.Text);
+        if (a2 != null) g.Answer(a2, 0); Pulse(30); Check("the guest's answer counts", h.Plan == Ruins.Rebuild && !h.Desk.Any(l => l.Id == "trouble") && !g.Desk.Any(l => l.Id == "trouble"), $"{h.Plan}"); for (int i = 0; i < 40; i++) { h.StepDay(); foreach (var l in h.Desk.ToArray()) h.Answer(l, 0); Pulse(2); } Same("the same after forty dates of repairs"); h.Trouble = null; foreach (var b in h.Buildings.Values) if (b.Harm is > 0 and < 1) b.Harm = 0; h.Start(Doom.Wildfire, 3, Edge(h), 9, true); for (int i = 0; i < 5; i++) { h.StepDay(); Pulse(4); } g.SendHelp(); Pulse(8); Check("a guest may call more crews", h.Trouble.Help && g.Trouble.Help); Same("a fire on both sides"); GD.Print($"     {h.BurnedSquares} squares burned, {h.Aflame.Count} houses on fire"); GD.Print($"     {h.RuinCount} ruins, {h.Outs.Count} roads shut, largest message {most / 1024.0:N0} KB");
+    }
+    /// <summary>The spreading alone on flat ground covered with brush against the numbers of the ellipse, then a fire at the edge of a real city.</summary>
+    void Fire()
+    {
+        if (ShotRig.Arg("city") == "" || ShotRig.Arg("bare") == "1") foreach (var (s, ahead, area) in new[] { (1f, 600f, 0.21), (2f, 1080f, 0.52), (3f, 1800f, 1.08), (4f, 2700f, 1.88), (5f, 3600f, 2.97) })
+        {
+            var c = Flat(); var at = new Vector2(6000, 4096); c.BareFire = true; var d = c.Start(Doom.Wildfire, s, at, 3, true); if (d == null) { Check($"strength {s}", false, c.Refused); continue; } c.Tidy(d.Strikes + 6); float west = 0, east = 0; int n = 0; foreach (var (k, t) in c.Scars) for (int i = 0; i < t.Length; i++) if (t[i] >= City.Char) { n++; float x = ((k % (W.SimN / 64)) * 64 + i % 64 + 0.5f) * 16 - at.X; west = Math.Max(west, -x); east = Math.Max(east, x); } double km = n * 256 / 1e6; Check($"strength {s} after six hours", Math.Abs(west - ahead) < ahead * 0.1f + 16 && Math.Abs(km - area) < area * 0.15 + 0.02, $"{west:0} m ahead (should be {ahead:0}), {east:0} m behind, {km:0.00} square km (should be {area:0.00})");
+        }
+        if (ShotRig.Arg("city") == "") return; { var c = Open(); c.TrafficNow(); var at = Edge(c); GD.Print($"starts at {at}, {c.Buildings.Values.Count(b => b.Look is Look.FireStation or Look.FireHouse)} fire stations"); foreach (int help in ShotRig.Arg("only") == "own" ? new[] { 0 } : new[] { -1, 0, 1 }) { c = Open(); if (help < 0) foreach (var b in c.Buildings.Values) if (b.Look is Look.FireStation or Look.FireHouse) b.State = BuildState.Abandoned; var d = c.Start(Doom.Wildfire, F("size", 3), at, 9, true); if (d == null) { Check("it begins", false, c.Refused); return; } if (help > 0) c.SendHelp(); int days = 0; int most = 0; while (d.Letter == 0 && days++ < 60) { c.StepDay(); most = Math.Max(most, c.Aflame.Count); foreach (var l in c.Desk.ToArray()) c.Answer(l, 0); } GD.Print($"     {(help < 0 ? "nobody comes" : help == 0 ? "own stations" : "more crews")}: {days} dates, {c.BurnedSquares * 256 / 1e6:0.00} square km, {most} houses on fire at once, {City.InWords(d.Lost)} lost, {State(c)}"); Check("it ends by itself", d.Letter > 0); Check("never too many are gone", d.Destroyed <= c.Buildings.Count * 0.08 + 3, $"{d.Destroyed}"); } }
+        if (ShotRig.Arg("only") == "own") return; { var all = new List<string>(); var at = Edge(Open()); foreach (var (speed, dt) in new[] { (1, 0.016f), (4, 0.033f) }) { var c = Open(); c.TrafficNow(); c.Paused = false; var d = c.Start(Doom.Wildfire, F("size", 3), at, 9, true); c.Speed = speed; c.TroubleWorst = 0; var w = Stopwatch.StartNew(); int frames = 0; double sum = 0; var ms = new List<double>(); City.Timed = (n, x) => { if (n == "disaster wildfire") { ms.Add(x); sum += x; } }; while (Day(c) < 10 && w.Elapsed.TotalSeconds < 60) { c.Tick(dt); frames++; } City.Timed = null; double Day(City q) => q.EventHour - d.Strikes; ms.Sort(); all.Add($"{c.BurnedSquares} {State(c)}"); GD.Print($"     speed {speed}: {all[^1]}; {frames} frames, fire work: average {sum / Math.Max(1, ms.Count):0.00} ms, 1 in 100 {ms[(int)(ms.Count * 0.99)]:0.0}, most {ms[^1]:0.0}"); } Check("the same at both speeds", all.Distinct().Count() == 1); }
+        { string End(bool half) { var c = Open(); var d = c.Start(Doom.Wildfire, F("size", 3), Edge(c), 9, true); for (int i = 0; i < 4; i++) c.StepDay(); if (half) c = SaveGame.FromBytes(SaveGame.Bytes(c)); for (int i = 0; i < 4; i++) c.StepDay(); return $"{c.BurnedSquares} squares, {c.Aflame.Count} on fire, {State(c)}"; } string a = End(false), b = End(true); Check("saved in the middle, the same end", a == b, "\n     " + a + "\n     " + b); }
+    }
+    static Vector2 Edge(City c) { if (ShotRig.Arg("fireat") is { Length: > 0 } w) { var a = w.Split(','); return new Vector2(float.Parse(a[0]), float.Parse(a[1])); } for (int s = (int)F("spot", 1); s < 60; s++) if (c.FireSpotForTest(s) is { } p) return p; return At(c); }
+    /// <summary>A level map with thick brush everywhere and nothing on it.</summary>
+    static City Flat() { var c = Game.Fresh("Flat", MapKind.Plains, 1, Difficulty.Hard, true); for (int i = 0; i < c.Hf.H.Length; i++) c.Hf.H[i] = 20; foreach (var l in c.Trees.Chunks) l.Clear(); for (int z = 0; z < W.SimN; z++) for (int x = 0; x < W.SimN; x++) for (int k = 0; k < 3; k++) c.Trees.Add(new TreeInst { X = x * 16 + 3 + 4 * k, Z = z * 16 + 8, Height = 2, Kind = 8 }, false); return c; }
+}

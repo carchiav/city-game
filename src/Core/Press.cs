@@ -17,7 +17,7 @@ public sealed partial class City
     public const int PageStories = 5;
     readonly List<(double Until, Story S)> _press = new();
     /// <summary>Something that happened. It stays news for this many days, and counts less every day.</summary>
-    void Print(string desk, string head, string text, int kind, float weight, double days, Vector3? at = null) { _press.Insert(0, (Day + days, new Story { Desk = desk, Head = head, Text = text, Kind = kind, Weight = weight, Where = at })); if (_press.Count > 12) _press.RemoveAt(12); }
+    void Print(string desk, string head, string text, int kind, float weight, double days, Vector3? at = null) { if (_hush) return; _press.Insert(0, (Day + days, new Story { Desk = desk, Head = head, Text = text, Kind = kind, Weight = weight, Where = at })); if (_press.Count > 12) _press.RemoveAt(12); }
 
     static string Names(List<string> n) => n.Count == 0 ? "" : n.Count == 1 ? n[0] : n.Count == 2 ? $"{n[0]} and {n[1]}" : $"{n[0]}, {n[1]} and {n.Count - 2} more";
 

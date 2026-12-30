@@ -63,7 +63,7 @@ public sealed class RoadType
     {
         new() { Kind = RoadKind.Street, Name = "Street", Blurb = "Quiet two-lane street with trees and parking. Cheap, slow and low capacity. People can cross it anywhere, not only at the corners.",
             Half = 8, Asphalt = 4.8f, LaneW = 2.9f, Parking = 1.9f, Fwd = 1, Back = 1, SpeedKmh = 40, Capacity = 1500, CostPerM = 1.1f, UpkeepPerM = 0.010f, MaxGrade = 0.20f, Zonable = true, HasWalk = true, Trees = true, Rank = 1 },
-        new() { Kind = RoadKind.Road, Name = "Road", Blurb = "Two wider lanes with parking. The workhorse of the city. Extra lane, under Extras, turns it into four lanes without parking.",
+        new() { Kind = RoadKind.Road, Name = "Road", Blurb = "Two wider lanes with parking. The workhorse of the city. Lanes, in the road tray, gives it more lanes in place of the parking.",
             Half = 8, Asphalt = 5.6f, LaneW = 3.4f, Parking = 2.2f, Fwd = 1, Back = 1, SpeedKmh = 55, Capacity = 3400, CostPerM = 2.2f, UpkeepPerM = 0.020f, MaxGrade = 0.16f, Zonable = true, HasWalk = true, Rank = 2 },
         new() { Kind = RoadKind.OneWay, Name = "One-way road", Blurb = "Two lanes in one direction. Good for grids and roundabouts.",
             Half = 8, Asphalt = 5.6f, LaneW = 3.4f, Parking = 2.2f, Fwd = 2, Back = 0, SpeedKmh = 55, Capacity = 7000, CostPerM = 2.4f, UpkeepPerM = 0.020f, MaxGrade = 0.16f, Zonable = true, HasWalk = true, Rank = 2 },
@@ -71,7 +71,7 @@ public sealed class RoadType
             Half = 16, Asphalt = 11f, MedianHalf = 2f, LaneW = 3.3f, Parking = 2.4f, Fwd = 2, Back = 2, SpeedKmh = 65, Capacity = 8200, CostPerM = 5.0f, UpkeepPerM = 0.045f, MaxGrade = 0.12f, Zonable = true, HasWalk = true, Trees = true, Rank = 4 },
         new() { Kind = RoadKind.Highway, Name = "Highway, 3 lanes", Blurb = "Three fast one-way lanes. No zoning or walking alongside. Build one each way.",
             Half = 8, Asphalt = 7.3f, LaneW = 3.6f, Fwd = 3, Back = 0, SpeedKmh = 110, Capacity = 21000, CostPerM = 9.0f, UpkeepPerM = 0.080f, MaxGrade = 0.09f, Rank = 6 },
-        new() { Kind = RoadKind.Ramp, Name = "Highway, 1 lane", Blurb = "A single one-way lane: the usual ramp between a highway and city roads.",
+        new() { Kind = RoadKind.Ramp, Name = "Ramp, 1 lane", Blurb = "One one-way lane between a highway and city roads.",
             Half = 4, Asphalt = 3.3f, LaneW = 3.8f, Fwd = 1, Back = 0, SpeedKmh = 60, Capacity = 6000, CostPerM = 5.0f, UpkeepPerM = 0.040f, MaxGrade = 0.15f, Rank = 5 },
         new() { Kind = RoadKind.Path, Name = "Foot path", Blurb = "For walking only. A short cut between streets gets people out of their cars, and parks can sit along it.",
             Half = 2, Asphalt = 1.5f, LaneW = 1.5f, Fwd = 1, Back = 1, SpeedKmh = 5, Capacity = 1e6f, CostPerM = 0.35f, UpkeepPerM = 0.002f, MaxGrade = 0.25f, HasWalk = true },
@@ -81,7 +81,7 @@ public sealed class RoadType
             Half = 8, Asphalt = 5.2f, LaneW = 3.3f, Fwd = 3, Back = 0, SpeedKmh = 60, Capacity = 10400, MaxGrade = 0.14f, Zonable = true, HasWalk = true, Rank = 3 },
         new() { Kind = RoadKind.Boulevard, Name = "Boulevard", Blurb = "Three lanes each way around a planted median. For the heaviest traffic short of a highway.",
             Half = 20, Asphalt = 14.2f, MedianHalf = 2f, LaneW = 3.3f, Parking = 2.3f, Fwd = 3, Back = 3, SpeedKmh = 70, Capacity = 12400, MaxGrade = 0.10f, Zonable = true, HasWalk = true, Trees = true, Rank = 5 },
-        new() { Kind = RoadKind.HighwayWide, Name = "Highway, 4 lanes", Blurb = "Four fast one-way lanes, for when three are full. It can part into two highways with two lanes each, or any others: every lane runs straight on into one of them.",
+        new() { Kind = RoadKind.HighwayWide, Name = "Highway, 4 lanes", Blurb = "Four fast one-way lanes, for when three are full. It can split into two highways with two lanes each.",
             Half = 10, Asphalt = 9.1f, LaneW = 3.6f, Fwd = 4, Back = 0, SpeedKmh = 110, Capacity = 28000, MaxGrade = 0.09f, Rank = 7 },
         new() { Kind = RoadKind.Rail, Name = "Railway", Blurb = "Double track. Carries the train lines you draw between the stations it joins. Where it reaches the map edge, freight goes by train too.",
             Half = 6, Asphalt = 4.6f, LaneW = 4.4f, Fwd = 1, Back = 1, SpeedKmh = 110, Capacity = 1e6f, MaxGrade = 0.045f, MinRadius = 70 },
@@ -99,15 +99,15 @@ public sealed class RoadType
             Half = 12, Asphalt = 8.4f, LaneW = 2.8f, Fwd = 3, Back = 3, SpeedKmh = 55, Capacity = 9600, MaxGrade = 0.14f, Zonable = true, HasWalk = true, Trees = true, Rank = 4 },
         new() { Kind = RoadKind.BoulevardWide, Name = "Boulevard, extra lanes", Blurb = "Four lanes each way instead of three and parking.",
             Half = 20, Asphalt = 14.2f, MedianHalf = 2f, LaneW = 3.05f, Fwd = 4, Back = 4, SpeedKmh = 70, Capacity = 15600, MaxGrade = 0.10f, Zonable = true, HasWalk = true, Trees = true, Rank = 6 },
-        new() { Kind = RoadKind.Highway1, Name = "Two-way highway, 2 lanes", Blurb = "One fast lane each way on a single road, with shoulders. For long links through open country. Side roads meet it at a stop sign or lights, ramps join on the right.",
+        new() { Kind = RoadKind.Highway1, Name = "Two-way, 2 lanes", Blurb = "One fast lane each way on a single road, with shoulders. For long links through open country. Side roads meet it at a stop sign or lights, ramps join on the right.",
             Half = 8, Asphalt = 6.3f, LaneW = 3.7f, Fwd = 1, Back = 1, SpeedKmh = 90, Capacity = 7600, MaxGrade = 0.10f, Rank = 6 },
-        new() { Kind = RoadKind.Highway2, Name = "Two-way highway, 4 lanes", Blurb = "Two fast lanes each way with a barrier between them, built as one road. Ramps join on the right, bigger roads can cross it at lights.",
+        new() { Kind = RoadKind.Highway2, Name = "Two-way, 4 lanes", Blurb = "Two fast lanes each way with a barrier between them, built as one road. Ramps join on the right, bigger roads can cross it at lights.",
             Half = 12, Asphalt = 10.8f, MedianHalf = 1.2f, LaneW = 3.6f, Fwd = 2, Back = 2, SpeedKmh = 105, Capacity = 16500, MaxGrade = 0.09f, Rank = 7 },
-        new() { Kind = RoadKind.HighwayNarrow, Name = "Highway, 2 lanes", Blurb = "Two fast one-way lanes. For quieter links, and for wide ramps: it can leave a bigger highway or join it. Where it joins from the right, both lanes run on beside it and end one after the other.",
+        new() { Kind = RoadKind.HighwayNarrow, Name = "Highway, 2 lanes", Blurb = "Two fast one-way lanes. For quieter links and busy ramps.",
             Half = 6.2f, Asphalt = 5.5f, LaneW = 3.6f, Fwd = 2, Back = 0, SpeedKmh = 100, Capacity = 14000, MaxGrade = 0.09f, Rank = 6 },
         new() { Kind = RoadKind.Promenade, Name = "Promenade", Blurb = "A paved walk as wide as a street, with benches and lamps. For the middle of a campus, a park or a waterfront, where crowds go on foot.",
             Half = 8, Asphalt = 6.5f, LaneW = 6.5f, Fwd = 1, Back = 1, SpeedKmh = 5, Capacity = 1e6f, MaxGrade = 0.16f, MinRadius = 14, HasWalk = true },
-        new() { Kind = RoadKind.Highway5, Name = "Highway, 5 lanes", Blurb = "Five fast one-way lanes, for the busiest stretches between big interchanges.",
+        new() { Kind = RoadKind.Highway5, Name = "Highway, 5 lanes", Blurb = "Five fast one-way lanes, for the busiest stretches.",
             Half = 11.8f, Asphalt = 10.9f, LaneW = 3.6f, Fwd = 5, Back = 0, SpeedKmh = 110, Capacity = 35000, MaxGrade = 0.09f, Rank = 7 },
         new() { Kind = RoadKind.Highway6, Name = "Highway, 6 lanes", Blurb = "Six fast one-way lanes. As wide as a highway gets.",
             Half = 13.6f, Asphalt = 12.7f, LaneW = 3.6f, Fwd = 6, Back = 0, SpeedKmh = 110, Capacity = 42000, MaxGrade = 0.09f, Rank = 7 },
@@ -119,7 +119,7 @@ public enum NodeControl : byte { None, Stop, Signals, AllStop, /* the main road 
 
 public sealed class RoadNode
 {
-    public int Id; public Vector2 P; public float Y; /// <summary>The roads this junction was last levelled for, see RoadNetwork.FlattenAt.</summary>
+    public int Id; /* what is saved notes itself for undo before it changes, see RoadNotes.cs */ internal RoadNetwork Net; internal int Noted; Vector2 _p; float _y; byte _set; LaneLink[] _links = Array.Empty<LaneLink>(); public Vector2 P { get => _p; set { Net?.Note(this); _p = value; } } public float Y { get => _y; set { Net?.Note(this); _y = value; } } /// <summary>The roads this junction was last levelled for, see RoadNetwork.FlattenAt.</summary>
     public HashSet<(int, int, int)> Flat;
     public readonly List<RoadEdge> Edges = new();
     public Vector3 Pos => new(P.X, Y, P.Y);
@@ -136,7 +136,7 @@ public sealed class RoadNode
     public float Parted; public bool Soft => Parted > 0;
     public NodeControl Control;
     /// <summary>The player's own choice of control: 0 automatic, otherwise 1 + NodeControl.</summary>
-    public byte Set;
+    public byte Set { get => _set; set { Net?.Note(this); _set = value; } }
     /// <summary>The two arms of the road that runs through, where the others may only turn right, and which of its two directions every other arm belongs to.</summary>
     public int MainA = -1, MainB = -1; public byte[] SideOf = Array.Empty<byte>();
     /// <summary>Such a junction is really two that never meet, one for each direction of the main road. Which of the two a vehicle is in.</summary>
@@ -147,7 +147,7 @@ public sealed class RoadNode
     /// <summary>The same before the lanes that the player joined by hand have their say.</summary>
     public bool MayCross(int from, int to) => from != to && (Control != NodeControl.RightOnly || Half(from, false) == Half(to, true));
     /// <summary>Lanes the player joined by hand (see LaneRules). A road without any works by itself.</summary>
-    public LaneLink[] Links = Array.Empty<LaneLink>(); /// <summary>Which arms each arm set by hand may go to, as bits; 0 for the others, and empty when nothing is set here. Worked out again after every edit.</summary>
+    public LaneLink[] Links { get => _links; set { Net?.Note(this); _links = value; } } /// <summary>Which arms each arm set by hand may go to, as bits; 0 for the others, and empty when nothing is set here. Worked out again after every edit.</summary>
     public uint[] Exits = Array.Empty<uint>(); /// <summary>The roads that met here when the lanes were last looked at.</summary>
     public HashSet<int> Known; /// <summary>Arriving roads whose lanes the city joined itself, because the usual rules would leave one without a use (LaneRules.Shared).</summary>
     public HashSet<int> Own; /// <summary>How many lanes each arriving road had then, its merge lane included (LaneRules.Settle).</summary>
@@ -196,15 +196,17 @@ public struct Leg
 
 public sealed class RoadEdge
 {
-    public int Id; public RoadNode A, B; public RoadType T; public Curve2 C; public RoadOpt Opt;
+    public int Id; public RoadNode A, B; public RoadType T; public Curve2 C; /* see RoadNotes.cs */ internal RoadNetwork Net; internal int Noted; RoadOpt _opt; float[] _y; bool[] _bridge; string _name = ""; float[] _cross = Array.Empty<float>(); public RoadOpt Opt { get => _opt; set { Net?.Note(this); _opt = value; } } /// <summary>To be called before heights are changed inside Y itself: notes how they were, for undo.</summary>
+    public void Keep() => Net?.Note(this);
     /// <summary>Heights at evenly spaced points from A to B.</summary>
-    public float[] Y; public bool[] Bridge;
+    public float[] Y { get => _y; set { Net?.Note(this); _y = value; } } public bool[] Bridge { get => _bridge; set { Net?.Note(this); _bridge = value; } }
     public float CutA, CutB;
-    public string Name = ""; /// <summary>How streetcars turn back here: 1 a loop at the start, 2 at the end, 4 and 8 points over to the other track instead. Set by the lines (City.MarkTurns), never saved.</summary>
+    public string Name { get => _name; set { if (Net != null) { Net.Note(this); Net.Named(_name, -1); Net.Named(value, 1); } _name = value; } } /// <summary>How streetcars turn back here: 1 a loop at the start, 2 at the end, 4 and 8 points over to the other track instead. Set by the lines (City.MarkTurns), never saved.</summary>
     public byte Turns; /// <summary>Crosswalks the player put between two junctions, in metres from the start. They belong to the road and never cut it, so queues, turn lanes and lane changes stay as they are.</summary>
-    public float[] Cross = Array.Empty<float>(); /* metres without parking on either side */ public const float CrossClear = 4.4f; /* from a real intersection */ public const float CrossAway = 40; public bool CrossNear(float s, float room) { foreach (float c in Cross) if (MathF.Abs(c - s) < room) return true; return false; }
+    public float[] Cross { get => _cross; set { Net?.Note(this); _cross = value; } } /* metres without parking on either side */ public const float CrossClear = 4.4f; /* from a real intersection */ public const float CrossAway = 40; public bool CrossNear(float s, float room) { foreach (float c in Cross) if (MathF.Abs(c - s) < room) return true; return false; } /// <summary>Signs over this road (Core/StreetSigns.cs). Like crosswalks they are places on it and never cut it.</summary>
+    public RoadSign[] Signs { get => _signs; set { Net?.Note(this); _signs = value; } } RoadSign[] _signs = Array.Empty<RoadSign>(); public bool SignNear(float s, float room) { foreach (var q in Signs) if (MathF.Abs(q.S - s) < room) return true; return false; }
     public float Length => C.Length;
-    public int Slot;
+    public int Slot; internal int Place; /* where it stands in City._line, see HoodShapes.cs */
     // Traffic results: index 0 is A to B, 1 is B to A.
     public readonly float[] Cars = new float[2], Trucks = new float[2], Walkers = new float[2], Time = new float[2];
     public float BusRiders;
@@ -243,7 +245,7 @@ public sealed class RoadEdge
     public bool Kerb => (T.Parking > 0 || Flex) && !Has(RoadOpt.NoParking); /// <summary>Kerbs with places: a one-way street with a rush-hour lane has them only on the right.</summary>
     public int KerbSides => Flex && T.OneWay ? 1 : 2;
     /// <summary>Average commute from here (minutes), customers passing (0..1), minutes to ship goods off the map, and connected-network id.</summary>
-    public float CommuteMin = 10, Customers, FreightMin = 25, Jobless, JobsNear, Wear; public Hood Hood; /* homes, jobs and metres of frontage builders have already paid fees for */ public float PaidHomes, PaidJobs, PaidFront; public int Comp; /* a street of closed ground, see Bases.cs; worked out, not saved */ public bool Closed; public bool Bus;
+    public float CommuteMin = 10, Customers, FreightMin = 25, Jobless, JobsNear, Wear; public Hood Hood; /* homes, jobs and metres of frontage builders have already paid fees for */ public float PaidHomes, PaidJobs, PaidFront; public int Comp; /* a street of closed ground, see Bases.cs; worked out, not saved */ public bool Closed; public bool Bus; /* dates until a road that a disaster shut is open again, and whether its bridge is broken */ public float ShutFor; public bool Broken;
     public float TotalCars => Cars[0] + Cars[1] + Trucks[0] + Trucks[1];
     public float Load(int d) => (Cars[d] + Trucks[d] * 2f) / T.Capacity;
     public float Congestion => Math.Max(Load(0), T.OneWay ? 0 : Load(1));
@@ -309,7 +311,7 @@ public sealed partial class RoadNetwork
     {
         var n = new RoadNode { Id = id > 0 ? id : Fresh(_nextNode), P = p, Y = y };
         _nextNode = Math.Max(_nextNode, n.Id + 1);
-        Nodes[n.Id] = n; _dirtyN.Add(n); _reshaped.Add(n);
+        NoteNew(n); Nodes[n.Id] = n; _dirtyN.Add(n); _reshaped.Add(n);
         return n;
     }
 
@@ -319,8 +321,8 @@ public sealed partial class RoadNetwork
         _nextEdge = Math.Max(_nextEdge, e.Id + 1);
         e.Slot = _freeSlots.Count > 0 ? _freeSlots.Pop() : _slotTop++;
         e.Time[0] = e.Time[1] = e.FreeTime;
-        Edges[e.Id] = e; a.Edges.Add(e); b.Edges.Add(e);
-        ForBuckets(c.Bounds(t.Half), l => l.Add(e));
+        NoteNew(e); Named(e.Name, 1); Edges[e.Id] = e; a.Edges.Add(e); b.Edges.Add(e);
+        if (c.Links != null) Along(c.Links, t.Half, l => l.Add(e)); else ForBuckets(c.Bounds(t.Half), l => l.Add(e));
         Touch(e); _reshaped.Add(a); _reshaped.Add(b);
         return e;
     }
@@ -337,12 +339,12 @@ public sealed partial class RoadNetwork
     void Drop(RoadEdge e)
     {
         Touch(e); _reshaped.Add(e.A); _reshaped.Add(e.B);
-        Edges.Remove(e.Id); e.A.Edges.Remove(e); e.B.Edges.Remove(e);
-        ForBuckets(e.C.Bounds(e.T.Half), l => l.Remove(e));
+        Note(e); Named(e.Name, -1); _gone.Add(e); e.Net = null; Edges.Remove(e.Id); e.A.Edges.Remove(e); e.B.Edges.Remove(e);
+        if (e.C.Links != null) Along(e.C.Links, e.T.Half, l => l.Remove(e)); else ForBuckets(e.C.Bounds(e.T.Half), l => l.Remove(e));
         _dirtyE.Remove(e); _removed.Add(e.Id); _freeSlots.Push(e.Slot);
     }
 
-    void DropNode(RoadNode n) { Nodes.Remove(n.Id); _dirtyN.Remove(n); }
+    void DropNode(RoadNode n) { Note(n); n.Net = null; Nodes.Remove(n.Id); _dirtyN.Remove(n); }
     /// <summary>Takes pieces of a ramp out because new ones come in their place at once: its merge lane stays.</summary>
     public void Swap(List<RoadEdge> l) { foreach (var e in l) Drop(e); foreach (var e in l) foreach (var n in new[] { e.A, e.B }) if (n.Edges.Count == 0) DropNode(n); }
 
@@ -353,11 +355,13 @@ public sealed partial class RoadNetwork
         for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) f(z * BN + x);
     }
     void ForBuckets(Rect2 r, Action<List<RoadEdge>> f) => ForBucketRange(r, i => f(_buckets[i]));
+    /// <summary>A road that winds is only in the buckets that it comes through.</summary>
+    void Along(Chain c, float half, Action<List<RoadEdge>> f) { var got = new HashSet<int>(); foreach (var b in c.Boxes) ForBucketRange(b.Grow(half), i => { if (got.Add(i)) f(_buckets[i]); }); }
 
     public HashSet<RoadEdge> EdgesIn(Rect2 r)
     {
         var set = new HashSet<RoadEdge>();
-        ForBuckets(r, l => { foreach (var e in l) if (!set.Contains(e) && e.C.Bounds(e.T.Half).Intersects(r)) set.Add(e); });
+        ForBuckets(r, l => { foreach (var e in l) if (!set.Contains(e) && (e.C.Links is { } l0 ? l0.Meets(r, e.T.Half) : e.C.Bounds(e.T.Half).Intersects(r))) set.Add(e); });
         return set;
     }
 
@@ -394,7 +398,7 @@ public sealed partial class RoadNetwork
 
     // ------------------------------------------------------------ edits
 
-    static (float[] y, bool[] b) SliceProfile(RoadEdge e, float s0, float s1)
+    internal static (float[] y, bool[] b) SliceProfile(RoadEdge e, float s0, float s1)
     {
         float len = s1 - s0; int n = ProfileCount(len);
         var y = new float[n]; var b = new bool[n];
@@ -414,7 +418,7 @@ public sealed partial class RoadNetwork
         var (keepA, keepB) = e.T.TakesMergeLane ? (e.Opt, e.Opt) : (e.Opt & ~RoadOpt.TurnB, e.Opt & ~RoadOpt.TurnA);
         var e1 = AddEdge(e.A, n, e.T, e.C.Sub(0, s), ya, ba, e.Name, 0, keepA);
         var e2 = AddEdge(n, e.B, e.T, e.C.Sub(s, e.Length), yb, bb, e.Name, 0, keepB);
-        e1.Cross = e.Cross.Where(c => c < s - RoadEdge.CrossAway).ToArray(); e2.Cross = e.Cross.Where(c => c > s + RoadEdge.CrossAway).Select(c => c - s).ToArray();
+        e1.Cross = e.Cross.Where(c => c < s - RoadEdge.CrossAway).ToArray(); e2.Cross = e.Cross.Where(c => c > s + RoadEdge.CrossAway).Select(c => c - s).ToArray(); e1.Signs = e.Signs.Where(q => q.S <= s).ToArray(); e2.Signs = e.Signs.Where(q => q.S > s).Select(q => q with { S = q.S - s }).ToArray(); /* Commit moves them clear of the new junction */
         for (int d = 0; d < 2; d++)
         {
             e1.Cars[d] = e2.Cars[d] = e.Cars[d]; e1.Trucks[d] = e2.Trucks[d] = e.Trucks[d]; e1.Walkers[d] = e2.Walkers[d] = e.Walkers[d];
@@ -442,7 +446,7 @@ public sealed partial class RoadNetwork
     {
         if (n.Edges.Count != 2) return false;
         var e = n.Edges[0]; var f = n.Edges[1];
-        const RoadOpt ends = RoadOpt.TurnA | RoadOpt.TurnB; if (e == f || e.T != f.T || (e.Opt & ~ends) != (((e.B == n) == (f.B == n) ? Turned(f.Opt) : f.Opt) & ~ends) || e.C.IsArc != f.C.IsArc || e.Length + f.Length > (Math.Min(e.Length, f.Length) < 60 ? 9000 : 420)) return false; /* a tiny piece joins even a long neighbour */
+        const RoadOpt ends = RoadOpt.TurnA | RoadOpt.TurnB; if (e == f || e.T != f.T || (e.Opt & ~ends) != (((e.B == n) == (f.B == n) ? Turned(f.Opt) : f.Opt) & ~ends) || e.C.IsArc != f.C.IsArc && e.C.Links == null && f.C.Links == null || e.Length + f.Length > (Math.Min(e.Length, f.Length) < 60 ? 9000 : 420)) return false; /* a tiny piece joins even a long neighbour */
         // Put them in order so that e ends at n and f starts there.
         if (e.B != n) (e, f) = (f, e);
         bool flipE = e.B != n, flipF = f.A != n;
@@ -451,7 +455,8 @@ public sealed partial class RoadNetwork
         var ce = flipE ? e.C.Reversed() : e.C; var cf = flipF ? f.C.Reversed() : f.C;
         if (ce.Dir(ce.Length).Dot(cf.Dir(0)) < 0.9999f) return false;
         Curve2 c;
-        if (ce.IsArc)
+        if (ce.Links != null || cf.Links != null) c = Chain.Of(new[] { ce, cf });
+        else if (ce.IsArc)
         {
             if (ce.C.DistanceTo(cf.C) > 0.1f || MathF.Abs(ce.Sweep + cf.Sweep) > MathF.PI * 0.51f) return false;
             c = Curve2.Arc(ce.C, ce.R, ce.A0, ce.Sweep + cf.Sweep);
@@ -469,7 +474,7 @@ public sealed partial class RoadNetwork
         var (cars0, cars1) = (e.Cars[flipE ? 1 : 0], e.Cars[flipE ? 0 : 1]);
         var opt = (flipE ? Turned(e.Opt) : e.Opt) & ~ends; if (e.Has(flipE ? RoadOpt.TurnB : RoadOpt.TurnA)) opt |= RoadOpt.TurnA; if (f.Has(flipF ? RoadOpt.TurnA : RoadOpt.TurnB)) opt |= RoadOpt.TurnB;
         Drop(e); Drop(f); DropNode(n);
-        var m = AddEdge(a, z, e.T, c, y, b, name, 0, opt); m.Cross = e.Cross.Select(q => flipE ? e.Length - q : q).Concat(f.Cross.Select(q => e.Length + (flipF ? f.Length - q : q))).OrderBy(q => q).ToArray();
+        var m = AddEdge(a, z, e.T, c, y, b, name, 0, opt); m.Cross = e.Cross.Select(q => flipE ? e.Length - q : q).Concat(f.Cross.Select(q => e.Length + (flipF ? f.Length - q : q))).OrderBy(q => q).ToArray(); m.Signs = e.Signs.Select(q => q with { S = flipE ? e.Length - q.S : q.S }).Concat(f.Signs.Select(q => q with { S = e.Length + (flipF ? f.Length - q.S : q.S) })).ToArray();
         m.Cars[0] = cars0; m.Cars[1] = cars1; Rename(a, e.Id, m.Id); Rename(z, f.Id, m.Id); Rename(z, e.Id, m.Id); Rename(a, f.Id, m.Id);
         return true;
     }
@@ -480,7 +485,7 @@ public sealed partial class RoadNetwork
         var opt = Allowed(t, e.Opt); if (t.TakesMergeLane != e.T.TakesMergeLane || flip && t.TakesMergeLane) opt &= ~(RoadOpt.TurnA | RoadOpt.TurnB); if (t.IsRamp != e.T.IsRamp || flip && t.IsRamp) opt &= ~MergeLane.Notes; /* turn lanes and merge lanes share their switches */
         if (flip) { opt = Turned(opt); c = c.Reversed(); (a, z) = (z, a); y = y.Reverse().ToArray(); b = b.Reverse().ToArray(); bool ta = (opt & RoadOpt.TurnA) != 0, tb = (opt & RoadOpt.TurnB) != 0; opt &= ~(RoadOpt.TurnA | RoadOpt.TurnB); if (ta) opt |= RoadOpt.TurnB; if (tb) opt |= RoadOpt.TurnA; }
         Drop(e);
-        var m = AddEdge(a, z, t, c, y, b, e.Name, 0, opt); if (t.HasWalk && !t.IsPath) m.Cross = flip ? e.Cross.Select(q => e.Length - q).Reverse().ToArray() : e.Cross; if (flip || t.Fwd != e.T.Fwd || t.Back != e.T.Back) { Forget(a, e.Id); Forget(z, e.Id); } else { Rename(a, e.Id, m.Id); Rename(z, e.Id, m.Id); }
+        var m = AddEdge(a, z, t, c, y, b, e.Name, 0, opt); if (t.HasWalk && !t.IsPath) m.Cross = flip ? e.Cross.Select(q => e.Length - q).Reverse().ToArray() : e.Cross; m.Signs = flip ? e.Signs.Select(q => q with { S = e.Length - q.S }).ToArray() : e.Signs; if (flip || t.Fwd != e.T.Fwd || t.Back != e.T.Back) { Forget(a, e.Id); Forget(z, e.Id); } else { Rename(a, e.Id, m.Id); Rename(z, e.Id, m.Id); }
     }
     /// <summary>The same road under a new number: lanes joined to it by hand stay joined.</summary>
     public static void Rename(RoadNode n, int was, int now)
@@ -497,7 +502,7 @@ public sealed partial class RoadNetwork
     }
     /// <summary>The same extras on a road that runs the other way round.</summary>
     public static RoadOpt Turned(RoadOpt o) => o & ~RoadOpt.OneRail | ((o & RoadOpt.TramFwd) != 0 ? RoadOpt.TramBack : 0) | ((o & RoadOpt.TramBack) != 0 ? RoadOpt.TramFwd : 0);
-    public void SetCross(RoadEdge e, float[] at) { e.Cross = at; Touch(e); }
+    public void SetCross(RoadEdge e, float[] at) { e.Cross = at; Touch(e); } public void SetSigns(RoadEdge e, RoadSign[] at) { e.Signs = at; Touch(e); }
     public void SetOpt(RoadEdge e, RoadOpt o) { e.Opt = Allowed(e.T, o); Touch(e); }
     /// <summary>Lights the city put up by itself, because the signs there could no longer cope.</summary>
     public const byte AutoLights = 10, SharedLights = 14 /* lights where opposite directions of a wide road have green together */;
@@ -509,16 +514,16 @@ public sealed partial class RoadNetwork
     public void Commit()
     {
         if (_dirtyE.Count == 0 && _dirtyN.Count == 0 && _removed.Count == 0) return;
-        Version++;
+        using var _lapse = City.Lapse("edit commit, all"); Version++;
         var nodes = new HashSet<RoadNode>(_dirtyN);
         var level = new HashSet<RoadEdge>(); foreach (var n in nodes) if (_reshaped.Contains(n) && FlattenAt(n)) level.UnionWith(n.Edges); foreach (var e in level) Ease(e); _reshaped.Clear();
         foreach (var n in nodes) Layout(n);
         var edges = new HashSet<RoadEdge>(_dirtyE);
         foreach (var n in nodes) foreach (var e in n.Edges) edges.Add(e);
-        foreach (var e in edges) { var (a, b) = (e.CutA, e.CutB); FixCuts(e); /* the far end may have got more or less room: it is drawn anew as well */ if (MathF.Abs(e.CutA - a) > 0.01f) nodes.Add(e.A); if (MathF.Abs(e.CutB - b) > 0.01f) nodes.Add(e.B); } foreach (var e in edges) e.Tapers = MergeLane.Tapers(e); foreach (var n in nodes.Concat(edges.SelectMany(e => new[] { e.A, e.B })).Distinct()) if (n.Links.Length > 0 || n.Exits.Length > 0 || LaneRules.Spare(n) || !Parting.Old && Parting.At(n) is { Tells: true }) LaneRules.Settle(n); ByHand = Nodes.Values.Any(n => n.Exits.Length > 0);
+        foreach (var e in edges) { var (a, b) = (e.CutA, e.CutB); FixCuts(e); /* the far end may have got more or less room: it is drawn anew as well */ if (MathF.Abs(e.CutA - a) > 0.01f) nodes.Add(e.A); if (MathF.Abs(e.CutB - b) > 0.01f) nodes.Add(e.B); } foreach (var e in edges) { e.Tapers = MergeLane.Tapers(e); if (e.Signs.Length > 0) SettleSigns(e); } foreach (var n in nodes.Concat(edges.SelectMany(e => new[] { e.A, e.B })).Distinct()) if (n.Links.Length > 0 || n.Exits.Length > 0 || LaneRules.Spare(n) || !Parting.Old && Parting.At(n) is { Tells: true }) LaneRules.Settle(n); ByHand = nodes.Any(n => n.Exits.Length > 0) || ByHand && Nodes.Values.Any(n => n.Exits.Length > 0);
         var rect = _dirtyRect ?? new Rect2(); var removed = new HashSet<int>(_removed);
-        _dirtyE.Clear(); _dirtyN.Clear(); _removed.Clear(); _dirtyRect = null; Places = _dirtyRects.Count == 0 ? new[] { rect } : Together(_dirtyRects); _dirtyRects.Clear();
-        Changed?.Invoke(edges, nodes, removed, rect);
+        LastGone = _gone.ToArray(); _gone.Clear(); _dirtyE.Clear(); _dirtyN.Clear(); _removed.Clear(); _dirtyRect = null; Places = _dirtyRects.Count == 0 ? new[] { rect } : Together(_dirtyRects); _dirtyRects.Clear();
+        if (!_quiet) using (City.Lapse("edit all told")) Changed?.Invoke(edges, nodes, removed, rect);
     }
 
     static HashSet<(int, int, int)> Meets(RoadNode n) { var l = new HashSet<(int, int, int)>(); foreach (var e in n.Edges) { var d = e.A == n ? e.C.Dir(0) : -e.C.Dir(e.Length); l.Add(((int)MathF.Round(Mathf.RadToDeg(MathF.Atan2(d.Y, d.X)) / 2 + 180) % 180, (int)(e.T.Half * 10), (int)MathF.Round(n.Y * 50))); } return l; }
@@ -538,7 +543,7 @@ public sealed partial class RoadNetwork
         {
             // A path joining a road never flattens the road, only itself.
             bool junction = roads == 0 ? n.Edges.Count > 2 : e.T.IsPath || roads > 2;
-            bool atA = e.A == n; int cnt = e.Y.Length;
+            bool atA = e.A == n; int cnt = e.Y.Length; e.Keep();
             float reach = Math.Min(wide, e.Length * 0.35f), fade = Math.Min(26f, e.Length * 0.3f);
             for (int i = 0; i < cnt; i++)
             {
@@ -559,7 +564,7 @@ public sealed partial class RoadNetwork
         float Flat(RoadNode q) => q.Edges.Count(x => !x.T.IsPath) > 2 ? Math.Min(q.Edges.Max(x => x.T.Half) + 2, e.Length * 0.35f) : 0; float ra = Flat(e.A), rb = Flat(e.B), ya = y[0], yb = y[n - 1]; /* between two junctions of very different height the level part gives way first */ float need = MathF.Abs(yb - ya) / g; if (ra + rb > 0 && e.Length - ra - rb < need) { float k = Math.Clamp((e.Length - need) / (ra + rb), 0.35f, 1); ra *= k; rb *= k; } g = Math.Max(g, MathF.Abs(yb - ya) / Math.Max(1, e.Length - ra - rb) * 1.03f); if (g > most * 0.95f) return false;
         var o = new float[n]; for (int i = 0; i < n; i++) { float a = Math.Max(0, i * ds - ra) * g, b = Math.Max(0, e.Length - i * ds - rb) * g; o[i] = Math.Clamp(y[i], Math.Max(ya - a, yb - b), Math.Min(ya + a, yb + b)); }
         var up = (float[])o.Clone(); var down = (float[])o.Clone(); float lim = g * ds; for (int i = 1; i < n; i++) { up[i] = Math.Max(up[i], up[i - 1] - lim); down[i] = Math.Min(down[i], down[i - 1] + lim); } for (int i = n - 2; i >= 0; i--) { up[i] = Math.Max(up[i], up[i + 1] - lim); down[i] = Math.Min(down[i], down[i + 1] + lim); }
-        for (int i = 0; i < n; i++) o[i] = (up[i] + down[i]) * 0.5f; for (int pass = 0; pass < 3; pass++) for (int i = 1; i < n - 1; i++) if (i * ds > ra && e.Length - i * ds > rb) o[i] = o[i] * 0.5f + (o[i - 1] + o[i + 1]) * 0.25f; o[0] = ya; o[n - 1] = yb; Array.Copy(o, y, n); return true;
+        for (int i = 0; i < n; i++) o[i] = (up[i] + down[i]) * 0.5f; for (int pass = 0; pass < 3; pass++) for (int i = 1; i < n - 1; i++) if (i * ds > ra && e.Length - i * ds > rb) o[i] = o[i] * 0.5f + (o[i - 1] + o[i + 1]) * 0.25f; o[0] = ya; o[n - 1] = yb; e.Keep(); Array.Copy(o, y, n); return true;
     }
 
     /// <summary>Eases every road that was left with a wall beside a junction, for cities from before that was looked after. fits: whether the road is still fine that way; if not it stays as it was.</summary>
@@ -850,7 +855,7 @@ public sealed partial class RoadNetwork
     public sealed class Snapshot
     {
         public List<(int id, Vector2 p, float y, byte set, LaneLink[] links)> Nodes = new();
-        public List<(int id, int a, int b, byte kind, Curve2 c, float[] y, bool[] br, string name, ushort opt, float[] cross)> Edges = new();
+        public List<(int id, int a, int b, byte kind, Curve2 c, float[] y, bool[] br, string name, ushort opt, float[] cross, RoadSign[] signs)> Edges = new();
         public int NextNode, NextEdge;
     }
 
@@ -858,14 +863,14 @@ public sealed partial class RoadNetwork
     {
         var s = new Snapshot { NextNode = _nextNode, NextEdge = _nextEdge };
         foreach (var n in Nodes.Values) s.Nodes.Add((n.Id, n.P, n.Y, n.Set, n.Links));
-        foreach (var e in Edges.Values) s.Edges.Add((e.Id, e.A.Id, e.B.Id, (byte)e.T.Kind, e.C, (float[])e.Y.Clone(), (bool[])e.Bridge.Clone(), e.Name, (ushort)e.Opt, e.Cross));
+        foreach (var e in Edges.Values) s.Edges.Add((e.Id, e.A.Id, e.B.Id, (byte)e.T.Kind, e.C, (float[])e.Y.Clone(), (bool[])e.Bridge.Clone(), e.Name, (ushort)e.Opt, e.Cross, e.Signs));
         return s;
     }
 
     /// <summary>Goes back to a snapshot, touching only what differs.</summary>
     public void Restore(Snapshot s)
     {
-        var want = new Dictionary<int, (int id, int a, int b, byte kind, Curve2 c, float[] y, bool[] br, string name, ushort opt, float[] cross)>();
+        var want = new Dictionary<int, (int id, int a, int b, byte kind, Curve2 c, float[] y, bool[] br, string name, ushort opt, float[] cross, RoadSign[] signs)>();
         foreach (var e in s.Edges) want[e.id] = e;
         foreach (var e in Edges.Values.ToArray())
             if (!want.TryGetValue(e.Id, out var w) || w.kind != (byte)e.T.Kind || w.a != e.A.Id || w.b != e.B.Id) Drop(e);
@@ -878,8 +883,8 @@ public sealed partial class RoadNetwork
         }
         foreach (var w in s.Edges)
         {
-            if (Edges.TryGetValue(w.id, out var e)) { if ((ushort)e.Opt != w.opt) { e.Opt = (RoadOpt)w.opt; Touch(e); } if (!e.Cross.AsSpan().SequenceEqual(w.cross)) SetCross(e, w.cross); if (!e.Y.AsSpan().SequenceEqual(w.y)) { e.Y = (float[])w.y.Clone(); e.Bridge = (bool[])w.br.Clone(); Touch(e); } }
-            else AddEdge(Nodes[w.a], Nodes[w.b], RoadType.All[w.kind], w.c, (float[])w.y.Clone(), (bool[])w.br.Clone(), w.name, w.id, (RoadOpt)w.opt).Cross = w.cross;
+            if (Edges.TryGetValue(w.id, out var e)) { if ((ushort)e.Opt != w.opt) { e.Opt = (RoadOpt)w.opt; Touch(e); } if (!e.Cross.AsSpan().SequenceEqual(w.cross)) SetCross(e, w.cross); if (!e.Signs.AsSpan().SequenceEqual(w.signs)) SetSigns(e, w.signs); if (!e.Y.AsSpan().SequenceEqual(w.y)) { e.Y = (float[])w.y.Clone(); e.Bridge = (bool[])w.br.Clone(); Touch(e); } }
+            else { var made = AddEdge(Nodes[w.a], Nodes[w.b], RoadType.All[w.kind], w.c, (float[])w.y.Clone(), (bool[])w.br.Clone(), w.name, w.id, (RoadOpt)w.opt); made.Cross = w.cross; made.Signs = w.signs; }
         }
         _nextNode = Math.Max(_nextNode, s.NextNode); _nextEdge = Math.Max(_nextEdge, s.NextEdge);
         _reshaped.Clear(); /* the heights in a snapshot are final */ foreach (var n in Nodes.Values) n.Flat = Meets(n); Commit();

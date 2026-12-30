@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
@@ -33,7 +33,7 @@ public sealed partial class City
     {
         var l = new List<Brake>(); void Add(string key, string text, float much, Hood h = null, NeedKind need = NeedKind.Count, RoadEdge at = null) { if (much > 0) l.Add(new(key, text, much, h, need, at)); }
         // Without these nothing goes on at all.
-        if (Exits == 0) Add("exit", "No road leads out of the city, so nobody can move in.", 5); if (!Free && Money < 0) Add("money", "The city is out of money.", 3); else if (!Free && Net_ < 0 && Expense.Count > 0 && Money / -Net_ < 24) Add("money", $"The money lasts about {Math.Max(1, Money / -Net_):0} more months.", (float)(1 - Money / -Net_ / 30));
+        if (Exits == 0) Add("exit", "No road leads out of the city, so nobody can move in.", 5); if (!Free && Money < 0) Add("money", "The city is out of money.", 3); else if (!Free && Net_ < 0 && Expense.Count > 0 && Money / -Net_ < 24) Add("money", $"The money lasts about {(Money / -Net_ < 1.5 ? "one more month" : $"{Money / -Net_:0} more months")}.", (float)(1 - Money / -Net_ / 30));
         if (PowerUsed > PowerMade) Add("power", "The city needs more power than it makes.", 2 + Math.Min(1, 1 - PowerMade / Math.Max(1e-6f, PowerUsed))); if (WaterUsed > WaterMade) Add("water", "The city needs more water than it has.", 1.5f + Math.Min(0.4f, 1 - WaterMade / Math.Max(1e-6f, WaterUsed)));
         // People, jobs and land.
         if (Population > 200 && Unemployment > 0.10f) Add("jobs", $"Too few jobs: {Unemployment * 100:0}% of the workers have none.", (Unemployment - 0.06f) * 2.5f);

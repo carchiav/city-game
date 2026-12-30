@@ -73,16 +73,16 @@ public partial class Life
         _outList -= dt; if ((_outScan -= dt) <= 0 && near) { _outScan = 0.5f; ChooseOutside(cam); double ms = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds; OutChoose += ms; OutWorst = Math.Max(OutWorst, ms); t0 = System.Diagnostics.Stopwatch.GetTimestamp(); }
         for (int i = Idlers.Count - 1; i >= 0; i--)
         {
-            var p = Idlers[i]; if (p.Leave >= 0) { if ((p.Leave -= dt) < 0) p.Leave = 0; if (p.Leave == 0 && (p.Show -= dt / 1.1f) <= 0) { Drop(i); continue; } } else if (p.Show < 1) p.Show = Math.Min(1, p.Show + dt / 1.1f); if (p.Way != null && move > 0) Wander(p, Math.Min(move, 0.7f));
+            var p = Idlers[i]; if (p.Leave >= 0) { if ((p.Leave -= dt) < 0) p.Leave = 0; if (p.Leave == 0 && (p.Show -= dt / 1.1f) <= 0) { Drop(i); continue; } } else if (p.Show < 1) p.Show = Math.Min(1, p.Show + dt / 1.1f); if (p.Way != null && move > 0) { if (Frozen(p.P.Seed)) HoldOn(p, Math.Min(move, 0.7f)); else Wander(p, Math.Min(move, 0.7f)); }
         }
         OutMove += System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
     }
-    void ClearOutside() { for (int i = Idlers.Count - 1; i >= 0; i--) Drop(i); _places.Clear(); _round.Clear(); _outList = 0; _outFresh = true; }
+    void ClearOutside() { for (int i = Idlers.Count - 1; i >= 0; i--) Drop(i); _places.Clear(); _round.Clear(); _huddles.Clear(); _outList = 0; _outFresh = true; }
     /// <summary>For tests: forgets who is out and fills every place again for this hour.</summary>
     public void Refill() { ClearOutside(); _outScan = 0; }
     void Drop(int i) { var p = Idlers[i]; Idlers[i] = Idlers[^1]; Idlers.RemoveAt(Idlers.Count - 1); p.At.On.Remove(p); _outIds.Remove((p.P.Home, p.P.Index)); p.Gone = true; if (p != Selected) return; if (_c.Buildings.ContainsKey(p.At.B.Id)) { Selected = null; Inside = p.At.B; _lastWhy = p.Home ? Purpose.Shop : Purpose.Leisure; _indoors = 5; SelectionChanged?.Invoke(); } else Reroute(p); }
 
-    static void Wander(Idler p, float dt)
+    static void HoldOn(Idler p, float dt) { p.V = Mathf.MoveToward(p.V, 0, dt * 2.5f); if (p.V < 0.05f) { p.V = 0; p.Phase += dt; return; } var w = p.Way; p.S += p.V * dt * p.Go; p.S = w.Loop ? Mathf.PosMod(p.S, w.Length) : Math.Clamp(p.S, 0, w.Length); p.Phase += p.V * dt / PedRenderer.AnimSpeed(PedAnim.Walk, p.P.Female); Follow(p, dt); } static void Wander(Idler p, float dt)
     {
         var w = p.Way; float natural = PedRenderer.AnimSpeed(PedAnim.Walk, p.P.Female); if (p.Rest > 0) { p.Rest -= dt; p.V = Mathf.MoveToward(p.V, 0, dt * 2.5f); if (p.V < 0.05f) { p.V = 0; p.Phase += dt; } if (p.Rest <= 0) p.Go = -p.Go; } else p.V = Mathf.MoveToward(p.V, natural * 0.88f, dt * 1.6f);
         p.S += p.V * dt * p.Go; if (w.Loop) p.S = Mathf.PosMod(p.S, w.Length); else if (p.Rest <= 0 && (p.Go > 0 ? w.Length - p.S : p.S) < 0.6f) p.Rest = 4; p.Phase += p.V * dt / natural; Follow(p, dt);
@@ -116,7 +116,7 @@ public partial class Life
         float fit = Math.Min(1, most / Math.Max(1, all)); if (fresh || fit < _thin || fit > _thin * 1.3f) _thin = fit >= 1 ? 1 : fit * 0.92f;
         int left = most; for (int i = 0; i < _round.Count; i++)
         {
-            var q = _round[i]; bool ready = Ready(q); if (!ready && q.On.Count == 0) continue; bool begin = !q.Settled; int quick = begin || fresh ? 99 : 1; if (ready) q.Settled = true;
+            var q = _round[i]; bool ready = Ready(q) && !InHeat(q.B.Center); if (!ready && q.On.Count == 0) continue; bool begin = !q.Settled; int quick = begin || fresh ? 99 : 1; if (ready) q.Settled = true;
             for (int k = 0; k < q.Plan.Parties.Length; k++)
             {
                 var a = q.Plan.Parties[k]; bool want = ready && left > 0 && Wanted(q, k, a, hour, wd, day, _thin), here = false; foreach (var p in q.On) if (p.Way == null && p.Party == k) { here = true; left--; if (want) p.Leave = p.Leave > 0 ? -1 : p.Leave; else Go(p, view); }
@@ -219,7 +219,7 @@ public partial class Life
     /// <summary>What somebody outside is doing, in a few words.</summary>
     string Doing(Idler p)
     {
-        bool sit = p.Seated; int with = 0; foreach (var i in p.At.On) if (i != p && i.Way == p.Way && i.Party == p.Party && (p.Way == null || i.Slot == p.Slot)) with++; string place = p.What switch { Haunt.Balcony => "on the balcony", Haunt.Porch => "on the porch", Haunt.Patio => "in the garden", Haunt.Roof => "on the roof terrace", Haunt.Court => "in the courtyard", Haunt.Play => "at the playground", _ => p.At.B.Look == Look.Plaza ? "on the square" : "in the park" };
+        if (p.What == Haunt.Street) return p.At.B.Harm >= 1 ? "Outside: the building is down" : p.At.B.Harm >= City.UnsafeFrom ? "Outside: the building is not safe" : "Outside until somebody has looked at the building"; bool sit = p.Seated; int with = 0; foreach (var i in p.At.On) if (i != p && i.Way == p.Way && i.Party == p.Party && (p.Way == null || i.Slot == p.Slot)) with++; string place = p.What switch { Haunt.Balcony => "on the balcony", Haunt.Porch => "on the porch", Haunt.Patio => "in the garden", Haunt.Roof => "on the roof terrace", Haunt.Court => "in the courtyard", Haunt.Play => "at the playground", _ => p.At.B.Look == Look.Plaza ? "on the square" : "in the park" };
         string how = p.Way != null ? "Taking a walk " : sit ? "Sitting " : with > 0 ? "Chatting " : ""; if (how == "") place = char.ToUpper(place[0]) + place[1..]; return how + place + (p.Home || p.At.B.Name == null ? "" : $": {p.At.B.Name}");
     }
 }

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
@@ -15,7 +15,7 @@ public sealed class Hood
     public int Id, Index; public string Name; public Vector2 Center; public readonly List<RoadEdge> Edges = new();
     public readonly float[] Pop = new float[4], Workers = new float[3], Offered = new float[3], Filled = new float[3], Jobless = new float[3], Vacant = new float[3], Wage = { 1, 1, 1 }, Income = { 1, 1, 1 };
     public readonly float[] Supply = new float[(int)Dev.Count], Room = new float[(int)Dev.Count], Want = new float[(int)Dev.Count], Bar = new float[(int)Dev.Count], Staffed = Enumerable.Repeat(1f, (int)Dev.Count).ToArray();
-    public readonly float[] JobsW = new float[4]; public float TownHomes, TownJobs, People, Jobs, Labour, Employed, Unemployed, Education = 40, Kids, InSchool, Land, Exit = 600, Span, /* people from here who work beyond the map */ Away; public double Born = -1e6; /* its streets have changed since Going, what goes on along them, and Span were added up */ internal bool Moved = true; internal float Going; /// <summary>How badly each thing is missing here, 0 to 1 (Needs.cs).</summary>
+    public readonly float[] JobsW = new float[4]; public float TownHomes, TownJobs, People, Jobs, Labour, Employed, Unemployed, Education = 40, Kids, InSchool, Land, Exit = 600, Span, /* people from here who work beyond the map */ Away; public double Born = -1e6; /* its streets have changed since Going, what goes on along them, and Span were added up */ internal bool Moved = true; /* and the same since Center was worked out */ internal bool Shifted = true; internal float Going; /// <summary>How badly each thing is missing here, 0 to 1 (Needs.cs).</summary>
     public readonly float[] Need = new float[(int)NeedKind.Count], Seen = new float[(int)NeedKind.Count]; public float Homes, Trips; public int Buildings; /// <summary>How people here get around: shares of all trips on foot, by transit and by car.</summary>
     public float OnFoot, Riding, Driving = 1; /* share of people near a stop, slowly */ public float Rides; /// <summary>Cars a home owns, homes without one, and minutes door to door by transit and by car, for trips both could make.</summary>
     public float CarsAHome = 1.5f, WithoutCar, RideMin, DriveMin; /// <summary>Minutes people from here spend looking for a place to park where they are going.</summary>
@@ -54,42 +54,32 @@ public sealed partial class City
     /// <summary>What each kind wants in all; 0 in a town, 1 in a city of 80,000 and more, where demand is worked out more carefully; and floors that stand empty and fill up before anybody builds new ones.</summary>
     readonly float[] Wanted = new float[(int)Dev.Count]; float Grown => Math.Clamp((Population - 20000) / 60000f, 0, 1); public readonly float[] Spare = new float[(int)Dev.Count];
     void HoodCensus() { UpdateHoods(); HoodPeople(); HoodPlots(); }
-    /// <summary>Who lives and works in each neighborhood.</summary>
-    void HoodPeople()
-    {
-        Array.Clear(Spare); float grown = Grown; if (grown > 0) foreach (var b in _grown) if (!b.IsHome && b.State == BuildState.Active) Spare[(int)b.Dev] += b.Capacity * Math.Max(0, 0.8f - b.Occupancy) * grown; float work = WorkShare; foreach (var h in Hoods) { Array.Clear(h.Pop); Array.Clear(h.Workers); Array.Clear(h.Offered); Array.Clear(h.Supply); Array.Clear(h.JobsW); h.TownHomes = h.TownJobs = h.People = h.Jobs = h.Kids = h.InSchool = h.Land = 0; h.Education = 0; }
-        foreach (var b in Buildings.Values)
-        {
-            var h = HoodOf(b); if (h == null || b.Base || b.State == BuildState.Abandoned) continue; int c = b.Count; if (b.Civic == null) h.Supply[(int)b.Dev] += b.State == BuildState.Construction ? b.Capacity * 0.9f : b.Capacity * Math.Max(b.Occupancy, b.IsHome ? 0.75f : Mathf.Lerp(0.75f, 0.45f, Grown)); if (b.State != BuildState.Active || c == 0) continue;
-            if (b.Zone == Zone.ComHigh) { if (b.IsHome) h.TownHomes += c; else h.TownJobs += c * 1.4f; }
-            if (b.IsHome)
-            {
-                h.Pop[b.Wealth] += c; h.People += c; h.Education += b.Education * c; h.Land += LandValue[W.SimIndex(b.Center.X, b.Center.Y)] * c; float l = c * work, hs = Diploma(b.Education), col = Math.Min(hs, Degree(b.Education)); h.Workers[2] += l * col; h.Workers[1] += l * (hs - col); h.Workers[0] += l * (1 - hs);
-                for (int lv = 0; lv < 2; lv++) { float k = Pupils(b, lv); h.Kids += k; h.InSchool += k * b.Schooled[lv]; }
-            }
-            else { var n = NeedsOf(b); for (int k = 0; k < 3; k++) h.Offered[k] += c * n[k]; h.Jobs += c; for (int w = 1; w <= 3; w++) h.JobsW[w] += c * JobShare(b, w); }
-        }
-        foreach (var h in Hoods) { if (h.People > 0) { h.Education /= h.People; h.Land /= h.People; } else h.Education = Education; h.Labour = h.Workers[0] + h.Workers[1] + h.Workers[2]; if (h.Name == null && h.People + h.Jobs > 60) h.Name = NameHood(h); }
-    }
     /// <summary>Zoned plots still free, by what could be built on them.</summary>
     void HoodPlots()
     {
         foreach (var h in Hoods) Array.Clear(h.Room);
         RefreshFree(); for (int z = 1; z < (int)Zone.Count; z++)
         {
-            var kinds = Lots.ByZone[z]; if (kinds.Length == 0) continue; var least = _leastLots[z] ??= kinds.Select(d => LeastLots((Zone)z, d)).ToArray(); Strip st = null;
-            foreach (var c in _free[z]) { var h = c.St.E.Hood; if (h == null || c.B != null && c.B.State != BuildState.Abandoned) continue; if (c.St != st) { st = c.St; FreeDepths(st, (Zone)z); } for (int k = 0; k < kinds.Length; k++) if ((c.Asked is not { } ask || Lots.Makes((Zone)z, kinds[k], ask)) && (!RealRoom || HasRoom(c.Col, st.Cols, least[k]))) h.Room[(int)kinds[k]]++; }
+            var kinds = Lots.ByZone[z]; if (kinds.Length == 0) continue; var least = _leastLots[z] ??= kinds.Select(d => LeastLots((Zone)z, d)).ToArray(); var zone = (Zone)z; var free = _free[z]; var hoods = Hoods; int K = kinds.Length;
+            // side by side, each with counts of its own: they are whole numbers, so it does not matter in which order they come together
+            Fast.InParts(free.Count, (p, from, to) =>
+            {
+                Strip st = null; int[] depth = null; var n = _rooms[p]; if (n.Length < hoods.Count * K) n = _rooms[p] = new int[hoods.Count * K]; else Array.Clear(n);
+                for (int i = from; i < to; i++) { var c = free[i]; var h = c.St.E.Hood; if (h == null || (uint)h.Index >= (uint)hoods.Count || hoods[h.Index] != h || c.B != null && c.B.State != BuildState.Abandoned) continue; if (c.St != st) { st = c.St; FreeDepths(st, zone, ref depth); } for (int k = 0; k < K; k++) if ((c.Asked is not { } ask || Lots.Makes(zone, kinds[k], ask)) && (!RealRoom || HasRoom(depth, c.Col, st.Cols, least[k]))) n[h.Index * K + k]++; }
+            });
+            for (int p = 0; p < Fast.Parts && free.Count > 0; p++) { var n = _rooms[p]; for (int i = 0; i < hoods.Count; i++) for (int k = 0; k < K; k++) if (n.Length > i * K + k && n[i * K + k] is > 0 and var x) hoods[i].Room[(int)kinds[k]] += x; Array.Clear(n); }
         }
     }
+    readonly int[][] _rooms = Enumerable.Range(0, Fast.Parts).Select(_ => Array.Empty<int>()).ToArray();
     /// <summary>
     /// A gap of a plot or two between finished lots is no room for a workshop. An old, big city has thousands of them; counted as free plots they drew most of what the city wanted to places where nothing can stand,
     /// and the neighborhoods that do have such buildings and real room looked full. Only plots where the smallest lot of a kind fits count. For tests: off counts every empty plot, as up to 4.4.
     /// </summary>
-    public static bool RealRoom = true; static readonly (int w, int d)[][][] _leastLots = new (int, int)[(int)Zone.Count][][]; int[] _freeDepth = new int[64];
+    public static bool RealRoom = true; static readonly (int w, int d)[][][] _leastLots = new (int, int)[(int)Zone.Count][][];
     static (int w, int d)[] LeastLots(Zone z, Dev d) { var l = Sizes(z, d).Select(x => (x.w0, x.d0)); if (Dense(z)) l = l.Concat(TallKinds(z, d).Select(k => { var (w0, _, d0, _) = Lots.SizeWish(k.look, k.s0); return (w0, d0); })); return l.Distinct().ToArray(); }
     /// <summary>For each plot along a street, how far back the ground of this zone is free.</summary>
-    void FreeDepths(Strip st, Zone z) { if (_freeDepth.Length < st.Cols) _freeDepth = new int[st.Cols * 2]; for (int c = 0; c < st.Cols; c++) { int r = 0; while (r < Strip.Rows && st.At(c, r) is { } x && x.Zone == z && (x.B == null || x.B.State == BuildState.Abandoned)) r++; _freeDepth[c] = r; } }
-    bool HasRoom(int col, int cols, (int w, int d)[] least)
+    static void FreeDepths(Strip st, Zone z, ref int[] _freeDepth) { if (_freeDepth == null || _freeDepth.Length < st.Cols) _freeDepth = new int[Math.Max(64, st.Cols * 2)]; for (int c = 0; c < st.Cols; c++) { int r = 0; while (r < Strip.Rows && st.At(c, r) is { } x && x.Zone == z && (x.B == null || x.B.State == BuildState.Abandoned)) r++; _freeDepth[c] = r; } }
+    static bool HasRoom(int[] _freeDepth, int col, int cols, (int w, int d)[] least)
     {
         foreach (var (w, d) in least) { if (_freeDepth[col] < d) continue; int run = 1; for (int c = col - 1; c >= 0 && run < w && _freeDepth[c] >= d; c--) run++; for (int c = col + 1; c < cols && run < w && _freeDepth[c] >= d; c++) run++; if (run >= w) return true; } return false;
     }
@@ -171,7 +161,7 @@ public sealed partial class City
     float _trip = -1; void ComputeDemand()
     {
         int conn = 0, exits = 0; foreach (var n in Net.Nodes.Values) if (n.Outside && n.Legs.Length > 0) { exits++; conn += n.Legs[0].E.T.Rank >= 4 ? 3 : n.Legs[0].E.T.Rank == 3 ? 2 : 1; } Connections = conn; Exits = exits; int H = Hoods.Count; float pop = Population, share = WorkShare, outside = OutsideJobs();
-        float capR = 0, capC = 0, capI = 0; foreach (var b in Buildings.Values) if (b.Civic != null && !b.Base && b.State == BuildState.Active) { capR += b.Civic.CapR; capC += b.Civic.CapC; capI += b.Civic.CapI; }
+        float capR = 0, capC = 0, capI = 0; foreach (var b in Civics) if (b.Civic != null && !b.Base && b.State == BuildState.Active) { capR += b.Civic.CapR; capC += b.Civic.CapC; capI += b.Civic.CapI; }
         float push = (1.05f + Math.Clamp((Rating - 40) / 200f, -0.10f, 0.14f)) * (0.55f + 0.45f * Region); foreach (var h in Hoods) Array.Clear(h.Want); var loose = new float[(int)Dev.Count]; // wanted, but nowhere zoned for it
         Access(); var add = new float[H];
 

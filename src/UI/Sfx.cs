@@ -20,6 +20,7 @@ public static class Sfx
         float lq = 0; _s["build"] = Make(0.6f, (t, r) => { lq += (r - lq) * 0.2f; float k = t % 0.16f; return (lq * MathF.Exp(-k * 45) + MathF.Sin(t * 700) * MathF.Exp(-k * 60) * 0.3f) * 0.5f * MathF.Exp(-t * 3); });
         float lb = 0; _s["bulldoze"] = Make(0.7f, (t, r) => { lb += (r - lb) * 0.07f; return lb * 2.4f * MathF.Exp(-t * 5) * 0.7f; });
         _s["news"] = Make(0.5f, (t, r) => (MathF.Sin(t * 4147) + (t > 0.09f ? MathF.Sin(t * 5529) : 0)) * MathF.Exp(-t * 8) * 0.11f);
+        float lr = 0, lr2 = 0; _s["rumble"] = Make(9f, (t, r) => { lr += (r - lr) * 0.012f; lr2 += (lr - lr2) * 0.03f; return Math.Clamp(lr2 * 16, -0.9f, 0.9f) * Math.Min(1, t * 1.4f) * MathF.Exp(-t * 0.30f) * (0.8f + 0.2f * MathF.Sin(t * 23)); });
         _s["cash"] = Make(0.3f, (t, r) => (MathF.Sin(t * 9400) + MathF.Sin(t * 12500)) * MathF.Exp(-t * 17) * 0.12f);
     }
 

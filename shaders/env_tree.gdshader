@@ -59,5 +59,5 @@ void fragment() {
 
 void light() {
 	float open = mix(mix(0.22, 0.62, mesh_shadow), 1.0, v_shade);
-	DIFFUSE_LIGHT += leaf_light(NORMAL, LIGHT, VIEW, ATTENUATION, LIGHT_COLOR, is_bark(v_layer) ? 0.0 : v_shade * (kind > 4.5 ? 0.45 : 1.0)) * open;
+	DIFFUSE_LIGHT += leaf_light(NORMAL, LIGHT, VIEW, ATTENUATION, LIGHT_COLOR, is_bark(v_layer) ? 0.0 : v_shade * (kind > 4.5 ? 0.45 : 1.0)) * open * (LIGHT_IS_DIRECTIONAL ? 1.0 : ATTENUATION);
 }

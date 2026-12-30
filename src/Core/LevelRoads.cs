@@ -27,13 +27,13 @@ public sealed partial class RoadPlanner
     {
         int n = RoadNetwork.ProfileCount(plan.Length); float ds = plan.Length / (n - 1), half = plan.Type.Half * 0.7f; ground = new float[n]; _high = new float[n]; _lb = new float[n]; plan.Bridge = new bool[n];
         for (int i = 0; i < n; i++) { var p = plan.At(ds * i, out var d); var r = Curve2.RightOf(d); ground[i] = _high[i] = GroundAcross(p, r, half); if (line.Side != 0) _high[i] = Math.Max(_high[i], GroundAcross(p + r * line.Side, r, half)); _lb[i] = W.Water + 1.1f; }
-        plan.Y = LevelHeights(plan, line);
+        plan.Y = LevelHeights(plan, line); FindHops(plan);
     }
 
     /// <summary>The heights once it is known what the road meets, with bridges, digging, and what is wrong with it.</summary>
     void FitLevel(RoadPlan plan, LevelLine line, float[] ground)
     {
-        var y = plan.Y = LevelHeights(plan, line); int n = y.Length; float ds = plan.Length / (n - 1);
+        var y = plan.Y = LevelHeights(plan, line); int n = y.Length; float ds = plan.Length / (n - 1); if (_need != null) { var held = new bool[n]; foreach (float at in plan.Cross.Where(c => !c.Over).Select(c => c.S).Concat(plan.Level.Select(l => l.s))) held[Math.Clamp((int)MathF.Round(at / ds), 0, n - 1)] = true; Rise(plan, y, held); }
         for (int i = 0; i < n; i++) plan.Bridge[i] = y[i] - ground[i] > 3.4f || ground[i] < W.Water - 0.4f; for (int i = 1; i < n - 1; i++) if (plan.Bridge[i - 1] && plan.Bridge[i + 1]) plan.Bridge[i] = true;
         // Where it begins or ends in a cut that is there already it may be as deep as that.
         bool deep = false; float most = 0, may = line.Cut + Trench; foreach (int i in line.Tied ? new[] { 0, n - 1 } : new[] { line.Back ? n - 1 : 0 }) may = Math.Max(may, _high[i] - y[i] + 1);

@@ -12,9 +12,12 @@ public readonly struct Curve2
 {
     public readonly Vector2 A, B, C;
     public readonly float R, A0, Sweep, Length;
-    public bool IsArc => R > 0;
+    public bool IsArc => R > 0; /// <summary>Several straights and arcs that run into each other (Chain.cs), or null for a single one. A, B and Length are those of the whole; C, R, A0 and Sweep mean nothing then.</summary>
+    public readonly Chain Links; /// <summary>One straight line. Not the opposite of IsArc: a chain is neither.</summary>
+    public bool IsLine => R <= 0 && Links == null;
 
-    Curve2(Vector2 a, Vector2 b, Vector2 c, float r, float a0, float sweep, float len) { A = a; B = b; C = c; R = r; A0 = a0; Sweep = sweep; Length = len; }
+    Curve2(Vector2 a, Vector2 b, Vector2 c, float r, float a0, float sweep, float len) { A = a; B = b; C = c; R = r; A0 = a0; Sweep = sweep; Length = len; Links = null; }
+    internal Curve2(Chain l) { this = default; A = l.P[0].A; B = l.P[^1].B; Length = l.S[^1]; Links = l; }
 
     public static Curve2 Line(Vector2 a, Vector2 b) => new(a, b, default, 0, 0, 0, a.DistanceTo(b));
 
@@ -35,27 +38,32 @@ public readonly struct Curve2
 
     public Vector2 At(float s)
     {
-        if (!IsArc) return Length < 1e-5f ? A : A + (B - A) * (s / Length);
+        if (!IsArc) return Links != null ? Links.At(s) : Length < 1e-5f ? A : A + (B - A) * (s / Length);
         return C + Unit(A0 + Sweep * (s / Length)) * R;
     }
 
     public Vector2 Dir(float s)
     {
-        if (!IsArc) return Length < 1e-5f ? Vector2.Right : (B - A) / Length;
+        if (!IsArc) return Links != null ? Links.Dir(s) : Length < 1e-5f ? Vector2.Right : (B - A) / Length;
         float a = A0 + Sweep * (s / Length);
         return RightOf(Unit(a)) * MathF.Sign(Sweep);
     }
 
     public Vector2 Right(float s) => RightOf(Dir(s));
-    public Vector2 Offset(float s, float right) => At(s) + Right(s) * right;
+    public Vector2 Offset(float s, float right)
+    {
+        // The same sums as At and Right, with the angle worked out once.
+        if (IsArc) { var u = Unit(A0 + Sweep * (s / Length)); return C + u * R + RightOf(RightOf(u) * MathF.Sign(Sweep)) * right; }
+        if (Links != null) return Links.Offset(s, right); if (Length < 1e-5f) return A + RightOf(Vector2.Right) * right; var d = B - A; return A + d * (s / Length) + RightOf(d / Length) * right;
+    }
 
     public Curve2 Sub(float s0, float s1)
     {
-        if (!IsArc) return Line(At(s0), At(s1));
+        if (!IsArc) return Links != null ? Links.Sub(s0, s1) : Line(At(s0), At(s1));
         return Arc(C, R, A0 + Sweep * (s0 / Length), Sweep * ((s1 - s0) / Length));
     }
 
-    public Curve2 Reversed() => IsArc ? Arc(C, R, A0 + Sweep, -Sweep) : Line(B, A);
+    public Curve2 Reversed() => IsArc ? Arc(C, R, A0 + Sweep, -Sweep) : Links != null ? Links.Reversed() : Line(B, A);
 
     /// <summary>Distance along the curve of the closest point, and how far away it is.</summary>
     public float Closest(Vector2 p, out float dist)
@@ -63,6 +71,7 @@ public readonly struct Curve2
         float s;
         if (!IsArc)
         {
+            if (Links != null) return Links.Closest(p, out dist);
             var d = B - A; float l2 = d.LengthSquared();
             s = l2 < 1e-6f ? 0 : Math.Clamp((p - A).Dot(d) / l2, 0, 1) * Length;
         }
@@ -96,7 +105,7 @@ public readonly struct Curve2
 
     public Rect2 Bounds(float pad)
     {
-        var r = new Rect2(A, Vector2.Zero).Expand(B);
+        if (Links != null) return Links.Bounds(pad); var r = new Rect2(A, Vector2.Zero).Expand(B);
         if (IsArc)
         {
             int n = Math.Max(2, (int)(MathF.Abs(Sweep) / 0.4f) + 1);
@@ -109,7 +118,8 @@ public readonly struct Curve2
     /// <summary>All crossings between two curves as distances along each.</summary>
     public static void Intersect(in Curve2 a, in Curve2 b, List<(float sa, float sb)> hits, float tol = 0.05f)
     {
-        if (!a.IsArc && !b.IsArc)
+        if (a.Links != null || b.Links != null) Chain.Intersect(a, b, hits, tol);
+        else if (!a.IsArc && !b.IsArc)
         {
             var da = a.Dir(0); var db = b.Dir(0);
             float den = da.X * db.Y - da.Y * db.X;

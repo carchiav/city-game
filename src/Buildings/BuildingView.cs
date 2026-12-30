@@ -82,7 +82,7 @@ public partial class BuildingView : Node3D
     {
         if (b.View is View old) Forget(old); var (wf, wb) = b.Warp(); int i = Math.Clamp((int)(b.Center.Y / Side), 0, N - 1) * N + Math.Clamp((int)(b.Center.X / Side), 0, N - 1); var k = _blocks[i] ??= new Block { Origin = new Vector3((i % N + 0.5f) * Side, 0, (i / N + 0.5f) * Side) };
         var v = new View { B = b, Shape = s, In = k, X = b.Xform(), Front = wf, Back = wb, Box = BuildingFactory.WarpBounds(b.Shape, s.Bounds, wf, wb), Extra = s.Height * 1.5f, Row = s.Turns ? -1 : k.Rows.Take() }; if (s.Blind) v.Open = new Vector2(OpenSide(b, true), OpenSide(b, false));
-        v.Line = new Outline(v.Size, wf, wb); v.Mid = v.X * v.Box.GetCenter(); b.View = v; k.Views.Add(v); if (v.Single) k.Lone.Add(v); k.Lo = Math.Min(k.Lo, b.Y); k.Hi = Math.Max(k.Hi, b.Y + s.Height); k.Extra = Math.Max(k.Extra, v.Extra); _unseen++;
+        v.Line = new Outline(v.Size, wf, wb); v.Mid = v.X * v.Box.GetCenter(); b.View = v; k.Views.Add(v); if (v.Single) k.Lone.Add(v); k.Lo = Math.Min(k.Lo, b.Y + Terraces.Span(b.Spec).low); k.Hi = Math.Max(k.Hi, b.Y + s.Height); k.Extra = Math.Max(k.Extra, v.Extra); _unseen++;
         if (!v.Single) { k.Rows.Place(v.Row, v.X.Basis.X, b.Y); k.Version++; _stale.Add(k); } _again = true; Refresh(b);
     }
     static float TintSeed(Building b) => (b.Id * 0.6180339f + b.Spec.Seed * 0.113f) % 1f;
@@ -96,7 +96,7 @@ public partial class BuildingView : Node3D
     void Refresh(Building b)
     {
         if (b.View is not View v) return; if (v.Near.IsValid && v.Own == null && v.Relaid && v.Alone) { _near.Remove(v); Unnear(v); v.In.Soon = _again = true; } // finished: from here on with bays that fit the lot
-        float up = b.Rise(_c.BeatTime), grow = b.Rising ? v.Grown = Math.Max(v.Grown, Math.Clamp(up, 0.02f, 0.998f)) : 1; if (b.Rising) _rising.Add(b); else _rising.Remove(b); bool power = b.Powered && b.State != BuildState.Abandoned, own = _lit == b || _row.Contains(b); int lit = own ? 1 : _theirs.TryGetValue(b, out int seat) ? seat + 2 : 0; int worn = b.State == BuildState.Abandoned ? 2 : b.Burnt > 0.04f ? 3 : b.Wealth == 1 && !b.IsJob ? 1 : 0; float decay = worn == 2 ? 1 : worn == 3 ? 0.25f + 0.7f * b.Burnt : worn == 1 ? 0.12f : 0;
+        float up = b.Rise(_c.BeatTime), grow = b.Rising ? v.Grown = Math.Max(v.Grown, Math.Clamp(up, 0.02f, 0.998f)) : 1; if (b.Rising && b.Harm < 1) _rising.Add(b); else _rising.Remove(b); bool power = b.Powered && b.State != BuildState.Abandoned, own = _lit == b || _row.Contains(b); int lit = own ? 1 : _theirs.TryGetValue(b, out int seat) ? seat + 2 : 0; int worn = b.State == BuildState.Abandoned ? 2 : Math.Max(b.Burnt, b.Harm - 0.26f) > 0.04f ? 3 : b.Wealth == 1 && !b.IsJob ? 1 : 0; float decay = worn == 2 ? 1 : worn == 3 ? 0.25f + 0.7f * b.Hurt : worn == 1 ? 0.12f : 0;
         int h = HashCode.Combine((int)(grow * (v.Near.IsValid ? 6000 : 255)), power, (int)(decay * 40), lit, v.Near.IsValid); if (h == v.Hash) return; v.Hash = h;
         if (!v.Single) { v.In.Rows.State(v.Row, grow, power, v.Near.IsValid, lit, worn, Sign(b)); _fresh.Add(v.In); }
         if (v.Near.IsValid) { Set(v, PConstruct, grow); Set(v, PPowered, power ? 1f : 0f); Set(v, PDecay, decay); Set(v, PHighlight, (float)lit); }

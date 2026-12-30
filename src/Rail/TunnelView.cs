@@ -104,7 +104,7 @@ public partial class TunnelView : Node3D
         var halls = new List<(Vector2 mid, RoadEdge e, float s, Building b)>(); foreach (var b in _c.Buildings.Values) if (b.Civic?.Stop == RoadKind.Subway && _c.Rail.Nearest(b.Center, 12, out float s, e => e.T.IsSubway) is { } t) halls.Add((t.C.At(s), t, s, b));
         foreach (var e in _c.Rail.Edges.Values)
         {
-            if (!e.T.IsSubway) continue; var c = paint.GetValueOrDefault(e, Plain); var cuts = new List<float> { 0, e.Length }; int n = Math.Max(1, (int)MathF.Round(e.Length / (e.C.IsArc ? 5 : 8))); for (int i = 1; i < n; i++) cuts.Add(e.Length * i / n); var near = halls.Where(h => h.mid.DistanceTo(e.C.At(e.C.Closest(h.mid, out _))) < City.Platform + 1).ToList();
+            if (!e.T.IsSubway) continue; var c = paint.GetValueOrDefault(e, Plain); var cuts = new List<float> { 0, e.Length }; int n = Math.Max(1, (int)MathF.Round(e.Length / (!e.C.IsLine ? 5 : 8))); for (int i = 1; i < n; i++) cuts.Add(e.Length * i / n); var near = halls.Where(h => h.mid.DistanceTo(e.C.At(e.C.Closest(h.mid, out _))) < City.Platform + 1).ToList();
             foreach (var h in near) foreach (int k in new[] { -1, 1 }) { float s = h.e == e ? h.s + k * City.Platform : e.C.Closest(h.mid + h.e.C.Dir(h.s) * k * City.Platform, out float off) is var q && off < 3 ? q : -1; if (s > 0.5f && s < e.Length - 0.5f) cuts.Add(s); }
             cuts.Sort(); bool Wide(float s) => near.Any(h => h.mid.DistanceTo(e.C.At(s)) < City.Platform); var path = new List<Spot>(); Spot Make(float s, bool wide) { var p = e.C.At(s); return new(new Vector3(p.X, e.HeightAt(s), p.Y), e.C.Dir(s), wide, s); }
             for (int i = 0; i + 1 < cuts.Count; i++) { if (cuts[i + 1] - cuts[i] < 0.05f) continue; bool w = Wide((cuts[i] + cuts[i + 1]) / 2); if (path.Count == 0 || path[^1].Wide != w) path.Add(Make(cuts[i], w)); path.Add(Make(cuts[i + 1], w)); }
@@ -124,7 +124,7 @@ public partial class TunnelView : Node3D
     public static Node3D Ghost(RoadPlan p, Color col)
     {
         Materials(); var shell = new Buf(); var solid = new Buf(); var c = new Color(col.R, col.G, col.B).SrgbToLinear(); var path = new List<Spot>(); float acc = 0;
-        foreach (var q in p.Pieces) { int n = Math.Max(1, (int)MathF.Round(q.Length / (q.IsArc ? 5 : 8))); for (int i = path.Count == 0 ? 0 : 1; i <= n; i++) { float s = q.Length * i / n; var at = q.At(s); path.Add(new(new Vector3(at.X, p.HeightAt(acc + s), at.Y), q.Dir(s), false, acc + s)); } acc += q.Length; }
+        foreach (var q in p.Pieces) { int n = Math.Max(1, (int)MathF.Round(q.Length / (!q.IsLine ? 5 : 8))); for (int i = path.Count == 0 ? 0 : 1; i <= n; i++) { float s = q.Length * i / n; var at = q.At(s); path.Add(new(new Vector3(at.X, p.HeightAt(acc + s), at.Y), q.Dir(s), false, acc + s)); } acc += q.Length; }
         Shell(shell, path, c, true, true); Tracks(solid, path); var root = new Node3D(); var m = shell.Mesh(); foreach (var (mesh, mat) in new[] { (m, _in), (solid.Mesh(), _core), (m, _out) }) { if (mesh == null) continue; var x = (ShaderMaterial)mat.Duplicate(); x.RenderPriority += 4; root.AddChild(new MeshInstance3D { Mesh = mesh, MaterialOverride = x, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off }); } return root;
     }
 }

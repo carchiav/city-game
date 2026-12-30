@@ -97,7 +97,8 @@ public sealed partial class MapRoads : Node3D
             // As few steps as the curve and the hills allow.
             int n = 1; if (e.C.IsArc) n = Math.Max(n, (int)MathF.Ceiling(MathF.Abs(e.C.Sweep) * len / e.Length / Math.Clamp(MathF.Sqrt(1.6f / e.C.R), 0.06f, 0.3f)));
             for (; n * 8 < len; n *= 2) { bool ok = true; for (int i = 0; i < n && ok; i++) { float a = s0 + len * i / n, b = s0 + len * (i + 1) / n, ya = Up(a), yb = Up(b); for (int k = 1; k < 4 && ok; k++) ok = MathF.Abs(Up(Mathf.Lerp(a, b, k / 4f)) - Mathf.Lerp(ya, yb, k / 4f)) < (deep ? 1f : 0.35f); } if (ok) break; }
-            _at.Clear(); for (int i = 0; i <= n; i++) _at.Add(i == n ? s1 : s0 + len * i / n);
+            _at.Clear(); for (int i = 0; i <= n; i++) _at.Add(i == n ? s1 : s0 + len * i / n); if (e.C.Links != null) Along(e.C.Links, s0, s1);
+            void Along(Chain l, float a, float b) { for (int i = 0; i < l.P.Length; i++) { var c = l.P[i]; float from = Math.Max(a, l.S[i]), to = Math.Min(b, l.S[i + 1]); if (to - from < 0.05f) continue; int k = c.IsArc ? (int)MathF.Ceiling((to - from) / c.R / Math.Clamp(MathF.Sqrt(1.6f / c.R), 0.06f, 0.3f)) : 1; for (int j = 0; j < k; j++) { float s = from + (to - from) * j / k; if (s > a + 0.5f && s < b - 0.5f) _at.Add(s); } } _at.Sort(); for (int i = _at.Count - 2; i > 0; i--) if (_at[i + 1] - _at[i] < 0.5f) _at.RemoveAt(i); n = _at.Count - 1; }
             // Next to a road of another width both change over a short way and meet in the middle.
             float ease = Math.Min(24, e.Length * 0.4f); bool wa = a0.Meets && MathF.Abs(a0.Wide - wide) > 0.01f, wb = b0.Meets && MathF.Abs(b0.Wide - wide) > 0.01f; if (wa && ease > s0 && ease < s1) _at.Add(ease); if (wb && e.Length - ease > s0 && e.Length - ease < s1) _at.Add(e.Length - ease); if (wa || wb) { _at.Sort(); n = _at.Count - 1; }
             int at = P.Count; for (int i = -1; i <= n + 1; i++)

@@ -63,5 +63,5 @@ void fragment() {
 }
 
 void light() {
-	DIFFUSE_LIGHT += leaf_light(NORMAL, LIGHT, VIEW, ATTENUATION, LIGHT_COLOR, v_layer.x > 79.5 ? 0.36 : 0.8) * mix(0.22, 1.0, v_open);
+	DIFFUSE_LIGHT += leaf_light(NORMAL, LIGHT, VIEW, ATTENUATION, LIGHT_COLOR, v_layer.x > 79.5 ? 0.36 : 0.8) * mix(0.22, 1.0, v_open) * (LIGHT_IS_DIRECTIONAL ? 1.0 : ATTENUATION);
 }

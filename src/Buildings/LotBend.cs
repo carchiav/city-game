@@ -155,7 +155,7 @@ sealed partial class Lot
         || l is >= Look.GasStation and <= Look.MedicalPlaza and not (Look.BoutiqueRow or Look.Flagship or Look.DepartmentStore or Look.FoodHall or Look.Cinema or Look.Showroom or Look.Convenience or Look.Taproom or Look.PatioRestaurant);
 
     /// <summary>Whether what is drawn now stands where it stands in the lot, not turned into a frame.</summary>
-    bool Level(out Vector3 o) { o = X.Origin; return _fit == Fit.Warp && X.Basis.X.X > 0.9999f && X.Basis.Z.Z > 0.9999f; }
+    bool Level(out Vector3 o) { o = X.Origin; return _fit == Fit.Warp && X.Basis.X.X > 0.9999f && X.Basis.Z.Z > 0.9999f && (_g == null || _k == 0); /* the floors of a campus on a hillside lie at many heights */ }
     void Note(Stay what, int near, int far, float x0, float z0, float x1, float z1, bool alongX = false, int dir = 0, float bayW = 0, int n = 0)
     {
         if (Level(out var o)) Pieces.Add(new Piece(what, (To & Lod.Near) != 0 ? near : -1, Near.Verts, (To & Lod.Far) != 0 ? far : -1, x0 + o.X, z0 + o.Z, x1 + o.X, z1 + o.Z, _snug, alongX, dir, bayW, n, _neck, _least, _open, _aisle));

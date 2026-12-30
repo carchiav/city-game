@@ -83,14 +83,14 @@ public sealed partial class City
     /// <summary>What could happen now, given the city as it is.</summary>
     IEnumerable<string> Events()
     {
-        if (Population > 500 && JobsBy[(int)Dev.ID] > 25 && TaxHoliday == 0) yield return "freight"; if (WaterMade > 0) yield return "pipe"; if (Seats[0] > 0) yield return "teachers"; if (Seats[0] <= 0 && Population > 500 && MatchBy == 0) yield return "match"; if (BigEmployer() != null) yield return "leaving"; if (Debt > 3e6) yield return "rates"; if (JoblessOf(1) > 0.07f && Population > 700) yield return "relief"; if (Population > 1500 && CovPark.Max() > 0) yield return "benefactor"; if (Population > 900) yield return "storm"; if (RoadState < 0.85f) yield return "potholes";
+        if (Population > 500 && JobsBy[(int)Dev.ID] > 25 && TaxHoliday == 0) yield return "freight"; if (WaterMade > 0) yield return "pipe"; if (Seats[0] > 0) yield return "teachers"; if (Seats[0] <= 0 && Population > 500 && MatchBy == 0) yield return "match"; if (BigEmployer() != null) yield return "leaving"; if (Debt > 3e6) yield return "rates"; if (JoblessOf(1) > 0.07f && Population > 700) yield return "relief"; if (Population > 1500 && CovPark.Max() > 0) yield return "benefactor"; if (Population > 900 && !RealStorms) yield return "storm"; if (RoadState < 0.85f) yield return "potholes";
     }
     Building BigEmployer() => _grown.Where(b => b.IsJob && b.State == BuildState.Active && b.Dev >= Dev.CO2 && b.Count > 24).OrderByDescending(b => b.Count).FirstOrDefault();
 
     Letter Write(string id)
     {
         var l = new Letter { Id = id }; void By(string from, string title, string text, bool bad = false) { l.From = from; l.Role = RoleOf(from); l.Title = title; l.Text = text; l.Bad = bad; } void Do(string label, string tip, Action a) => l.Choices.Add((label, tip, a)); double P(double v) => R(v * 330 * Prices * TroubleScale * Here.Build); double R(double v) => Math.Round(v / 1e4) * 1e4;
-        if (id.StartsWith("side ")) return SideLetter(id);
+        if (id.StartsWith("side ")) return SideLetter(id); if (id == "trouble") return TroubleLetter(id);
         if (id.StartsWith("ch")) { int k = int.Parse(id[2..]); if (k >= Chapters.Length) return null; var c = Chapters[k]; By(Ines, c.Title, c.Intro + "\n\n" + c.Stake); Do("Let's get to it", null, null); return l; }
         if (id.StartsWith("win")) { By(Ines, "We did it: " + Chapters[int.Parse(id[3..])].Title, Chapters[int.Parse(id[3..])].WinText); Do("Good", null, null); return l; }
         if (id.StartsWith("lose")) { By(int.Parse(id[4..]) % 2 == 0 ? Pike : Ines, "Out of time: " + Chapters[int.Parse(id[4..])].Title, Chapters[int.Parse(id[4..])].LoseText, true); Do("Understood", null, null); return l; }

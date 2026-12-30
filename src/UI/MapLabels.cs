@@ -246,7 +246,7 @@ public sealed partial class MapLabels : Control
                         if (next == null) return; left.Remove(next); bool back = end ? next.B == n : next.A == n; if (end) row.AddLast((next, back)); else row.AddFirst((next, back)); n = next.Other(n); at = next;
                     }
                 }
-                var pts = new List<Vector3>(); foreach (var (e, back) in row) { int n = Math.Max(1, e.C.IsArc ? (int)(MathF.Abs(e.C.Sweep) / 0.13f) + 1 : (int)(e.Length / 60)); for (int i = 0; i <= n; i++) { var p = e.Pos(e.Length * (back ? n - i : i) / n); if (pts.Count == 0 || pts[^1].DistanceSquaredTo(p) > 0.5f) pts.Add(p); } }
+                var pts = new List<Vector3>(); foreach (var (e, back) in row) { int n = Math.Max(1, e.C.IsArc ? (int)(MathF.Abs(e.C.Sweep) / 0.13f) + 1 : e.C.Links != null ? e.C.Links.Dots : (int)(e.Length / 60)); for (int i = 0; i <= n; i++) { var p = e.Pos(e.Length * (back ? n - i : i) / n); if (pts.Count == 0 || pts[^1].DistanceSquaredTo(p) > 0.5f) pts.Add(p); } }
                 if (pts.Count < 2) continue; var w = new Chain { P = pts.ToArray(), C = new float[pts.Count] }; for (int i = 1; i < pts.Count; i++) w.C[i] = w.C[i - 1] + new Vector2(pts[i].X - pts[i - 1].X, pts[i].Z - pts[i - 1].Z).Length(); if (w.Length < 30) continue;
                 int rank = t.Fast ? 3 : t.Divided || t.Fwd + t.Back > 3 ? 3 : t.Rank > 1 ? 5 : 7; float far = t.Fast ? number != null ? 9 : 5 : rank == 3 ? 4.2f : rank == 5 ? 1.7f : t.IsPath ? 0.45f : 1.0f; const float step = 128; int id = row.Min(x => x.e.Id);
                 for (int k = 0; ; k++)

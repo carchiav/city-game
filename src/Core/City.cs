@@ -29,11 +29,11 @@ public sealed partial class City
         for (int i = 0; i < _bhash.Length; i++) _bhash[i] = new();
         Planner = new RoadPlanner(Net, Hf) { Other = Rail, BuildingTest = TestRoad }; RailPlanner = new RoadPlanner(Rail, Hf) { Other = Net, BuildingTest = TestRoad }; Zones = new ZoneGrid(Net, Hf) { BuildingsIn = BuildingsIn, Rail = Rail, Asleep = Asleep };
         Rail.Changed += (edges, _, removed, rect) => { Zones.Rebuild(new HashSet<int>(), rect); Shade(edges, removed, rect); RailVersion++; };
-        Net.Changed += (edges, nodes, removed, rect) => { var at = Net.Places; if (at.Length < 2) { Zones.Rebuild(removed, rect); Reattach(rect); } else foreach (var q in at) { Zones.Rebuild(removed.Where(id => Zones.Strips.TryGetValue(id, out var s) && s[0].E.C.Bounds(s[0].E.T.Half).Intersects(q, true)).ToHashSet(), q); Reattach(q); } LineStreets(removed, edges.Select(e => e.Id)); Shade(edges, removed, rect); RoadsVersion++; }; TrafficUpdated += AfterWork;
+        Net.Changed += (edges, nodes, removed, rect) => { var at = Net.Places; if (at.Length < 2) { using (Lapse("edit plots")) Zones.Rebuild(removed, rect); using (Lapse("edit reattach")) Reattach(rect); } else foreach (var q in at) { Zones.Rebuild(removed.Where(id => Zones.Strips.TryGetValue(id, out var s) && s[0].E.C.Bounds(s[0].E.T.Half).Intersects(q, true)).ToHashSet(), q); Reattach(q); } using (Lapse("edit street trees")) { LineStreets(removed, edges.Select(e => e.Id)); Shade(edges, removed, rect); } RoadsVersion++; NoteEdit(edges, nodes, removed); }; TrafficUpdated += AfterWork;
     }
     public int RoadsVersion;
 
-    public void Say(string text, int kind = 0, Vector3? where = null) => Newsflash?.Invoke(new News(text, where, kind));
+    public void Say(string text, int kind = 0, Vector3? where = null) { if (!_hush) Newsflash?.Invoke(new News(text, where, kind)); }
 
     // ------------------------------------------------------------ building registry
 
@@ -58,7 +58,7 @@ public sealed partial class City
     void Register(Building b)
     {
         b.Cellar = Centers.Count > 0 && NearCenter(b.Center); b.Core = MainDowntown(b.Center); if (b.Id == 0) b.Id = Fresh(_nextBuilding); _nextBuilding = Math.Max(_nextBuilding, b.Id + 1);
-        Buildings[b.Id] = b; Hash(b.Box, i => _bhash[i].Add(b));
+        Buildings[b.Id] = b; if (Serving(b)) _civics = null; Hash(b.Box, i => _bhash[i].Add(b));
         b.Cells.RemoveAll(c => { if (c.B == b && Poly.Contains(b.Ground, c.C)) return false; if (c.B == b) c.B = null; return true; }); // the ground may have changed since it took these
         foreach (var c in Zones.CellsIn(b.Box))
             if (Poly.Contains(b.Ground, c.C)) { c.B?.Cells.Remove(c); c.B = b; if (!b.Cells.Contains(c)) b.Cells.Add(c); }
@@ -68,7 +68,7 @@ public sealed partial class City
 
     void Unregister(Building b)
     {
-        if (!Buildings.Remove(b.Id)) return;
+        if (!Buildings.Remove(b.Id)) return; if (Serving(b)) _civics = null;
         Hash(b.Box, i => _bhash[i].Remove(b));
         foreach (var c in b.Cells) c.B = null;
         b.Cells.Clear(); b.Planted = false;
@@ -280,27 +280,18 @@ public sealed partial class City
         foreach (var e in made) { if (Net.Edges.ContainsKey(e.Id)) alive.Add(e); foreach (var n in new[] { e.A, e.B }) foreach (var x in n.Edges) alive.Add(x); }
         // Merged edges replaced some of the new ones, so pick up whatever now lies there.
         foreach (var e in made) if (!Net.Edges.ContainsKey(e.Id)) { var near = Net.Nearest(e.C.At(e.Length / 2), 1.5f, out _); if (near != null) alive.Add(near); }
-        var rect = RoadPlanner.Conform(Hf, Net, alive, u?.Heights, Rail); HoldLots(rect, u);
+        Rect2I rect; using (Lapse("edit ground")) rect = RoadPlanner.Conform(Hf, Net, alive, u?.Heights, Rail); using (Lapse("edit lots level")) HoldLots(rect, u);
         foreach (var e in alive)
         {
             var gone = Trees.RemoveWhere(e.C.Bounds(e.T.Half + 3), t => { if (IsStreetTree(t)) return false; float s = e.C.Closest(new Vector2(t.X, t.Z), out float d); return d < e.Side + (e.T.Fast ? 4 : 1.5f); });
             u?.Trees.AddRange(gone);
         }
-        if (rect.Size.X > 0) { Hf.NotifyChanged(rect); Soften(rect.Grow(10), u); } FreeCorners(alive.SelectMany(e => new[] { e.A, e.B }), u);
+        if (rect.Size.X > 0) { using (Lapse("edit ground told")) Hf.NotifyChanged(rect); using (Lapse("edit soften")) Soften(rect.Grow(10), u); } using (Lapse("edit corners")) FreeCorners(alive.SelectMany(e => new[] { e.A, e.B }), u);
     }
 
     public bool UpgradeRoad(RoadEdge e, RoadType t, bool flip, out string why)
     {
-        why = null;
-        if (e.T == t && !flip) { why = "Already that type"; return false; }
-        if (e.T.IsPath || t.IsPath) { why = e.T.IsPath ? "Foot paths can't be widened into roads" : "Roads can't be turned into foot paths"; return false; }
-        if (t.Half > e.T.Half + 0.1f)
-        {
-            var plan = new RoadPlan { Type = t, Length = e.Length, Y = e.Y, Bridge = e.Bridge }; plan.Pieces.Add(e.C);
-            if (HitBy(plan).FirstOrDefault(b => b.Civic != null) is { } stands) { why = InWay(stands); return false; } if (InTheWay(e, t) is { } other) { why = $"{other.Name ?? "Another road"} is in the way"; return false; }
-            if (Squeezed(e, t) is { } tight) { why = $"{tight.Name ?? "A road"} is too short for a road this wide: its junctions would lie in each other"; return false; }
-        }
-        float cost = e.T == t ? 0 : UpgradeCost(e, t); if (t.Half > e.T.Half + 0.1f) { var wide = new RoadPlan { Type = t, Length = e.Length, Y = e.Y, Bridge = e.Bridge }; wide.Pieces.Add(e.C); cost += (float)HitBy(wide).Sum(BuyOut); }
+        why = WhyNoUpgrade(e, t, flip, out double cost, out _); if (why != null) return false; // LaneRange.cs
         if (Purse < cost) { why = "Not enough money"; return false; }
         var u = Begin("upgrade", e.C.Bounds(120)); Spend(u, cost);
         var pl = new RoadPlan { Type = t, Length = e.Length, Y = e.Y, Bridge = e.Bridge }; pl.Pieces.Add(e.C);
@@ -378,7 +369,7 @@ public sealed partial class City
             var e = road.Key; var cuts = road.OrderByDescending(x => x.S).ToList(); var nodes = new List<RoadNode>(); foreach (var c in cuts) { var m = Net.Split(e, c.S); nodes.Add(m); ring.Add((MathF.Atan2(m.P.Y - p.Y, m.P.X - p.X), m)); e = m.Edges.FirstOrDefault(x => x.B == m && x.A == e.A) ?? m.Edges.FirstOrDefault(x => x.B == m) ?? e; /* a cut right at the end of a road gives the junction that is there already */ }
             foreach (var m in nodes) foreach (var x in m.Edges.ToArray()) if (x.C.At(x.Length / 2).DistanceTo(p) < r - 0.1f) Net.Remove(x, false);
             // The road eases to the height of the ring over its last stretch.
-            foreach (var m in nodes) { float off = y - m.Y; m.Y = y; foreach (var x in m.Edges) { bool a = x.A == m; float len = Math.Min(RingEase, x.Length * 0.8f); for (int i = 0; i < x.Y.Length; i++) { float s = x.Length * i / (x.Y.Length - 1), from = a ? s : x.Length - s; if (from < len) { float k = 1 - from / len; x.Y[i] += off * k * k * (3 - 2 * k); } } touched.Add(x); } }
+            foreach (var m in nodes) { float off = y - m.Y; m.Y = y; foreach (var x in m.Edges) { x.Keep(); bool a = x.A == m; float len = Math.Min(RingEase, x.Length * 0.8f); for (int i = 0; i < x.Y.Length; i++) { float s = x.Length * i / (x.Y.Length - 1), from = a ? s : x.Length - s; if (from < len) { float k = 1 - from / len; x.Y[i] += off * k * k * (3 - 2 * k); } } touched.Add(x); } }
         }
         if (ring.Count == 0) ring.Add((0, Net.AddNode(p + new Vector2(r, 0), y)));
         ring.Sort((a, b) => a.a.CompareTo(b.a));
@@ -439,7 +430,7 @@ public sealed partial class City
     /// <summary>Dev mode: moves anything that was put down by hand to any spot, turned any way.</summary>
     public Building MoveFree(Building b, Vector2 at, float angle)
     {
-        if (!Buildings.ContainsKey(b.Id)) return null; var q = FreeQuad(at, angle, b.Spec.WidthCells, b.Spec.DepthCells); double cost = Free ? 0 : Worth(b) * 0.6 * MoveShare; if (Purse < cost) return null; var u = Begin("move", Poly.Bounds(q, 60).Merge(b.Box.Grow(60))); Spend(u, cost); u.Removed.Add(b); Unregister(b); var nb = Copy(b); nb.State = b.State; nb.Progress = b.Progress; nb.Y = FreeHeight(q); nb.SetGround(q); var e = Net.Nearest(nb.FrontMid, 14, out float s, x => x.T.Zonable); if (e != null) nb.Y = e.HeightAt(s) + 0.08f; LevelLot(nb, u); Attach(nb); Register(nb); u.Added.Add(nb); ServicesDirty = true; Moved?.Invoke(b, nb); return nb;
+        if (!Buildings.ContainsKey(b.Id)) return null; var q = FreeQuad(at, angle, b.Spec.WidthCells, b.Spec.DepthCells); double cost = Free ? 0 : Worth(b) * 0.6 * MoveShare; if (Purse < cost) return null; var u = Begin("move", Poly.Bounds(q, 60).Merge(b.Box.Grow(60))); Spend(u, cost); u.Removed.Add(b); Unregister(b); var nb = Copy(b); nb.State = b.State; nb.Progress = b.Progress; nb.Y = Terraces.Of(b.Look) != null ? FrontHeight(q) : FreeHeight(q); nb.SetGround(q); var e = Net.Nearest(nb.FrontMid, 14, out float s, x => x.T.Zonable); if (e != null) nb.Y = e.HeightAt(s) + 0.08f; LevelLot(nb, u); Attach(nb); Register(nb); u.Added.Add(nb); ServicesDirty = true; Moved?.Invoke(b, nb); return nb;
     }
     public event Action<Building, Building> Moved;
     static Building Copy(Building b) { var n = new Building { Spec = b.Spec, Zone = b.Zone, Dev = b.Dev, Civic = b.Civic, Capacity = b.Capacity, Occupancy = b.Occupancy, Homes = b.Homes, Name = b.Name, Fixed = b.Fixed, Gift = b.Gift, Base = b.Base, Level = b.Level, Stage0 = b.Stage0, Growth = b.Growth, Desirability = b.Desirability, Education = b.Education, Commute = b.Commute, Age = b.Age, Users = b.Users, Places = b.Places }; b.Schooled.CopyTo(n.Schooled, 0); b.Taught.CopyTo(n.Taught, 0); return n; }
@@ -519,14 +510,14 @@ public sealed partial class City
     /// <summary>Flattens the ground under a lot and eases it into the surroundings.</summary>
     void LevelLot(Building b, UndoStep u)
     {
-        var box = b.Box.Grow(22); float y = b.Y - 0.1f;
+        Terraces.Fit(this, b); var box = b.Box.Grow(22);
         int x0 = Math.Max(0, (int)(box.Position.X / 4)), x1 = Math.Min(W.HN - 1, (int)(box.End.X / 4) + 1), z0 = Math.Max(0, (int)(box.Position.Y / 4)), z1 = Math.Min(W.HN - 1, (int)(box.End.Y / 4) + 1);
         u?.Heights.Save(Hf, x0, z0, x1, z1);
         var roads = Net.EdgesIn(box).Concat(Rail.EdgesIn(box)).Where(e => !e.T.IsSubway).ToArray(); var others = BuildingsIn(box).Where(o => o != b).ToArray(); bool any = false;
         for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++)
         {
             var p = new Vector2(x * 4, z * 4); float dist = DistOut(b.Ground, p);
-            if (dist > 20) continue;
+            if (dist > 20) continue; float y = Terraces.Under(b, p);
             bool road = false; float top = 1e9f; foreach (var e in roads) { float s = e.C.Closest(p, out float d); top = Math.Min(top, RoadPlanner.Most(e, s, d)); if (d < e.Side + 2.9f && !e.BridgeAt(s)) { road = true; break; } }
             if (road) continue;
             if (dist > 0.1f) { bool other = false; foreach (var o in others) if (DistOut(o.Ground, p) < 2.6f) { other = true; break; } if (other) continue; }
@@ -576,34 +567,37 @@ public sealed partial class City
 
     public sealed class UndoStep
     {
-        public string What; public Rect2 Area; public double Cost, Paid; public RoadNetwork.Snapshot Roads, Tracks; public readonly HeightPatch Heights = new();
+        public string What; public Rect2 Area; public double Cost, Paid; public RoadNetwork.Notes Roads, Tracks; public readonly HeightPatch Heights = new();
         public readonly List<Building> Removed = new(), Added = new(); public readonly List<TreeInst> Trees = new(); public readonly List<Vector2> Planted = new(); public readonly List<(Vector2 c, Zone z, byte only)> Zoned = new();
         public (Vector2 p, float r)? Island; public List<Center> Centers; /// <summary>Something was done in it, even if it was free, like turning a one-way road around.</summary>
         public bool Any; /// <summary>With several players: only what this step itself changed (SealUndo).</summary>
-        public readonly List<RoadDelta> RoadParts = new(), TrackParts = new(); public bool Sealed; public readonly Dictionary<Vector2, (Zone z, byte only)> ZonedNow = new();
+        public readonly List<RoadDelta> RoadParts = new(), TrackParts = new(); public bool Sealed; public readonly Dictionary<Vector2, (Zone z, byte only)> ZonedNow = new(); /// <summary>Lines as they were before and after (LineDraw.cs).</summary>
+        public readonly List<(LineMemo was, LineMemo now)> LineWas = new();
     }
     readonly List<UndoStep> _undo = new();
     public bool CanUndo => _undo.Count > 0;
 
     UndoStep _group;
     /// <summary>Everything done until EndGroup is undone in one go.</summary>
-    public void BeginGroup(string what = "roads") { EndGroup(); SealUndo(); _group = new UndoStep { What = what, Roads = Net.Take(), Tracks = Rail.Take() }; }
-    public void EndGroup() { if (_group != null && (_group.Cost > 0 || _group.Any)) Keep(_group); _group = null; }
-    void Keep(UndoStep u) { _undo.Add(u); if (_undo.Count > UndoDepth) _undo.RemoveAt(0); }
+    public void BeginGroup(string what = "roads") { EndGroup(); SealUndo(); _group = new UndoStep { What = what, Roads = Net.Open(), Tracks = Rail.Open() }; }
+    public void EndGroup() { if (_group != null) if (_group.Cost > 0 || _group.Any) Keep(_group); else Shut(_group); _group = null; }
+    void Keep(UndoStep u) { _undo.Add(u); if (_undo.Count > UndoDepth) { Shut(_undo[0]); _undo.RemoveAt(0); } }
+    /// <summary>Nobody goes back to this step any more.</summary>
+    void Shut(UndoStep u) { Net.Close(u.Roads); Rail.Close(u.Tracks); u.Roads = u.Tracks = null; }
     const int UndoDepth = 60; public UndoStep LastStep => _undo.Count > 0 ? _undo[^1] : null;
 
     /// <summary>For whole cities drawn by a program: nothing is remembered for Ctrl+Z, which would copy every road each time.</summary>
     public bool NoUndo;
     UndoStep Begin(string what, Rect2 area, bool zones = true)
     {
-        if (NoUndo) return new UndoStep { What = what, Area = area }; if (_group == null) SealUndo(); bool work = what is "road" or "upgrade" or "roundabout";
+        using var _lapse = Lapse("edit undo note"); if (NoUndo) return new UndoStep { What = what, Area = area }; if (_group == null) SealUndo(); bool work = what is "road" or "upgrade" or "roundabout";
         if (_group != null)
         {
             _group.Area = _group.Cost > 0 || _group.Any ? _group.Area.Merge(area) : area; _group.Any = true;
             foreach (var c in Zones.CellsIn(area.Grow(60))) if (c.Zone != Zone.None) _group.Zoned.Add((c.C, c.Zone, c.Only)); if (work) BeforeWork(area, _group);
             return _group;
         }
-        var u = new UndoStep { What = what, Area = area, Roads = what is "road" or "upgrade" or "bulldoze" or "roundabout" ? Net.Take() : null, Tracks = what is "rail" or "building" or "bulldoze" or "move" ? Rail.Take() : null };
+        var u = new UndoStep { What = what, Area = area, Roads = what is "road" or "upgrade" or "bulldoze" or "roundabout" or "sign" ? Net.Open() : null, Tracks = what is "rail" or "building" or "bulldoze" or "move" ? Rail.Open() : null };
         if (zones) foreach (var c in Zones.CellsIn(area.Grow(60))) if (c.Zone != Zone.None) u.Zoned.Add((c.C, c.Zone, c.Only));
         Keep(u); if (work) BeforeWork(area, u);
         return u;
@@ -625,13 +619,14 @@ public sealed partial class City
     public string Undo()
     {
         EndGroup(); if (_undo.Count == 0) return null; SealUndo();
-        var u = _undo[^1]; _undo.RemoveAt(_undo.Count - 1); bool roads = u.Roads != null || u.RoadParts.Count > 0; if (u.RoadParts.Count > 0 && !Net.Untouched(u.RoadParts[^1]) || u.TrackParts.Count > 0 && !Rail.Untouched(u.TrackParts[^1]) || Shared && Occupied(u)) return "changed";
+        var u = _undo[^1]; _undo.RemoveAt(_undo.Count - 1); bool roads = u.Roads != null || u.RoadParts.Count > 0; if (u.RoadParts.Count > 0 && !Net.Untouched(u.RoadParts[^1]) || u.TrackParts.Count > 0 && !Rail.Untouched(u.TrackParts[^1]) || Shared && (Occupied(u) || LinesMoved(u))) { Shut(u); return "changed"; }
+        if (u.LineWas.Count > 0 && u.Roads == null && u.Tracks == null && !u.Any && u.Cost == 0) { LinesBack(u); return u.What; }
         foreach (var b in u.Added) if (Buildings.TryGetValue(b.Id, out var now)) Unregister(now);
         // Anything that grew on the restored ground since then has to go.
         if (roads || u.Removed.Count > 0)
             foreach (var r in u.Removed) foreach (var b in BuildingsIn(r.Box).ToList()) if (Poly.Penetration(b.Ground, r.Ground) > 0.4f) Unregister(b);
-        u.Heights.Restore(Hf);
-        if (u.Roads != null) Net.Restore(u.Roads); if (u.Tracks != null) Rail.Restore(u.Tracks); for (int i = u.RoadParts.Count - 1; i >= 0; i--) if (Net.Untouched(u.RoadParts[i])) Net.Undo(u.RoadParts[i]); for (int i = u.TrackParts.Count - 1; i >= 0; i--) if (Rail.Untouched(u.TrackParts[i])) Rail.Undo(u.TrackParts[i]);
+        using (Lapse("undo ground")) u.Heights.Restore(Hf);
+        using var _lapse = Lapse("undo the rest"); if (u.Roads != null) Net.Restore(u.Roads); if (u.Tracks != null) Rail.Restore(u.Tracks); for (int i = u.RoadParts.Count - 1; i >= 0; i--) if (Net.Untouched(u.RoadParts[i])) Net.Undo(u.RoadParts[i]); for (int i = u.TrackParts.Count - 1; i >= 0; i--) if (Rail.Untouched(u.TrackParts[i])) Rail.Undo(u.TrackParts[i]);
         if (u.Island is { } isle) Trees.RemoveWhere(new Rect2(isle.p, Vector2.Zero).Grow(isle.r), t => new Vector2(t.X, t.Z).DistanceTo(isle.p) < isle.r);
         UndoTrees(u); if (u.Centers != null) { Centers.Clear(); Centers.AddRange(u.Centers); Dig(); Wake(); }
         // Taking a road back again also takes what has been built along it since.
@@ -639,8 +634,8 @@ public sealed partial class City
         foreach (var b in u.Removed) { if (Buildings.TryGetValue(b.Id, out var other)) Unregister(other); b.Cells.Clear(); Attach(b); Register(b); }
         // Oldest last, so the first record of a plot wins.
         for (int i = u.Zoned.Count - 1; i >= 0; i--) { var (c, z, only) = u.Zoned[i]; var cell = Zones.CellAt(c); if (cell != null && cell.B?.Civic == null && (!u.Sealed || (cell.Zone, cell.Only) == u.ZonedNow.GetValueOrDefault(c))) (cell.Zone, cell.Only) = (z, only); }
-        Zones.Touch(u.Area.Grow(60)); Money += u.Paid; ServicesDirty = true; TookBack(u);
+        Zones.Touch(u.Area.Grow(60)); Money += u.Paid; ServicesDirty |= _civics == null || Net.Edges.Count < BigFrom; TookBack(u); LinesBack(u);
         return u.What;
     }
-    public void ClearUndo() => _undo.Clear();
+    public void ClearUndo() { foreach (var u in _undo) Shut(u); _undo.Clear(); }
 }

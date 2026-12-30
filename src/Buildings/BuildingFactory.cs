@@ -129,8 +129,8 @@ public static partial class BuildingFactory
         var lot = new Lot(spec, spec.Seed, near, far);
         try { lot.Build(); }
         catch (Exception ex) { GD.PushError($"building {spec}: {ex}"); }
-        var bounds = near.Bounds(); if (bounds.Position.Y < -4) bounds = new Aabb(new Vector3(bounds.Position.X, -4, bounds.Position.Z), new Vector3(bounds.Size.X, bounds.End.Y + 4, bounds.Size.Z)); /* the wall under a lot goes deeper, but does not count for how big a building looks */ float height = MathF.Max(lot.Top, bounds.End.Y); e.Spots = lot.Spots.ToArray(); e.Plan = LotPlan.Of(lot); if (wantNear && e.People == null) e.People = lot.Outdoors();
-        if (wantNear) OpenSides.Close(near, e.Open ??= OpenSides.Find(near), lot.Pieces, true); if (wantFar) { OpenSides.Close(far, OpenSides.Find(far), lot.Pieces, false); far.Tall(height); if (e.Shape == null) { var s = FarShape.From(far, height, bounds, lot.Trees.ToArray()); s.Front = FrontOf(spec, far); s.Pieces = lot.Pieces.FindAll(p => p.Far >= 0).ToArray(); s.Snug = lot.Hugs.ToArray(); s.Plan = e.Plan; e.Shape = s; } }
+        var bounds = near.Bounds(); float floor = -4 + Terraces.Span(spec).low; if (bounds.Position.Y < floor) bounds = new Aabb(new Vector3(bounds.Position.X, floor, bounds.Position.Z), new Vector3(bounds.Size.X, bounds.End.Y - floor, bounds.Size.Z)); /* the wall under a lot goes deeper, but does not count for how big a building looks */ float height = MathF.Max(lot.Top, bounds.End.Y); e.Spots = lot.Spots.ToArray(); e.Plan = LotPlan.Of(lot); if (wantNear && e.People == null) e.People = lot.Outdoors();
+        bool sign = spec.Look >= Look.SgEncinitas && spec.Look <= Look.SgOwn /* letters of light have no backs on purpose */; if (wantNear && !sign) OpenSides.Close(near, e.Open ??= OpenSides.Find(near), lot.Pieces, true); if (wantFar) { if (!sign) OpenSides.Close(far, OpenSides.Find(far), lot.Pieces, false); far.Tall(height); if (e.Shape == null) { var s = FarShape.From(far, height, bounds, lot.Trees.ToArray()); s.Front = FrontOf(spec, far); s.Pieces = lot.Pieces.FindAll(p => p.Far >= 0).ToArray(); s.Snug = lot.Hugs.ToArray(); s.Plan = e.Plan; e.Shape = s; } }
         if (wantNear) { var lods = FarShape.Lods(near); int idx = near.Indices; if (lods != null) foreach (var v in lods.Values) idx += v.AsInt32Array().Length; e.Bytes = near.Verts * 36 + idx * (near.Verts < 65536 ? 2 : 4); near.Tall(height); e.Near = near.ToMesh(_mat, lods); Interlocked.Add(ref _nearBytes, e.Bytes); }
         return far;
     }
@@ -138,10 +138,10 @@ public static partial class BuildingFactory
     /// <summary>Reads off the finished mesh what meets the pavement, so the ground between a straight lot and a curved street can carry on the same way.</summary>
     static byte[] FrontOf(BuildingSpec spec, MeshBuf m)
     {
-        const int fine = 4; int n = spec.WidthCells * 8 * fine; var kind = new byte[n]; var top = new float[n]; Array.Fill(top, -1); float z = spec.DepthCells * 4f - 0.35f, hw = spec.WidthCells * 4f; // four points on every metre
+        const int fine = 4; int n = spec.WidthCells * 8 * fine; var kind = new byte[n]; var top = new float[n]; Array.Fill(top, -1); var hill = Terraces.Of(spec.Look); float fall = Terraces.Fall(spec.Seed), z = spec.DepthCells * 4f - 0.35f, hw = spec.WidthCells * 4f; // four points on every metre
         for (int i = 0; i + 2 < m.Indices; i += 3)
         {
-            var a = m.P[m.I[i]]; var b = m.P[m.I[i + 1]]; var c = m.P[m.I[i + 2]]; float y = Math.Max(a.Y, Math.Max(b.Y, c.Y)); if (y > 0.3f || m.N[m.I[i]].Y < 0.8f || Math.Max(a.Z, Math.Max(b.Z, c.Z)) < z || Math.Min(a.Z, Math.Min(b.Z, c.Z)) > z) continue; var tex = (Tex)m.C0[m.I[i] * 4 + 3]; byte k = tex == Tex.Asphalt ? (byte)1 : tex is Tex.Grass or Tex.Leaves or Tex.Soil or Tex.Gravel ? (byte)0 : (byte)2;
+            var a = m.P[m.I[i]]; var b = m.P[m.I[i + 1]]; var c = m.P[m.I[i + 2]]; if (hill != null) { a.Y -= hill.Lot(a.X, a.Z) * fall; b.Y -= hill.Lot(b.X, b.Z) * fall; c.Y -= hill.Lot(c.X, c.Z) * fall; } float y = Math.Max(a.Y, Math.Max(b.Y, c.Y)); if (y > 0.3f || m.N[m.I[i]].Y < 0.8f || Math.Max(a.Z, Math.Max(b.Z, c.Z)) < z || Math.Min(a.Z, Math.Min(b.Z, c.Z)) > z) continue; var tex = (Tex)m.C0[m.I[i] * 4 + 3]; byte k = tex == Tex.Asphalt ? (byte)1 : tex is Tex.Grass or Tex.Leaves or Tex.Soil or Tex.Gravel ? (byte)0 : (byte)2;
             float den = (b.Z - c.Z) * (a.X - c.X) + (c.X - b.X) * (a.Z - c.Z); if (MathF.Abs(den) < 1e-6f) continue; int x0 = Math.Max(0, (int)((Math.Min(a.X, Math.Min(b.X, c.X)) + hw) * fine)), x1 = Math.Min(n - 1, (int)((Math.Max(a.X, Math.Max(b.X, c.X)) + hw) * fine));
             for (int x = x0; x <= x1; x++) { float px = (x + 0.5f) / fine - hw, u = ((b.Z - c.Z) * (px - c.X) + (c.X - b.X) * (z - c.Z)) / den, v = ((c.Z - a.Z) * (px - c.X) + (a.X - c.X) * (z - c.Z)) / den; if (u < -0.001f || v < -0.001f || u + v > 1.001f) continue; float h = u * a.Y + v * b.Y + (1 - u - v) * c.Y; if (h > top[x]) { top[x] = h; kind[x] = k; } }
         }
@@ -153,7 +153,7 @@ public static partial class BuildingFactory
     // ------------------------------------------------------------ variants
 
     /// <summary>How many different models one look has per size, stage and wealth.</summary>
-    public static int Variants(Look look) => look >= Look.UqStacked ? Special.Of(look) is { Many: true } ? 8 : Special.Of(look)?.Rare == true ? 3 : 1 : look switch
+    public static int Variants(Look look) => Terraces.Of(look) != null ? Terraces.Steps * 2 + 1 : look >= Look.UqStacked ? Special.Of(look) is { Many: true } ? 8 : Special.Of(look)?.Rare == true ? 3 : 1 : look switch
     {
         Look.CottageLow or Look.House or Look.SmallHouse or Look.RowHouse or Look.ShopSmall or Look.MixedUse or Look.WalkUp or Look.ApartmentSlab or Look.OfficeLow => 8,
         >= Look.Duplex and <= Look.LiveWork or Look.GardenApartment => 8,
@@ -166,7 +166,7 @@ public static partial class BuildingFactory
     /// <summary>Towers that may be modern glass in a Main downtown: about two in three of them, the others stay as they are everywhere.</summary>
     public static bool Glassy(Look look) => look is Look.OfficeMid or Look.OfficeHigh or Look.OfficeTower or Look.ApartmentTower;
     /// <summary>Which of the variants a seed gives.</summary>
-    public static int VariantOf(Look look, int seed) { uint h = (uint)seed * 2654435761u; h ^= h >> 15; return (int)(h % (uint)Variants(look)); }
+    public static int VariantOf(Look look, int seed) { if (Terraces.Of(look) != null) return (int)((uint)seed % (uint)Variants(look)); /* the seed says how steep it is */ uint h = (uint)seed * 2654435761u; h ^= h >> 15; return (int)(h % (uint)Variants(look)); }
 
     /// <summary>Round a spec to one that is really built, so equal-looking lots share one model.</summary>
     public static BuildingSpec Reduce(BuildingSpec s)
@@ -243,7 +243,7 @@ public static partial class BuildingFactory
         Look.CityHall => (9, 8), Look.Museum => (9, 7), Look.Stadium => (24, 24), Look.BusDepot => (10, 9),
         Look.DogPark => (4, 3), Look.CommunityGarden => (3, 3), Look.SportsCourts => (4, 4), Look.SkatePark => (4, 3), Look.LinearPark => (8, 2), Look.WaterfrontPark => (8, 4), Look.NatureReserve => (10, 8),
         Look.ParkingSmall => (3, 3), Look.ParkingLot => (6, 5), Look.ParkingSolar => (8, 6), Look.ParkingGarage => (6, 5), Look.TrainStation => (12, 4), Look.SubwayStation => (3, 2), Look.TramDepot => (7, 6), Look.TrainTransfer => (12, 10), Look.CitySchool => (5, 5), Look.CityHighSchool => (7, 6), Look.CityCollege => (8, 6), Look.PolicePost => (3, 4), Look.PoliceHQ => (6, 5), Look.FireHouse => (3, 4), Look.HealthCenter => (4, 4), Look.BranchLibrary => (3, 3),
-        _ => (4, 4)
+        _ => Special.Of(look) is { } own ? (own.W, own.D) : (4, 4)
     };
 
     /// <summary>Storeys above ground for multi-storey looks (1..8 stage).</summary>
@@ -262,7 +262,7 @@ public static partial class BuildingFactory
     }
 
     /// <summary>Typical height in metres, for planning views and shadows.</summary>
-    public static float HeightFor(Look look, int stage) => Special.Of(look) is { } odd ? odd.Many ? Lot.CampusHeight(look, stage) : odd.Height : look switch
+    public static float HeightFor(Look look, int stage) => Special.Of(look) is { } odd ? odd.Many && !odd.Street ? Lot.CampusHeight(look, stage) : odd.Height : look switch
     {
         Look.CottageLow => 6.5f, Look.SmallHouse => 7f, Look.House => stage < 4 ? 7f : 9.5f, Look.Mansion => 13f,
         Look.RowHouse => Floors(look, stage) * 3.1f + 3f,

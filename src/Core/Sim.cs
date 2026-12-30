@@ -74,12 +74,12 @@ public sealed partial class City
     /// <summary>Advances the city by real seconds. Returns quickly; heavy traffic work runs on another thread.</summary>
     public void Tick(float dt)
     {
-        Clocked("traffic result", PumpTraffic); AfterRest();
+        Clocked("traffic result", PumpTraffic); AfterRest(); if (_warmAt >= 0) Clocked("queues fill", Warming);
         if (ServicesDirty) { Clocked("services", UpdateServices); ServicesDirty = false; }
         if (Guest) { GuestTick(dt); return; } if (Paused) return;
-        float part = Math.Min(dt, 0.25f) / MonthSeconds[Math.Clamp(Speed, 1, Fastest) - 1], days = part * DaysNow; double hours = part * 24.0; Clock += hours / LongDay; Clocked("queues", () => Flowing(hours, hours / LongDay)); Crashes(days / DaysNow * 24); BurnFires(dt); if (!DateHeld) _acc += days * Beats;
+        float part = Math.Min(dt, 0.25f) / MonthSeconds[Math.Clamp(Speed, 1, Fastest) - 1], days = part * DaysNow; double hours = part * 24.0; Clock += hours / LongDay; Clocked("queues", () => Flowing(hours, hours / LongDay)); Crashes(days / DaysNow * 24); BurnFires(dt); if (!(Trouble != null && Troubled()) && !DateHeld) _acc += days * Beats;
         // One piece of work a frame, so a big city never holds a frame up for all of it.
-        if (_jobs.Count > 0) { long began = System.Diagnostics.Stopwatch.GetTimestamp(); do { var j = _jobs.Dequeue(); Calmly(() => Clocked(j.Method.Name, j)); } while (_acc >= 1 && _jobs.Count > 0 && System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds < 5); /* behind: small ones together */ } else if (_acc >= 1) { _acc -= 1; Beat(); }
+        if (_jobs.Count > 0) { long began = System.Diagnostics.Stopwatch.GetTimestamp(); do { var j = _jobs.Dequeue(); Calmly(() => Clocked(j.Method.Name, j)); } while (_acc >= 1 && _jobs.Count > 0 && System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds < 5); /* behind: small ones together */ } else if (_acc >= 1 && !_beatHeld) { _acc -= 1; Beat(); }
     }
     /// <summary>True while the city changes by itself. Ground, yards and trees show that calmly, one piece after another; what a player does they show at once.</summary>
     public bool Growing { get; private set; } public void Calmly(Action a) { bool was = Growing; Growing = true; try { a(); } finally { Growing = was; } }
@@ -89,14 +89,15 @@ public sealed partial class City
     /// <summary>The same for the rest of a method: using var _ = City.Lapse("name").</summary>
     public static Stretch Lapse(string what) => new(Timed == null ? null : what); public readonly struct Stretch : IDisposable { readonly string _what; readonly long _t; public Stretch(string what) { _what = what; _t = what == null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp(); } public void Dispose() { if (_what != null) Timed?.Invoke(_what, System.Diagnostics.Stopwatch.GetElapsedTime(_t).TotalMilliseconds); } }
     /// <summary>A whole date at once, for tests and for catching up.</summary>
-    public void StepDay() { while (_jobs.Count > 0) _jobs.Dequeue()(); for (int k = 0; k < Beats; k++) { double h = 24.0 / DaysNow / Beats; Clock += h; Flowing(h, h, true); Crashes(24f / DaysNow / Beats); BurnFires(MonthSeconds[0] / DaysNow / Beats); Beat(); while (_jobs.Count > 0) _jobs.Dequeue()(); } }
+    public void StepDay() { _wholeDay = true; while (_warmAt >= 0) Warming(); void Do() { while (_jobs.Count > 0) { var j = _jobs.Dequeue(); Clocked(j.Method.Name, j); } } Do(); for (int k = 0; k < Beats; k++) { double h = 24.0 / DaysNow / Beats; Clock += h; Flowing(h, h, true); Crashes(24f / DaysNow / Beats); BurnFires(MonthSeconds[0] / DaysNow / Beats); Beat(); Do(); if (Trouble != null) { TroubledNow(); while (_jobs.Count > 0) _jobs.Dequeue()(); } } _wholeDay = false; }
 
     void Beat()
     {
-        int b = _beat++; Day = Math.Round((Day + 1.0 / Beats) * Beats) / Beats; bool date = Day == Math.Floor(Day); int d = (int)Day;
+        FireFirst(); int b = _beat++; Day = Math.Round((Day + 1.0 / Beats) * Beats) / Beats; bool date = Day == Math.Floor(Day); int d = (int)Day;
         _jobs.Enqueue(() => { if (ServicesDirty) { UpdateServices(); ServicesDirty = false; } }); _jobs.Enqueue(GrowConstruction); _jobs.Enqueue(Census); _jobs.Enqueue(UpdateHoods); _jobs.Enqueue(HoodPeople); _jobs.Enqueue(HoodPlots); _jobs.Enqueue(Labour); if (date) _jobs.Enqueue(FriendsDay); if (b % 7 == 5) { _jobs.Enqueue(Enroll); int at_ = Net.Edges.Count >= BigFrom ? 1 : 3; for (int k = 0; k < 9; k += at_) { int first = k; _jobs.Enqueue(() => Clocked("services", () => UpdateServices(first, at_))); } }
-        _jobs.Enqueue((b % 6) switch { 0 => Supplies, 1 => UpdateAir, 2 => UpdateNoise, 3 => UpdateCrime, 4 => UpdateLand, _ => Aging }); _jobs.Enqueue(ComputeDemand); if (b % 3 == 1) _jobs.Enqueue(HoodNeeds); _jobs.Enqueue(Develop); if (b % 2 == 0) _jobs.Enqueue(Infill); if (b % 5 == 2) _jobs.Enqueue(LevelUp); if (date && d % 7 == 3) _jobs.Enqueue(Incidents);
-        if (b % 6 == 0 || RoadsVersion != _trafficRoads) _jobs.Enqueue(StartTraffic); if (date && Date.Day == 1) _jobs.Enqueue(() => { Month(); MonthPassed?.Invoke(); }); if (date) { _jobs.Enqueue(AskAboutZones); _jobs.Enqueue(() => DayPassed?.Invoke()); }
+        bool bits = Net.Edges.Count >= BigFrom && !_wholeDay; if (bits && b % 6 is > 0 and < 5) { if (b % 6 == 1) OneByOne("UpdateAir", AirSteps); else if (b % 6 == 2) OneByOne("UpdateNoise", NoiseSteps); else if (b % 6 == 3) OneByOne("UpdateCrime", CrimeSteps); else OneByOne("UpdateLand", LandSteps); }
+        else _jobs.Enqueue((b % 6) switch { 0 => Supplies, 1 => UpdateAir, 2 => UpdateNoise, 3 => UpdateCrime, 4 => UpdateLand, _ => Aging }); _jobs.Enqueue(ComputeDemand); if (b % 3 == 1) { if (bits) OneByOne("HoodNeeds", new Action[] { FactsBegin, FactsOfHoods, FactsEnd, FeelNeeds }); else _jobs.Enqueue(HoodNeeds); } _jobs.Enqueue(Develop); if (b % 2 == 0) _jobs.Enqueue(Infill); if (b % 5 == 2) _jobs.Enqueue(LevelUp); if (date && d % 7 == 3) _jobs.Enqueue(Incidents);
+        if (b % 6 == 0 || RoadsVersion != _trafficRoads) _jobs.Enqueue(StartTraffic); if (date && Date.Day == 1) _jobs.Enqueue(() => { Month(); if (Often != Often.Off) RollTrouble(); MonthPassed?.Invoke(); }); if (Shaken) _jobs.Enqueue(Mend); if (date) { _jobs.Enqueue(AskAboutZones); _jobs.Enqueue(() => DayPassed?.Invoke()); }
     }
 
     /// <summary>One-off maps that depend only on the land.</summary>
@@ -157,7 +158,7 @@ public sealed partial class City
     {
         // Each map on its own thread: a big city has many hundred parks and stations, and some of them reach a kilometer.
         var maps = new[] { CovPolice, CovFire, CovHealth, CovSchool, CovHigh, CovCollege, CovCulture, CovPark, _civicValue }; var marks = first > 0 && _roundMarks != null ? _roundMarks : null; /* the second and third part of a round draw what the first one found */
-        if (marks == null) { marks = maps.Select(_ => new List<(Vector2 at, float radius, float v)>()).ToArray(); ListServing(); var crowd = Loads(); foreach (var b in Buildings.Values)
+        if (marks == null) { marks = maps.Select(_ => new List<(Vector2 at, float radius, float v)>()).ToArray(); ListServing(); var crowd = Loads(); foreach (var b in Civics)
         {
             if (b.Base) continue; var d = b.Civic; if (d == null && b.Look >= Look.UqStacked && b.State == BuildState.Active && Special.Of(b.Look) is { Value: > 0 } odd) marks[8].Add((b.Center, odd.Radius, odd.Value)); /* people like to live near something special */ if (d == null || b.State != BuildState.Active) continue;
             float f = Fund(d) * (b.Powered || d.Group == "Parks" ? 1 : 0.35f) * crowd.GetValueOrDefault(b.Id, 1); float room = b.Places > 1 && d.Students > 0 ? Math.Clamp(1.1f * b.Places / Math.Max(1, b.Users), 0.35f, 1) * SchoolStaff : 1;
@@ -169,65 +170,8 @@ public sealed partial class City
         var todo = Enumerable.Range(first, count).Where(k => _marked[k] == null || !marks[k].SequenceEqual(_marked[k])).ToArray(); MapsDrawn += todo.Length; MapsKept += count - todo.Length; if (todo.Length == 0) return;
         const int Bands = 24; Parallel.For(0, todo.Length * Bands, q => { int k = todo[q / Bands], top = N * (q % Bands) / Bands, below = N * (q % Bands + 1) / Bands; Array.Clear(maps[k], top * N, (below - top) * N); foreach (var (at, radius, v) in marks[k]) Stamp(maps[k], at, radius, v, k < 7, top, below); }); foreach (int k in todo) _marked[k] = marks[k];
     }
-    void UpdateAir()
+    void LandEnds()
     {
-        Array.Clear(Air);
-        foreach (var b in Buildings.Values)
-        {
-            if (b.Base || b.State == BuildState.Construction) continue; float v = 0; int i = W.SimIndex(b.Center.X, b.Center.Y);
-            if (b.Civic != null) v = b.Civic.Air * 60; else v = b.Dev switch { Dev.ID => b.Count * 0.26f, Dev.IM => b.Count * 0.15f, Dev.IR => b.Count * 0.08f, _ => 0 };
-            if (v > 0) Air[i] += v;
-        }
-        foreach (var e in Net.Edges.Values)
-        {
-            float t = (e.TotalCars + 3 * (e.Trucks[0] + e.Trucks[1])) * 0.00055f * (Junctions.Bustle / 3f); if (t <= 0 || e.Closed) continue;
-            for (float s = 8; s < e.Length; s += 16) { var p = e.C.At(s); Air[W.SimIndex(p.X, p.Y)] += t; }
-        }
-        Blur(Air, 4); Blur(Air, 9);
-        Parallel.For(0, N, z => { for (int i = z * N, end = i + N; i < end; i++) Air[i] = 1 - MathF.Exp(-Air[i] * 2.4f); });
-    }
-
-    void UpdateNoise()
-    {
-        Array.Clear(Noise);
-        foreach (var e in Net.Edges.Values)
-        {
-            float t = MathF.Sqrt(e.TotalCars * (e.T.Fast ? 1.6f : 1)) * 0.011f; if (t < 0.02f || e.Closed) continue;
-            for (float s = 8; s < e.Length; s += 16) { var p = e.C.At(s); int i = W.SimIndex(p.X, p.Y); Noise[i] = Math.Max(Noise[i], t); }
-        }
-        foreach (var b in Buildings.Values)
-        {
-            if (b.Base || b.State != BuildState.Active) continue;
-            if (b.Civic is { Noise: > 0 } d) Stamp(Noise, b.Center, Math.Min(d.Radius, 300), d.Noise, true);
-            // Loading docks, forklifts and shift changes: industry stays a bad neighbour even without smoke.
-            else if (b.Dev is Dev.ID or Dev.IM) Stamp(Noise, b.Center, 150, b.Dev == Dev.ID ? 0.42f : 0.28f, true);
-        }
-        Blur(Noise, 1); Blur(Noise, 2);
-        for (int i = 0; i < Noise.Length; i++) Noise[i] = Math.Min(1, Noise[i] * 1.6f);
-    }
-
-    void UpdateCrime()
-    {
-        Array.Clear(Crime);
-        foreach (var b in Buildings.Values)
-        {
-            if (b.Base || b.Civic != null || b.State == BuildState.Construction) continue;
-            float w = b.Wealth == 1 ? 1f : b.Wealth == 2 ? 0.45f : 0.3f;
-            Crime[W.SimIndex(b.Center.X, b.Center.Y)] += b.State == BuildState.Abandoned ? 1.6f : b.Count * 0.010f * w * (1 + (HoodOf(b)?.JoblessOf(b.Wealth) ?? Unemployment) * 3) * (1.3f - b.Education / 200f);
-        }
-        Blur(Crime, 3); Blur(Crime, 5);
-        Parallel.For(0, N, z => { for (int i = z * N, end = i + N; i < end; i++) Crime[i] = (1 - MathF.Exp(-Crime[i] * 4.2f)) * (1 - 0.74f * Math.Min(1, CovPolice[i] * 1.15f)); });
-    }
-
-    void UpdateLand()
-    {
-        Array.Clear(_tmp);
-        foreach (var b in Buildings.Values)
-        {
-            if (b.Base || b.State == BuildState.Construction) continue;
-            _tmp[W.SimIndex(b.Center.X, b.Center.Y)] += b.State == BuildState.Abandoned ? -1.6f : b.Civic != null ? 0 : b.Wealth == 3 ? 2.2f : b.Wealth == 2 ? 0.8f : b.Dev == Dev.ID ? -2.6f : b.Dev == Dev.IM ? -1.5f : -0.15f;
-        }
-        Blur(_tmp, 3); Blur(_tmp, 6);
         Parallel.For(0, N, z => { for (int i = z * N, end = i + N; i < end; i++)
         {
             // What makes land good is not limited to 1 before smoke, crime and noise take their part: tried for 4.5, that took 11% off all property in Harbor Mesa and left hundreds of buildings on spots too bad to last.
@@ -238,33 +182,6 @@ public sealed partial class City
     }
 
     // ------------------------------------------------------------ totals
-
-    void Census()
-    {
-        SideLook();
-        Array.Clear(Pop); Array.Clear(JobsBy); Array.Clear(Supply); Jobs = 0; _grown.Clear();
-        double edu = 0, hp = 0, land = 0, air = 0, crime = 0, com = 0, happy = 0; int people = 0, blds = 0;
-        foreach (var b in Buildings.Values)
-        {
-            if (b.Base) continue; if (b.Civic != null) { if (b.State == BuildState.Active) Jobs += b.Count; continue; }
-            _grown.Add(b);
-            if (b.State == BuildState.Abandoned) continue;
-            if (b.State != BuildState.Active) continue;
-            int c = b.Count, i = W.SimIndex(b.Center.X, b.Center.Y); blds++; land += LandValue[i];
-            if (b.IsHome) { Pop[b.Wealth] += c; people += c; edu += b.Education * c; hp += (45 + 50 * CovHealth[i] - 40 * Air[i]) * c; air += Air[i] * c; crime += Crime[i] * c; com += b.Commute * c; happy += b.Desirability * c; }
-            else { JobsBy[(int)b.Dev] += c; Jobs += c; }
-        }
-        // Only now, with everybody counted: Grown follows Population, which is still being added up in the loop above. HoodCensus counts the same way.
-        float least = Mathf.Lerp(0.75f, 0.45f, Grown); foreach (var b in _grown) if (b.State != BuildState.Abandoned) Supply[(int)b.Dev] += b.State == BuildState.Construction ? b.Capacity * 0.9f : b.Capacity * Math.Max(b.Occupancy, b.IsHome ? 0.75f : least);
-        if (people > 0)
-        {
-            Education = (float)(edu / people); Health = (float)Math.Clamp(hp / people, 5, 100); AvgAir = (float)(air / people); AvgCrime = (float)(crime / people); AvgCommute = (float)(com / people);
-            float r = 50 + ((float)(happy / people) - 0.60f) * 85 - AvgCrime * 34 - AvgAir * 30 - Math.Max(0, Unemployment - 0.04f) * 130 - GarbageLoad * 18 - PowerLoss - WaterLoss - (Tax.Average() - 9) * 4.5f + (Education - 55) * 0.10f - (1 - RoadState) * 22 + (WageAvg - 1) * 25
-                + (SchoolAge[0] > 60 ? (EnrollmentRate(0) - 0.6f) * 14 : 0) + (SchoolAge[1] > 60 ? (EnrollmentRate(1) - 0.5f) * 8 : 0) - Math.Max(0, AvgCommute - TripFine) * 0.9f;
-            Rating += (Math.Clamp(r, 0, 100) - Rating) * 0.02f;
-        }
-        AvgLand = blds > 0 ? (float)(land / blds) : 0;
-    }
 
     /// <summary>Share of the power or water the city needs that nobody makes: 0 while there is enough.</summary>
     public static float Missing(float used, float made) => used <= made ? 0 : Math.Clamp(1 - made / used, 0, 1);
@@ -305,18 +222,6 @@ public sealed partial class City
 
     // ------------------------------------------------------------ growth
 
-    void GrowConstruction()
-    {
-        foreach (var b in Buildings.Values)
-        {
-            b.Age += 1f / Beats;
-            if (b.State != BuildState.Construction) continue;
-            b.Progress += b.PerBeat;
-            if (b.Progress >= 1) { b.Progress = 1; b.State = BuildState.Active; if (b.Civic == null) b.Occupancy = 0.35f; else ServicesDirty = true; }
-            BuildingChanged?.Invoke(b);
-        }
-    }
-
     int StageCap(int pop) => pop < 300 ? 2 : pop < 1000 ? 3 : pop < 2800 ? 4 : pop < 7000 ? 5 : pop < 16000 ? 6 : pop < 36000 ? 7 : 8;
 
     void RefreshFree()
@@ -335,7 +240,7 @@ public sealed partial class City
         RefreshFree(); CountUprooted();
         int tries = Math.Min(46, 7 + Population / 400) + Math.Clamp((Population - 20000) / 3500, 0, 110); RefreshVacant(); if (Boost && Push > 1) tries = (int)(tries * Push);
         // In a very big city a few builders a frame, or all of them together would hold it up.
-        int few = Net.Edges.Count >= BigFrom ? 8 : 16; for (; tries > few * 3 / 2 && !Boost; tries -= few) _jobs.Enqueue(() => Clocked("Develop", () => Build(few))); Build(tries);
+        int few = Net.Edges.Count >= BigFrom ? 4 : 16; for (; tries > few * 3 / 2 && !Boost; tries -= few) _jobs.Enqueue(() => Clocked("Develop", () => Build(few))); Build(tries);
     }
     void Build(int tries)
     {
@@ -556,7 +461,7 @@ public sealed partial class City
             // On a bend a wide lot would have to stand far back from the street, so it gets narrower. A logistics park puts business units there.
             while (!ZoneGrid.LotQuad(st, c0, c0 + want, depth, out quad))
             {
-                if (!st.E.C.IsArc) return false; if (want > w0) { want--; if (at.Col >= c0 + want) c0++; continue; } if (zone != Zone.IndHigh || only || look == Look.FlexIndustrial) return false; look = Look.FlexIndustrial; (w0, w1, d0, d1) = Lots.SizeWish(look, stage); if (want > w1) { c0 = Math.Clamp(at.Col - w1 / 2, c0, c0 + want - w1); want = w1; }
+                if (st.E.C.Straight(st.S[c0], st.S[c0 + want])) return false; if (want > w0) { want--; if (at.Col >= c0 + want) c0++; continue; } if (zone != Zone.IndHigh || only || look == Look.FlexIndustrial) return false; look = Look.FlexIndustrial; (w0, w1, d0, d1) = Lots.SizeWish(look, stage); if (want > w1) { c0 = Math.Clamp(at.Col - w1 / 2, c0, c0 + want - w1); want = w1; }
             }
             return Clear(quad);
         }
@@ -609,7 +514,7 @@ public sealed partial class City
     {
         foreach (var b in some)
         {
-            if (b.State == BuildState.Construction || !Buildings.ContainsKey(b.Id)) continue;
+            if (b.State == BuildState.Construction || !Buildings.ContainsKey(b.Id) || b.Harm > 0 && Hurting(b)) continue;
             int i = W.SimIndex(b.Center.X, b.Center.Y);
             if (b.Edge != null && !Net.Edges.ContainsKey(b.Edge.Id)) Attach(b);
             float s = b.Edge == null ? 0 : Score(b.Dev, b.Center, b.Edge);
@@ -660,29 +565,30 @@ public sealed partial class City
             if (!seen.Add(n.Id)) continue; comp++; q.Push(n);
             while (q.Count > 0) { var x = q.Pop(); foreach (var e in x.Edges) { e.Comp = comp; var o = e.Other(x); if (seen.Add(o.Id)) q.Push(o); } } } /* only when a road came or went */
         }
-        var use = new Dictionary<int, (float pm, float pu, float wm, float wu)>();
+        int many = Noting(), comps = 0; var note = _noted; var most = new int[Fast.Parts]; Fast.InParts(many, (p, from, to) => { int top = 0; for (int k = from; k < to; k++) { var b = _all[k]; ref var q = ref note[k]; q.At = b.Edge?.Comp ?? -1; if (b.Base || b.State != BuildState.Active || b.Edge == null) { q.N = 0; continue; } q.N = 1; q.A = Lots.PowerUse(b); q.B = Lots.WaterUse(b); q.C = Lots.GarbageMade(b); top = Math.Max(top, q.At); } most[p] = top; });
+        foreach (int c in most) comps = Math.Max(comps, c); var use = new (float pm, float pu, float wm, float wu, bool any)[comps + 1];
         PowerMade = PowerUsed = WaterMade = WaterUsed = GarbageCap = GarbageMade = 0;
-        foreach (var b in Buildings.Values)
+        for (int k = 0; k < many; k++)
         {
-            if (b.Base || b.State != BuildState.Active || b.Edge == null) continue;
-            var u = use.GetValueOrDefault(b.Edge.Comp);
-            float pu = Lots.PowerUse(b), wu = Lots.WaterUse(b); u.pu += pu; u.wu += wu; PowerUsed += pu; WaterUsed += wu; GarbageMade += Lots.GarbageMade(b);
-            if (b.Civic != null)
+            ref var q = ref note[k]; if (q.N == 0) continue;
+            ref var u = ref use[q.At]; u.any = true;
+            float pu = q.A, wu = q.B; u.pu += pu; u.wu += wu; PowerUsed += pu; WaterUsed += wu; GarbageMade += q.C;
+            if (_all[k] is { Civic: not null } b)
             {
                 float f = Fund(b.Civic), pw = b.Civic.Power * (0.4f + 0.6f * f), wt = b.Civic.Water * (0.4f + 0.6f * f) * (1 - Air[W.SimIndex(b.Center.X, b.Center.Y)] * 0.6f) * (PipeMonths > 0 ? 0.55f : 1);
                 u.pm += pw; PowerMade += pw; u.wm += wt; WaterMade += wt; GarbageCap += b.Civic.Garbage * (0.4f + 0.6f * f);
             }
-            use[b.Edge.Comp] = u;
         }
         _ratio.Clear();
-        foreach (var (c, u) in use) _ratio[c] = (u.pu < 0.01f ? (u.pm > 0 ? 9 : 0) : u.pm / u.pu, u.wu < 0.01f ? (u.wm > 0 ? 9 : 0) : u.wm / u.wu);
-        foreach (var b in Buildings.Values)
+        for (int c = 0; c < use.Length; c++) if (use[c] is { any: true } u) _ratio[c] = (u.pu < 0.01f ? (u.pm > 0 ? 9 : 0) : u.pm / u.pu, u.wu < 0.01f ? (u.wm > 0 ? 9 : 0) : u.wm / u.wu);
+        Fast.InParts(many, (_, from, to) => { for (int k = from; k < to; k++)
         {
-            var r = b.Edge != null ? _ratio.GetValueOrDefault(b.Edge.Comp) : default; float h = (b.Id * 7919 % 1000) / 1000f;
+            var b = _all[k]; ref var q = ref note[k]; var r = q.At >= 0 ? _ratio.GetValueOrDefault(q.At) : default; float h = (b.Id * 7919 % 1000) / 1000f;
             bool p = r.power >= 1 || (r.power > 0 && h < r.power) || b.Civic?.Power > 0 || b.Civic != null && r.power > 0.35f, w = r.water >= 1 || (r.water > 0 && h < r.water);
-            if (b.Fixed && Free || b.Base) p = w = true;
-            if (p != b.Powered || w != b.Watered) { b.Powered = p; b.Watered = w; BuildingChanged?.Invoke(b); if (b.Civic != null) ServicesDirty = true; }
-        }
+            if (b.Fixed && Free || b.Base) p = w = true; if (p && (b.Harm > 0 || _dark.Count > 0) && DarkAt(b)) p = false;
+            q.N = p != b.Powered || w != b.Watered ? (p ? 2 : 0) + (w ? 1 : 0) : -1;
+        } });
+        for (int k = 0; k < many; k++) if (note[k].N >= 0) { var b = _all[k]; b.Powered = (note[k].N & 2) != 0; b.Watered = (note[k].N & 1) != 0; BuildingChanged?.Invoke(b); if (b.Civic != null) ServicesDirty = true; }
         // The county picks up what a small town throws away. Past about 700 people the city needs its own landfill.
         Hauled = Math.Clamp(GarbageMade - GarbageCap - CountyHaul, 0, HaulerMax); GarbageCap += CountyHaul + Hauled; float load = GarbageMade < 1 ? 0 : Math.Clamp(1.1f * (1 - GarbageCap / GarbageMade), 0, 1); GarbageLoad += (load - GarbageLoad) * 0.15f;
     }
@@ -705,7 +611,7 @@ public sealed partial class City
         if (_noPower > 5 && PowerMade <= 0.1f) Tell("nopower", "Developers are waiting for electricity. Place a power plant beside a connected road.", 2, null, 45);
         _noPower = 0; if (_dear > 40 && Hoods.Sum(h => h.Room[(int)Dev.IM]) > 20) Tell("dear", "Factories want cheaper land than what is zoned for them. Zone industry further from parks, schools and downtown.", 0, null, 300); _dear = 0;
         if (pop > 300 && WaterUsed > WaterMade && WaterMade <= 0) Tell("water", "Homes need running water before anything bigger will be built.", 2, null, 90); // the other shortages: Supplies
-        bool dump = Buildings.Values.Any(b => b.Civic?.Garbage > 0 && b.State == BuildState.Active); if (dump && Hauled > 2) Tell("garbage", $"The city throws away more than its landfill can take. A private hauler gets the rest, {Units.Mass(Hauled * Tonnes)} a month, and charges dearly for it.", Hauled > HaulerMax * 0.8f ? 2 : 0, null, 300); else if (dump && GarbageLoad > 0.2f) Tell("garbage", "Garbage is piling up on the curbs. The landfills are full.", 2, null, 120); else if (Hauled > HaulerMax * 0.8f) Tell("garbage", "The private hauler can hardly take any more, and charges dearly for it. The city needs its own landfill.", 2, null, 120); else if (Hauled > 2 && Hauled < 12) Tell("hauler", "We have outgrown free county pickup. A private hauler takes the rest until we build a landfill, and it isn\u2019t cheap.", 0, null, 900); else if (GarbageLoad > 0.2f) Tell("garbage", "Garbage is piling up on the curbs. The city needs more room for it.", 2, null, 120);
+        bool dump = Civics.Any(b => b.Civic?.Garbage > 0 && b.State == BuildState.Active); if (dump && Hauled > 2) Tell("garbage", $"The city throws away more than its landfill can take. A private hauler gets the rest, {Units.Mass(Hauled * Tonnes)} a month, and charges dearly for it.", Hauled > HaulerMax * 0.8f ? 2 : 0, null, 300); else if (dump && GarbageLoad > 0.2f) Tell("garbage", "Garbage is piling up on the curbs. The landfills are full.", 2, null, 120); else if (Hauled > HaulerMax * 0.8f) Tell("garbage", "The private hauler can hardly take any more, and charges dearly for it. The city needs its own landfill.", 2, null, 120); else if (Hauled > 2 && Hauled < 12) Tell("hauler", "We have outgrown free county pickup. A private hauler takes the rest until we build a landfill, and it isn\u2019t cheap.", 0, null, 900); else if (GarbageLoad > 0.2f) Tell("garbage", "Garbage is piling up on the curbs. The city needs more room for it.", 2, null, 120);
         // What one neighborhood is missing shows as an icon over it (Needs.cs), not as a message about the whole city.
         if (pop > 500 && Unemployment > 0.14f) Tell("jobs", $"Unemployment has reached {Unemployment * 100:0}%. Zone more workplaces.", 2, null, 120);
         if (!Free && Net_ < 0 && Money > 0 && Money < -Net_ * 12) Tell("deficit", $"The city is losing {Usd(-Net_)} a month. At that rate the money lasts {Math.Max(1, Money / -Net_):0} more months.", 2, null, 90);

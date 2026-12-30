@@ -38,20 +38,20 @@ public sealed partial class City
     /// <summary>Tells the city where a lot opens onto its street, as places along its front edge. Replaces what was known of this lot; cheap to repeat.</summary>
     public void SetMouths(Building b, Vector2[] at)
     {
-        bool known = _mouthOf.TryGetValue(b.Id, out var o); if (known ? o.street == b.Edge.Id && Same(o.at, at) : at.Length == 0) return; if (known && _mouths.TryGetValue(o.street, out var was)) { was.RemoveAll(m => m.lot == b.Id); _replant[o.street] = 0; }
-        if (at.Length == 0) { _mouthOf.Remove(b.Id); return; } _mouthOf[b.Id] = (at, b.Edge.Id); if (!_mouths.TryGetValue(b.Edge.Id, out var l)) _mouths[b.Edge.Id] = l = new(); Mouths(b, at, l); _replant[b.Edge.Id] = 0;
+        bool known = _mouthOf.TryGetValue(b.Id, out var o); if (known ? o.street == b.Edge.Id && Same(o.at, at) : at.Length == 0) return; if (known && _mouths.TryGetValue(o.street, out var was)) { was.RemoveAll(m => m.lot == b.Id); _replant[o.street] = 0; Marked.Add(o.street); }
+        if (at.Length == 0) { _mouthOf.Remove(b.Id); return; } _mouthOf[b.Id] = (at, b.Edge.Id); if (!_mouths.TryGetValue(b.Edge.Id, out var l)) _mouths[b.Edge.Id] = l = new(); Mouths(b, at, l); _replant[b.Edge.Id] = 0; Marked.Add(b.Edge.Id);
         static bool Same(Vector2[] a, Vector2[] b) { if (a.Length != b.Length) return false; for (int i = 0; i < a.Length; i++) if (a[i].DistanceSquaredTo(b[i]) > 0.01f) return false; return true; }
     }
     static void Mouths(Building b, Vector2[] at, List<(int, float, int)> to) { var c = b.Edge.C; foreach (var p in at) { float s = c.Closest(p, out _); to.Add((b.Id, s, (p - c.At(s)).Dot(c.Right(s)) >= 0 ? 1 : -1)); } }
     /// <summary>The lot is gone, so trees may come back. Not at once: a lot that is only being rebuilt says where its driveways are a moment later.</summary>
-    public void DropMouths(int lot) { if (!_mouthOf.Remove(lot, out var o)) return; if (_mouths.TryGetValue(o.street, out var l)) { l.RemoveAll(m => m.lot == lot); if (l.Count == 0) _mouths.Remove(o.street); } _replant.TryAdd(o.street, System.Environment.TickCount64 + 2500); }
+    public void DropMouths(int lot) { if (!_mouthOf.Remove(lot, out var o)) return; if (_mouths.TryGetValue(o.street, out var l)) { l.RemoveAll(m => m.lot == lot); if (l.Count == 0) _mouths.Remove(o.street); Marked.Add(o.street); } _replant.TryAdd(o.street, System.Environment.TickCount64 + 2500); }
     /// <summary>Streets where trees are still to be taken out or put back.</summary>
     public int MouthsWaiting => _replant.Count; /// <summary>What keeping driveways clear has cost so far, and the worst frame. For tests.</summary>
     public double MouthMs, MouthWorst;
     /// <summary>Takes out the trees that stand in new driveways and puts back those that may stand again, street by street, for at most so many milliseconds.</summary>
     public void ClearMouths(double ms = 1.5)
     {
-        if (_replant.Count == 0) return; long now = System.Environment.TickCount64; var sw = System.Diagnostics.Stopwatch.StartNew(); foreach (var (id, when) in _replant) { if (when > now) continue; _replant.Remove(id); if (Net.Edges.TryGetValue(id, out var e)) Replant(e); if (sw.Elapsed.TotalMilliseconds > ms) break; } double took = sw.Elapsed.TotalMilliseconds; MouthMs += took; MouthWorst = Math.Max(MouthWorst, took);
+        if (_replant.Count == 0) return; long now = System.Environment.TickCount64; var sw = System.Diagnostics.Stopwatch.StartNew(); foreach (var (id, when) in _replant) { if (when > now) continue; _replant.Remove(id); if (Net.Edges.TryGetValue(id, out var e)) { Replant(e); if (e.Signs.Length > 0) SignsMoved?.Invoke(e); } if (sw.Elapsed.TotalMilliseconds > ms) break; } double took = sw.Elapsed.TotalMilliseconds; MouthMs += took; MouthWorst = Math.Max(MouthWorst, took);
     }
     /// <summary>Works out what should grow along a street and changes only what differs.</summary>
     void Replant(RoadEdge e)
@@ -83,10 +83,11 @@ public sealed partial class City
     List<TreeInst> Along(RoadEdge e)
     {
         var l = new List<TreeInst>(); if (!e.T.HasWalk || e.T.IsPath || (e.Opt & RoadOpt.Verge) is RoadOpt.Grass or RoadOpt.Paved || e.C.IsArc && e.C.R < 45) return l; int look = (e.Name ?? "").Aggregate(17, (a, ch) => unchecked(a * 31 + ch)) & 0xffff; bool dry = Here.Climate == 1;
+        bool Bare(float s) => e.C.Links is { R: < 45 } && MathF.Abs(e.C.Bend(s)) > 1 / 45f; /* a tight bend in a road that winds */
         // Shrubs only: a low hedge along the kerb, broken now and then.
         if ((e.Opt & RoadOpt.Verge) == RoadOpt.Verge)
         {
-            for (float s = Math.Max(12, e.CutA + 6); s < e.Length - e.CutB - 6; s += 2.6f) { if (e.BridgeAt(s) || (int)(s / 2.6f) % 9 == 0) continue; foreach (int side in new[] { -1, 1 }) if (!InMouth(e, s, side)) Shrub(e.C.At(s) + e.C.Right(s) * side * (e.T.Asphalt + (e.T.Divided ? 1.0f : 0.75f))); if (e.T.MedianHalf > 1.5f && !TramTurn.Open(e, s, 0.8f)) Shrub(e.C.At(s)); }
+            for (float s = Math.Max(12, e.CutA + 6); s < e.Length - e.CutB - 6; s += 2.6f) { if (e.SignNear(s, 1.4f) || e.BridgeAt(s) || (int)(s / 2.6f) % 9 == 0 || Bare(s)) continue; foreach (int side in new[] { -1, 1 }) if (!InMouth(e, s, side)) Shrub(e.C.At(s) + e.C.Right(s) * side * (e.T.Asphalt + (e.T.Divided ? 1.0f : 0.75f))); if (e.T.MedianHalf > 1.5f && !TramTurn.Open(e, s, 0.8f)) Shrub(e.C.At(s)); }
             void Shrub(Vector2 q) => l.Add(new TreeInst { X = q.X, Z = q.Y, Kind = dry && Hash01(q.X, q.Y, 9) < 0.4f ? (byte)8 : (byte)4, Height = 0.8f + 0.5f * Hash01(q.X, q.Y, 3), Rot = -20 - 6.28f * Hash01(q.X, q.Y, 4) }); return l;
         }
         // One kind of tree per street, the way cities plant them.
@@ -98,6 +99,6 @@ public sealed partial class City
             l.Add(new TreeInst { X = q.X, Z = q.Y, Kind = k, Height = h, Rot = (paved ? -40 : -20) - 6.28f * Hash01(q.X, q.Y, 4) });
         }
         // Halfway between the lamps, clear of the corners.
-        for (int k = 0; 18f + 18f * k < e.Length - e.CutB - 7; k++) { float s = 18f + 18f * k; if (s < e.CutA + 7 || e.BridgeAt(s)) continue; foreach (int side in new[] { -1, 1 }) if (!InMouth(e, s, side)) Put(e.C.At(s) + e.C.Right(s) * side * (e.T.Asphalt + (e.T.Divided ? 0.9f : strip ? 0.55f : Hole)), tall, kind, !strip); if (e.T.MedianHalf > 1 && !TramTurn.Open(e, s, 1.5f)) Put(e.C.At(s), dry ? 15 : 7, dry ? (byte)5 : (byte)1); } return l;
+        for (int k = 0; 18f + 18f * k < e.Length - e.CutB - 7; k++) { float s = 18f + 18f * k; if (s < e.CutA + 7 || e.BridgeAt(s) || Bare(s) || e.SignNear(s, 25)) continue; /* nothing hides a sign over the street */ foreach (int side in new[] { -1, 1 }) if (!InMouth(e, s, side)) Put(e.C.At(s) + e.C.Right(s) * side * (e.T.Asphalt + (e.T.Divided ? 0.9f : strip ? 0.55f : Hole)), tall, kind, !strip); if (e.T.MedianHalf > 1 && !TramTurn.Open(e, s, 1.5f)) Put(e.C.At(s), dry ? 15 : 7, dry ? (byte)5 : (byte)1); } return l;
     }
 }

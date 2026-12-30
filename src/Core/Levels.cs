@@ -20,7 +20,7 @@ public readonly record struct Center(Vector2 P, float R, CenterKind Kind = Cente
 /// <summary>Fires that start, grow, spread and have to be put out by somebody who gets there in time.</summary>
 public sealed partial class City
 {
-    public sealed class Blaze { public Building B, Station; public float Fire = 0.06f, Burnt, Eta = -1; public bool Crew, Told; /* where it began, and how many buildings have caught fire from there */ public Blaze Root; public int Size = 1; /* the fire next door that its crew went on to */ public Blaze Next; }
+    public sealed class Blaze { public Building B, Station; public float Fire = 0.06f, Burnt, Eta = -1; public bool Crew, Told, Quiet; /* where it began, and how many buildings have caught fire from there */ public Blaze Root; public int Size = 1; /* the fire next door that its crew went on to */ public Blaze Next; }
     public readonly List<Blaze> Blazes = new(); /// <summary>A fire broke out, and engines (if any) are leaving their station.</summary>
     public event Action<Blaze> FireStarted; public event Action<Blaze, bool> FireOver;
     public Blaze BlazeAt(Building b) { foreach (var f in Blazes) if (f.B == b) return f; return null; }
@@ -28,8 +28,8 @@ public sealed partial class City
     /// <summary>Once a date: old wiring, kitchens and workshops. Bigger towns have more of them; crews nearby also inspect and prevent.</summary>
     void Incidents()
     {
-        if (Guided || _grown.Count < 25) return; double sum = 0; foreach (var b in _grown) if (b.State == BuildState.Active && !b.Fixed) sum += Risk(b); int n = 0; for (double left = Math.Min(sum * 7, 3); left > 0; left--) if (_rng.NextDouble() < left) n++;
-        for (; n > 0; n--) { double u = _rng.NextDouble() * sum; foreach (var b in _grown) if (b.State == BuildState.Active && !b.Fixed && (u -= Risk(b)) <= 0) { Ignite(b); break; } }
+        if (Guided || _grown.Count < 25) return; double sum = Risks(out var risk); int n = 0; for (double left = Math.Min(sum * 7, 3); left > 0; left--) if (_rng.NextDouble() < left) n++;
+        for (; n > 0; n--) { double u = _rng.NextDouble() * sum; for (int i = 0; i < _grown.Count; i++) if (_grown[i] is var b && b.State == BuildState.Active && !b.Fixed && (u -= risk[i]) <= 0) { Ignite(b); break; } }
     }
     float Risk(Building b) => (b.Dev == Dev.ID ? 0.000034f : b.Wealth == 1 ? 0.000021f : 0.000012f) * (1.15f - 0.05f * b.Level) * (1 - 0.45f * Math.Min(1, CovFire[W.SimIndex(b.Center.X, b.Center.Y)])) * TroubleScale;
 
@@ -40,9 +40,9 @@ public sealed partial class City
     public const int QuietFrom = 50000; public bool BigCity => Population >= QuietFrom; int _lost, _lostFar;
     public void Ignite(Building b, Blaze from = null)
     {
-        if (BlazeAt(b) != null || b.Burnt > 0.02f || !Buildings.ContainsKey(b.Id) || Wishes(Wish.Fire, "", b.Id)) return; var f = new Blaze { B = b }; f.Root = from?.Root ?? f; if (from != null) f.Root.Size++; Blazes.Add(f);
+        if (BlazeAt(b) != null || b.Burnt > 0.02f || !Buildings.ContainsKey(b.Id) || Wishes(Wish.Fire, "", b.Id)) return; var f = new Blaze { B = b, Quiet = _hush }; f.Root = from?.Root ?? f; if (from != null) f.Root.Size++; Blazes.Add(f);
         // The nearest crew that isn't out already. Each station can answer three calls at once.
-        float best = 1e9f; foreach (var s in Buildings.Values)
+        float best = 1e9f; foreach (var s in FireHouses())
         {
             if (s.Look is not (Look.FireStation or Look.FireHouse) || s.State != BuildState.Active || Blazes.Count(x => x.Station == s) >= 3) continue; float far = s.Center.DistanceTo(b.Center); if (far > 3600 || far > best * 14) continue; var way = Route(s, b, Mode.Car, Purpose.Work, false); if (way == null) continue;
             // Sirens and lights: cars pull over, red lights don't count for much, but a jammed street still slows them down.
@@ -72,7 +72,7 @@ public sealed partial class City
     {
         if (Blazes.Count == 0) return; dt *= Speed == 1 ? 1 : Speed == 2 ? 1.8f : 3.3f; foreach (var f in Blazes.ToArray())
         {
-            var b = f.B; if (!Buildings.ContainsKey(b.Id)) { Blazes.Remove(f); PassOn(f); continue; } float size = Math.Clamp(Poly.Area(b.Ground) / 700f, 0.7f, 3);
+            var b = f.B; _hush = f.Quiet; if (!Buildings.ContainsKey(b.Id)) { Blazes.Remove(f); PassOn(f); continue; } float size = Math.Clamp(Poly.Area(b.Ground) / 700f, 0.7f, 3);
             if (f.Eta >= 0 && !f.Crew && (f.Eta -= dt) <= 0) { f.Crew = true; if (!Buildings.ContainsKey(f.Station.Id)) { f.Crew = false; f.Eta = -1; } }
             f.Fire = Math.Clamp(f.Fire + dt * (f.Crew ? -1 / (30 * size) : 1 / 105f), 0, 1); f.Burnt += f.Fire * dt / (140 * size); b.Burnt = Math.Max(b.Burnt, f.Burnt * 0.9f); b.Occupancy = Math.Min(b.Occupancy, 1 - 0.8f * f.Fire);
             if (f.Fire <= 0) { Blazes.Remove(f); PassOn(f); if (!BigCity || b.Civic != null || f.Root.Told && !Blazes.Any(x => x.Root == f.Root)) Say($"The fire {On(b)} is out.", 1, new Vector3(b.Center.X, b.Y, b.Center.Y)); BuildingChanged?.Invoke(b); FireOver?.Invoke(f, true); continue; }
@@ -84,7 +84,7 @@ public sealed partial class City
             if (f.Fire > 0.65f && _rng.NextDouble() < dt * 0.007 * (f.Crew ? 0.15 : 1)) { var near = BuildingsIn(b.Box.Grow(9)).Where(o => o != b && o.State != BuildState.Construction && BlazeAt(o) == null && o.Burnt < 0.02f && !o.Base && o.Civic?.Group != "Parks" && Poly.Penetration(Grown(b.Ground, 7), o.Ground) > 0).ToList(); if (near.Count > 0) Ignite(near[_rng.Next(near.Count)], f); }
             BuildingChanged?.Invoke(b);
         }
-        string On(Building b) => b.IsHome ? $"on {b.Edge?.Name}" : $"at {b.Name ?? b.Civic?.Name ?? "the building"}";
+        _hush = false; string On(Building b) => b.IsHome ? $"on {b.Edge?.Name}" : $"at {b.Name ?? b.Civic?.Name ?? "the building"}";
         static Vector2[] Grown(Vector2[] q, float by) { var c = (q[0] + q[1] + q[2] + q[3]) / 4; return q.Select(p => p + (p - c).Normalized() * by * 1.4f).ToArray(); }
     }
 
@@ -107,7 +107,7 @@ public sealed partial class City
     {
         int n = _grown.Count; if (n == 0) return; int todo = Math.Min(n, Math.Max(40, n / 4)); for (int k = 0; k < todo; k++)
         {
-            var b = _grown[_levelAt++ % n]; if (b.State != BuildState.Active || b.Fixed || !Buildings.ContainsKey(b.Id) || b.Edge == null) continue; if (b.Burnt > 0) { b.Burnt = Math.Max(0, b.Burnt - 0.12f); BuildingChanged?.Invoke(b); if (b.Burnt > 0) continue; } if (b.Stage0 == 0) b.Stage0 = b.Spec.Stage; float q = Quality(b);
+            var b = _grown[_levelAt++ % n]; if (b.State != BuildState.Active || b.Fixed || !Buildings.ContainsKey(b.Id) || b.Edge == null || b.Harm >= HurtFrom) continue; if (b.Burnt > 0) { b.Burnt = Math.Max(0, b.Burnt - 0.12f); BuildingChanged?.Invoke(b); if (b.Burnt > 0) continue; } if (b.Stage0 == 0) b.Stage0 = b.Spec.Stage; float q = Quality(b);
             float up = b.Level < 5 ? q - LevelNeeds[b.Level - 1] : 0.012f, down = b.Level > 1 ? LevelNeeds[b.Level - 2] - 0.07f - q : 0; b.Growth += up > 0 ? Math.Min(up, 0.15f) * 0.95f : down > 0 ? -Math.Min(down, 0.15f) * 0.8f : -b.Growth * 0.15f;
             if (b.Growth >= 1) { b.Growth = 0; if (b.Level < 5) SetLevel(b, b.Level + 1); else Trade(b, 1); } else if (b.Growth <= -1) { b.Growth = 0; if (b.Level > 1) SetLevel(b, b.Level - 1); else Trade(b, -1); }
         }

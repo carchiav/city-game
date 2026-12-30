@@ -21,7 +21,7 @@ public partial class Game
     {
         if (City == null || Blds == null || Roads == null) return; var bs = new Dictionary<Building, int>(); var es = new Dictionary<int, int>();
         foreach (var p in others) if (p.Here) { if (p.Pick.kind == 1 && City.Buildings.TryGetValue(p.Pick.id, out var b)) bs.TryAdd(b, p.Seat); else if (p.Pick.kind == 2 && City.Net.Edges.TryGetValue(p.Pick.id, out var e) && e.Slot >= 0) es.TryAdd(e.Slot, p.Seat); }
-        Blds.Theirs(bs); if (es.Count == _theirE.Count && es.All(x => _theirE.TryGetValue(x.Key, out int s) && s == x.Value)) return; _theirE = es; PushRoads();
+        Blds.Theirs(bs); if (es.Count == _theirE.Count && es.All(x => _theirE.TryGetValue(x.Key, out int s) && s == x.Value)) return; _theirE = es; PushGlow();
     }
 
     /// <summary>What a selection is called, or null when it is not there (any more).</summary>
@@ -39,7 +39,7 @@ public partial class Game
         {
             var first = g.First(); var k = first.Pick; if (NameOf(k) is not { } what) continue; var col = first.C; var at = Vector3.Zero; float Up(Vector2 v) => Math.Max(City.Hf.Sample(v.X, v.Y), 0);
             void Round(IEnumerable<Vector3> l, float w) { _line.Clear(); _line.AddRange(l); if (_line.Count < 2) return; _line.Add(_line[0]); o.Poly3(_line, new Color(0.04f, 0.05f, 0.07f, 0.45f), w + 2.5f); o.Poly3(_line, col, w); }
-            void Way(RoadEdge e, float half) { int q = Math.Clamp((int)(e.Length / (e.C.IsArc ? 8 : 40)), 2, 40); var l = new List<Vector3>(); for (int s = -1; s <= 1; s += 2) for (int i = 0; i <= q; i++) l.Add(e.Pos(e.Length * (s < 0 ? i : q - i) / q, half * s) + Vector3.Up * 0.5f); Round(l, 2.5f); at = e.Pos(e.Length / 2) + Vector3.Up * 6; }
+            void Way(RoadEdge e, float half) { int q = e.C.Links != null ? e.C.Links.Dots : Math.Clamp((int)(e.Length / (e.C.IsArc ? 8 : 40)), 2, 40); var l = new List<Vector3>(); for (int s = -1; s <= 1; s += 2) for (int i = 0; i <= q; i++) l.Add(e.Pos(e.Length * (s < 0 ? i : q - i) / q, half * s) + Vector3.Up * 0.5f); Round(l, 2.5f); at = e.Pos(e.Length / 2) + Vector3.Up * 6; }
             if (k.kind == 1) { var b = City.Buildings[k.id]; Round(b.Ground.Select(v => new Vector3(v.X, Map.On ? Up(v) : b.Y + 0.5f, v.Y)), 2.5f); at = new Vector3(b.Center.X, (Map.On ? Up(b.Center) : b.Y) + BuildingFactory.HeightFor(b.Look, b.Spec.Stage) + 4, b.Center.Y); }
             else if (k.kind == 2) { var e = City.Net.Edges[k.id]; Way(e, e.T.Half); }
             else if (k.kind == 3) { var e = City.Rail.Edges[k.id]; Way(e, Math.Max(2, e.T.Half)); }

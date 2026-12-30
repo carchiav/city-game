@@ -9,21 +9,21 @@ using Godot;
 namespace CityGame;
 
 /// <summary>Saved cities: one compressed file each in the user folder.</summary>
-public static class SaveGame
+public static partial class SaveGame
 {
     /// <summary>Cities saved by the first version (4) and by the second (5) still open. 6 knows lanes that are joined by hand, 7 has no lines that run by themselves, 8 has land bought by the tile, kinds of city centers and traffic that only passes through, 9 has crosswalks between junctions, 10 has the narrow highway and ramps that remember the merge lane they asked for, 11 has a clock that runs apart from the calendar, 13 has plots zoned for one building type, 14 has custom city centers, 15 may hold a building that 7.1 does not know, 16 seven more landmarks, 17 highways with five and six lanes.</summary>
     const int Version = 17, Oldest = 4; public static string Dir => ProjectSettings.GlobalizePath("user://saves");
     public readonly record struct Info(string File, string Name, int Pop, double Money, string Date, DateTime When);
     /* the same signs on every computer: a Mac would take names that Windows cannot open */ static string Safe(string n) { n = new string(n.Select(c => c < 32 || "<>:\"/\\|?*".Contains(c) ? '_' : c).ToArray()).TrimEnd('.', ' '); return n.Trim().Length == 0 ? "City" : n.Trim(); }
 
-    static MemoryStream Pack(City c) { var ms = new MemoryStream(8 << 20); using (var w = new BinaryWriter(ms, System.Text.Encoding.UTF8, true)) Write(c, w); return ms; }
+    static MemoryStream Pack(City c) => new(Bytes(c)); /* how it is written: SaveParts.cs */
     /// <summary>
     /// Adds tiles of land to a city. All its maps get their size when they are made, so the city is written down and read again into the larger square; what stands moves over
     /// when land comes in to the west or the north. Take the copy on the main thread, and make the city from it on any other. The tiles count from the corner of the square as it is now.
     /// </summary>
     public static Func<City> Grow(City c, IEnumerable<(int x, int z)> tiles) { var ms = Pack(c); var more = tiles.ToList(); return () => { ms.Position = 0; using var r = new BinaryReader(ms); return Read(r, Version, more); }; }
     /// <summary>The whole city in one piece, to hand to a player who joins; and the city from it.</summary>
-    public static byte[] Bytes(City c) => Pack(c).ToArray(); /// <summary>For a guest who gets the host's traffic along with it: the tables a computer needs only to count for itself are empty, and take no room on the way.</summary>
+    public static byte[] Bytes(City c) => Whole(Sheets(c)); /// <summary>For a guest who gets the host's traffic along with it: the tables a computer needs only to count for itself are empty, and take no room on the way.</summary>
     public static byte[] Lean(City c) { c.LeanFlow = true; try { return Bytes(c); } finally { c.LeanFlow = false; } } public static City FromStream(Stream s) { using var r = new BinaryReader(s); return Read(r, Version); } public static City FromBytes(byte[] b) { using var r = new BinaryReader(new MemoryStream(b)); return Read(r, Version); } public static int Format => Version;
     /// <summary>How far everything moves while a city is read into a larger square.</summary>
     internal static Vector2 Move;
@@ -44,12 +44,12 @@ public static class SaveGame
     /// <summary>Takes a copy at once and writes it on another thread, after whatever is still being written.</summary>
     public static Task Save(City c, string name)
     {
-        if (c.Guided) return Task.CompletedTask; /* the tutorial */ Directory.CreateDirectory(Dir); var ms = Pack(c); var info = (c.Name, c.Population, c.Money, c.Date.ToString("MMM d, yyyy")); string path = PathOf(name); var before = _last;
+        if (c.Guided) return Task.CompletedTask; /* the tutorial */ Directory.CreateDirectory(Dir); var parts = Sheets(c); var info = (c.Name, c.Population, c.Money, c.Date.ToString("MMM d, yyyy")); string path = PathOf(name); var before = _last;
         return _last = Task.Run(async () =>
         {
             try { await before; } catch (Exception) { /* told to whoever asked for that one */ }
             // Written next to the old file first, so a crash never costs the last good save.
-            string tmp = path + ".new"; try { using (var f = File.Create(tmp)) { using (var h = new BinaryWriter(f, System.Text.Encoding.UTF8, true)) { h.Write("CITY"); h.Write(Version); h.Write(info.Name); h.Write(info.Population); h.Write(info.Money); h.Write(info.Item4); } using var z = new BrotliStream(f, CompressionLevel.Fastest); ms.Position = 0; ms.CopyTo(z); } File.Move(tmp, path, true); }
+            string tmp = path + ".new"; try { using (var f = File.Create(tmp)) { using (var h = new BinaryWriter(f, System.Text.Encoding.UTF8, true)) { h.Write("CITY"); h.Write(Version); h.Write(info.Name); h.Write(info.Population); h.Write(info.Money); h.Write(info.Item4); } using var z = new BrotliStream(f, CompressionLevel.Fastest); foreach (var x in parts) x.To(z); } File.Move(tmp, path, true); }
             catch (Exception) { try { File.Delete(tmp); } catch (Exception) { } throw; }
         });
     }
@@ -68,31 +68,34 @@ public static class SaveGame
         using var z = new BrotliStream(f, CompressionMode.Decompress); using var r = new BinaryReader(new BufferedStream(z, 1 << 16)); return Read(r, v);
     }
 
-    static void Write(City c, BinaryWriter w)
+    static void Top(City c, BinaryWriter w)
     {
-        w.Write((byte)W.Tiles); w.Write((short)W.TX); w.Write((short)W.TZ); foreach (bool b in W.Now.own) w.Write(b); int q = W.TileN; foreach (float h in (c.Land ??= c.MakeLand()).Rim) w.Write((short)Math.Clamp(MathF.Round(h * 20), -32000, 32000));
+        w.Write((byte)W.Tiles); w.Write((short)W.TX); w.Write((short)W.TZ); foreach (bool b in W.Now.own) w.Write(b); foreach (float h in (c.Land ??= c.MakeLand()).Rim) w.Write((short)Math.Clamp(MathF.Round(h * 20), -32000, 32000));
         w.Write(c.Name); w.Write(c.Seed); w.Write(c.MapKindId); w.Write(c.Money); w.Write(c.Day); w.Write(c.Rating); w.Write(c.Planner.NameSeed); foreach (float t in c.Tax) w.Write(t); w.Write(c.Funding.Count); foreach (var (k, v) in c.Funding) { w.Write(k); w.Write(v); }
-        // Heights to the centimetre, each as the difference from the one before, which packs well. Tile by tile, only of the land the city owns.
-        // The real San Diego is in the game already: of its land only what differs from that file is kept (since 14, so the file must never change).
-        var buf = new byte[(q + 1) * 2]; for (int t = 0; t < W.Tiles * W.Tiles; t++) if (W.Owned(t % W.Tiles, t / W.Tiles)) { var real = Real(c, W.TX + t % W.Tiles, W.TZ + t / W.Tiles, 14); for (int zz = 0; zz <= q; zz++) { int last = 0, at = (t / W.Tiles * q + zz) * W.HN + t % W.Tiles * q; for (int x = 0; x <= q; x++) { int v = (int)MathF.Round((c.Hf.H[at + x] + 100) * 100) - (real == null ? 0 : real[zz * (q + 1) + x]); short d = (short)(v - last); last = v; buf[x * 2] = (byte)d; buf[x * 2 + 1] = (byte)(d >> 8); } w.Write(buf); } }
-        w.Write(c.Trees.Chunks.Sum(ch => ch.Count(t => !City.IsStreetTree(t)))); foreach (var ch in c.Trees.Chunks) foreach (var t in ch) { if (City.IsStreetTree(t)) continue; w.Write(t.X); w.Write(t.Z); w.Write((Half)t.Height); w.Write((Half)t.Rot); w.Write(t.Kind); }
-        WriteNet(w, c.Net);
-        WriteRest(c, w);
     }
+    // Heights to the centimetre, each as the difference from the one before, which packs well. Tile by tile, only of the land the city owns.
+    // The real San Diego is in the game already: of its land only what differs from that file is kept (since 14, so the file must never change).
+    static void Land(City c, int t, BinaryWriter w) { int q = W.TileN; var buf = new byte[(q + 1) * 2]; var real = Real(c, W.TX + t % W.Tiles, W.TZ + t / W.Tiles, 14); for (int zz = 0; zz <= q; zz++) { int last = 0, at = (t / W.Tiles * q + zz) * W.HN + t % W.Tiles * q; for (int x = 0; x <= q; x++) { int v = (int)MathF.Round((c.Hf.H[at + x] + 100) * 100) - (real == null ? 0 : real[zz * (q + 1) + x]); short d = (short)(v - last); last = v; buf[x * 2] = (byte)d; buf[x * 2 + 1] = (byte)(d >> 8); } w.Write(buf); } }
+    static void Woods(City c, BinaryWriter w) { w.Write(c.Trees.Chunks.Sum(ch => ch.Count(t => !City.IsStreetTree(t)))); foreach (var ch in c.Trees.Chunks) foreach (var t in ch) { if (City.IsStreetTree(t)) continue; w.Write(t.X); w.Write(t.Z); w.Write((Half)t.Height); w.Write((Half)t.Rot); w.Write(t.Kind); } }
     static void WriteNet(BinaryWriter w, RoadNetwork net)
     {
         var s = net.Take(); w.Write(s.NextNode); w.Write(s.NextEdge); w.Write(s.Nodes.Count); foreach (var (id, p, y, set, links) in s.Nodes) { w.Write(id); V(w, p); w.Write(y); w.Write(set); w.Write((ushort)links.Length); foreach (var k in links) { w.Write(k.From); w.Write(k.Lane); w.Write(k.To); w.Write(k.Into); } }
-        w.Write(s.Edges.Count); foreach (var e in s.Edges) { w.Write(e.id); w.Write(e.a); w.Write(e.b); w.Write(e.kind); w.Write(e.c.IsArc); if (e.c.IsArc) { V(w, e.c.C); w.Write(e.c.R); w.Write(e.c.A0); w.Write(e.c.Sweep); } else { V(w, e.c.A); V(w, e.c.B); } w.Write(e.y.Length); for (int i = 0; i < e.y.Length; i++) { w.Write(e.y[i]); w.Write(e.br[i]); } w.Write(e.name); w.Write(e.opt); w.Write((byte)e.cross.Length); foreach (float x in e.cross) w.Write(x); }
+        w.Write(s.Edges.Count); foreach (var e in s.Edges) { w.Write(e.id); w.Write(e.a); w.Write(e.b); w.Write(e.kind); Way(w, e.c); w.Write(e.y.Length); for (int i = 0; i < e.y.Length; i++) { w.Write(e.y[i]); w.Write(e.br[i]); } w.Write(e.name); w.Write(e.opt); w.Write((byte)e.cross.Length); foreach (float x in e.cross) w.Write(x); }
     }
-    static void WriteRest(City c, BinaryWriter w)
+    /// <summary>The line of a road: 0 a straight, 1 an arc, as ever; since 17 also 2, a road that winds, with its pieces.</summary>
+    static void Way(BinaryWriter w, in Curve2 c) { if (c.Links is { } l) { w.Write((byte)2); w.Write((ushort)l.P.Length); foreach (var p in l.P) Way(w, p); return; } w.Write(c.IsArc); if (c.IsArc) { V(w, c.C); w.Write(c.R); w.Write(c.A0); w.Write(c.Sweep); } else { V(w, c.A); V(w, c.B); } }
+    static Curve2 Way(BinaryReader r, bool whole = true) { byte form = r.ReadByte(); if (form == 2 && whole) { var p = new Curve2[r.ReadUInt16()]; if (p.Length < 2) throw new InvalidDataException("odd road"); for (int i = 0; i < p.Length; i++) p[i] = Way(r, false); return Chain.Exact(p); } if (form != 0) { var o = V(r); return Curve2.Arc(o, r.ReadSingle(), r.ReadSingle(), r.ReadSingle()); } var a = V(r); return Curve2.Line(a, V(r)); }
+    static void RestParts(City c, List<Action<BinaryWriter>> parts)
     {
+        var zoned = new Lazy<List<ZoneCell>>(() => c.Zones.Strips.Values.SelectMany(x => x).SelectMany(x => x.Cells).Where(x => x != null && x.Zone != Zone.None).ToList()); parts.Add(w => {
         w.Write(c.Buildings.Count); foreach (var b in c.Buildings.Values)
         {
             w.Write(b.Id); w.Write((byte)b.Spec.Look); w.Write(b.Spec.WidthCells); w.Write(b.Spec.DepthCells); w.Write(b.Spec.Stage); w.Write(b.Spec.Wealth); w.Write(b.Spec.Seed); w.Write((byte)b.Zone); w.Write((byte)b.Dev); w.Write((byte)b.State); w.Write(b.Civic != null); foreach (var g in b.Ground) V(w, g);
             w.Write(b.Y); w.Write(b.Capacity); w.Write(b.Homes); w.Write(b.Occupancy); w.Write(b.Progress); w.Write(b.Desirability); w.Write(b.Commute); w.Write(b.Education); w.Write(b.Unhappy); w.Write(b.Age); w.Write(b.Name ?? ""); w.Write(b.Planted); w.Write(b.Powered); w.Write(b.Watered);
-        }
-        var zones = c.Zones.Strips.Values.SelectMany(x => x).SelectMany(x => x.Cells).Where(x => x != null && x.Zone != Zone.None).ToList(); w.Write(zones.Count); foreach (var q in zones) { V(w, q.C); w.Write((byte)q.Zone); }
-        c.WriteExtra(w); w.Write(c.History.Count); foreach (var (d, p, j, m) in c.History) { w.Write(d); w.Write(p); w.Write(j); w.Write(m); } c.WriteNew(w); WriteNet(w, c.Rail); /* since 13: plots asked for one type of building, in the order of the zones above */ var asked = zones.Select((q, i) => (i, q.Only)).Where(x => x.Only != 0).ToList(); w.Write(asked.Count); foreach (var (i, only) in asked) { w.Write(i); w.Write(only); } c.WriteSide(w); City.WriteAreas(w, c); City.WritePlaces(w, c); c.WriteWorks(w);
+        } });
+        parts.Add(w => { var zones = zoned.Value; w.Write(zones.Count); foreach (var q in zones) { V(w, q.C); w.Write((byte)q.Zone); } });
+        parts.Add(c.WriteExtra); parts.Add(c.WriteFlow); parts.Add(w => { w.Write(c.History.Count); foreach (var (d, p, j, m) in c.History) { w.Write(d); w.Write(p); w.Write(j); w.Write(m); } }); parts.Add(c.WriteNew); parts.Add(w => { WriteNet(w, c.Rail); /* since 13: plots asked for one type of building, in the order of the zones above */ var asked = zoned.Value.Select((q, i) => (i, q.Only)).Where(x => x.Only != 0).ToList(); w.Write(asked.Count); foreach (var (i, only) in asked) { w.Write(i); w.Write(only); } c.WriteSide(w); City.WriteAreas(w, c); City.WritePlaces(w, c); c.WriteWorks(w); c.WriteSigns(w); c.WriteTrouble(w); /* always last */ });
+
     }
 
     /// <summary>The land of one tile as the game has it, counted like the saved heights; null on maps that are not a real place. Tiles count from the corner of the first map.</summary>
@@ -108,20 +111,20 @@ public static class SaveGame
     static City Read(BinaryReader r, int ver, List<(int x, int z)> more, int n0)
     {
         // which land it is, before anything that takes its size from it
-        int x0 = 0, z0 = 0, q = W.TileN; var own = new[] { true, true, true, true }; float[] rim = null; if (ver >= 8) { n0 = r.ReadByte(); x0 = r.ReadInt16(); z0 = r.ReadInt16(); own = new bool[n0 * n0]; for (int i = 0; i < own.Length; i++) own[i] = r.ReadBoolean(); rim = new float[FarLand.Around]; for (int i = 0; i < rim.Length; i++) rim[i] = r.ReadInt16() / 20f; }
+        var since = System.Diagnostics.Stopwatch.StartNew(); int x0 = 0, z0 = 0, q = W.TileN; var own = new[] { true, true, true, true }; float[] rim = null; if (ver >= 8) { n0 = r.ReadByte(); x0 = r.ReadInt16(); z0 = r.ReadInt16(); own = new bool[n0 * n0]; for (int i = 0; i < own.Length; i++) own[i] = r.ReadBoolean(); rim = new float[FarLand.Around]; for (int i = 0; i < rim.Length; i++) rim[i] = r.ReadInt16() / 20f; }
         var frame = W.Frame(n0, x0, z0, own, more); int dx = x0 - frame.tx, dz = z0 - frame.tz; W.Set(frame.tiles, frame.tx, frame.tz, frame.own); Move = new Vector2(dx, dz) * W.Tile;
         var c = new City { Name = r.ReadString(), Seed = r.ReadInt32(), MapKindId = r.ReadInt32(), Money = r.ReadDouble(), Day = r.ReadDouble(), Rating = r.ReadSingle() }; c.Planner.NameSeed = r.ReadInt32(); for (int i = 0; i < c.Tax.Length; i++) c.Tax[i] = r.ReadSingle(); for (int n = r.ReadInt32(); n > 0; n--) { string k = r.ReadString(); c.Funding[k] = r.ReadSingle(); }
         if (ver < 8) for (int zz = 0; zz < W.HN; zz++) { var b = r.ReadBytes(W.HN * 2); int last = 0; for (int x = 0; x < W.HN; x++) { last += x == 0 ? b[0] | b[1] << 8 /* counted from 100 m below the sea, so never negative */ : (short)(b[x * 2] | b[x * 2 + 1] << 8); c.Hf.H[zz * W.HN + x] = last / 100f - 100; } }
-        else for (int t = 0; t < own.Length; t++) if (own[t]) { var real = Real(c, x0 + t % n0, z0 + t / n0, ver); for (int zz = 0; zz <= q; zz++) { var b = r.ReadBytes((q + 1) * 2); int last = 0, at = ((t / n0 + dz) * q + zz) * W.HN + (t % n0 + dx) * q; for (int x = 0; x <= q; x++) { last += x == 0 && real == null ? b[0] | b[1] << 8 /* counted from 100 m below the sea, so never negative */ : (short)(b[x * 2] | b[x * 2 + 1] << 8); c.Hf.H[at + x] = (real == null ? last : last + real[zz * (q + 1) + x]) / 100f - 100; } } }
-        for (int n = r.ReadInt32(); n > 0; n--) c.Trees.Add(new TreeInst { X = r.ReadSingle() + Move.X, Z = r.ReadSingle() + Move.Y, Height = (float)r.ReadHalf(), Rot = (float)r.ReadHalf(), Kind = r.ReadByte() }, false);
+        else { var keep = more == null && ver == Version && own.Count(x => x) >= KeepLand ? new LandReader() : null; for (int t = 0; t < own.Length; t++) if (own[t]) { keep?.Begin(); var real = Real(c, x0 + t % n0, z0 + t / n0, ver); for (int zz = 0; zz <= q; zz++) { var b = r.ReadBytes((q + 1) * 2); keep?.Row(b); int last = 0, at = ((t / n0 + dz) * q + zz) * W.HN + (t % n0 + dx) * q; for (int x = 0; x <= q; x++) { last += x == 0 && real == null ? b[0] | b[1] << 8 /* counted from 100 m below the sea, so never negative */ : (short)(b[x * 2] | b[x * 2 + 1] << 8); c.Hf.H[at + x] = (real == null ? last : last + real[zz * (q + 1) + x]) / 100f - 100; } } keep?.End((t / n0 + dz) * W.Tiles + t % n0 + dx, (x0 + t % n0, z0 + t / n0)); } keep?.Done(c); }
+        since.Stop(); City.Timed?.Invoke("open land", since.Elapsed.TotalMilliseconds); since.Restart(); for (int n = r.ReadInt32(); n > 0; n--) c.Trees.Add(new TreeInst { X = r.ReadSingle() + Move.X, Z = r.ReadSingle() + Move.Y, Height = (float)r.ReadHalf(), Rot = (float)r.ReadHalf(), Kind = r.ReadByte() }, false);
         c.Land = new FarLand(c.Seed, (MapKind)c.MapKindId, rim ?? FarLand.Edge(c.Hf)); if (ver >= 8) { var kept = new bool[W.Tiles * W.Tiles]; var fresh = new bool[kept.Length]; for (int t = 0; t < own.Length; t++) if (own[t]) kept[(t / n0 + dz) * W.Tiles + t % n0 + dx] = true; for (int t = 0; t < fresh.Length; t++) fresh[t] = W.Now.own[t] && !kept[t]; c.Land.Fill(c.Hf, kept, fresh); for (int t = 0; t < fresh.Length; t++) if (fresh[t]) c.Land.Plant(c.Hf, c.Trees, t % W.Tiles, t / W.Tiles); }
-        var s = ReadNet(r, ver); c.Net.Restore(s); c.RailTheRings(c.Net.Nodes.Values); var blds = new List<Building>(); ReadRest(c, r, ver, blds); return c;
+        City.Timed?.Invoke("open trees", since.Elapsed.TotalMilliseconds); since.Restart(); var s = ReadNet(r, ver); c.Net.Restore(s); c.RailTheRings(c.Net.Nodes.Values); City.Timed?.Invoke("open roads", since.Elapsed.TotalMilliseconds); var blds = new List<Building>(); ReadRest(c, r, ver, blds); return c;
     }
     static float[] Marks(BinaryReader r) { int n = r.ReadByte(); if (n == 0) return Array.Empty<float>(); var a = new float[n]; for (int i = 0; i < n; i++) a[i] = r.ReadSingle(); return a; }
     static RoadNetwork.Snapshot ReadNet(BinaryReader r, int ver)
     {
         var s = new RoadNetwork.Snapshot { NextNode = r.ReadInt32(), NextEdge = r.ReadInt32() }; for (int n = r.ReadInt32(); n > 0; n--) { var at = (r.ReadInt32(), V(r), r.ReadSingle(), ver >= 5 ? r.ReadByte() : (byte)0); var links = new LaneLink[ver >= 6 ? r.ReadUInt16() : 0]; for (int i = 0; i < links.Length; i++) links[i] = new(r.ReadInt32(), r.ReadSByte(), r.ReadInt32(), r.ReadSByte()); s.Nodes.Add((at.Item1, at.Item2, at.Item3, at.Item4, links)); }
-        for (int n = r.ReadInt32(); n > 0; n--) { int id = r.ReadInt32(), a = r.ReadInt32(), b = r.ReadInt32(); byte kind = r.ReadByte(); Curve2 cv; if (r.ReadBoolean()) { var o = V(r); cv = Curve2.Arc(o, r.ReadSingle(), r.ReadSingle(), r.ReadSingle()); } else { var p = V(r); cv = Curve2.Line(p, V(r)); } int k = r.ReadInt32(); var y = new float[k]; var br = new bool[k]; for (int i = 0; i < k; i++) { y[i] = r.ReadSingle(); br[i] = r.ReadBoolean(); } s.Edges.Add((id, a, b, kind, cv, y, br, r.ReadString(), ver >= 7 ? r.ReadUInt16() : ver >= 5 ? r.ReadByte() : (ushort)0, ver >= 9 ? Marks(r) : Array.Empty<float>())); }
+        for (int n = r.ReadInt32(); n > 0; n--) { int id = r.ReadInt32(), a = r.ReadInt32(), b = r.ReadInt32(); byte kind = r.ReadByte(); var cv = Way(r); int k = r.ReadInt32(); var y = new float[k]; var br = new bool[k]; for (int i = 0; i < k; i++) { y[i] = r.ReadSingle(); br[i] = r.ReadBoolean(); } s.Edges.Add((id, a, b, kind, cv, y, br, r.ReadString(), ver >= 7 ? r.ReadUInt16() : ver >= 5 ? r.ReadByte() : (ushort)0, ver >= 9 ? Marks(r) : Array.Empty<float>(), Array.Empty<RoadSign>() /* they come at the end, see City.ReadSigns */)); }
         return s;
     }
     /// <summary>Called on the reading thread as soon as the buildings of a city are known, long before the city is ready.</summary>
@@ -133,14 +136,14 @@ public static class SaveGame
             var b = new Building { Id = r.ReadInt32(), Spec = new BuildingSpec((Look)r.ReadByte(), r.ReadByte(), r.ReadByte(), r.ReadByte(), r.ReadByte(), r.ReadInt32()), Zone = (Zone)r.ReadByte(), Dev = (Dev)r.ReadByte(), State = (BuildState)r.ReadByte() }; if (r.ReadBoolean()) b.Civic = CivicDef.Of(b.Spec.Look); var q = new Vector2[4]; for (int i = 0; i < 4; i++) q[i] = V(r); b.SetGround(q);
             b.Y = r.ReadSingle(); b.Capacity = r.ReadInt32(); b.Homes = r.ReadInt32(); b.Occupancy = r.ReadSingle(); b.Progress = r.ReadSingle(); b.Desirability = r.ReadSingle(); b.Commute = r.ReadSingle(); b.Education = r.ReadSingle(); b.Unhappy = r.ReadSingle(); b.Age = r.ReadSingle(); b.Name = r.ReadString() is { Length: > 0 } nm ? nm : null; b.Planted = r.ReadBoolean(); b.Powered = r.ReadBoolean(); b.Watered = r.ReadBoolean(); blds.Add(b);
         }
-        Met?.Invoke(c, blds); var zones = new List<(Vector2, Zone, byte)>(); for (int n = r.ReadInt32(); n > 0; n--) zones.Add((V(r), (Zone)r.ReadByte(), 0)); c.ReadExtra(r, blds, ver); for (int n = r.ReadInt32(); n > 0; n--) c.History.Add((r.ReadDouble(), r.ReadInt32(), r.ReadInt32(), r.ReadDouble())); if (ver >= 5) { c.ReadNew(r, blds, ver); c.Rail.Restore(ReadNet(r, ver)); c.IntoTunnels(blds); } else c.ReadOld(blds); if (ver >= 13) for (int n = r.ReadInt32(); n > 0; n--) { int i = r.ReadInt32(); byte only = r.ReadByte(); if (i >= 0 && i < zones.Count && only <= (int)Look.Count) zones[i] = (zones[i].Item1, zones[i].Item2, only); } if (ver >= 14) { c.ReadSide(r); City.ReadAreas(r, c); City.ReadPlaces(r, c); } if (ver >= 17) c.ReadWorks(r); c.FitGround(); c.Resume(blds, zones); if (ver < 7) { c.TakeOverAutomatic(); c.RenameHoods(); }
+        Met?.Invoke(c, blds); var zones = new List<(Vector2, Zone, byte)>(); for (int n = r.ReadInt32(); n > 0; n--) zones.Add((V(r), (Zone)r.ReadByte(), 0)); c.ReadExtra(r, blds, ver); for (int n = r.ReadInt32(); n > 0; n--) c.History.Add((r.ReadDouble(), r.ReadInt32(), r.ReadInt32(), r.ReadDouble())); if (ver >= 5) { c.ReadNew(r, blds, ver); c.Rail.Restore(ReadNet(r, ver)); c.IntoTunnels(blds); } else c.ReadOld(blds); if (ver >= 13) for (int n = r.ReadInt32(); n > 0; n--) { int i = r.ReadInt32(); byte only = r.ReadByte(); if (i >= 0 && i < zones.Count && only <= (int)Look.Count) zones[i] = (zones[i].Item1, zones[i].Item2, only); } if (ver >= 14) { c.ReadSide(r); City.ReadAreas(r, c); City.ReadPlaces(r, c); } if (ver >= 17) { c.ReadWorks(r); c.ReadSigns(r); } c.FitGround(); c.Resume(blds, zones); if (ver < 7) { c.TakeOverAutomatic(); c.RenameHoods(); } c.ReadTrouble(r, ver);
     }
     static void V(BinaryWriter w, Vector2 v) { w.Write(v.X); w.Write(v.Y); } static Vector2 V(BinaryReader r) => new(r.ReadSingle() + Move.X, r.ReadSingle() + Move.Y);
 }
 
 public sealed partial class City
 {
-    static void Put(BinaryWriter w, float[] a) { foreach (float x in a) w.Write(x); } static void Get(BinaryReader r, float[] a) { for (int i = 0; i < a.Length; i++) a[i] = r.ReadSingle(); }
+    static void Put(BinaryWriter w, float[] a) => w.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(a.AsSpan())); static void Get(BinaryReader r, float[] a) { for (int i = 0; i < a.Length; i++) a[i] = r.ReadSingle(); }
     /// <summary>People, work, money and story: everything that is not on the map.</summary>
     internal void WriteExtra(BinaryWriter w)
     {
@@ -148,12 +151,12 @@ public sealed partial class City
         Put(w, Ages); w.Write(Participation); Put(w, Wage); w.Write(WageAvg); Put(w, Staffed); w.Write(Region); w.Write(Shock); w.Write(_drift); w.Write(_popBefore); w.Write(Aid); w.Write(AidMonths); w.Write(TaxHoliday); w.Write(StrikeMonths); w.Write(PipeMonths); w.Write(SchoolStaff); w.Write(MatchBy); w.Write(OldCare);
         w.Write(BuilderFees); w.Write(LastBuilderFees); w.Write(BuilderFeesEver); w.Write(ChapterNo); w.Write(ChapterDay); w.Write(ChapterTries); w.Write(GoodMonths); w.Write(NextEvent); w.Write(Desk.Count); foreach (var l in Desk) w.Write(l.Id); w.Write(_used.Count); foreach (string s in _used) w.Write(s);
         foreach (var b in Buildings.Values) { w.Write((byte)((b.Fixed ? 1 : 0) | (b.Gift ? 2 : 0) | (b.Base ? 4 : 0))); Put(w, b.Schooled); Put(w, b.Taught); } w.Write(Net.Edges.Count); foreach (var e in Net.Edges.Values) { w.Write(e.Id); w.Write(e.Wear); w.Write(e.PaidHomes); w.Write(e.PaidJobs); w.Write(e.PaidFront); w.Write(e.Hood?.Id ?? 0); } w.Write(Hoods.Count); foreach (var h in Hoods) { w.Write(h.Id); w.Write(h.Name ?? ""); Put(w, h.Wage); Put(w, h.Income); Put(w, h.Jobless); Put(w, h.Staffed); Put(w, h.Bar); }
-        foreach (var d in new[] { Income, Expense }) { w.Write(d.Count); foreach (var (k, v) in d) { w.Write(k); w.Write(v); } } w.Write(Props.Count); foreach (var q in Props) { w.Write((byte)q.What); w.Write(q.Type); w.Write(q.Tint); w.Write(q.Pos.X); w.Write(q.Pos.Y); w.Write(q.Pos.Z); w.Write(q.Turn); } WriteFriends(w); WriteFlow(w);
+        foreach (var d in new[] { Income, Expense }) { w.Write(d.Count); foreach (var (k, v) in d) { w.Write(k); w.Write(v); } } w.Write(Props.Count); foreach (var q in Props) { w.Write((byte)q.What); w.Write(q.Type); w.Write(q.Tint); w.Write(q.Pos.X); w.Write(q.Pos.Y); w.Write(q.Pos.Z); w.Write(q.Turn); } WriteFriends(w);
     }
 
     /// <summary>Traffic, pollution and demand as they stand. Without them a loaded city would breathe clean air on empty roads for a week and boom.</summary>
     internal bool LeanFlow;
-    void WriteFlow(BinaryWriter w)
+    internal void WriteFlow(BinaryWriter w)
     {
         w.Write(Net.Edges.Count); foreach (var e in Net.Edges.Values) { w.Write(e.Id); Put(w, e.Cars); Put(w, e.Trucks); Put(w, e.Walkers); Put(w, e.Time); w.Write(e.BusRiders); w.Write(e.CommuteMin); w.Write(e.FreightMin); w.Write(e.Customers); w.Write(e.Jobless); w.Write(e.JobsNear); }
         Put(w, DemandBar); w.Write(GarbageLoad); lock (_balance) foreach (var d in new[] { _balance, _fill }) { w.Write(d.Count); foreach (var (k, v) in d) { w.Write(k); w.Write(v); } }
@@ -249,7 +252,12 @@ public sealed partial class City
     /// <summary>Lots from before the game knew better may lie across the outer lane of a bend, or across the curve that joins two streets at a corner. They move back to the pavement; where that takes a lot of ground the building gets a little smaller.</summary>
     void OffTheBend(Building b)
     {
-        if (b.Civic != null || b.Fixed || b.Edge is not { } e || !StandsBack(b, e, out var q, out var spec)) return; b.Spec = spec; StoodBack++; b.SetGround(q); Attach(b); if (b.Edge == null) { b.Edge = e; b.EdgeS = e.C.Closest(b.FrontMid, out _); }
+        if (b.Civic != null || b.Fixed || b.Edge is not { } e || e.C.Links != null /* no city from back then has roads that wind; a knitted one keeps its lots where they are */ || !StandsBack(b, e, out var q, out var spec)) return; b.Spec = spec; StoodBack++; b.SetGround(q); Attach(b); if (b.Edge == null) { b.Edge = e; b.EdgeS = e.C.Closest(b.FrontMid, out _); }
+    }
+    /// <summary>For each building as it stands now whether a road runs through it, looked up side by side. Changes nothing.</summary>
+    (Vector2[] ground, float y, BuildingSpec spec, bool cut)[] CutThrough(List<Building> blds)
+    {
+        var o = new (Vector2[], float, BuildingSpec, bool)[blds.Count]; System.Threading.Tasks.Parallel.For(0, o.Length, i => { var b = blds[i]; o[i] = (b.Ground, b.Y, b.Spec, b.Civic == null && !b.Fixed && (Pierces(b) || RoadThrough(b.Ground, b.Y, true))); }); return o;
     }
     /// <summary>Lots that lost their street in an older version. Now that all of them stand again, each looks further for one and moves up to it; what still has none could never be lived in, so it goes.</summary>
     void Streetless(List<Building> blds)
@@ -259,7 +267,7 @@ public sealed partial class City
     /// <summary>Puts loaded buildings and zones back and gets the simulation going again.</summary>
     internal void Resume(List<Building> blds, List<(Vector2 c, Zone z, byte only)> zones)
     {
-        _opening = true; foreach (var b in blds) Attach(b); EaseOld(blds); foreach (var b in blds) { Attach(b); OffTheBend(b); if (b.Civic == null && !b.Fixed && (Pierces(b) || RoadThrough(b.Ground, b.Y, true))) { Evicted++; continue; } /* grew through a road or across a ramp before the game knew better */ bool planted = b.Planted; Register(b); b.Planted = planted; } _opening = false; Streetless(blds); Zones.Zoned(zones); Zones.Touch(new Rect2(0, 0, W.Size, W.Size)); RefitAll(); foreach (var n in Net.Nodes.Values) UnderCurve(n, null); UnderLots(new Rect2I(0, 0, W.HN, W.HN)); ForgetTraffic(); if (_was != null) Traffic = _was; _was = null; GarbageLoad = _wasGarbage; var bars = Hoods.ToDictionary(h => h, h => (float[])h.Bar.Clone()); UpdateHoods(); Prepare(); Utilities(); for (int i = 0; i < 16; i++) { UpdateLand(); UpdateCrime(); } while (_mile < Milestones.Length && Population >= Milestones[_mile]) _mile++;
-        Here.Apply(); Census(); HoodCensus(); Labour(); Enroll(); ComputeDemand(); foreach (var (h, b) in bars) b.CopyTo(h.Bar, 0); _wasBar.CopyTo(DemandBar, 0); GarbageLoad = _wasGarbage; foreach (string id in _open) Send(id); _open.Clear(); ClearUndo(); ServicesDirty = true;
+        long since = System.Diagnostics.Stopwatch.GetTimestamp(); void Took(string what) { long now = System.Diagnostics.Stopwatch.GetTimestamp(); Timed?.Invoke("open " + what, System.Diagnostics.Stopwatch.GetElapsedTime(since, now).TotalMilliseconds); since = now; } _opening = true; foreach (var b in blds) Attach(b); EaseOld(blds); Took("attach"); var cut = CutThrough(blds); int at = 0; foreach (var b in blds) { int k = at++; Attach(b); OffTheBend(b); if (b.Civic == null && !b.Fixed && (b.Ground == cut[k].ground && b.Y == cut[k].y && b.Spec.Equals(cut[k].spec) ? cut[k].cut : Pierces(b) || RoadThrough(b.Ground, b.Y, true))) { Evicted++; continue; } /* grew through a road or across a ramp before the game knew better */ bool planted = b.Planted; Register(b); b.Planted = planted; } _opening = false; Took("buildings"); Streetless(blds); Took("streetless"); Zones.Zoned(zones); Zones.Touch(new Rect2(0, 0, W.Size, W.Size)); Took("zones"); RefitAll(); Took("refit"); foreach (var n in Net.Nodes.Values) UnderCurve(n, null); Took("under curves"); UnderLots(new Rect2I(0, 0, W.HN, W.HN)); Took("under lots"); ForgetTraffic(); if (_was != null) Traffic = _was; _was = null; GarbageLoad = _wasGarbage; var bars = Hoods.ToDictionary(h => h, h => (float[])h.Bar.Clone()); UpdateHoods(); Took("hoods"); Prepare(); Utilities(); Took("maps"); for (int i = 0; i < 16; i++) { UpdateLand(); UpdateCrime(); } Took("land and crime"); while (_mile < Milestones.Length && Population >= Milestones[_mile]) _mile++;
+        Here.Apply(); Census(); HoodCensus(); Labour(); Enroll(); ComputeDemand(); foreach (var (h, b) in bars) b.CopyTo(h.Bar, 0); _wasBar.CopyTo(DemandBar, 0); GarbageLoad = _wasGarbage; foreach (string id in _open) Send(id); _open.Clear(); ClearUndo(); ServicesDirty = true; Took("the rest");
     }
 }

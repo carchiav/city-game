@@ -123,9 +123,12 @@ public static class RoadMesher
         return all;
     }
 
+    /// <summary>Goes through the pieces of a road that winds, as far as they lie between two distances: the piece, from where to where on it, and where it begins.</summary>
+    static void Pieces(in Curve2 c, float s0, float s1, Action<Curve2, float, float, float> on) { for (int i = 0, n = c.Count(); i < n; i++) { float at = c.Start(i), len = c.Part(i).Length, a = i == 0 ? s0 : Math.Max(0, s0 - at), b = i == n - 1 ? s1 - at : Math.Min(len, s1 - at); if (b - a > 0.02f) on(c.Part(i), a, b, at); } }
     /// <summary>Distances along a stretch where vertices are needed.</summary>
     static List<float> Steps(in Curve2 c, float s0, float s1, bool far)
     {
+        if (c.Links != null) { var o = new List<float> { s0 }; Pieces(c, s0, s1, (p, a, b, at) => { var k = Steps(p, a, b, far); for (int i = 1; i < k.Count; i++) o.Add(k[i] + at); }); o[^1] = s1; return o; }
         float len = s1 - s0; float step = !c.IsArc ? 7f : far ? Math.Clamp(c.R * 0.22f, 5f, 25f) : Math.Clamp(c.R * 0.075f, 1.6f, 7f);
         int n = Math.Max(1, (int)MathF.Ceiling(len / step));
         var l = new List<float>(n + 1);
@@ -229,7 +232,7 @@ public static class RoadMesher
     }
     public static void Sweep(RoadBuf m, in Curve2 c, RoadType t, float s0, float s1, Func<float, float> height, Func<float, bool> bridge, int slot, int flags, float sShift, bool core = false, int edge = 0, List<(float a, float b)> gaps = null, Flank walls = null, Func<float, int, float> extra = null)
     {
-        var st = Steps(c, s0, s1, m.Far); if (!c.IsArc) st = Thin(st, height, bridge, m.Far ? 0.10f : 0.004f); if (gaps != null) { foreach (var (a, b) in gaps) { st.RemoveAll(q => MathF.Abs(q - a) < 0.05f || MathF.Abs(q - b) < 0.05f); st.Add(a); st.Add(b); } st.Sort(); } if (walls != null) { foreach (float q in walls.Ends.Select(x => x.s).Concat(walls.At)) if (!st.Any(x => MathF.Abs(x - q) < 0.02f)) st.Add(q); st.Sort(); } int n = st.Count; bool Gap(int i) { float q = (st[i] + st[i - 1]) / 2; foreach (var (a, b) in gaps) if (q > a && q < b) return true; return false; } // where the median is open
+        bool far = m.Far; List<float> st; if (c.Links != null) { st = new() { s0 }; Pieces(c, s0, s1, (p, a, b, at) => { var k = Steps(p, a, b, far); if (!p.IsArc) k = Thin(k, s => height(s + at), bridge == null ? null : s => bridge(s + at), far ? 0.10f : 0.004f); for (int i = 1; i < k.Count; i++) st.Add(k[i] + at); }); } else st = Steps(c, s0, s1, far); if (c.IsLine) st = Thin(st, height, bridge, m.Far ? 0.10f : 0.004f); if (gaps != null) { foreach (var (a, b) in gaps) { st.RemoveAll(q => MathF.Abs(q - a) < 0.05f || MathF.Abs(q - b) < 0.05f); st.Add(a); st.Add(b); } st.Sort(); } if (walls != null) { foreach (float q in walls.Ends.Select(x => x.s).Concat(walls.At)) if (!st.Any(x => MathF.Abs(x - q) < 0.02f)) st.Add(q); st.Sort(); } int n = st.Count; bool Gap(int i) { float q = (st[i] + st[i - 1]) / 2; foreach (var (a, b) in gaps) if (q > a && q < b) return true; return false; } // where the median is open
         bool Clear(int i, int side) { float q = (st[i] + st[i - 1]) / 2; foreach (var (a, b, sd) in walls.Open) if (sd == side && q > a && q < b) return true; return false; } // where another road joins and no wall stands
         var pos = new Vector2[n]; var right = new Vector2[n]; var y = new float[n]; var br = new bool[n]; var up = new Vector3[n];
         bool anyBridge = false;

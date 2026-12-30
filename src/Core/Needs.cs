@@ -21,24 +21,35 @@ public sealed partial class City
 
     /// <summary>Everything about a neighborhood that gets measured, weighted by the people and jobs there.</summary>
     public sealed class Facts { public float Weight, Fire, Police, Health, School, High, Parks, Air, Noise, Crime, Land, Commute, Walk, Bus, Lack, LackCars, CarsHere, Bays, Jam, Wear, Dark, Dry, Transit, Hectares, Kids0, Seated0, Kids1, Seated1, Value, Rent, Crowd, Cars, CarHomes, /* time lost in traffic, as a share of the same trips on empty roads */ Late, /* drivers from here who find no place where they go, as a share */ There; public Hood Scarce; /* the bottleneck that lies here, the way it is driven, how many neighborhoods lose most of their time there and how badly the worst of them */ public RoadEdge Held; public int HeldWay, Slows; public float Strength; public Stop WorstStop; public int Homes, Burnt, Empty; public RoadEdge WorstRoad, WorstPark, WorstJam; public float Dense => Hectares > 0.5f ? Weight / Hectares : 0; }
-    readonly Dictionary<int, Facts> _facts = new(); double _factsAt = -99; int _factsFor = -1;
+    Dictionary<int, Facts> _facts = new(); double _factsAt = -99; int _factsFor = -1;
     public Facts FactsOf(Hood h) { if (_factsFor != HoodVersion || Math.Abs(Day - _factsAt) > 4) Measure(); return _facts.GetValueOrDefault(h.Id) ?? new Facts(); }
 
     /// <summary>Cars on this street that find no place at all within a short walk, as a share of those that need one.</summary>
     public static float ParkLack(RoadEdge e) => Math.Clamp(Math.Max(e.ParkDay, e.ParkNight) - 1, 0, 1);
 
-    void Measure()
+    void Measure() { FactsBegin(); FactsOfHoods(); FactsEnd(); }
+    /// <summary>What is being measured, until it is whole: a very big city takes a few frames for it, and the panels read the last one until then. When somebody needs it at once in between, that ends it.</summary>
+    Dictionary<int, Facts> _facts1; bool[] _rides = Array.Empty<bool>(); int[] _lives = Array.Empty<int>(); int _facts1Of;
+    void FactsBegin()
     {
-        _factsAt = Day; _factsFor = HoodVersion; _facts.Clear(); foreach (var h in Hoods) { _facts[h.Id] = new Facts(); h.Homes = 0; h.Buildings = 0; } var stops = Stops.Select(s => (s.P, r: CircleOf(s.Kind))).ToArray();
-        var all = Buildings.Values.ToArray(); var rides = new bool[all.Length]; var lives = new int[all.Length]; Fast.InParts(all.Length, (_, from, to) => { for (int k = from; k < to; k++) { var b = all[k]; lives[k] = b.Base ? -1 : HoodOf(b)?.Id ?? -1; if (b.Civic != null || b.Edge == null || b.State != BuildState.Active) continue; if (b.Edge.Bus) { rides[k] = true; continue; } var at = b.Center; foreach (var (p, r) in stops) if (p.DistanceSquaredTo(at) < r * r) { rides[k] = true; break; } } });
+        _facts1 = new(Hoods.Count); foreach (var h in Hoods) _facts1[h.Id] = new Facts(); var stops = Stops.Select(s => (s.P, r: CircleOf(s.Kind))).ToArray();
+        int many = _facts1Of = Everybody(); var all = _all; if (_lives.Length < many) { _rides = new bool[all.Length]; _lives = new int[all.Length]; } var rides = _rides; var lives = _lives; var hoods = Hoods; Fast.InParts(many, (_, from, to) => { for (int k = from; k < to; k++) { var b = all[k]; rides[k] = false; var hood = b.Base ? null : HoodOf(b); lives[k] = hood != null && (uint)hood.Index < (uint)hoods.Count && hoods[hood.Index] == hood ? hood.Index : -1; if (b.Civic != null || b.Edge == null || b.State != BuildState.Active) continue; if (b.Edge.Bus) { rides[k] = true; continue; } var at = b.Center; foreach (var (p, r) in stops) if (p.DistanceSquaredTo(at) < r * r) { rides[k] = true; break; } } });
+    }
+    void FactsOfHoods()
+    {
+        if (_facts1 == null) return; if (Buildings.Count != _facts1Of || _facts1.Count != Hoods.Count) FactsBegin(); /* something was built in between */ int many = Everybody(); var all = _all; var rides = _rides; var lives = _lives;
         // Every neighborhood adds up its own buildings, all of them side by side.
-        var inHood = _facts.Keys.ToDictionary(id => id, _ => new List<int>()); for (int k = 0; k < all.Length; k++) if (inHood.TryGetValue(lives[k], out var some)) some.Add(k);
-        Parallel.ForEach(Hoods, h => { var f = _facts[h.Id]; foreach (int nr in inHood[h.Id])
+        var inHood = new List<int>[Hoods.Count]; for (int i = 0; i < inHood.Length; i++) inHood[i] = new(); for (int k = 0; k < many; k++) if (lives[k] >= 0 && lives[k] < inHood.Length) inHood[lives[k]].Add(k);
+        Parallel.For(0, inHood.Length, at => { var h = Hoods[at]; h.Homes = 0; h.Buildings = 0; if (!_facts1.TryGetValue(h.Id, out var f)) return; foreach (int nr in inHood[at])
         {
             var b = all[nr]; if (b.State == BuildState.Abandoned) { f.Empty++; continue; } if (b.State != BuildState.Active) continue; h.Buildings++; if (b.Civic != null) { if (b.Civic.Group != "Parks") f.Hectares += Poly.Area(b.Ground) / 10000; continue; } int i = W.SimIndex(b.Center.X, b.Center.Y); float c = Math.Max(1, b.Count); f.Weight += c; f.Hectares += Poly.Area(b.Ground) / 10000 * 1.35f; if (b.Burnt > 0.02f) f.Burnt++;
-            f.Fire += Math.Min(1, CovFire[i]) * c; f.Police += Math.Min(1, CovPolice[i]) * c; f.Health += Math.Min(1, CovHealth[i]) * c; f.Parks += Math.Min(1, CovPark[i]) * c; f.Air += Air[i] * c; f.Noise += Noise[i] * c; f.Crime += Crime[i] * c; f.Land += LandValue[i] * c; if (!b.Powered) f.Dark += c; if (!b.Watered && b.Spec.Stage > 1) f.Dry += c;
+            f.Fire += Math.Min(1, CovFire[i]) * c; f.Police += Math.Min(1, CovPolice[i]) * c; f.Health += Math.Min(1, CovHealth[i]) * c; f.Parks += Math.Min(1, CovPark[i]) * c; f.Air += Air[i] * c; f.Noise += Noise[i] * c; f.Crime += Crime[i] * c; f.Land += LandValue[i] * c; if (!b.Powered && !DarkAt(b)) f.Dark += c; if (!b.Watered && b.Spec.Stage > 1) f.Dry += c;
             if (rides[nr]) f.Transit += c; if (b.IsHome) { f.Homes += b.Homes; { float own = CarsPerHome(b); f.Cars += own * b.Homes; f.CarHomes += NoCar(own) * b.Homes; } h.Homes += b.Homes; f.Commute += b.Commute * c; f.Value += (float)(Worth(b) / Math.Max(1, b.Homes)) * b.Homes; f.Rent += (float)RentOf(b) * b.Homes; float k0 = Pupils(b, 0), k1 = Pupils(b, 1); f.Kids0 += k0; f.Kids1 += k1; f.Seated0 += k0 * b.Schooled[0]; f.Seated1 += k1 * b.Schooled[1]; }
         } });
+    }
+    void FactsEnd()
+    {
+        if (_facts1 == null) return; if (Hoods.Any(h => !_facts1.ContainsKey(h.Id))) { FactsBegin(); FactsOfHoods(); } _factsAt = Day; _factsFor = HoodVersion; _facts = _facts1; _facts1 = null;
         Parallel.ForEach(Hoods, h =>
         {
             var f = _facts[h.Id]; float len = 0, jam = 0, jw = 0, way = 0; RoadEdge choke = null;
@@ -55,7 +66,7 @@ public sealed partial class City
             }
             f.Wear /= Math.Max(1, len); f.Jam = jw > 60 ? jam / jw : 0; if (way * 0.9f > f.Jam && choke != null) { f.Jam = way * 0.9f; f.WorstJam = choke; } f.Lack = f.LackCars > 20 ? f.Lack / f.LackCars : 0; float t = Math.Max(1, f.Weight), p = Math.Max(1, h.People); f.Fire /= t; f.Police /= t; f.Health /= t; f.Parks /= t; f.Air /= t; f.Noise /= t; f.Crime /= t; f.Land /= t; f.Dark /= t; f.Dry /= t; f.Transit /= t; f.Commute /= p; if (f.Homes > 0) { f.Value /= f.Homes; f.Rent /= f.Homes; h.CarsAHome = f.Cars / f.Homes; h.WithoutCar = f.CarHomes / f.Homes; } foreach (var st in Stops) if (st.Road?.Hood == h || st.P.DistanceTo(h.Center) < ReachOf(st.Kind) * 0.7f + h.Span * 0.3f) { float c = CrowdAt(st); if (c > f.Crowd) { f.Crowd = c; f.WorstStop = st; } }
         });
-        foreach (var h in Hoods) { var f = _facts[h.Id]; float whole = 0, none = 0, most = 0; foreach (var o in Hoods) if (o != h && Flow(h, o) is > 0 and var n) { float x = n * _facts[o.Id].Lack; whole += n; none += x; if (x > most) { most = x; f.Scarce = o; } } f.There = whole > 1 ? none / whole : 0; }
+        Parallel.ForEach(Hoods, h => { var f = _facts[h.Id]; float whole = 0, none = 0, most = 0; foreach (var o in Hoods) if (o != h && Flow(h, o) is > 0 and var n) { float x = n * _facts[o.Id].Lack; whole += n; none += x; if (x > most) { most = x; f.Scarce = o; } } f.There = whole > 1 ? none / whole : 0; });
         Bottlenecks();
     }
     /// <summary>
@@ -78,9 +89,10 @@ public sealed partial class City
     public static float ReachOf(TransitKind k) => k switch { TransitKind.Train => 1500, TransitKind.Subway => 1000, TransitKind.Streetcar => 600, _ => 400 };
 
     /// <summary>Brings every need up to date. They change over a week or two, so an icon never blinks.</summary>
-    void HoodNeeds()
+    void HoodNeeds() { Measure(); FeelNeeds(); }
+    void FeelNeeds()
     {
-        Measure(); int pop = Population; foreach (var h in Hoods)
+        if (_factsFor != HoodVersion) Measure(); int pop = Population; foreach (var h in Hoods)
         {
             var f = _facts[h.Id]; h.Rides += (f.Transit - h.Rides) * 0.06f; float size = Math.Clamp((f.Weight - 60) / 240, 0, 1), homes = Math.Clamp((h.People - 50) / 200, 0, 1); void Set(NeedKind k, float v) { v = Math.Clamp(v, 0, 1); int i = (int)k; h.Need[i] += (v - h.Need[i]) * 0.35f; h.Seen[i] = h.Seen[i] > 0 ? h.Need[i] > HideNeed ? 1 : 0 : h.Need[i] > ShowNeed ? 1 : 0; }
             Set(NeedKind.Fire, pop < 400 ? 0 : size * (1 - f.Fire / 0.22f)); Set(NeedKind.Police, size * (f.Crime - 0.20f) / 0.35f); Set(NeedKind.Health, pop < 900 ? 0 : homes * (1 - f.Health / 0.25f) * 0.9f); Set(NeedKind.School, pop < 500 || f.Kids0 < 12 ? 0 : (0.72f - f.Seated0 / f.Kids0) / 0.55f); Set(NeedKind.HighSchool, pop < 2500 || f.Kids1 < 12 ? 0 : (0.55f - f.Seated1 / f.Kids1) / 0.55f); Set(NeedKind.Parks, pop < 600 ? 0 : homes * (1 - f.Parks / 0.16f) * 0.7f);
@@ -116,8 +128,8 @@ public sealed partial class City
         {
             NeedKind.Fire => ($"Fire crews cover {P(f.Fire)} of it. A fire here burns until the building is gone, and jumps to the next one.", "Insurance is dear, so people and businesses are slower to come." + cap, $"A fire station within about {Units.Len(CivicDef.Of(Look.FireStation).Radius * 0.75f)}, with a road that isn\u2019t jammed."),
             NeedKind.Police => ($"Crime is at {f.Crime * 100:0} of 100. Police cover {P(f.Police)} of it.", "Homes lose value and wealthier people move away first.", $"A police station within about {Units.Len(CivicDef.Of(Look.PoliceStation).Radius * 0.75f)}. Jobs and schools help more slowly, and for longer."),
-            NeedKind.Health => ($"Clinics and hospitals cover {P(f.Health)} of it.", "People are sick more often and don\u2019t live as long, and homes stop improving." + (OldCare ? "" : " In a town of more than 2,000 families move away."), "A clinic in the neighborhood, or a hospital near by."),
-            NeedKind.School => ($"{f.Kids0 - f.Seated0:N0} of {f.Kids0:N0} younger children have no place at school.", "They grow up without the schooling most jobs ask for. It shows years later, as unemployment." + (OldCare ? "" : " In a town of more than 2,000 families move away."), $"An elementary school within about {Units.Len(CivicDef.Of(Look.ElementarySchool).Radius)}, or more money for the full one."),
+            NeedKind.Health => ($"Clinics and hospitals cover {P(f.Health)} of it.", "People are sick more often and don\u2019t live as long, and homes stop improving." + (OldCare ? "" : " Past 2,000 people, families start to leave."), "A clinic in the neighborhood, or a hospital near by."),
+            NeedKind.School => ($"{f.Kids0 - f.Seated0:N0} of {f.Kids0:N0} younger children have no place at school.", "They grow up without the schooling most jobs ask for. It shows years later, as unemployment." + (OldCare ? "" : " Past 2,000 people, families start to leave."), $"An elementary school within about {Units.Len(CivicDef.Of(Look.ElementarySchool).Radius)}, or more money for the full one."),
             NeedKind.HighSchool => ($"{f.Kids1 - f.Seated1:N0} of {f.Kids1:N0} teenagers have no place at high school.", "Without a diploma most offices and factories won\u2019t take them.", $"A high school within about {Units.Len(CivicDef.Of(Look.HighSchool).Radius)}."),
             NeedKind.Parks => ("There is hardly any green within a walk.", "Land value stays low and families with money look elsewhere.", "Pocket parks and playgrounds are cheap and reach the nearest blocks. A city park reaches much further."),
             NeedKind.Parking => ($"{P(f.Lack)} of the drivers who stop here find no place, mostly around {At(f.WorstPark)}. There are {f.Bays:N0} places in the street here, and drivers also try streets, lots and garages in the neighborhoods around, up to {Units.Len(ParkFar)} away.", "They circle and slow everyone down, then give up: shops lose customers and homes lose appeal." + cap, "A parking lot or garage within a short walk, even across the border in the next neighborhood. Angled parking streets and transit help too."),

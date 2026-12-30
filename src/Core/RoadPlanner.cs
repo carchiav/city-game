@@ -6,7 +6,7 @@ using Godot;
 namespace CityGame;
 
 /// <summary>A road the player is about to build: shape, heights, junctions, price and any reason it can't be built.</summary>
-public sealed class RoadPlan
+public sealed partial class RoadPlan
 {
     public List<Curve2> Pieces = new();
     public RoadType Type;
@@ -75,7 +75,7 @@ public sealed partial class RoadPlanner
     {
         if (!arc.C.IsArc || arc.T.IsPath || arc.T.Fast || arc.AnyBridge || arc.A.Edges.Count != 2 || arc.B.Edges.Count != 2 || arc.C.R > CornerRadius(arc.T) + 1) return null;
         float th = arc.Length / arc.C.R; if (th is < 0.6f or > 2.3f) return null; var da = arc.C.Dir(0); var db = arc.C.Dir(arc.Length);
-        foreach (var (n, d) in new[] { (arc.A, da), (arc.B, db) }) { var o = n.Edges[0] == arc ? n.Edges[1] : n.Edges[0]; if (o == arc || o.T != arc.T || o.C.IsArc || MathF.Abs(o.C.Dir(0).Dot(d)) < 0.999f) return null; }
+        foreach (var (n, d) in new[] { (arc.A, da), (arc.B, db) }) { var o = n.Edges[0] == arc ? n.Edges[1] : n.Edges[0]; if (o == arc || o.T != arc.T || o.C.Part(o.A == n ? 0 : o.C.Count() - 1) is var oc && (oc.IsArc || MathF.Abs(oc.Dir(0).Dot(d)) < 0.999f)) return null; }
         return arc.A.P + da * (arc.C.R * MathF.Tan(th / 2));
     }
 
@@ -84,7 +84,7 @@ public sealed partial class RoadPlanner
     /// <param name="even">A road that holds its height instead of following the land, and climbs only where it would end in a trench (LevelRoads.cs).</param>
     public RoadPlan Plan(List<Curve2> pieces, RoadType type, float elevStart, float elevEnd, Vector2? from = null, Vector2? to = null, float[] exact = null, LevelLine even = null)
     {
-        var plan = new RoadPlan { Type = type, From = from, To = to, Pieces = new List<Curve2>(pieces), Exact = exact != null };
+        var plan = new RoadPlan { Type = type, From = from, To = to, Pieces = Chain.Single(pieces), Exact = exact != null };
         plan.Pieces.RemoveAll(p => p.Length < 0.05f);
         if (plan.Pieces.Count == 0) { plan.Error = "Too short"; return plan; }
         if (type.IsSubway) elevStart = elevEnd = 0; else if (RoundCorners && elevStart < 1) { Round(plan, true); Round(plan, false); }
@@ -96,8 +96,8 @@ public sealed partial class RoadPlanner
             if (p.IsArc && p.R < Math.Max(type.Half + 3.9f, type.MinRadius)) plan.Error ??= "Curve is too tight";
             for (int i = 0, n = Math.Max(1, (int)(p.Length / 32)); i <= n; i++) { var q = p.At(p.Length * i / n); if (!W.Inside(q.X, q.Y, -1)) { plan.Error ??= "Outside your land"; break; } }
         }
-        float[] ground; _level = 1; if (even != null) LevelProfile(plan, even, out ground); else if (exact != null) ExactProfile(plan, exact, out ground); else if (type.IsSubway) TunnelProfile(plan, out ground); else RawProfile(plan, elevStart, elevEnd, out ground);
-        FindCrossings(plan); if (Other != null) MeetOther(plan); if (type.IsRail) Switches(plan);
+        float[] ground; _level = 1; _need = _flat = null; if (even != null) LevelProfile(plan, even, out ground); else if (exact != null) ExactProfile(plan, exact, out ground); else if (type.IsSubway) TunnelProfile(plan, out ground); else RawProfile(plan, elevStart, elevEnd, out ground);
+        using (City.Lapse("plan crossings")) FindCrossings(plan); if (Other != null) MeetOther(plan); if (type.IsRail) Switches(plan);
         if (even != null) { FitLevel(plan, even, ground); if (plan.Error == null && Steepest(plan) > type.MaxGrade * 1.03f) { plan.Earth = 0; _level = 0.5f; FitLevel(plan, even, ground); } }
         else if (exact != null) FitExact(plan, ground);
         else
@@ -109,7 +109,7 @@ public sealed partial class RoadPlanner
         // A level road does not climb by itself where something is in its way.
         if (even != null) { for (int i = 0; i < plan.Y.Length; i++) if (ground[i] < W.Water - 0.4f && plan.Y[i] < W.Water + 4.2f) plan.Error ??= "Too low over water. Raise it with PgUp"; foreach (var c in plan.Cross) if (c.Over && MathF.Abs(plan.HeightAt(c.S) - c.E.HeightAt(c.ES)) < ClearHeight - 0.3f) plan.Error ??= $"Too little room between this and {c.E.Name ?? "the other road"}. Raise or lower it"; }
         if (OnTop(plan)) plan.Error = "There is a road here already"; CheckOverlap(plan);
-        var (blocked, lost) = BuildingTest(plan);
+        (bool blocked, int lost) hit; using (City.Lapse("plan buildings")) hit = BuildingTest(plan); var (blocked, lost) = hit;
         plan.Demolished = lost;
         if (blocked) plan.Error ??= "A placed building is in the way";
 
@@ -138,7 +138,7 @@ public sealed partial class RoadPlanner
         var n = _net.NearestNode(p, 1f, x => x.Edges.Count == 1);
         if (n == null) return;
         var e = n.Edges[0];
-        if (e.T != plan.Type || e.C.IsArc || e.AnyBridge) return;
+        var last = e.C.Part(e.B == n ? e.C.Count() - 1 : 0); if (e.T != plan.Type || last.IsArc || e.AnyBridge) return;
         if (e.T.OneWay && (atStart ? e.B != n : e.A != n)) return;
         var inDir = e.B == n ? e.C.Dir(e.Length) : -e.C.Dir(0);
         var outDir = atStart ? piece.Dir(0) : -piece.Dir(piece.Length);
@@ -146,7 +146,7 @@ public sealed partial class RoadPlanner
         float th = MathF.Atan2(MathF.Abs(cross), dot);
         if (th < 0.2f || th > 2.45f) return;
         float k = MathF.Tan(th / 2);
-        float t = Math.Min(CornerRadius(plan.Type) * k, Math.Min(e.Length - 8f, piece.Length - 0.5f));
+        float t = Math.Min(CornerRadius(plan.Type) * k, Math.Min(last.Length - (e.C.Links == null ? 8f : 0.5f), piece.Length - 0.5f));
         float r = t / k;
         if (r < Math.Max(plan.Type.Half + 4f, plan.Type.MinRadius)) return;
         var start = n.P - inDir * t;
@@ -207,7 +207,7 @@ public sealed partial class RoadPlanner
         for (int i = 1; i < n; i++) lb[i] = Math.Max(lb[i], lb[i - 1] - g1);
         for (int i = n - 2; i >= 0; i--) lb[i] = Math.Max(lb[i], lb[i + 1] - g1);
         for (int i = 0; i < n; i++) y[i] = Math.Max(y[i], lb[i]);
-        plan.Y = y; plan.Bridge = new bool[n]; _lb = lb;
+        plan.Y = y; plan.Bridge = new bool[n]; _lb = lb; FindHops(plan);
     }
     /// <summary>Heights that come with the road, from a layout: kept as they are, up to where it meets what lies there already.</summary>
     void ExactProfile(RoadPlan plan, float[] exact, out float[] ground)
@@ -317,7 +317,7 @@ public sealed partial class RoadPlanner
             var pin = new Dictionary<int, float>(); foreach (var c in plan.Cross) if (!c.Over) pin[Math.Clamp((int)MathF.Round(c.S / ds), 0, n - 1)] = c.Node?.Y ?? c.E.HeightAt(c.ES); foreach (var l in plan.Level) pin.TryAdd(Math.Clamp((int)MathF.Round(l.s / ds), 0, n - 1), l.y);
             if (!plan.Type.IsPath && !plan.Type.Fast && !plan.Type.IsRail && !plan.Type.IsSubway) foreach (var c in plan.Cross) if (!c.Over && TakenBy(plan, c) is > 0 and var wide) for (int i = 0; i < n; i++) if (MathF.Abs(i * ds - c.S) <= (wide + 1.5f) * _level) pin.TryAdd(i, c.Node?.Y ?? c.E.HeightAt(c.ES));
             if (beside) Beside(plan, pin, ds, n);
-            y = plan.Y = Grade(y, pin, ds, plan.Type); foreach (var (i, h) in pin) { y[i] = h; isFixed[i] = true; }
+            y = plan.Y = Grade(_flat ?? y, pin, ds, plan.Type); foreach (var (i, h) in pin) { y[i] = h; isFixed[i] = true; } Rise(plan, y, isFixed);
             for (int i = 0; i < n; i++) if (!isFixed[i]) y[i] = plan.Type.IsSubway ? Math.Min(y[i], _ub[i]) : Math.Max(y[i], _lb[i]);
         }
         float lim = g * 0.97f * ds;
@@ -394,7 +394,7 @@ public sealed partial class RoadPlanner
             if (e != null && !found.Any(f => !f.Over && MathF.Abs(f.S - s) < 2f)) found.Add(new RoadPlan.Crossing { S = s, E = e, ES = es, P = e.C.At(es) });
         }
         // Dead ends the new road runs over.
-        foreach (var n in _net.Nodes.Values)
+        var close = new HashSet<RoadNode>(); foreach (var c in plan.Pieces) foreach (var e in _net.EdgesIn(c.Bounds(14))) { close.Add(e.A); close.Add(e.B); } /* a ramp ends up to 9 m from its junction */ foreach (var n in close.OrderBy(n => n.Id))
         {
             if (n.Edges.Count == 0 || !Meets(n.Edges[0].T, plan.Type) || Ignore != null && n.Edges.All(Ignore.Contains)) continue;
             float acc = 0;
@@ -553,10 +553,10 @@ public sealed partial class RoadPlanner
         for (int tries = 0; tries < 30; tries++)
         {
             string name = $"{First[rng.Next(First.Length)]} {suffix}";
-            if (!_net.Edges.Values.Any(e => e.Name == name)) return name;
+            if (!_net.HasName(name)) return name;
         }
         // A big city runs out of plain names: then come the ones with a direction, and numbers last.
-        for (int tries = 0; tries < 60; tries++) { string name = $"{new[] { "North", "South", "East", "West", "Old", "Upper", "Lower" }[rng.Next(7)]} {First[rng.Next(First.Length)]} {suffix}"; if (!_net.Edges.Values.Any(e => e.Name == name)) return name; }
+        for (int tries = 0; tries < 60; tries++) { string name = $"{new[] { "North", "South", "East", "West", "Old", "Upper", "Lower" }[rng.Next(7)]} {First[rng.Next(First.Length)]} {suffix}"; if (!_net.HasName(name)) return name; }
         int no = rng.Next(1, 120); return $"{no}{(no % 100 is >= 11 and <= 13 ? "th" : (no % 10) switch { 1 => "st", 2 => "nd", 3 => "rd", _ => "th" })} {suffix}";
     }
 
@@ -610,7 +610,7 @@ public sealed partial class RoadPlanner
                 if (name == null && e.T.Kind == plan.Type.Kind && ed.Dot(d) < -0.9f) name = e.Name;
             }
         }
-        name ??= NewName(plan.Type);
+        using (City.Lapse("edit name")) name ??= NewName(plan.Type);
 
         for (int i = 0; i + 1 < stops.Count; i++)
         {

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -18,7 +18,7 @@ public sealed partial class City
     public readonly List<RoadWork> Works = new();
     const double WorkDays = 14; const int WorkMost = 20, WorkSeen = 5; const float WorkNear = 150, WorkWide = 700; /* vehicles a day a street needs to be of interest */ const float WorkBusy = 800;
     /// <summary>From this price on the player also hears that nothing changed.</summary>
-    const double WorkBig = 1e6;
+    const double WorkBig = 2e7;
     int WorkCounts => Net.Edges.Count >= BigFrom ? 8 : 6;
 
     /// <summary>The streets with these names in a place, as they are now: metres, seconds for a drive along them, vehicles a day.</summary>
@@ -74,16 +74,16 @@ public sealed partial class City
     static string Lasts(float secs) => secs < 90 ? $"{Math.Round(secs / 10) * 10:0} seconds" : $"{secs / 60:0} minutes"; static double Tidy(float x) { double k = Math.Pow(10, Math.Max(1, Math.Floor(Math.Log10(Math.Max(1, x))) - 1)); return Math.Round(x / k) * k; }
 
     // Last of all in a saved city, and only when some work still waits for its line: a city without any is saved as before.
-    const byte WorkMark = 0xB7;
+
     internal void WriteWorks(BinaryWriter w)
     {
-        if (Works.Count == 0 || LeanFlow /* on its way to another player: each looks after their own work */) return; void F(float x) => w.Write(x); void R(Rect2 r) { F(r.Position.X); F(r.Position.Y); F(r.Size.X); F(r.Size.Y); } w.Write(WorkMark); w.Write((byte)Works.Count); foreach (var k in Works) { R(k.Area); w.Write(k.Day); w.Write(k.Paid); w.Write(k.People); w.Write(k.Counts); w.Write((ushort)k.Streets.Count); foreach (var s in k.Streets) { w.Write(s.Name); R(s.Box); F(s.Meters); F(s.Secs); F(s.Cars); F(s.SumSecs); F(s.SumCars); w.Write(s.Seen); w.Write(s.Own); w.Write(s.Fast); } }
+        if (LeanFlow /* on its way to another player: each looks after their own work */) { w.Write((byte)0); return; } void F(float x) => w.Write(x); void R(Rect2 r) { F(r.Position.X); F(r.Position.Y); F(r.Size.X); F(r.Size.Y); } w.Write((byte)Works.Count); /* always there, also when it is 0: something else follows it */ foreach (var k in Works) { R(k.Area); w.Write(k.Day); w.Write(k.Paid); w.Write(k.People); w.Write(k.Counts); w.Write((ushort)k.Streets.Count); foreach (var s in k.Streets) { w.Write(s.Name); R(s.Box); F(s.Meters); F(s.Secs); F(s.Cars); F(s.SumSecs); F(s.SumCars); w.Write(s.Seen); w.Write(s.Own); w.Write(s.Fast); } }
     }
     internal void ReadWorks(BinaryReader r)
     {
         Works.Clear(); try
         {
-            if (r.ReadByte() != WorkMark) return; Rect2 R() => new(r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle()); for (int n = r.ReadByte(); n > 0; n--) { var k = new RoadWork { Area = R(), Day = r.ReadDouble(), Cost = r.ReadDouble(), People = r.ReadInt32(), Counts = r.ReadInt32() }; for (int m = r.ReadUInt16(); m > 0; m--) k.Streets.Add(new StreetWas { Name = r.ReadString(), Box = R(), Meters = r.ReadSingle(), Secs = r.ReadSingle(), Cars = r.ReadSingle(), SumSecs = r.ReadSingle(), SumCars = r.ReadSingle(), Seen = r.ReadInt32(), Own = r.ReadBoolean(), Fast = r.ReadBoolean() }); Works.Add(k); }
+            Rect2 R() => new(r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle()); for (int n = r.ReadByte(); n > 0; n--) { var k = new RoadWork { Area = R(), Day = r.ReadDouble(), Cost = r.ReadDouble(), People = r.ReadInt32(), Counts = r.ReadInt32() }; for (int m = r.ReadUInt16(); m > 0; m--) k.Streets.Add(new StreetWas { Name = r.ReadString(), Box = R(), Meters = r.ReadSingle(), Secs = r.ReadSingle(), Cars = r.ReadSingle(), SumSecs = r.ReadSingle(), SumCars = r.ReadSingle(), Seen = r.ReadInt32(), Own = r.ReadBoolean(), Fast = r.ReadBoolean() }); Works.Add(k); }
         }
         catch (EndOfStreamException) { }
     }

@@ -12,7 +12,7 @@ public partial class Ways : Node
     static string At(Vector2 p) => $"({p.X:0}, {p.Y:0})";
     void All()
     {
-        var c = SaveGame.Load(ShotRig.Arg("city")); var net = c.Net; bool Ramp(RoadEdge e) => e.T.Kind == RoadKind.Ramp || e.T.Kind == RoadKind.HighwayNarrow && (e.Name ?? "").StartsWith("Ramp "); /* a ramp with two lanes */ bool Hw(RoadEdge e) => e.T.Fast && !Ramp(e); bool Street(RoadEdge e) => !e.T.Fast && !Ramp(e) && !e.T.IsRail && !e.T.IsPath; int bad = 0; void Bad(string s) { bad++; GD.Print("BAD  " + s); }
+        var c = KnitTest.Open(); var net = c.Net; bool Ramp(RoadEdge e) => e.T.Kind == RoadKind.Ramp || e.T.Kind == RoadKind.HighwayNarrow && (e.Name ?? "").StartsWith("Ramp "); /* a ramp with two lanes */ bool Hw(RoadEdge e) => e.T.Fast && !Ramp(e); bool Street(RoadEdge e) => !e.T.Fast && !Ramp(e) && !e.T.IsRail && !e.T.IsPath; int bad = 0; void Bad(string s) { bad++; GD.Print("BAD  " + s); }
         GD.Print($"{net.Edges.Count} roads, {net.Edges.Values.Count(Hw)} pieces of freeway, {net.Edges.Values.Count(Ramp)} ramps, by kind: " + string.Join(", ", net.Edges.Values.GroupBy(e => e.T.Kind).Select(g => $"{g.Key} {g.Count()}")));
         foreach (var n in net.Nodes.Values)
         {

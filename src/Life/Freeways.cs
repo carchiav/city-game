@@ -58,7 +58,7 @@ public partial class Life
     /// <summary>Which freeways and ramps lie in the circle, how many cars belong on each and how many are there. Only looks at freeways, so it can run often while the camera moves.</summary>
     void ScanFreeways(Vector2 at, Vector2 ahead, float reach, float most, int cap)
     {
-        if (_fwFor != _c.RoadsVersion) { _fwFor = _c.RoadsVersion; _fwRoads.Clear(); foreach (var e in _c.Net.Edges.Values) if (e.T.Fast) _fwRoads.Add(e); }
+        if (_fwFor != _c.RoadsVersion && _fwFor >= 0 && !_c.Touched(_fwFor, e => e.T.Fast)) _fwFor = _c.RoadsVersion; if (_fwFor != _c.RoadsVersion) { _fwFor = _c.RoadsVersion; _fwRoads.Clear(); foreach (var e in _c.Net.Edges.Values) if (e.T.Fast) _fwRoads.Add(e); }
         if (_fwCold) _fwNext = 0; _fwWait = 0.4f; _fwAge = 0; _fwFrom = ahead; _fwScanAt = at; _fwTick++; _fw.Clear(); _fwCars.Clear(); _fwBand = 0; Array.Clear(_fwRings); float hour = _c.Hour;
         foreach (var v in Cars)
         {

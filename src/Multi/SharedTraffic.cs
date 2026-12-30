@@ -68,9 +68,9 @@ public sealed partial class City
     {
         if (!Shared) return; foreach (var u in _group == null ? _undo.ToArray() : _undo.Append(_group).ToArray())
         {
-            if (u.Roads != null) { var d = Net.Since(u.Roads); if (!d.Empty) u.RoadParts.Add(d); u.Roads = null; } if (u.Tracks != null) { var d = Rail.Since(u.Tracks); if (!d.Empty) u.TrackParts.Add(d); u.Tracks = null; } u.Heights.Seal(Hf); if (!u.Sealed) { u.Sealed = true; foreach (var (at, _, _) in u.Zoned) if (Zones.CellAt(at) is { } cell) u.ZonedNow[at] = (cell.Zone, cell.Only); }
+            if (u.Roads != null) { var d = Net.Since(u.Roads); if (!d.Empty) u.RoadParts.Add(d); } if (u.Tracks != null) { var d = Rail.Since(u.Tracks); if (!d.Empty) u.TrackParts.Add(d); } Shut(u); u.Heights.Seal(Hf); if (!u.Sealed) { u.Sealed = true; foreach (var (at, _, _) in u.Zoned) if (Zones.CellAt(at) is { } cell) u.ZonedNow[at] = (cell.Zone, cell.Only); }
         }
     }
     /// <summary>The step a player is in the middle of goes on from how the city is now.</summary>
-    void ReopenGroup() { if (Shared && _group is { Roads: null } g) { g.Roads = Net.Take(); g.Tracks = Rail.Take(); g.Sealed = false; } }
+    void ReopenGroup() { if (Shared && _group is { Roads: null } g) { g.Roads = Net.Open(); g.Tracks = Rail.Open(); g.Sealed = false; } }
 }

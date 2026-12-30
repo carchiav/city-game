@@ -88,10 +88,13 @@ public partial class Overlay : Control
     /// <summary>A round handle to click, always the same size on screen.</summary>
     public void Dot(Vector3 at, float r, Color c, Color rim, float w) { Rec?.Dot(at, r, c, rim, w); if (!Project(at, out var s)) return; DrawCircle(s, r + w, rim, true, -1, true); DrawCircle(s, r, c, true, -1, true); }
 
+    /// <summary>So far down that lines below it would end up under the hint and the tray.</summary>
+    public bool Low(Vector3 at) => Project(at, out var s) && s.Y > Size.Y - 330;
     public void Label(Vector3 at, string text, Color c, Vector2 offset, int size = 15)
     {
         if (string.IsNullOrEmpty(text)) return; Rec?.Label(at, text, c, offset, size, false); if (!Project(at, out var s)) return; s += offset;
         var sz = _font.GetStringSize(text, HorizontalAlignment.Left, -1, size); var box = new Rect2(s - new Vector2(offset == Vector2.Zero ? sz.X / 2 + 8 : 8, sz.Y * 0.5f + 5), sz + new Vector2(16, 8));
+        if (offset.X > 0 && box.Position.X < Size.X - 24 && box.End.X > Size.X - 4) box.Position = new Vector2(Math.Max(4, Size.X - 4 - box.Size.X), box.Position.Y); /* at the right edge what a tool says stays readable */
         DrawStyleBox(Theme_.LabelBox, box); DrawString(_font, new Vector2(box.Position.X + 8, box.Position.Y + 4 + _font.GetAscent(size)), text, HorizontalAlignment.Left, -1, size, c);
     }
 }

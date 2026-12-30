@@ -172,7 +172,7 @@ public partial class RoadView : Node3D
         {
             var walls = RoadMesher.Openings(e); for (int k = 0; k * LampStep * 0.5f + 9f < len - e.CutB - 1.5f; k++)
             {
-                float s = 9f + k * LampStep * 0.5f; if (s < e.CutA + 1.5f) continue;
+                float s = 9f + k * LampStep * 0.5f; if (s < e.CutA + 1.5f || e.SignNear(s, e.T.MedianHalf > 1 ? 14 : 2.4f) /* a sign over the street, or one in the median that a lamp would hide */) continue;
                 bool rightSide = (k & 1) == 0; float ground = e.HeightAt(s); if (_net.DeckOver(e.C.Offset(s, t.Divided ? 0 : (t.Asphalt + 0.5f) * (rightSide ? 1 : -1)), ground, 2.5f, e) < ground + 11.5f) continue; // it would stick up through the road above
                 if (t.Divided)
                 {
@@ -188,7 +188,7 @@ public partial class RoadView : Node3D
         if (e.Has(RoadOpt.Tram))
         {
             // Poles and overhead wires, one span at a time.
-            float s0 = e.CutA, s1 = len - e.CutB; int n = Math.Max(1, (int)MathF.Round((s1 - s0) / (e.C.IsArc ? 11f : 30f))); float wide = t.Asphalt + 0.9f;
+            float s0 = e.CutA, s1 = len - e.CutB; int n = Math.Max(1, (int)MathF.Round((s1 - s0) / (!e.C.IsLine ? 11f : 30f))); float wide = t.Asphalt + 0.9f;
             for (int i = 0; i < n; i++) { var a = e.Pos(Mathf.Lerp(s0, s1, i / (float)n)); var b = e.Pos(Mathf.Lerp(s0, s1, (i + 1) / (float)n)); var f = (b - a).Normalized(); var r = f.Cross(Vector3.Up).Normalized(); float rail = t.LaneOffset(0); if (e.Has(RoadOpt.TramBack)) rail = -rail; if (t.OneWay || e.Has(RoadOpt.OneRail)) Wire(props, a + r * rail, b + r * rail); else props[(int)Prop.TramSpan].Add(new Transform3D(new Basis(r * (rail / 2.4f), Vector3.Up, -f * a.DistanceTo(b)), a)); props[(int)Prop.TramPole].Add(new Transform3D(new Basis(r * (wide / 8f), Vector3.Up, -f), a)); }
             // Where streetcars turn back, one more wire follows the rails around.
             for (byte way = 0; way < 2; way++)

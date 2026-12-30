@@ -102,6 +102,9 @@ public enum Look : byte
     UcUnion, UcPortal, UcTheater, UcArena, UcHospital, UcSunBird, UcConcrete, UcScience, UcHall, UcTower, // the university: six of a kind, then four that may be built again and again (Core/Special.cs, Buildings/LotCampus.cs)
     LmMcParlane, // one more landmark; new ones go at the end, saved cities know them by number
     LmLibrary, LmShell, LmAirSpace, LmSerra, LmImmaculata, LmBalboa, LmLouisBank, // since 7.3 (Buildings/LotLandmarkF.cs and G)
+    SgEncinitas, SgCarlsbad, SgNorthPark, SgNormalHeights, SgHillcrest, SgKensington, SgUniversity, SgGaslamp, SgLittleItaly, SgBoulevard, SgBarrio, SgOldTown, SgConvoy, SgEscondido, SgThirdAvenue, SgElCajon, SgLaMesa, SgVista, SgPointLoma, SgOwn, // signs over streets (Core/StreetSigns.cs, Buildings/LotStreetSigns.cs): no buildings, they belong to a road
+    LmLeucadian, LmDieguito, LmCostaCanyon, // Buildings/LotLandmarkH.cs, LotSchoolA.cs, LotSchoolB.cs
+    LmPaloma, LmKeno, LmAlila, LmKraken, LmChartHouse, LmKook, LmDelMar, LmTermOne, LmTermTwo, LmRunwayW, LmRunwayE, LmOrchid, LmLestatA, LmLestatB, LmLestatC, LmFashion, LmMissionMall, LmUtcMall, LmLafayette, LmNorthPark, LmSeaport, LmSdsu, LmElCamino, // Buildings/LotLandmarkI.cs and LotLandmarkJ.cs
     Count
 }
 

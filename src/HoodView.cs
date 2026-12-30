@@ -18,7 +18,7 @@ public partial class Game
     };
     public void SelectHood(Hood h, NeedKind? need = null, bool go = false)
     {
-        Life?.Select(null); SelB = null; SelE = null; SelT = null; SelC = null; Blds?.Highlight(null); SelH = h; _selHoodId = h?.Id ?? 0; SelNeed = need; _tintFor = -1; if (h != null && go) { Rig.Follow = null; Life.Following = false; Rig.GoTo(new Vector3(h.Center.X, Math.Max(City.Hf.Sample(h.Center.X, h.Center.Y), 0), h.Center.Y), Math.Clamp(h.Span * 1.15f + 250, 420, 1900)); } PushRoads(); SelectionChanged?.Invoke();
+        Life?.Select(null); SelB = null; SelE = null; SelT = null; SelC = null; Blds?.Highlight(null); SelH = h; _selHoodId = h?.Id ?? 0; SelNeed = need; _tintFor = -1; if (h != null && go) { Rig.Follow = null; Life.Following = false; Rig.GoTo(new Vector3(h.Center.X, Math.Max(City.Hf.Sample(h.Center.X, h.Center.Y), 0), h.Center.Y), Math.Clamp(h.Span * 1.15f + 250, 420, 1900)); } PushGlow(); SelectionChanged?.Invoke();
     }
     void DropHood() { if (SelH == null) return; SelH = null; SelNeed = null; _tintFor = -1; }
 
@@ -68,7 +68,7 @@ public partial class Game
     void NeedOnMap(Overlay o, Hood h, NeedKind k)
     {
         Func<RoadEdge, float> bad = k switch { NeedKind.Parking => e => City.KerbBays(e) < 1 && City.ParkLack(e) <= 0 ? -1 : Math.Max(e.ParkDay, e.ParkNight) * 0.6f + City.ParkLack(e) * 0.8f, NeedKind.Traffic => e => Math.Max(e.Fill[0], e.Fill[1]) * 0.8f, NeedKind.Roads => e => e.Wear * 1.2f, NeedKind.Jobs => e => e.Jobless * 4, _ => null };
-        if (bad != null) foreach (var e in h.Edges) { if (e.T.IsPath) continue; float v = bad(e); if (v < 0) continue; _line.Clear(); int q = e.C.IsArc ? 8 : 1; for (int i = 0; i <= q; i++) _line.Add(e.Pos(e.Length * i / q) + Vector3.Up * 0.8f); o.Poly3(_line, new Color(Ramp(v, false), 0.9f), 5); }
+        if (bad != null) foreach (var e in h.Edges) { if (e.T.IsPath) continue; float v = bad(e); if (v < 0) continue; _line.Clear(); int q = e.C.Dots(1, 8); for (int i = 0; i <= q; i++) _line.Add(e.Pos(e.Length * i / q) + Vector3.Up * 0.8f); o.Poly3(_line, new Color(Ramp(v, false), 0.9f), 5); }
         if (k is NeedKind.Transit or NeedKind.Crowded) foreach (var s in City.Stops) { float r = City.CircleOf(s.Kind); if (s.P.DistanceTo(h.Center) > r + h.Span) continue; var p = new Vector3(s.P.X, Math.Max(City.Hf.Sample(s.P.X, s.P.Y), 0) + 2, s.P.Y); o.Ring(p, 9, Ramp(1.3f - City.CrowdAt(s), true), 4); if (k == NeedKind.Crowded) { o.Tag(p + Vector3.Up * 8, $"{s.Name}  {City.CrowdAt(s) * 100:0}% full", Colors.White, 12); continue; } o.Ring(p, r, new Color(0.45f, 0.85f, 1f, 0.7f), 2); }
         if (k == NeedKind.Parking) foreach (var b in City.Buildings.Values) if (b.Civic?.Bays > 0 && b.Center.DistanceTo(h.Center) < h.Span + 300) { var p = new Vector3(b.Center.X, b.Y + 4, b.Center.Y); float u = City.LotUse.TryGetValue(b.Id, out var x) ? Math.Max(x.day, x.night) : 0; o.Label(p, $"P  {u * 100:0}% full", Ramp(u, false).Lightened(0.35f), Vector2.Zero, 12); }
     }

@@ -80,9 +80,43 @@ public partial class FarCars : Node3D
     /// <summary>Where the driving cars of one lane are at this moment, along the road in the direction they drive, and their paint (255: a truck). The same sum as in Fill and far_car.gdshaderinc: Life puts its cars there, so that nobody jumps when they take over.</summary>
     public static void Spots(RoadEdge e, int w, int ln, float hour, System.Collections.Generic.List<(float s, byte paint)> into)
     {
-        into.Clear(); int lanes = e.CarLanes(w); if (ln < 0 || ln >= lanes || e.Length < 8) return; var (moving, wait, _) = Life.OnRoad(e, w, hour); wait -= Life.InLine(e, w); float len = e.Length, trucks = e.Trucks[w] / (e.Cars[w] + e.Trucks[w] + 0.01f); uint seed = Seed(e, w, ln); float share = _city == null ? 1 : _city.Creep(e, w), per = (share < 1 ? moving + wait : moving) * Share(e, w, ln, lanes); int most = share < 1 ? Places(len, per) : int.MaxValue, a = Math.Min(most, (int)(per + Part(seed + 1))); var run = _run.TryGetValue(e.Id * 2 + w, out var got) ? got : (v: Pace(e), off: 0f);
-        if (_paintNo == null) { _paintNo = new byte[1000]; byte no = 0; var last = VehicleRenderer.PaintOf(0); for (int i = 0; i < 1000; i++) { var c = VehicleRenderer.PaintOf((i + 0.5f) / 1000); if (c != last) { no++; last = c; } _paintNo[i] = no; } } // PaintOf goes through the paints in order
+        if (e.C.Links != null) { SpotsAlong(e, w, ln, hour, into); return; } into.Clear(); int lanes = e.CarLanes(w); if (ln < 0 || ln >= lanes || e.Length < 8) return; var (moving, wait, _) = Life.OnRoad(e, w, hour); wait -= Life.InLine(e, w); float len = e.Length, trucks = e.Trucks[w] / (e.Cars[w] + e.Trucks[w] + 0.01f); uint seed = Seed(e, w, ln); float share = _city == null ? 1 : _city.Creep(e, w), per = (share < 1 ? moving + wait : moving) * Share(e, w, ln, lanes); int most = share < 1 ? Places(len, per) : int.MaxValue, a = Math.Min(most, (int)(per + Part(seed + 1))); var run = _run.TryGetValue(e.Id * 2 + w, out var got) ? got : (v: Pace(e), off: 0f);
+        Paints();
         for (int i = 0; i < a; i++) { uint r = Mix(seed + 7919u * (uint)(i + 3)); bool truck = Part(r + 5) < trucks; float u = (share < 1 ? Slot(seed, i, most) : Phase(seed, r, i, a)) + run.off; u -= MathF.Floor(u); u += Clock * run.v / len; float s = (u - MathF.Floor(u)) * len; if (s < len - Math.Max(truck ? 11 : 4.7f, (int)(Life.LineIn(e, w, ln) + Part(seed + 2)) * Junctions.Room)) into.Add((s, truck ? (byte)255 : _paintNo[Math.Min(999, (int)(Part(r) * 1000))])); }
+    }
+
+    static void Paints() { if (_paintNo == null) { var l = new byte[1000]; byte no = 0; var last = VehicleRenderer.PaintOf(0); for (int i = 0; i < 1000; i++) { var c = VehicleRenderer.PaintOf((i + 0.5f) / 1000); if (c != last) { no++; last = c; } l[i] = no; } _paintNo = l; } } // PaintOf goes through the paints in order
+    /// <summary>A road that winds is a few arcs one behind the other for the graphics card, each with its share of the cars, which start over at its end like on any road. Where the cars of one of its lanes are on each: the same sums as above.</summary>
+    static void SpotsAlong(RoadEdge e, int w, int ln, float hour, System.Collections.Generic.List<(float s, byte paint)> into)
+    {
+        into.Clear(); int lanes = e.CarLanes(w); if (ln < 0 || ln >= lanes || e.Length < 8) return; Paints(); var (moving, wait, _) = Life.OnRoad(e, w, hour); wait -= Life.InLine(e, w); float trucks = e.Trucks[w] / (e.Cars[w] + e.Trucks[w] + 0.01f), share = _city == null ? 1 : _city.Creep(e, w), all = (share < 1 ? moving + wait : moving) * Share(e, w, ln, lanes); var runs = e.C.Links.Loose;
+        for (int q = 0; q < runs.Length; q++)
+        {
+            var (from, len, _) = runs[q]; if (len < 8) continue; if (w == 1) from = e.Length - from - len; uint seed = Mix(Seed(e, w, ln) + 977u * (uint)q); float per = all * len / e.Length; int most = share < 1 ? Places(len, per) : int.MaxValue, a = Math.Min(most, (int)(per + Part(seed + 1))); var run = _run.TryGetValue(Key(e, w, q), out var got) ? got : (v: Pace(e), off: 0f);
+            for (int i = 0; i < a; i++) { uint r = Mix(seed + 7919u * (uint)(i + 3)); bool truck = Part(r + 5) < trucks; float u = (share < 1 ? Slot(seed, i, most) : Phase(seed, r, i, a)) + run.off; u -= MathF.Floor(u); u += Clock * run.v / len; float s = (u - MathF.Floor(u)) * len; if (s < len - (truck ? 11 : 4.7f)) into.Add((from + s, truck ? (byte)255 : _paintNo[Math.Min(999, (int)(Part(r) * 1000))])); }
+        }
+    }
+    static int Key(RoadEdge e, int w, int q) => e.Id * 2 + w + (q << 23);
+    /// <summary>The same roads in the list that is drawn. Who waits stands at the end, and what does not fit there on the arc before.</summary>
+    void FillAlong(RoadEdge e)
+    {
+        var runs = e.C.Links.Loose; float h = _c.Hour; for (int w = 0; w < (e.T.OneWay ? 1 : 2); w++)
+        {
+            int lanes = e.CarLanes(w); if (lanes == 0) continue; var (moving, wait, light) = Life.OnRoad(e, w, h); float line = Life.InLine(e, w); wait = Math.Max(0, wait - line); float share = _c.Creep(e, w); if (share < 1) { moving += wait; wait = 0; } wait += Math.Min(light, e.Length * lanes / Junctions.Room * 0.3f); float trucks = e.Trucks[w] / (e.Cars[w] + e.Trucks[w] + 0.01f), v = Pace(e) * share;
+            for (int ln = 0; ln < lanes; ln++)
+            {
+                float rest = wait / lanes + Life.LineIn(e, w, ln), side = Lanes.Offset(e, w, ln, 1e4f), all = moving * Share(e, w, ln, lanes); for (int k = runs.Length - 1; k >= 0; k--)
+                {
+                    int q = w == 0 ? k : runs.Length - 1 - k; var (from, len, c) = runs[q]; if (len < 8) continue; float bend = c.IsArc ? c.Sweep / len : 0, shift = Shift(Key(e, w, q), Pace(e), v, len); var y = new Vector4(e.HeightAt(from), e.HeightAt(from + len / 3), e.HeightAt(from + len * 2 / 3), e.HeightAt(from + len)); if (w == 1) { bend = -bend; y = new(y.W, y.Z, y.Y, y.X); } var p = w == 0 ? c.A : c.B; var d = w == 0 ? c.Dir(0) : -c.Dir(c.Length);
+                    uint seed = Mix(Seed(e, w, ln) + 977u * (uint)q); float go = all * len / e.Length, room = Math.Max(0, (len - 12) / Junctions.Room), stand = Math.Clamp(rest, 0, room); rest -= stand; if (rest < 0.5f) rest = 0; float off = Part(seed); int most = share < 1 ? Places(len, go) : int.MaxValue, a = Math.Min(most, (int)(go + Part(seed + 1))), b = (int)(stand + (stand > 0 || k == runs.Length - 1 ? Part(seed + 2) : 0));
+                    for (int i = 0; i < a + b; i++)
+                    {
+                        if (_n >= _most) { if (_full > 1e8f) _full = e.C.At(e.Length / 2).DistanceTo(_from); return; } uint r = Mix(seed + 7919u * (uint)(i + 3)); bool truck = Part(r + 5) < trucks; var col = truck ? new Color(0.68f, 0.68f, 0.67f) : VehicleRenderer.PaintOf(Part(r)); int o = _n++ * Size; var f = _buf; float phase = i < a ? (share < 1 ? Slot(seed, i, most) : Phase(seed, r, i, a)) + shift : off;
+                        f[o] = p.X; f[o + 1] = p.Y; f[o + 2] = MathF.Atan2(d.Y, d.X); f[o + 3] = bend; f[o + 4] = y.X; f[o + 5] = y.Y; f[o + 6] = y.Z; f[o + 7] = y.W; f[o + 8] = len; f[o + 9] = side; f[o + 10] = v; f[o + 11] = phase - MathF.Floor(phase); f[o + 12] = col.R; f[o + 13] = col.G; f[o + 14] = col.B; f[o + 15] = e.T.Fast ? 0 : 1; f[o + 16] = b * Junctions.Room; f[o + 17] = i < a ? -1 : i - a + 1; f[o + 18] = truck ? 2.5f : 1.85f; f[o + 19] = truck ? 11 : 4.7f;
+                    }
+                }
+            }
+        }
     }
 
     /// <summary>For tests: the roads that have cars in the list that is drawn now.</summary>
@@ -94,7 +128,7 @@ public partial class FarCars : Node3D
     public static float Near = -1;
     void Fill1(RoadEdge e)
     {
-        if (e.Length < 8 || !_c.Net.Edges.ContainsKey(e.Id)) return; float len = e.Length, h = _c.Hour; var y = new Vector4(e.HeightAt(0), e.HeightAt(len / 3), e.HeightAt(len * 2 / 3), e.HeightAt(len)); float bend = e.C.IsArc ? e.C.Sweep / len : 0;
+        if (e.Length < 8 || !_c.Net.Edges.ContainsKey(e.Id)) return; if (e.C.Links != null) { FillAlong(e); return; } float len = e.Length, h = _c.Hour; var y = new Vector4(e.HeightAt(0), e.HeightAt(len / 3), e.HeightAt(len * 2 / 3), e.HeightAt(len)); float bend = e.C.IsArc ? e.C.Sweep / len : 0;
         for (int w = 0; w < (e.T.OneWay ? 1 : 2); w++)
         {
             int lanes = e.CarLanes(w); if (lanes == 0) continue; var (moving, wait, light) = Life.OnRoad(e, w, h); float line = Life.InLine(e, w); wait = Math.Max(0, wait - line); float share = _c.Creep(e, w); if (share < 1) { moving += wait; wait = 0; } wait += Math.Min(light, len * lanes / Junctions.Room * 0.3f); float trucks = e.Trucks[w] / (e.Cars[w] + e.Trucks[w] + 0.01f), v = Pace(e) * share, shift = Shift(e.Id * 2 + w, Pace(e), v, len);

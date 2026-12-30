@@ -13,7 +13,7 @@ public partial class UniqueBake : Node
         BuildingFactory.Init(); _dir = ShotRig.Arg("out", ProjectSettings.GlobalizePath("res://assets/unique")); System.IO.Directory.CreateDirectory(_dir); _l = Special.All.Where(d => !d.Rare || ShotRig.Arg("rare") != "").ToArray(); RenderingServer.GlobalShaderParameterSet("night", 0f); Gfx.Night = 0;
         _v = new SubViewport { Size = new Vector2I(832, 496), TransparentBg = true, OwnWorld3D = true, Msaa3D = Viewport.Msaa.Msaa8X, RenderTargetUpdateMode = SubViewport.UpdateMode.Always }; AddChild(_v);
         _v.AddChild(new WorldEnvironment { Environment = new Godot.Environment { BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = new Color(0, 0, 0, 0), AmbientLightSource = Godot.Environment.AmbientSource.Color, AmbientLightColor = new Color(0.72f, 0.8f, 0.92f), AmbientLightEnergy = 0.9f, TonemapMode = Godot.Environment.ToneMapper.Aces, TonemapWhite = 6 } });
-        var sun = new DirectionalLight3D { LightEnergy = 1.8f, LightColor = new Color(1, 0.95f, 0.87f), ShadowEnabled = true, DirectionalShadowMaxDistance = 700 }; _v.AddChild(sun); sun.RotationDegrees = new Vector3(-40, 42, 0); _cam = new Camera3D { Fov = 24, Near = 1, Far = 3000 }; _v.AddChild(_cam); _m = new MeshInstance3D(); _v.AddChild(_m);
+        var sun = new DirectionalLight3D { LightEnergy = 1.8f, LightColor = new Color(1, 0.95f, 0.87f), ShadowEnabled = true, DirectionalShadowMaxDistance = 700 }; _v.AddChild(sun); sun.RotationDegrees = new Vector3(-40, 42, 0); _cam = new Camera3D { Fov = 24, Near = 1, Far = 12000 }; _v.AddChild(_cam); _m = new MeshInstance3D(); _v.AddChild(_m);
     }
     /// <summary>The model without the foundation that reaches into the ground.</summary>
     static ArrayMesh Above(ArrayMesh m)
@@ -24,7 +24,7 @@ public partial class UniqueBake : Node
     {
         if (DisplayServer.GetName() == "headless") { GD.Print("needs a window"); GetTree().Quit(); return; }
         if (_i >= 0 && ++_wait < 6) return; if (_i >= 0) { var img = _v.GetTexture().GetImage(); img.Convert(Image.Format.Rgba8); var used = img.GetUsedRect(); float k = Math.Min(200f / used.Size.X, 116f / used.Size.Y); var cut = img.GetRegion(used); cut.Resize(Math.Max(1, (int)(used.Size.X * k)), Math.Max(1, (int)(used.Size.Y * k)), Image.Interpolation.Lanczos); cut.SavePng(System.IO.Path.Combine(_dir, _l[_i].Look + ".png")); }
-        if (++_i >= _l.Length) { GD.Print($"[bake] {_l.Length} pictures in {_dir}"); GetTree().Quit(); return; } _wait = 0; var d = _l[_i]; var s = new BuildingSpec(d.Look, (byte)d.W, (byte)d.D, 4, 2, 0); var m = BuildingFactory.GetNow(s); _m.Mesh = Above(m.Near); _m.CustomAabb = new Aabb(new Vector3(-200, -10, -200), new Vector3(400, 400, 400));
+        if (++_i >= _l.Length) { GD.Print($"[bake] {_l.Length} pictures in {_dir}"); GetTree().Quit(); return; } _wait = 0; var d = _l[_i]; var s = new BuildingSpec(d.Look, (byte)d.W, (byte)d.D, 4, 2, 0); var m = BuildingFactory.GetNow(s); _m.Mesh = Above(m.Near); _m.CustomAabb = new Aabb(new Vector3(-800, -10, -800), new Vector3(1600, 400, 1600));
         float wide = MathF.Max(d.W, d.D) * 8, r = MathF.Sqrt(wide * wide * 0.5f + m.Height * m.Height * 0.3f), away = r / MathF.Tan(Mathf.DegToRad(12)) * 1.02f; var at = new Vector3(0, m.Height * 0.46f, 0); _cam.Position = at + new Vector3(-0.5f, 0.42f, 1).Normalized() * away; _cam.LookAt(at, Vector3.Up);
     }
 }

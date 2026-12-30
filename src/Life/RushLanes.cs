@@ -62,7 +62,7 @@ public partial class Life
     {
         if (!_c.Traffic.CarTrips.TryGetValue(e.Id, out var l) || l.Count == 0) return null; var here = Flat(b.P); bool home = _c.Hour > 12; Trip best = null; int from = 0; float most = -1e9f; bool ours = false; for (int k = 0, i = _r.Next(l.Count); k < l.Count && k < 160; k++, i = (i + 1) % l.Count)
         {
-            var t = l[i]; if (t.Mode != Mode.Car || t.Through || t.To == 0) continue; int j = Array.IndexOf(t.Edges, e.Id); if (j < 0) continue; bool near = _c.Buildings.TryGetValue(t.From, out var x) && x.Center.DistanceTo(here) < City.ParkWalk, on = t.Dirs[j] == way && j < t.Edges.Length - 1; if (!near && !on) continue;
+            var t = l[i]; if (t.Mode != Mode.Car || t.Through || t.To == 0 || _heat.Count > 0 && !Safe(t)) continue; int j = Array.IndexOf(t.Edges, e.Id); if (j < 0) continue; bool near = _c.Buildings.TryGetValue(t.From, out var x) && x.Center.DistanceTo(here) < City.ParkWalk, on = t.Dirs[j] == way && j < t.Edges.Length - 1; if (!near && !on) continue;
             float w = (near ? 10 - x.Center.DistanceTo(here) / City.ParkWalk * 3 : 0) + (on ? 2 : 0) + (t.Back == home ? 4 : 0); if (w > most) { most = w; best = t; from = on ? j : -1; ours = near; }
         }
         if (best == null) return null; if (from >= 0) return new Trip { From = best.From, To = best.To, Wealth = best.Wealth, Mode = Mode.Car, Purpose = best.Purpose, Back = best.Back, Weight = best.Weight, Edges = best.Edges[from..], Dirs = best.Dirs[from..], Meters = best.Meters, Seconds = best.Seconds, Sided = true };

@@ -116,12 +116,13 @@ public sealed partial class City
 
     /// <summary>One place where a track crosses a road on the level.</summary>
     public sealed class LevelCrossing { public RoadEdge Track, Road; /* others that cross at the same spot, where tracks join */ public List<RoadEdge> More; public bool Has(RoadEdge t) => t == Track || More != null && More.Contains(t); public float TrackS, S; public Vector2 P; public float Y; /* 0 open, 1 closed */ public float Gate; public bool Train; /* half as wide as the trains need it, along the road: more where the track crosses at an angle */ public float Half = 3.9f; public float Before => Math.Max(7.5f, Half + 2.5f); public float Behind => Half + 1; }
-    readonly List<LevelCrossing> _level = new(); (int, int) _levelFor = (-1, -1);
+    /// <summary>Counts up whenever the list of level crossings was made anew.</summary>
+    public int CrossingsVersion { get; private set; } readonly List<LevelCrossing> _level = new(); (int, int) _levelFor = (-1, -1);
     public List<LevelCrossing> Crossings
     {
         get
         {
-            if (_levelFor == (RoadsVersion, RailVersion)) return _level; _levelFor = (RoadsVersion, RailVersion); _level.Clear(); var hits = new List<(float, float)>();
+            if (_levelFor == (RoadsVersion, RailVersion)) return _level; if (_levelFor.Item2 == RailVersion && (Rail.Edges.Count == 0 || !Touched(_levelFor.Item1, e => _level.Exists(x => x.Road == e) || Rail.EdgesIn(e.C.Bounds(12)).Any(t => t.T.Kind == RoadKind.Rail)))) { _levelFor = (RoadsVersion, RailVersion); return _level; } CrossingsVersion++; _levelFor = (RoadsVersion, RailVersion); _level.Clear(); var hits = new List<(float, float)>();
             foreach (var t in Rail.Edges.Values) if (t.T.Kind == RoadKind.Rail) foreach (var e in Net.EdgesIn(t.C.Bounds(2)))
             {
                 hits.Clear(); Curve2.Intersect(t.C, e.C, hits); foreach (var (ts, s) in hits) if (MathF.Abs(t.HeightAt(ts) - e.HeightAt(s)) < 2.5f) if (_level.Find(x => x.Road == e && MathF.Abs(x.S - s) < 4) is { } same) { if (!same.Has(t)) (same.More ??= new()).Add(t); } else _level.Add(new LevelCrossing { Track = t, Road = e, TrackS = ts, S = s, P = e.C.At(s), Y = e.HeightAt(s), Half = 3.9f / Math.Max(0.4f, MathF.Abs(t.C.Dir(ts).Cross(e.C.Dir(s)))) });
@@ -136,9 +137,10 @@ public sealed partial class City
     /// In cities built before this was put right some roads sank a little below the ground they were built on, and it showed as a bare strip across the asphalt.
     /// Puts the ground back under them. Returns how many roads needed it.
     /// </summary>
+    internal bool Sunk(RoadEdge e) { if (e.T.IsSubway) return false; bool off = false; for (float s = 0; s <= e.Length && !off; s += 3) { if (e.BridgeAt(s) || Rail.Edges.Count > 0 && Rail.Nearest(e.C.At(s), 12, out _, x => !x.T.IsSubway) != null) continue; float y = e.HeightAt(s); foreach (float x in new[] { -e.T.Asphalt * 0.8f, 0, e.T.Asphalt * 0.8f }) { var p = e.C.Offset(s, x); if (Hf.Sample(p.X, p.Y) > y - 0.08f) off = true; } } return off; }
     internal int FitGround()
     {
-        var bad = new List<RoadEdge>(); foreach (var e in Net.Edges.Values) { if (e.T.IsSubway) continue; bool off = false; for (float s = 0; s <= e.Length && !off; s += 3) { if (e.BridgeAt(s) || Rail.Edges.Count > 0 && Rail.Nearest(e.C.At(s), 12, out _, x => !x.T.IsSubway) != null) continue; float y = e.HeightAt(s); foreach (float x in new[] { -e.T.Asphalt * 0.8f, 0, e.T.Asphalt * 0.8f }) { var p = e.C.Offset(s, x); if (Hf.Sample(p.X, p.Y) > y - 0.08f) off = true; } } if (off) bad.Add(e); }
+        var bad = new List<RoadEdge>(); foreach (var e in Net.Edges.Values) if (Sunk(e)) bad.Add(e);
         foreach (var e in bad)
         {
             var g = e.C.Bounds(e.Side + 4); for (int z = Math.Max(0, (int)(g.Position.Y / 4)); z <= Math.Min(W.HN - 1, (int)(g.End.Y / 4) + 1); z++) for (int x = Math.Max(0, (int)(g.Position.X / 4)); x <= Math.Min(W.HN - 1, (int)(g.End.X / 4) + 1); x++)
@@ -156,9 +158,9 @@ public sealed partial class City
         if (r.Size.X <= 0) return; var box = new Rect2(r.Position.X * W.HStep, r.Position.Y * W.HStep, r.Size.X * W.HStep, r.Size.Y * W.HStep); int x0 = r.Position.X, z0 = r.Position.Y, x1 = r.End.X - 1, z1 = r.End.Y - 1;
         foreach (var b in BuildingsIn(box))
         {
-            var g = b.Box.Grow(12); float y = b.Y - 0.1f; bool afloat = Special.Of(b.Look) is { Water: true }; /* a ship: the sea stays under it */ for (int z = Math.Max(z0, (int)(g.Position.Y / 4)); z <= Math.Min(z1, (int)(g.End.Y / 4) + 1); z++) for (int x = Math.Max(x0, (int)(g.Position.X / 4)); x <= Math.Min(x1, (int)(g.End.X / 4) + 1); x++)
+            var g = b.Box.Grow(12); bool afloat = Special.Of(b.Look) is { Water: true }; /* a ship: the sea stays under it */ for (int z = Math.Max(z0, (int)(g.Position.Y / 4)); z <= Math.Min(z1, (int)(g.End.Y / 4) + 1); z++) for (int x = Math.Max(x0, (int)(g.Position.X / 4)); x <= Math.Min(x1, (int)(g.End.X / 4) + 1); x++)
             {
-                var p = new Vector2(x * 4, z * 4); float d = DistOut(b.Ground, p); if (d > 10) continue; int i = z * W.HN + x; float h = Hf.H[i]; if (d < 2.9f) { if (afloat && h <= y || UnderRoad(p)) continue; Hf.H[i] = Math.Min(y, RoadTop(p)); } else { float room = (d - 2.9f) * 0.55f; if (h > y + room && !UnderRoad(p)) Hf.H[i] = y + room; }
+                var p = new Vector2(x * 4, z * 4); float d = DistOut(b.Ground, p); if (d > 10) continue; float y = Terraces.Under(b, p); int i = z * W.HN + x; float h = Hf.H[i]; if (d < 2.9f) { if (afloat && h <= y || UnderRoad(p)) continue; Hf.H[i] = Math.Min(y, RoadTop(p)); } else { float room = (d - 2.9f) * 0.55f; if (h > y + room && !UnderRoad(p)) Hf.H[i] = y + room; }
             }
         }
         UnderLots(r); bool UnderRoad(Vector2 p) { foreach (var net in new[] { Net, Rail }) foreach (var e in net.EdgesIn(new Rect2(p, Vector2.Zero).Grow(2))) { if (e.T.IsSubway) continue; float s = e.C.Closest(p, out float d); if (d < e.Side + 2.9f && !e.BridgeAt(s)) return true; } return false; }

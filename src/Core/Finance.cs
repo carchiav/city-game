@@ -72,7 +72,7 @@ public sealed partial class City
 
     public Locale Here => Locale.Of(MapKindId);
     /// <summary>What a building would sell for today, land included.</summary>
-    public double Worth(Building b) { int at = W.SimIndex(b.Center.X, b.Center.Y); float lv = (0.72f + 0.85f * LandValue[at]) * (b.IsHome ? 1 + 0.16f * Math.Min(1, CovSchool[at]) + 0.06f * Math.Min(1, CovHigh[at]) : 1) * (0.92f + 0.055f * b.Level) * (1 - 0.6f * b.Burnt); /* buyers pay for a good school */ return (b.IsHome ? Math.Max(1, b.Homes) * (double)Here.HomePrice(b.Look, b.Wealth) : b.Civic != null ? 0 : b.Capacity * (double)Here.JobProperty(b.Dev)) * lv * keepValue(b); static double keepValue(Building b) => b.State == BuildState.Abandoned ? 0.45 : 1; }
+    public double Worth(Building b) { int at = W.SimIndex(b.Center.X, b.Center.Y); float lv = (0.72f + 0.85f * LandValue[at]) * (b.IsHome ? 1 + 0.16f * Math.Min(1, CovSchool[at]) + 0.06f * Math.Min(1, CovHigh[at]) : 1) * (0.92f + 0.055f * b.Level) * (1 - 0.6f * b.Hurt); /* buyers pay for a good school */ return (b.IsHome ? Math.Max(1, b.Homes) * (double)Here.HomePrice(b.Look, b.Wealth) : b.Civic != null ? 0 : b.Capacity * (double)Here.JobProperty(b.Dev)) * lv * keepValue(b); static double keepValue(Building b) => b.State == BuildState.Abandoned ? 0.45 : 1; }
     /// <summary>Monthly rent for a two-bedroom home in this building.</summary>
     public double RentOf(Building b) => Here.RentTwo * (b.Wealth == 1 ? 0.74 : b.Wealth == 3 ? 1.55 : 1) * (0.78 + 0.6 * LandValue[W.SimIndex(b.Center.X, b.Center.Y)]) * Math.Pow(Prices, 1.2);
     /// <summary>One-time money from builders: impact fees and the street in front of their lot. It stops the day building stops.</summary>
@@ -112,13 +112,13 @@ public sealed partial class City
         double pw = Math.Min(PowerUsed, PowerMade), wt = Math.Min(WaterUsed, WaterMade); if (pw > 0.1) { Income["Power bills"] = pw * 7000 * at.Pay * Prices; Expense["Power"] = pw * 2800 * CostScale * at.Pay * Prices; } if (wt > 0.1) { Income["Water bills"] = wt * 5600 * at.Pay * Prices; Expense["Water"] = wt * 3500 * CostScale * at.Pay * Prices; }
         if (GarbageMade > CountyHaul && homes > 0) { double own = Math.Clamp(1 - (Hauled + CountyHaul) / GarbageMade, 0, 1); Income["Trash fees"] = homes * 43.6 * at.Pay * Prices; if (own > 0.01) Expense["Garbage"] = homes * own * 25 * CostScale * at.Pay * Prices; if (Hauled > 0.1f) Expense["Private trash hauler"] = homes * Hauled / GarbageMade * 78 * CostScale * at.Pay * Prices; } double pupils = (Enrolled[0] + Enrolled[1]) * at.StatePerPupil + Enrolled[2] * at.StatePerPupil * 0.7; if (pupils > 1) Income["State school funding"] = pupils * Prices; if (Population > 0) Income["Fees, fines and leases"] = Population * 25.0 * at.Pay * Prices;
         double start = Math.Max(0, 150000 * at.Pay * (1 - Day / 1100)); if (start > 1 && Level != Difficulty.Brutal) Income["Start-up grant"] = start; if (AidMonths > 0) { Income["State aid"] = Aid; AidMonths--; }
-        foreach (var b in Buildings.Values) if (b.Civic != null && !b.Base && b.State != BuildState.Construction && !b.Gift) Expense[b.Civic.Group] = Expense.GetValueOrDefault(b.Civic.Group) + RunningCost(b);
+        foreach (var b in Civics) if (b.Civic != null && !b.Base && b.State != BuildState.Construction && !b.Gift) Expense[b.Civic.Group] = Expense.GetValueOrDefault(b.Civic.Group) + RunningCost(b);
         double road = 0; foreach (var e in Net.Edges.Values) if (!e.Closed) road += e.Length * e.T.UpkeepPerM * (e.AnyBridge ? 2 : 1); if (road > 0) Expense["Roads"] = road * Funding["Roads"] * CostScale * Prices;
         var (rail, fares) = TransitMoney(); if (rail > 1) Expense["Trains and streetcars"] = rail * Funding["Transit"]; if (fares > 1) Income["Fares"] = fares;
         // A town hall costs something from the first resident, and support for people without work adds up in a slump.
         if (Population > 0) Expense["Administration"] = (40000 + Population * 14.0) * at.Pay * CostScale * Prices; double relief = Unemployment * LabourForce * 160 * Prices * CostScale; if (relief > 500) Expense["Unemployment support"] = relief;
         double pay = 0; foreach (var b in Bonds.ToArray()) { if (b.Wait > 0) { b.Wait--; continue; } double i = b.Left * b.Rate / 12, p = Math.Min(b.Payment, b.Left + i); pay += p; b.Left -= p - i; if (b.Left < 100) Bonds.Remove(b); } if (pay > 0) Expense["Debt payments"] = pay;
-        if (TaxHoliday > 0) TaxHoliday--; if (StrikeMonths > 0 && --StrikeMonths == 0) { SchoolStaff = 1; ServicesDirty = true; } if (PipeMonths > 0) PipeMonths--;
+        if (_billMonths > 0) TroubleMonth(); if (TaxHoliday > 0) TaxHoliday--; if (StrikeMonths > 0 && --StrikeMonths == 0) { SchoolStaff = 1; ServicesDirty = true; } if (PipeMonths > 0) PipeMonths--;
         if (Free) { RedMonths = 0; } else Money += Net_;
         History.Add((Day, Population, Jobs, Money)); if (History.Count > 1200) History.RemoveAt(0); if (!Free) { Solvency(); StoryMonth(); } Advise();
     }
@@ -126,7 +126,7 @@ public sealed partial class City
     void Solvency()
     {
         if (Money >= 0) { if (RedMonths > 1) Say("The treasury is back above zero. Creditors stop calling.", 1); RedMonths = 0; if (Missed > 0 && Date.Month == 1) Missed--; return; }
-        RedMonths++; if (Expense.ContainsKey("Debt payments")) Missed++; int left = RedLimit - RedMonths;
+        if (Spared()) return; RedMonths++; if (Expense.ContainsKey("Debt payments")) Missed++; int left = RedLimit - RedMonths;
         if (RedMonths == 1) Send("red1"); else if (RedMonths == RedLimit / 2) { foreach (string k in new[] { "Safety", "Health", "Education", "Parks" }) Funding[k] = Math.Min(Funding[k], 0.7f); ServicesDirty = true; Send("red2"); } else if (left == 1) Send("red3");
         if (left <= 0) { Over = true; Paused = true; Send("over"); GameOver?.Invoke(); }
     }

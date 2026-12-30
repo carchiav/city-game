@@ -45,6 +45,8 @@ public partial class Game
         }
         City.ClearMouths(1000); Hud.Loading("Getting traffic moving", 1); var cars = Stopwatch.StartNew(); /* nobody should see roads without cars in the first seconds, or a jam that is still coming together. The city stands still meanwhile */
         for (int i = 0; i < 90 && cars.Elapsed.TotalSeconds < MostForCars; i++) { Rig.Step(0.001f); Life.Step(0.02f, Rig.ShownFocus, Rig.Cam.GlobalPosition, Rig.Shown, Gfx.Night); Far.Step(0.02f, Life.Moved, new Vector2(Rig.ShownFocus.X, Rig.ShownFocus.Z), Life.Real, false); if (i > 2 && Life.AllThere) break; await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+        /* What reading the file left behind goes now, while nobody looks: a third of all the memory the game holds. */ if (City.Net.Edges.Count > 5000) GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, true, true);
+        /* A very big city has millions of things in memory. Cleaning up may work beside the game but not stop it: once in a while that took five seconds. */ System.Runtime.GCSettings.LatencyMode = City.Net.Edges.Count >= City.BigFrom ? System.Runtime.GCLatencyMode.SustainedLowLatency : System.Runtime.GCLatencyMode.Interactive;
         Opening.Now = Opening.Step.No; Hud.Loading("Planting the yards", 1); for (int i = 0; i < 2; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); // trees and ground once, with all of it
     }
 }
