@@ -30,7 +30,7 @@ public static class Updates
         "Train stops without a building keep clear of the streets.",
         "In the menus: the wheel over a window no longer moves the city, more numbers explain themselves, Borrow is gray while nobody lends, and the school icon waits until a town has 500 people.",
         "In 7.2: cars turn into a lot, and out of it, from the lane beside the middle of the road, those that turn around keep to one lane, and intersections share out their lanes better. A landmark: the offices of McParlane & Associates.",
-        "In 7.1: the real San Diego. As land to build on: New city, San Diego, then The real San Diego. And as a finished city with 1.36 million people, a file of its own beside this version on GitHub. The finished one needs a strong computer.",
+        "In 7.1: the real San Diego. As land to build on: New city, San Diego, then The real San Diego. And as a finished city with 1.29 million people, a file of its own beside this version on GitHub. The finished one needs a strong computer.",
         "Landmarks of San Diego: 23 to build in any city, from the big hotel on the beach to an aircraft carrier in the harbor. Ships and the pier go into the water, off a street along the shore.",
         "Much smoother in very big cities, and they use far less of the processor.",
         "Tutorial, on the title screen: a small town, step by step, that shows you each button. Side goals beside the chapters give you more to do, and each says how to reach it.",

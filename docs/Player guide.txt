@@ -6,7 +6,7 @@ own half. Roads you have already stay as they are.
 Seven more landmarks of San Diego to build in any city: Central Library, The Shell,
 Air and Space Museum, Serra Museum, The Immaculata, Balboa Theatre and Louis Bank of
 Commerce. The Santa Fe Depot is new from the ground up.
-A new finished San Diego with 1.36 million people: freeways that were missing in the
+A new finished San Diego with 1.29 million people: freeways that were missing in the
 east, better bridges and ramps, and the new landmarks at their real places. It is a
 file of its own on GitHub, San.Diego.7.3.city; your own San Diego stays as it is.
 At driveways cars leave a gap only where they would come to stand.
