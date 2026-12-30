@@ -183,7 +183,7 @@ public partial class Life
     Person Visitor(Hangout q, int seed, Person with)
     {
         if (q.Homes == null || q.Homes.Count == 0) return null; if (with != null && (seed & 3) != 0 && _c.Buildings.TryGetValue(with.Home, out var f)) for (int k = 1; k < 4; k++) if (Free(f, with.Index + k * Math.Max(1, f.Homes)) is { } kin) return kin;
-        for (int k = 0; k < 5; k++) { int r = People.Mix(seed, k * 77 + 5); var h = q.Homes[r % q.Homes.Count]; if (Free(h, (r >> 9) % h.Count) is { } p) return p; } return null;
+        for (int k = 0; k < 5; k++) { int r = People.Mix(seed, k * 77 + 5); var h = q.Homes[r % q.Homes.Count]; if (Free(h, (r >> 9) % Math.Max(1, h.Count)) is { } p) return p; } return null;
     }
 
     /// <summary>Whether somebody who looks the same is in this group already.</summary>
@@ -195,7 +195,7 @@ public partial class Life
         for (int j = 0; j < n; j++)
         {
             int i = a.From + (first + j) % a.Count; if (!q.Ok[i]) { if (a.Ring) continue; break; } var post = q.Plan.Posts[i]; int s = People.Mix(seed, j * 13 + 1); Person p;
-            p = null; bool any = q.Park || a.What == Haunt.Court || a.What == Haunt.Roof && homes > 3; for (int m = 0; m < 6; m++) { var c = q.Park ? Visitor(q, People.Mix(s, m), last) : Free(q.B, any ? People.Mix(s, m) % q.B.Count : k % homes + m * homes); if (c == null || Twin(c, from)) continue; p ??= c; if (!Double(q, c, q.Pos[i])) { p = c; break; } } if (p == null) { if (a.Ring) continue; break; }
+            p = null; bool any = q.Park || a.What == Haunt.Court || a.What == Haunt.Roof && homes > 3; for (int m = 0; m < 6; m++) { var c = q.Park ? Visitor(q, People.Mix(s, m), last) : Free(q.B, any ? People.Mix(s, m) % Math.Max(1, q.B.Count) /* nobody in it right now: Free finds nobody */ : k % homes + m * homes); if (c == null || Twin(c, from)) continue; p ??= c; if (!Double(q, c, q.Pos[i])) { p = c; break; } } if (p == null) { if (a.Ring) continue; break; }
             last = p; Idlers.Add(new Idler { P = p, At = q, What = a.What, Party = k, Slot = i, Pos = q.Pos[i], Dir = q.Dir[i], Phase = s % 997 * 0.031f, Company = 0.9f + s % 101 * 0.002f }); q.On.Add(Idlers[^1]); _outIds.Add((p.Home, p.Index));
         }
         int got = Idlers.Count - from; if (got == 0) return; var mid = Vector3.Zero; for (int j = from; j < Idlers.Count; j++) mid += Idlers[j].Pos / got;
