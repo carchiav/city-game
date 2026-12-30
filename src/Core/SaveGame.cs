@@ -143,7 +143,7 @@ public static partial class SaveGame
 
 public sealed partial class City
 {
-    static void Put(BinaryWriter w, float[] a) => w.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(a.AsSpan())); static void Get(BinaryReader r, float[] a) { for (int i = 0; i < a.Length; i++) a[i] = r.ReadSingle(); }
+    static void Put(BinaryWriter w, float[] a) => w.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(a.AsSpan())); static void Get(BinaryReader r, float[] a) { for (int i = 0; i < a.Length; i++) { float v = r.ReadSingle(); a[i] = float.IsNaN(v) ? 0 : v; /* until 7.3 queues of a very big city could be no number at all, and a save kept that */ } }
     /// <summary>People, work, money and story: everything that is not on the map.</summary>
     internal void WriteExtra(BinaryWriter w)
     {
@@ -203,7 +203,7 @@ public sealed partial class City
     internal void ReadNew(BinaryReader r, List<Building> blds, int ver)
     {
         foreach (var b in blds) { b.Level = r.ReadByte(); b.Stage0 = r.ReadByte(); b.Growth = r.ReadSingle(); b.Burnt = r.ReadSingle(); } Get(r, Cohort); Born = r.ReadSingle(); Died = r.ReadSingle(); for (int n = r.ReadInt32(); n > 0; n--) Centers.Add(new(new Vector2(r.ReadSingle(), r.ReadSingle()) + SaveGame.Move, r.ReadSingle(), ver >= 8 ? (CenterKind)r.ReadByte() : CenterKind.Downtown, ver >= 12 ? Math.Clamp(r.ReadSingle(), City.RingMin, City.RingMax) : City.Ring, ver >= 14 ? CenterForm.Get(r) : null)); if (ver >= 8) ThroughShare = r.ReadSingle();
-        var skip = new RoadEdge(); for (int n = r.ReadInt32(); n > 0; n--) { var e = Net.Edges.GetValueOrDefault(r.ReadInt32()) ?? skip; Get(r, e.Queue); Get(r, e.Fill); Get(r, e.Inflow); Get(r, e.Blocked); e.ParkDay = r.ReadSingle(); e.ParkNight = r.ReadSingle(); e.ParkSearch = r.ReadSingle(); } for (int n = r.ReadInt32(); n > 0; n--) { var x = Net.Nodes.GetValueOrDefault(r.ReadInt32()); float g = r.ReadSingle(); var t = new float[r.ReadInt32()]; Get(r, t); if (x != null) { x.Green = x.GreenWant = g; if (t.Length == x.Legs.Length * x.Legs.Length) x.Turn = t; } } _beat = r.ReadInt32(); Clock = ver >= 11 ? r.ReadDouble() : (Date.Year * 12 + Date.Month) * 24 + PlanHour; ReadLines(r); ReadState(r); if (ver < 17) ArmsInOrder(); ReadAges();
+        var skip = new RoadEdge(); for (int n = r.ReadInt32(); n > 0; n--) { var e = Net.Edges.GetValueOrDefault(r.ReadInt32()) ?? skip; Get(r, e.Queue); Get(r, e.Fill); Get(r, e.Inflow); Get(r, e.Blocked); e.ParkDay = r.ReadSingle(); e.ParkNight = r.ReadSingle(); e.ParkSearch = r.ReadSingle(); } for (int n = r.ReadInt32(); n > 0; n--) { var x = Net.Nodes.GetValueOrDefault(r.ReadInt32()); float g = r.ReadSingle(); var t = new float[r.ReadInt32()]; Get(r, t); if (x != null) { x.Green = x.GreenWant = g; if (!SignalPhase.Real(new(x.Cycle, g, x.Left0, x.Left1)) || !float.IsFinite(x.Offset)) { x.Cycle = 40; x.Green = x.GreenWant = 0.5f; x.Left0 = x.Left1 = x.Offset = 0; if (x.Control == NodeControl.Signals) City.BadRounds++; } if (t.Length == x.Legs.Length * x.Legs.Length) x.Turn = t; } } _beat = r.ReadInt32(); Clock = ver >= 11 ? r.ReadDouble() : (Date.Year * 12 + Date.Month) * 24 + PlanHour; ReadLines(r); ReadState(r); if (ver < 17) ArmsInOrder(); ReadAges();
     }
     /// <summary>Until 7.3 an arm that comes in from due west could count as the first or as the last of its junction. What such a city remembers by the number of the arm (turns, and the signals by which road comes first) goes to the arm it was counted for.</summary>
     void ArmsInOrder()

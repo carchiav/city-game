@@ -21,6 +21,10 @@ public sealed class Jam
     internal void Rejoin(int w) { if (Line[w] == null) return; Lift(w); foreach (float x in Line[w]) Queue[w] += x; Line[w] = null; }
     /// <summary>After roads changed: nothing is laid out until the next look at each junction, so no line stays behind on a road it no longer reaches.</summary>
     internal void Unlay() { for (int w = 0; w < 2; w++) { Queue[w] = Math.Max(0, Queue[w] - Side[w]); Side[w] = Over[w] = 0; Laid[w]?.Clear(); } }
+    /// <summary>Whether everything known about this end is a number at all.</summary>
+    internal bool Sound(int w) { if (!float.IsFinite(Queue[w] + Fill[w] + Inflow[w] + Meant[w] + Out[w] + Side[w] + Over[w]) || !float.IsFinite(Can[w])) return false; if (Line[w] != null) foreach (float x in Line[w]) if (!float.IsFinite(x)) return false; return true; }
+    /// <summary>Begins anew at this end with so many vehicles an hour, and leaves nothing impossible on the roads its line stood on.</summary>
+    internal void Afresh(int w, float flow) { if (Laid[w] != null) foreach (var (on, way, n, over) in Laid[w]) if (!float.IsFinite(n + over + on.Side[way] + on.Over[way] + on.Queue[way])) on.Side[way] = on.Over[way] = on.Queue[way] = 0; else { on.Side[way] = Math.Max(0, on.Side[way] - n); on.Queue[way] = Math.Max(0, on.Queue[way] - n); on.Over[way] = Math.Max(0, on.Over[way] - over); } Laid[w]?.Clear(); Line[w] = null; Queue[w] = Side[w] = Over[w] = Can[w] = Fill[w] = Out[w] = 0; Inflow[w] = Meant[w] = flow; }
     internal void Empty() { for (int w = 0; w < 2; w++) { Queue[w] = Side[w] = Over[w] = Can[w] = 0; Line[w] = null; Laid[w]?.Clear(); } }
     /// <summary>Vehicles waiting for a ramp that leaves at the end of this road, wherever they stand.</summary>
     public float Waiting(int w) { float s = 0; if (Line[w] != null) foreach (float x in Line[w]) s += x; return s; }
@@ -96,6 +100,13 @@ public sealed partial class City
     }
     public void WarmUp() { _warmAt = -1; Flowing(0, 0); _flowOwed = 0; foreach (var e in Net.Edges.Values) e.Now.Empty(); for (float t = -4 + FlowStep; t < 0.01f; t += FlowStep) foreach (var n in _flowNodes) Pass(n, Mathf.PosMod(Hour + t, 24), FlowStep, false); }
 
+    /// <summary>How many roads had an impossible number in their queue and began anew: tests want none. Junction by junction one of them would spread to the whole city, and every car there would stand still.</summary>
+    public static int Mended_;
+    void Sound(RoadNode n, float h, bool plan)
+    {
+        foreach (var l in n.Legs) { var x = plan ? l.E.Plan : l.E.Now; for (int w = 0; w < 2; w++) if (!x.Sound(w) || !float.IsFinite(l.E.Held[w] + l.E.Shut[w] + l.E.Blocked[w])) { if (Mended_++ < 6) GD.PushWarning($"A queue without a number at {n.P}, road {l.E.Id} ({l.E.T.Kind} {l.E.Name}) way {w}, plan {plan}, hour {h}: " + About(n, plan)); x.Afresh(w, Junctions.Flow(l.E, w, h)); if (!float.IsFinite(l.E.Held[w])) l.E.Held[w] = 0; if (!float.IsFinite(l.E.Shut[w])) l.E.Shut[w] = 0; if (!float.IsFinite(l.E.Blocked[w])) l.E.Blocked[w] = 0; } }
+    }
+    string About(RoadNode n, bool plan) { int k = n.Legs.Length; return $"node {n.Id} {n.Shape} {n.Control} cycle {n.Cycle} green {n.Green} {n.Left0} {n.Left1} turn [{string.Join(" ", n.Turn)}] shares [{string.Join(" ", _sh.Take(k * k))}] moved [{string.Join(" ", _mv.Take(k * k))}]" + string.Concat(n.Legs.Select((l, i) => { var x = plan ? l.E.Plan : l.E.Now; int w = l.Way; return $"{(char)10}   arm {i} road {l.E.Id} {l.E.T.Kind} {l.E.Length:0.0} m cuts {l.E.CutA:0.0} {l.E.CutB:0.0} way {w} arrives {l.CanArrive} leaves {l.CanLeave} merge {l.E.Merge(w)} open {l.E.Open(w)} dem {_dem[i]} q {_q[i]} cap {_cap[i]} out {_out[i]} queue {x.Queue[0]} {x.Queue[1]} side {x.Side[0]} {x.Side[1]} over {x.Over[0]} {x.Over[1]} fill {x.Fill[0]} {x.Fill[1]} inflow {x.Inflow[0]} {x.Inflow[1]} meant {x.Meant[0]} {x.Meant[1]} can {x.Can[0]} {x.Can[1]} line {(x.Line[w] == null ? "none" : string.Join(" ", x.Line[w]))} gate {GateShare(l.E)} shut {l.E.ShutFor} held {l.E.Held[0]} {l.E.Held[1]}"; })); }
     void Pass1(RoadNode n, float h, float dt, bool plan)
     {
         var L = n.Legs; int k = L.Length; if (k > 16) return; Jam On(RoadEdge e) => plan ? e.Plan : e.Now;
@@ -122,9 +133,9 @@ public sealed partial class City
         if (plan) n.PlanFactor = worst; else n.Factor = worst;
         for (int j = 0; j < k; j++)
         {
-            if (!L[j].CanLeave) continue; int w = L[j].AtStart ? 0 : 1; float want = Junctions.Flow(L[j].E, w, h), through = 0, came = 0; for (int i = 0; i < k; i++) { through += _dem[i] * _sh[i * k + j]; came += _mv[i * k + j]; }
+            if (!L[j].CanLeave) continue; int w = L[j].AtStart ? 0 : 1; float want = Math.Max(0, Junctions.Flow(L[j].E, w, h)), through = 0, came = 0; for (int i = 0; i < k; i++) { through += _dem[i] * _sh[i * k + j]; came += _mv[i * k + j]; }
             // What starts on this road itself, plus whatever really got through the junction. The others have arrived: their trip ends before the next junction.
-            var to = On(L[j].E); to.Inflow[w] = Math.Max(0, want - through) + came * (through > want ? want / through : 1); to.Meant[w] = want;
+            var to = On(L[j].E); to.Inflow[w] = Math.Max(0, want - through) + came * (through > want ? want / through : 1); to.Meant[w] = want; /* never less than nobody (Junctions.Flow): 0 through and less wanted was 0 times infinity, and that number went through all queues */
         }
     }
 

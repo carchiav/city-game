@@ -47,7 +47,7 @@ public sealed partial class City
     /// <summary>Opens and shuts the rush-hour lanes by the clock.</summary>
     void TurnLanes() { if (_flexFor != RoadsVersion && !Touched(_flexFor, e => e.Flex || Array.IndexOf(_flex, e) >= 0)) _flexFor = RoadsVersion; if (_flexFor != RoadsVersion) { _flexFor = RoadsVersion; _flex = Net.Edges.Values.Where(e => e.Flex).ToArray(); } if (_flex.Length == 0) return; bool parks = !RushLane.Rush(Hour); foreach (var e in _flex) e.Parks = parks; }
     /// <summary>Runs one step of a junction by the lanes that are open at its own hour, which need not be the one on the clock.</summary>
-    void Pass(RoadNode n, float h, float dt, bool plan) { RoadEdge.AtHour = RushLane.Rush(h) ? (sbyte)1 : (sbyte)2; try { Pass1(n, h, dt, plan); } finally { RoadEdge.AtHour = 0; } }
+    void Pass(RoadNode n, float h, float dt, bool plan) { RoadEdge.AtHour = RushLane.Rush(h) ? (sbyte)1 : (sbyte)2; try { Pass1(n, h, dt, plan); Sound(n, h, plan); } finally { RoadEdge.AtHour = 0; } }
 
     public static string WhyNoRushLane(RoadEdge e) => RushLane.Fits(e.T) || e.T.Wider != null ? null : e.T.IsPath || e.T.Fast ? "Only on ordinary roads" : e.T.Kind == RoadKind.Street ? "Too narrow for more lanes. Change it into a road first" : e.T.Slant ? "This street is all about its parking. Change it into a four-lane road instead" : "No room for more lanes here";
     public static double RushLaneCost(RoadEdge e) => (RushLane.Fits(e.T) ? 0 : e.T.Wider is { } k ? UpgradeCost(e, RoadType.Of(k)) : 0) + 45 * e.Length * RoadType.Of(RoadKind.Road).CostPerM / 7200; /* signs along the kerb */

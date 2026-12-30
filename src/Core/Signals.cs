@@ -56,6 +56,8 @@ public static partial class SignalPhase
         return MathF.Abs(MathF.Cos(n.Legs[leg].Angle - n.Legs[main].Angle)) > 0.7f ? 0 : 1;
     }
     static float At(RoadNode n) => Mathf.PosMod(Time + n.Offset, n.Cycle);
+    /// <summary>Whether these seconds make a round that lamps, cars and equations can go by.</summary>
+    public static bool Real(LightRound r) => r.Cycle is >= 20 and <= 600 && r.Green is > 0 and < 1 && r.Left0 is >= 0 and < 600 && r.Left1 is >= 0 and < 600;
     /// <summary>What traffic going straight on or right sees: 0 green, 1 yellow, 2 red.</summary>
     public static float Remains(RoadNode n, int leg) { var (at, len) = Turn(n, leg); float t = At(n) - at; return t < 0 || t >= len ? 0 : len - t; } /* seconds of green that are left */
     public static int State(RoadNode n, int leg) { var (at, len) = Turn(n, leg); float t = At(n) - at; return t < 0 ? 2 : t < len ? 0 : t < len + Yellow ? 1 : 2; }
@@ -107,7 +109,7 @@ public sealed partial class City
 {
     readonly float[] _sq = new float[16]; public event Action<List<RoadNode>> SignalsRetimed;
     /// <summary>New rounds for the traffic of this hour, and the waves that join them up. Only what really changed is touched, so lights near the camera don't jump about.</summary>
-    void Retime()
+    public static int BadRounds; void Retime()
     {
         // Two or three a day at most, the busiest first.
         void Warrants()
@@ -125,6 +127,10 @@ public sealed partial class City
         var late = new List<RoadNode>(); foreach (var (n, l) in InStep(Hour, true)) Apply(n, l.Round, l.Offset);
         if (late.Count > 0) SignalsRetimed?.Invoke(late); if (!Guest) Warrants();
         void Apply(RoadNode n, LightRound r, float offset)
+        {
+            if (!SignalPhase.Real(r) || !float.IsFinite(offset)) { if (BadRounds++ < 6) GD.PushWarning($"A light without a round: {r} offset {offset}, was {new LightRound(n.Cycle, n.Green, n.Left0, n.Left1)} {n.Offset}, hour {Hour}: " + About(n, false)); return; } /* it keeps the one it has */ Set(n, r, offset);
+        }
+        void Set(RoadNode n, LightRound r, float offset)
         {
             // Lights along one road keep one common round to the second: with 98 seconds here and 100 there a wave would be gone after a few minutes.
             float off = MathF.Abs(Mathf.PosMod(n.Offset - offset + r.Cycle / 2, r.Cycle) - r.Cycle / 2); if (MathF.Abs(n.Cycle - r.Cycle) < (OldWaves ? 5 : 0.1f) && MathF.Abs(n.Green - r.Green) < 0.06f && MathF.Abs(n.Left0 - r.Left0) < 3 && MathF.Abs(n.Left1 - r.Left1) < 3 && off < (OldWaves ? 4 : 2) && n.GreenWant != 0) return;

@@ -12,7 +12,7 @@ public partial class HopTest : Node3D
     static Vector2 Q(float x, float z) => new(4000 + x, 4000 + z);
     public override void _Ready() { try { All(); } catch (Exception e) { _bad++; GD.Print("BAD  stopped: " + e); } GD.Print(_bad == 0 ? "BRIDGES GOOD" : $"{_bad} PROBLEMS"); GetTree().Quit(); }
     static City Hills(float high) { var c = Checks.Flat(40); for (int z = 0; z < W.HN; z++) for (int x = 0; x < W.HN; x++) { float a = x * W.HStep, b = z * W.HStep; c.Hf.H[z * W.HN + x] = 40 + high * MathF.Sin(a / 95) * MathF.Cos(b / 130) + high * 0.5f * MathF.Sin((a + b) / 60); } c.Prepare(); return c; }
-    RoadTool Pen(City c, List<string> says) { var v = new RoadView(); AddChild(v); v.Init(c.Net, c.Hf); var t = new RoadTool(c, v, this, (s, _) => says.Add(s)) { Mode = RoadMode.Straight, SnapGrid = false, SnapGuides = false, SnapAngle = false }; t.Enter(); return t; }
+    City _last; int _pens; /* lets go of the city before: hundreds of them took 30 GB, more than the computers at GitHub have */ RoadTool Pen(City c, List<string> says) { if (c != _last) { foreach (var old in GetChildren()) old.Free(); _last = c; if (++_pens % 8 == 0) GC.Collect(); } var v = new RoadView(); AddChild(v); v.Init(c.Net, c.Hf); var t = new RoadTool(c, v, this, (s, _) => says.Add(s)) { Mode = RoadMode.Straight, SnapGrid = false, SnapGuides = false, SnapAngle = false }; t.Enter(); return t; }
     static void Put(RoadTool t, Vector2 q) { t.Hover(q, false); t.Click(q, true); t.Click(q, false); }
     static void Rails(City c, Vector2 a, Vector2 b) { var p = c.RailPlanner.Plan(new List<Curve2> { Curve2.Line(a, b) }, RoadType.Of(RoadKind.Rail), 0, 0); if (p.Ok) c.BuildTrack(p); }
 

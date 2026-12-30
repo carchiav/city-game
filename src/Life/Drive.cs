@@ -97,13 +97,17 @@ public partial class Life
 
     // ------------------------------------------------------------ one step for everybody
 
+    /// <summary>Whether a car is anywhere at all. One impossible number in it would stop the step of every other car, in every picture.</summary>
+    static bool Sound(Car v) => float.IsFinite(v.S) && float.IsFinite(v.V) && float.IsFinite(v.Lat) && float.IsFinite(v.Slide); /// <summary>How many were taken off the road for that: tests want none.</summary>
+    public static int Unsound;
+    void Lose(Car v, RoadEdge e) { if (Unsound++ < 5) GD.PushWarning($"A car without a place on road {e.Id} ({e.Name}, {e.Length:0.0} m): S {v.S}, V {v.V}, Lat {v.Lat}, Slide {v.Slide}, lane {v.Lane}, way {v.Way}"); v.Gone = true; }
     void Drive(float dt)
     {
         foreach (var l in _movers.Values) l.Clear(); foreach (var m in _manoeuvre) { if (m.Loop != null) CoverOf(m); else SweepOf(m); if (!_movers.TryGetValue(m.Edge, out var l)) _movers[m.Edge] = l = new(); l.Add(m); }
         _asking.RemoveAll(q => q.tick < _tick - 3); _closed.RemoveAll(q => q.Tick < _tick - 3 || q.Who.Gone);
         // Whoever is in a junction goes first, the furthest along before the rest; then every road from its far end back.
-        foreach (var l in _inside.Values) { if (l.Count == 0) continue; if (l.Count > 1) l.Sort((a, b) => (b.L - b.U < a.L - a.U) ? 1 : (b.L - b.U > a.L - a.U) ? -1 : 0); for (int i = 0; i < l.Count; i++) { var v = l[i]; StepCrossing(v, dt); if (!v.Crossing || v.Gone) { l.RemoveAt(i); i--; } } }
-        _lanesNow.Clear(); foreach (var (id, r) in _on) if (r.Count > 0) _lanesNow.Add((id, r)); foreach (var (id, r) in _lanesNow) { if (!_c.Net.Edges.TryGetValue(id, out var e) || r.Coarse && (_tick + id) % 2 == 0) continue; /* away from where the player looks, every second step does */ foreach (var l in r.Lane) if (l != null) for (int i = l.Count - 1; i >= 0; i--) { if (i >= l.Count) continue; var v = l[i]; if (v.Moved == _tick || v.Parking != 0) continue; v.Moved = _tick; StepCar(v, e, i + 1 < l.Count ? l[i + 1] : null, r.Coarse ? dt * 2 : dt); } } _tick++;
+        foreach (var l in _inside.Values) { if (l.Count == 0) continue; if (l.Count > 1) l.Sort((a, b) => (b.L - b.U < a.L - a.U) ? 1 : (b.L - b.U > a.L - a.U) ? -1 : 0); for (int i = 0; i < l.Count; i++) { var v = l[i]; StepCrossing(v, dt); if (v.Crossing && !v.Gone && !(float.IsFinite(v.U) && Sound(v)) && _c.Net.Edges.TryGetValue(v.Edge, out var from)) Lose(v, from); if (!v.Crossing || v.Gone) { l.RemoveAt(i); i--; } } }
+        _lanesNow.Clear(); foreach (var (id, r) in _on) if (r.Count > 0) _lanesNow.Add((id, r)); foreach (var (id, r) in _lanesNow) { if (!_c.Net.Edges.TryGetValue(id, out var e) || r.Coarse && (_tick + id) % 2 == 0) continue; /* away from where the player looks, every second step does */ foreach (var l in r.Lane) if (l != null) for (int i = l.Count - 1; i >= 0; i--) { if (i >= l.Count) continue; var v = l[i]; if (v.Moved == _tick || v.Parking != 0) continue; v.Moved = _tick; if (!Sound(v)) { l.RemoveAt(i); r.Count--; Lose(v, e); continue; } StepCar(v, e, i + 1 < l.Count ? l[i + 1] : null, r.Coarse ? dt * 2 : dt); } } _tick++;
         for (int i = _manoeuvre.Count - 1; i >= 0; i--) { StepParking(_manoeuvre[i], dt); if (_manoeuvre[i].Parking == 0 || _manoeuvre[i].Gone) _manoeuvre.RemoveAt(i); }
     }
     readonly List<(int id, Road r)> _lanesNow = new(); int _tick = 1; readonly List<Car> _manoeuvre = new(); readonly Dictionary<int, List<Car>> _movers = new(); /// <summary>Stretches of a lane where somebody is waiting to turn in or out.</summary>
@@ -259,7 +263,7 @@ public partial class Life
     /// <summary>Sideways into the middle of its lane: it starts to slide gently and stops gently, like a hand on the wheel and not like a tram on a switch.</summary>
     static void Glide(Car v, float lat, float ds, float dt)
     {
-        float off = lat - v.Lat, most = Math.Min(1.7f, v.V * 0.28f) + v.V * 0.02f, hard = v.V > 12 ? 1.5f : 4, want = Math.Min(most, MathF.Sqrt(2 * hard * 0.8f * MathF.Abs(off)) + 0.04f) * MathF.Sign(off); v.Slide = Mathf.MoveToward(v.Slide, want, hard * dt); if (MathF.Abs(v.Slide) > most) v.Slide = most * MathF.Sign(v.Slide); float step = v.Slide * dt;
+        if (!float.IsFinite(lat) || !Sound(v)) return; /* the next step takes it off the road, see Drive */ float off = lat - v.Lat, most = Math.Min(1.7f, v.V * 0.28f) + v.V * 0.02f, hard = v.V > 12 ? 1.5f : 4, want = Math.Min(most, MathF.Sqrt(2 * hard * 0.8f * MathF.Abs(off)) + 0.04f) * MathF.Sign(off); v.Slide = Mathf.MoveToward(v.Slide, want, hard * dt); if (MathF.Abs(v.Slide) > most) v.Slide = most * MathF.Sign(v.Slide); float step = v.Slide * dt;
         if (MathF.Abs(off) <= Math.Max(MathF.Abs(step), 0.004f) && (off == 0 || step * off >= 0)) { v.Lat = lat; v.Slide = 0; } else v.Lat += step;
     }
     /// <summary>What drivers do on highways and ramps: speed up before they join, slow down in time for an exit, get out of a lane that ends, and let others in from it.</summary>

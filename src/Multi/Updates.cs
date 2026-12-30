@@ -30,7 +30,7 @@ public static class Updates
         "Earthquakes and wildfires. You choose how often, or start one yourself.",
         "From about 2,000 people on, a town without schools, doctors and safety loses families.",
         "More of San Diego to build in any city: signs that hang over streets, the Leucadian, Captain Keno's, the Kraken, the Del Mar racetrack with its stables and fair halls, the airport, three malls, the state university and more. They stand at their real places in the new finished San Diego, a file of its own on GitHub.",
-        "Big cities save, open and change faster, and use less memory.",
+        "Big cities save, open and change faster, and use less memory. In very big ones the traffic could suddenly stand still for no reason; that is mended.",
         "In 7.3: two one-way roads, or two highways, join one two-way road side by side, each in its own half. Roads you have already stay as they are.",
         "Seven more landmarks of San Diego to build in any city, among them the Central Library with its dome, The Shell on the bay, the Air and Space Museum and the Balboa Theatre. The Santa Fe Depot is new from the ground up.",
         "The finished San Diego is new as well, a file of its own beside this version on GitHub: freeways that were missing in the east, better bridges and ramps, all the new landmarks at their real places. Your own San Diego stays as it is.",
