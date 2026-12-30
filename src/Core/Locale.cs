@@ -42,7 +42,7 @@ public sealed class Locale
     public static readonly Locale[] All = { SanDiego, Heartland };
     public static Locale Of(int map) => map >= 4 ? SanDiego : Heartland;
 
-    static readonly float[] RoadCost = { 4800, 7200, 7000, 15500, 36000, 22000, 700, 11000, 8800, 23000, 47000, 19000, 95000, 9400, 9600, 7600, 16200, 11600, 23800, 25000, 52000, 29000, 4200 }, RoadCare = { 5.5f, 8.2f, 8.2f, 19, 26, 18, 0.6f, 14, 10, 28, 34, 30, 62, 10, 10, 9, 20.5f, 15, 29.5f, 20, 37, 22, 4 }, Repave = { 900, 1250, 1250, 2600, 3800, 2200, 120, 1900, 1500, 3600, 4900, 1500, 1800, 1700, 1700, 1350, 2700, 2000, 3700, 2700, 5400, 3000, 700 };
+    static readonly float[] RoadCost = { 4800, 7200, 7000, 15500, 36000, 22000, 700, 11000, 8800, 23000, 47000, 19000, 95000, 9400, 9600, 7600, 16200, 11600, 23800, 25000, 52000, 29000, 4200, 58000, 69000 }, RoadCare = { 5.5f, 8.2f, 8.2f, 19, 26, 18, 0.6f, 14, 10, 28, 34, 30, 62, 10, 10, 9, 20.5f, 15, 29.5f, 20, 37, 22, 4, 42, 50 }, Repave = { 900, 1250, 1250, 2600, 3800, 2200, 120, 1900, 1500, 3600, 4900, 1500, 1800, 1700, 1700, 1350, 2700, 2000, 3700, 2700, 5400, 3000, 700, 6000, 7100 };
     /// <summary>Prices roads for this region. They are shared by everything that draws or builds them.</summary>
     public void Apply() { for (int i = 0; i < RoadType.All.Length; i++) { var t = RoadType.All[i]; t.CostPerM = RoadCost[i] * Build; t.UpkeepPerM = RoadCare[i] * Pay; t.RepavePerM = Repave[i] * Build; } }
 

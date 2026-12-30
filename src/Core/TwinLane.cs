@@ -16,11 +16,11 @@ public static partial class TwinLane
     /// <summary>Whether this road is such a pair of lanes: it ends at a junction of three where one one-way highway runs on, and comes in at a narrow angle.</summary>
     public static bool Is(RoadNode n, RoadEdge link)
     {
-        if (link.T.Kind != RoadKind.HighwayNarrow || link.B != n || link.A == n || n.Edges.Count != 3) return false; RoadEdge a = null, b = null; foreach (var e in n.Edges) if (e != link) { if (!e.T.TakesMergeLane || !e.T.OneWay || e.A == e.B) return false; if (e.B == n) a = e; else b = e; }
-        if (a == null || b == null) return false; var go = b.C.Dir(0); if (a.C.Dir(a.Length).Dot(go) < 0.97f || link.C.Dir(link.Length).Dot(go) < 0.6f) return false;
+        if (!link.T.Merges || link.T.IsRamp || link.B != n || link.A == n || n.Edges.Count != 3) return false; RoadEdge a = null, b = null; foreach (var e in n.Edges) if (e != link) { if (!e.T.TakesMergeLane || !e.T.OneWay || e.A == e.B) return false; if (e.B == n) a = e; else b = e; }
+        if (a == null || b == null || link.T.Fwd > a.T.Fwd) return false; var go = b.C.Dir(0); if (a.C.Dir(a.Length).Dot(go) < 0.97f || link.C.Dir(link.Length).Dot(go) < 0.6f) return false;
         float Aside(RoadEdge e) => (e.C.At(e.Length - Math.Min(60, e.Length * 0.5f)) - n.P).Dot(Curve2.RightOf(go)); return Aside(link) > Aside(a) + 0.5f; /* where both have two lanes, the one from the right is the one that joins */
     }
-    public static RoadKind? Wider(RoadKind k) => k switch { RoadKind.HighwayNarrow => RoadKind.Highway, RoadKind.Highway => RoadKind.HighwayWide, _ => null };
+    public static RoadKind? Wider(RoadKind k) => k switch { RoadKind.HighwayNarrow => RoadKind.Highway, RoadKind.Highway => RoadKind.HighwayWide, RoadKind.HighwayWide => RoadKind.Highway5, RoadKind.Highway5 => RoadKind.Highway6, _ => null };
 }
 
 public sealed partial class City
@@ -35,7 +35,7 @@ public sealed partial class City
     /// <summary>How far both lanes could run on together here, and why they can't.</summary>
     float TwinRoom(RoadNode n, RoadEdge link, out string why)
     {
-        why = null; var run = TwinRun(n, link, out _, out var was, out float len); if (MergeLane.Length(n, link) is > 1 and var now) return now; float each = Math.Min(TwinLane.Each, (len - 60) / 2);
+        why = null; if (link.T.Fwd != 2) { why = "Only one or two lanes get lanes to run on in. Build a wider highway behind the junction"; return 0; } var run = TwinRun(n, link, out _, out var was, out float len); if (MergeLane.Length(n, link) is > 1 and var now) return now; float each = Math.Min(TwinLane.Each, (len - 60) / 2);
         if (TwinLane.Wider(was.Kind) is not { } wide) each = Math.Min(TwinLane.Each, len - 60); if (each < TwinLane.Least) { why = $"Two lanes need {Units.Len(TwinLane.Least * 2 + 60)} of highway behind them before the next junction"; return 0; }
         if (TwinLane.Wider(was.Kind) is { } k) { float left = each * 2; foreach (var (e, _) in run) { if (left <= 0) break; if (e.T.Kind == k) break; if (HitBy(new RoadPlan { Type = RoadType.Of(k), Length = e.Length, Y = e.Y, Bridge = e.Bridge, Pieces = { e.C } }).FirstOrDefault(b => b.Civic != null || b.Fixed) is { } b) { why = b.Civic != null ? InWay(b) : "A building stands in the way"; return 0; } if (InTheWay(e, RoadType.Of(k)) is { } other) { why = $"{other.Name ?? "Another road"} is in the way"; return 0; } left -= e.Length; } }
         return (why = Blocked(run, true, each, null)) == null ? each : 0;
@@ -43,7 +43,7 @@ public sealed partial class City
     /// <summary>Gives a pair of lanes that joins a highway two lanes to run on in, or takes them away. Null when it worked.</summary>
     string SetTwin(RoadNode n, RoadEdge link, bool on)
     {
-        bool has = MergeLane.Length(n, link) > 1; if (on == has) return null; float each = on ? TwinRoom(n, link, out var no) : 0; if (on && each <= 0) { TwinRoom(n, link, out no); return no; }
+        bool has = MergeLane.Length(n, link) > 1; if (on == has || on && Parting.At(n) is { Even: true } /* the highway is wide enough for all of them */) return null; float each = on ? TwinRoom(n, link, out var no) : 0; if (on && each <= 0) { TwinRoom(n, link, out no); return no; }
         var run = TwinRun(n, link, out var main, out var was, out float len); var wide = TwinLane.Wider(was.Kind) is { } k ? RoadType.Of(k) : null; float all = wide != null ? each * 2 : each; var hit = new List<Building>(); double cost = MergeCost(on ? each : MergeLane.Length(n, link) * 0.1f); float far = 0;
         if (on) foreach (var (e, _) in run) { if (far >= all) break; if (wide != null) { cost += UpgradeCost(e, wide) * Math.Min(1, (all - far) / e.Length); hit.AddRange(HitBy(new RoadPlan { Type = wide, Length = e.Length, Y = e.Y, Bridge = e.Bridge, Pieces = { e.C } }).Where(b => !hit.Contains(b))); } far += e.Length; }
         Blocked(run, true, each, hit); cost += hit.Sum(b => BuyOut(b)); if (Purse < cost) return "Not enough money"; var area = new Rect2(n.P, Vector2.Zero).Grow(140); foreach (var (e, _) in run) area = area.Merge(e.C.Bounds(120)); area = area.Merge(link.C.Bounds(120)); var u = Begin("upgrade", area); Spend(u, cost); foreach (var b in hit) { u.Removed.Add(b); Unregister(b); }
@@ -60,7 +60,7 @@ public sealed partial class City
         }
         else { foreach (var (e, _) in run) { joints.Add(e.B); if (e.Merge(0)) Net.SetOpt(e, e.Opt & ~RoadOpt.TurnB); if (e.T != was) { var start = e.A; Net.ChangeType(e, was, false); } } }
         Net.Commit(); if (!on) { foreach (var j in joints) if (Net.Nodes.ContainsKey(j.Id) && j.Edges.Count == 2) Net.TryMerge(j); if (Net.Nodes.ContainsKey(n.Id)) made.Add(After(n)); Net.Commit(); }
-        var links = n.Links.Where(l => l.From != link.Id && Net.Edges.ContainsKey(l.From) && Net.Edges.ContainsKey(l.To)).ToArray(); if (links.Length != n.Links.Length) Net.SetLinks(n, links); Refit(n, link, made); if (on && n.Edges.FirstOrDefault(e => TwinLane.Is(n, e)) is { } now)
+        var links = LaneRules.Hand(n).Where(l => l.From != link.Id && Net.Edges.ContainsKey(l.From) && Net.Edges.ContainsKey(l.To)).ToArray(); if (links.Length != LaneRules.Hand(n).Length) Net.SetLinks(n, links); Refit(n, link, made); if (on && n.Edges.FirstOrDefault(e => TwinLane.Is(n, e)) is { } now)
         {
             var onto = After(n); int top = onto.T.Fwd; Net.SetLinks(n, links.Append(new LaneLink(now.Id, 0, onto.Id, (sbyte)(top - 1))).Append(new LaneLink(now.Id, 1, onto.Id, (sbyte)top)).ToArray());
         }

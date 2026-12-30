@@ -12,7 +12,7 @@ public partial class Ways : Node
     static string At(Vector2 p) => $"({p.X:0}, {p.Y:0})";
     void All()
     {
-        var c = SaveGame.Load(ShotRig.Arg("city")); var net = c.Net; bool Hw(RoadEdge e) => e.T.Fast && e.T.Kind != RoadKind.Ramp; bool Ramp(RoadEdge e) => e.T.Kind == RoadKind.Ramp; bool Street(RoadEdge e) => !e.T.Fast && !Ramp(e) && !e.T.IsRail && !e.T.IsPath; int bad = 0; void Bad(string s) { bad++; GD.Print("BAD  " + s); }
+        var c = SaveGame.Load(ShotRig.Arg("city")); var net = c.Net; bool Ramp(RoadEdge e) => e.T.Kind == RoadKind.Ramp || e.T.Kind == RoadKind.HighwayNarrow && (e.Name ?? "").StartsWith("Ramp "); /* a ramp with two lanes */ bool Hw(RoadEdge e) => e.T.Fast && !Ramp(e); bool Street(RoadEdge e) => !e.T.Fast && !Ramp(e) && !e.T.IsRail && !e.T.IsPath; int bad = 0; void Bad(string s) { bad++; GD.Print("BAD  " + s); }
         GD.Print($"{net.Edges.Count} roads, {net.Edges.Values.Count(Hw)} pieces of freeway, {net.Edges.Values.Count(Ramp)} ramps, by kind: " + string.Join(", ", net.Edges.Values.GroupBy(e => e.T.Kind).Select(g => $"{g.Key} {g.Count()}")));
         foreach (var n in net.Nodes.Values)
         {
@@ -20,7 +20,7 @@ public partial class Ways : Node
             if (l.Count == 1 && !n.Outside) { Bad("ends in nothing " + what); continue; }
             if (hw > 0 && st > 0) { Bad((l.Count == 2 ? "freeway turns into a street " : "freeway meets a street ") + what); continue; }
             if (n.Outside) continue; int ins = l.Count(e => !e.T.OneWay || e.B == n), outs = l.Count(e => !e.T.OneWay || e.A == n); if (ins == 0 || outs == 0) Bad((ins == 0 ? "nothing arrives " : "nothing leaves ") + what);
-            if (hw > 2 && ra == 0) Bad("freeways cross on the level " + what); if (ra > 0 && hw + st == 0 && l.Count == 1) Bad("loose ramp " + what);
+            if (hw > 2 && ra == 0 && Parting.At(n) == null) Bad("freeways cross on the level " + what); if (ra > 0 && hw + st == 0 && l.Count == 1) Bad("loose ramp " + what);
         }
         // From every one-way freeway piece that comes into an interchange: which other freeways and which streets can be reached before the next interchange?
         var ramps = net.Edges.Values.Where(Ramp).ToList(); var left = new HashSet<RoadEdge>(ramps); int no = 0; while (left.Count > 0)

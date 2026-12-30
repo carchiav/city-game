@@ -68,7 +68,7 @@ public sealed partial class RoadPlanner
 
     public RoadPlanner(RoadNetwork net, HeightField hf) { _net = net; _hf = hf; }
 
-    static float CornerRadius(RoadType t) => t.Kind switch { RoadKind.Avenue => 40, RoadKind.Highway => 72, RoadKind.Ramp => 40, RoadKind.Path => 10, RoadKind.Promenade => 18, RoadKind.Boulevard => 48, RoadKind.Road4 => 32, RoadKind.HighwayWide => 80, RoadKind.HighwayNarrow => 60, RoadKind.Rail => 140, _ => 24 };
+    static float CornerRadius(RoadType t) => t.Kind switch { RoadKind.Avenue => 40, RoadKind.Highway => 72, RoadKind.Ramp => 40, RoadKind.Path => 10, RoadKind.Promenade => 18, RoadKind.Boulevard => 48, RoadKind.Road4 => 32, RoadKind.HighwayWide => 80, RoadKind.Highway5 => 86, RoadKind.Highway6 => 92, RoadKind.HighwayNarrow => 60, RoadKind.Rail => 140, _ => 24 };
 
     /// <summary>Where the two streets of a rounded corner would meet if they ran on straight, or null when this is no such corner.</summary>
     public static Vector2? Tip(RoadEdge arc)
@@ -282,7 +282,7 @@ public sealed partial class RoadPlanner
     /// <summary>Whether a road slips on to a highway here (or off it) and has to keep its height: any ramp, and two lanes that end beside a one-way highway that runs on (TwinLane). Two highways that only follow each other do not.</summary>
     bool Slips(RoadPlan plan, in RoadPlan.Crossing c)
     {
-        if (plan.Type.Kind == RoadKind.Ramp) return true; if (plan.Type.Kind != RoadKind.HighwayNarrow || c.Over || c.S < plan.Length - 1) return false; plan.At(plan.Length, out var go); bool Main(RoadEdge e) => e.T.TakesMergeLane && e.T.OneWay && Counts(e);
+        if (plan.Type.Kind == RoadKind.Ramp) return true; bool from = c.S < 1; if (!plan.Type.Merges || c.Over || !from && c.S < plan.Length - 1 || from && Parting.Old) return false; plan.At(from ? 0 : plan.Length, out var go); bool Main(RoadEdge e) => e.T.TakesMergeLane && e.T.OneWay && Counts(e);
         if (c.Node == null) return c.E != null && Main(c.E) && c.E.C.Dir(c.ES).Dot(go) > 0.6f; bool comes = false, goes = false; foreach (var e in c.Node.Edges) { if (!Main(e)) continue; comes |= e.B == c.Node && e.C.Dir(e.Length).Dot(go) > 0.6f; goes |= e.A == c.Node && e.C.Dir(0).Dot(go) > 0.6f; } return comes && goes;
     }
     /// <summary>A ramp stays level with the highway it joins or leaves for as long as the two lie side by side, and so do two lanes that join one. Else their walls and decks would stand in each other.</summary>
@@ -541,7 +541,7 @@ public sealed partial class RoadPlanner
     string NewName(RoadType t)
     {
         int i = _nameCounter++; var rng = new Random(NameSeed * 7919 + i * 104729);
-        if (t.Kind is RoadKind.Highway or RoadKind.HighwayWide or RoadKind.HighwayNarrow or RoadKind.Highway1 or RoadKind.Highway2) return $"Highway {rng.Next(2, 99)}";
+        if (t.TakesMergeLane) return $"Highway {rng.Next(2, 99)}";
         if (t.Kind == RoadKind.Ramp) return "Ramp"; if (t.IsRail) return $"{First[rng.Next(First.Length)]} {(t.IsSubway ? "Subway" : "Line")}";
         if (t.IsPath) return $"{First[rng.Next(First.Length)]} {new[] { "Path", "Walk", "Trail", "Passage" }[rng.Next(4)]}";
         string suffix = t.Kind switch
@@ -646,7 +646,7 @@ public sealed partial class RoadPlanner
     /// Records old heights in the undo patch when one is given.
     /// </summary>
     /// <summary>The highest a point of the ground may be this far from the middle of a road or track (d) without coming up through it: from one point to the next the ground is a straight slope.</summary>
-    internal static float Most(RoadEdge e, float s, float d) { float beside = d - (e.T.HasWalk ? e.Side : e.T.Asphalt + e.Side - e.T.Half), y = e.HeightAt(s) - 0.2f; return beside >= W.HStep + 0.5f ? 1e9f : beside <= 0 ? y : y + 0.1f + 0.2f * beside / (W.HStep + 0.6f - beside); }
+    internal static float Most(RoadEdge e, float s, float d) { float beside = d - (e.T.HasWalk ? e.Side : e.T.Asphalt + e.Side - e.T.Half), y = e.HeightAt(s) - 0.2f; if (beside <= 0) return y; if (beside >= W.HStep * 1.4143f + 0.5f) return 1e9f; var dir = e.C.Dir(s); float step = W.HStep * (MathF.Abs(dir.X) + MathF.Abs(dir.Y)); /* points lie further apart across a road that runs at an angle to them */ return beside >= step + 0.5f ? 1e9f : y + 0.1f + 0.2f * beside / (step + 0.6f - beside); }
     public static Rect2I Conform(HeightField hf, RoadNetwork net, IEnumerable<RoadEdge> edges, HeightPatch undo, RoadNetwork other = null)
     {
         const float Reach = 84; Rect2? area = null;

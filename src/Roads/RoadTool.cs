@@ -35,7 +35,7 @@ public sealed class RoadTool : ITool
         FindReach(); if (_up == null) return; string no = _reachNo; if (no == null) { if (first) _adding = !_reach.asked; if (_adding ? _reach.whole : !_reach.asked) { if (first) no = "There is a lane all the way already, because these ramps are close together"; else return; } else no = _c.SetReach(_up, _reachWay, _adding); } if (no != null) { if (first) { _toast(no, 2); Sfx.Play("deny"); } return; } Sfx.Play("road"); _key = "";
     }
     /// <summary>How long a merge lane new ramps get, and the Merge lane button gives to old ones, in metres. 0 is none.</summary>
-    public float MergeSize = MergeLane.Auto; /* whether the player picked that length: then it is meant exactly, whatever ramps are near */ public bool MergePicked; public const byte Merging = 12; /// <summary>Whether the length of merge lanes matters right now.</summary>
+    public float MergeSize; /* none unless the player wants one: a ramp runs into a lane of the highway, or into the new one where the highway gets wider. Whether the player picked that length: then it is meant exactly, whatever ramps are near */ public bool MergePicked; public const byte Merging = 12; /// <summary>Whether the length of merge lanes matters right now.</summary>
     public bool Merges => Mode == RoadMode.Junction ? Control == Merging : Kind == RoadKind.Ramp && Mode is RoadMode.Straight or RoadMode.Curve or RoadMode.Free && Kind == RoadKind.Ramp;
     /// <summary>Draws a second road beside the first: metres of ground between the two, or -1 for just one. One-way roads run the other way there.</summary>
     public float Gap = -1; public static readonly float[] Gaps = { -1, 0, 8, 16, 24, 40, 80 }; public bool CanPair => !T.IsRail && !T.IsPath && Kind != RoadKind.Ramp && Mode is RoadMode.Straight or RoadMode.Curve or RoadMode.Free && !T.IsRail && !T.IsPath && Kind != RoadKind.Ramp; bool Pair => Gap >= 0 && CanPair; RoadPlan _twin;
@@ -181,12 +181,12 @@ public sealed class RoadTool : ITool
     {
         if (!_plan.Ok) { _toast(_plan.Error, 2); Sfx.Play("deny"); return; } var moves = Astray(_plan.From != null, _plan.To != null).ToList(); if (moves.Count > 0) { _c.BeginGroup("upgrade"); int over = 0; foreach (var (n, e) in moves) if (_c.IntoHalf(n, e)) over++; var again = Planner.Plan(_way, T, _up0, _up1, _plan.From, _plan.To, null, _even); if (!again.Ok) { _c.EndGroup(); if (over > 0) _c.Undo(); _key = ""; _toast(again.Error, 2); Sfx.Play("deny"); return; } _plan = again; }
         var end = _plan.Pieces[^1]; var endP = end.B; var endD = end.Dir(end.Length); float elev = _up1; bool joined = _plan.Cross.Any(x => !x.Over && x.S > _plan.Length - 2);
-        bool ramp = Kind is RoadKind.Ramp or RoadKind.HighwayNarrow /* two lanes that join a highway get two to run on in */ && MergeSize > 0, two = _twin is { Ok: true }; if ((ramp || two) && moves.Count == 0) _c.BeginGroup("upgrade"); var made = T.IsRail ? _c.BuildTrack(_plan) : _c.BuildRoad(_plan); if (two && made != null) { var tw = Planner.Plan(_twin.Pieces, T, T.OneWay ? _up1 : _up0, T.OneWay ? _up0 : _up1, null, null, null, Second); if (tw.Ok) _c.BuildRoad(tw); else _toast($"The second road was left out. {tw.Error}", 2); _c.EndGroup(); } if (moves.Count > 0 && !ramp && !two) _c.EndGroup(); if (made == null) { if (ramp || two) _c.EndGroup(); _toast("Not enough money", 2); return; }
+        bool ramp = T.Merges && T.OneWay, two = _twin is { Ok: true }; if ((ramp || two) && moves.Count == 0) _c.BeginGroup("upgrade"); var made = T.IsRail ? _c.BuildTrack(_plan) : _c.BuildRoad(_plan); if (two && made != null) { var tw = Planner.Plan(_twin.Pieces, T, T.OneWay ? _up1 : _up0, T.OneWay ? _up0 : _up1, null, null, null, Second); if (tw.Ok) _c.BuildRoad(tw); else _toast($"The second road was left out. {tw.Error}", 2); _c.EndGroup(); } if (moves.Count > 0 && !ramp && !two) _c.EndGroup(); if (made == null) { if (ramp || two) _c.EndGroup(); _toast("Not enough money", 2); return; }
         if (ramp)
         {
             // A new ramp brings its merge lane, where there is room for one.
-            string no = null; bool any = false; foreach (var p in new[] { _plan.From ?? _plan.Pieces[0].A, _plan.To ?? endP }) if (_c.Net.NearestNode(p, 2, x => x.Legs.Length > 2) is { } at) foreach (var r in City.RampsAt(at).ToArray()) if (made.Contains(r) && Net.Edges.ContainsKey(r.Id)) { var why = _c.SetMergeLane(at, r, MergeSize, MergePicked); if (why == null) any = true; else { no = why; _c.SetMergeLane(at, r, 0); } }
-            _c.EndGroup(); if (!any && no != null) _toast($"Built without a merge lane. {no}", 0);
+            string no = null; bool any = false; foreach (var p in new[] { _plan.From ?? _plan.Pieces[0].A, _plan.To ?? endP }) if (_c.Net.NearestNode(p, 2, x => x.Legs.Length > 2) is { } at) if (MergeSize > 0) foreach (var r in City.RampsAt(at).ToArray()) if (made.Contains(r) && Net.Edges.ContainsKey(r.Id)) { var why = _c.SetMergeLane(at, r, MergeSize, MergePicked); if (why == null) any = true; else { no = why; _c.SetMergeLane(at, r, 0); } }
+            foreach (var p in new[] { _plan.From ?? _plan.Pieces[0].A, _plan.To ?? endP }) if (_c.Net.NearestNode(p, 2, x => x.Legs.Length > 1) is { } parts) _c.SpreadAt(parts); /* where a highway parts, both halves begin on their own lanes */ _c.EndGroup(); if (!any && no != null) _toast($"Built without a merge lane. {no}", 0);
         }
         Sfx.Play("road"); _chain.Add((_c.LastStep, _start.Value)); _bend = null;
         // Carry on from the end unless the road just joined another one.
@@ -485,14 +485,16 @@ public sealed class RoadTool : ITool
         _swing = default; Path(); (_up0, _up1) = up; return null;
     }
 
+    /// <summary>Whether the road in hand is a one-way highway with no more lanes than this one: then it begins on the outer lanes of it, like a ramp.</summary>
+    bool Slim(RoadType t) => !Parting.Old && T.Merges && T.OneWay && t.TakesMergeLane && t.OneWay && T.Fwd <= t.Fwd; /* where the highway goes on narrower than it came, the lanes are there already */ static bool Splits(Anchor a) => a.Node is { } n && n.Edges.Count == 2 && n.Edges[0].T.Fwd != n.Edges[1].T.Fwd;
     /// <summary>The highway a ramp leaves (or joins) at an anchor, seen the way the ramp runs, or null where it only carries on from the end of a road.</summary>
     PathMaker.Main? MainAt(Anchor a, Vector2 dir, bool leaving, Vector2 other)
     {
-        PathMaker.Main Make(float bend, RoadType t) { float side = t.OneWay && (other - a.P).Dot(Curve2.RightOf(dir)) < 0 ? -1 : 1; return Kind == RoadKind.Ramp ? MergeLane.Tie(a.P, dir, bend, t, side, MergeSize > 0) : new(dir, bend, Room(t), side, a.P); }
+        PathMaker.Main Make(float bend, RoadType t) { float side = t.OneWay && (other - a.P).Dot(Curve2.RightOf(dir)) < 0 ? -1 : 1; return Kind == RoadKind.Ramp ? MergeLane.Tie(a.P, dir, bend, t, side, MergeSize > 0) : Slim(t) ? MergeLane.Tie(a.P, dir, bend, t, side, MergeSize > 0 && leaving && T.Fwd < t.Fwd && !Splits(a), T) : new(dir, bend, Room(t), side, a.P); }
         float Bend(Curve2 c, bool with) => !c.IsArc ? 0 : MathF.Sign(c.Sweep) * (with ? 1 : -1) / c.R; float Room(RoadType t) => t.Asphalt + T.Asphalt + 1.4f;
         if (a.Edge is { } e) return e.T.Fast && (Kind != RoadKind.Ramp || e.T.TakesMergeLane) ? Make(Bend(e.C, e.C.Dir(a.S).Dot(dir) > 0), e.T) : null;
         if (a.Node is not { Legs.Length: > 1 } n) return null; bool main = Kind == RoadKind.Ramp && OnHighway(a); /* not another ramp that lies along it */ bool Is(RoadEdge e) => main ? e.T.TakesMergeLane : e.T.Fast; int on = Array.FindIndex(n.Legs, l => Is(l.E) && (leaving ? l.Dir(0) : -l.Dir(0)).Dot(dir) > 0.985f), back = Array.FindIndex(n.Legs, l => Is(l.E) && (leaving ? -l.Dir(0) : l.Dir(0)).Dot(dir) > 0.985f); if (on < 0 || back < 0) return null;
-        var m = n.Legs[on]; return Kind == RoadKind.Ramp && !m.E.T.TakesMergeLane ? null : Make(Bend(m.E.C, m.AtStart == leaving), m.E.T);
+        var m = n.Legs[on]; var whole = n.Legs[back].E.T; /* the piece with all the lanes */ return Kind == RoadKind.Ramp && !m.E.T.TakesMergeLane ? null : Make(Bend(m.E.C, m.AtStart == leaving), !Parting.Old && whole.OneWay && whole.TakesMergeLane && m.E.T.OneWay ? whole : m.E.T);
     }
 
     /// <summary>The middle of the highway at either end of the ramp in hand, which itself begins on the outer lane.</summary>
@@ -547,7 +549,7 @@ public sealed class RoadTool : ITool
         if (Flows && T.Merges)
         {
             Vector2? da = _start.Value.Dir ?? (_start.Value.Tied ? Along(_start.Value, b - a, true) : null), db = _hover.Dir ?? (_hover.Tied ? Along(_hover, b - a, false) : null); var from = _start.Value.Dir == null && da is { } u ? MainAt(_start.Value, u, true, b) : null; var to = _hover.Dir == null && db is { } w ? MainAt(_hover, w, false, a) : null;
-            if ((from != null || to != null) && (PathMaker.Slip(a, da, from, b, db, to) ?? Tight(from?.At ?? a, da, to?.At ?? b, db)) is { } slip) { if (Kind == RoadKind.Ramp) { _from = from != null ? a : null; _to = to != null ? b : null; _main0 = from; _main1 = to; } return Mode == RoadMode.Curve ? Bends(slip) : slip; }
+            if ((from != null || to != null) && (PathMaker.Slip(a, da, from, b, db, to, Kind != RoadKind.Ramp && !Parting.Old) ?? Tight(from?.At ?? a, da, to?.At ?? b, db)) is { } slip) { if (Kind != RoadKind.Ramp) { if (from is { } f0 && f0.At.DistanceTo(a) > 0.05f) _from = a; if (to is { } t0 && t0.At.DistanceTo(b) > 0.05f) _to = b; } if (Kind == RoadKind.Ramp) { _from = from != null ? a : null; _to = to != null ? b : null; _main0 = from; _main1 = to; } return Mode == RoadMode.Curve ? Bends(slip) : slip; }
             if (Kind == RoadKind.Ramp && (from != null || to != null)) { _main0 = from; _main1 = to; return null; }
             // With Tab: the same gentle way out of the highway, and then another bend towards an open end.
             List<Curve2> Bends(List<Curve2> way)

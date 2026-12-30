@@ -23,7 +23,7 @@ public static partial class SignalPhase
     /// <summary>Seconds of green to share out in each round.</summary>
     public static float Greens(RoadNode n) => n.Cycle - n.Left0 - n.Left1 - 2 * (Yellow + Red);
     public static float GreenOf(RoadNode n, int group) => GreenOf(Now(n), group); static float GreenOf(LightRound r, int group) => (r.Cycle - r.Left0 - r.Left1 - 2 * (Yellow + Red)) * (group == 0 ? r.Green : 1 - r.Green);
-    static float Start(RoadNode n, int group) => Start(Now(n), group); static float Start(LightRound r, int group) => group == 0 ? r.Left0 : r.Left0 + GreenOf(r, 0) + Yellow + Red + r.Left1;
+    internal static float Start(RoadNode n, int group) => Start(Now(n), group); static float Start(LightRound r, int group) => group == 0 ? r.Left0 : r.Left0 + GreenOf(r, 0) + Yellow + Red + r.Left1;
     static float LeftOf(RoadNode n, int group) => LeftOf(Now(n), group); static float LeftOf(LightRound r, int group) => group == 0 ? r.Left0 : r.Left1;
     /// <summary>Of two arms that face each other, the one that goes first where they take turns.</summary>
     public static bool First(RoadNode n, int leg) { int main = 0; for (int i = 1; i < n.Legs.Length; i++) if (n.Legs[i].E.T.Rank > n.Legs[main].E.T.Rank) main = i; float a = n.Legs[leg].Angle - n.Legs[main].Angle, c = MathF.Cos(a); return MathF.Abs(c) > 0.7f ? c > 0 : MathF.Sin(a) > 0; }

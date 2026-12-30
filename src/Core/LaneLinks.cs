@@ -38,7 +38,7 @@ public static class LaneRules
     /// </summary>
     static List<LaneLink> OnFreeway(RoadNode n, int leg)
     {
-        var res = new List<LaneLink>(); var l = n.Legs[leg]; if (!l.CanArrive) return res; int lanes = l.E.T.Lanes(l.Way), open = Count(n, l, true), exit = -1; bool ramp = l.E.T.IsRamp; void Add(int k, in Leg o, int into) => res.Add(new(l.E.Id, (sbyte)k, o.E.Id, (sbyte)into));
+        var res = new List<LaneLink>(); var l = n.Legs[leg]; if (!l.CanArrive) return res; if (!Parting.Old && Parting.At(n) is { } parts) { int id = l.E.Id; return Parting.Links(n, parts).Where(k => k.From == id).ToList(); } int lanes = l.E.T.Lanes(l.Way), open = Count(n, l, true), exit = -1; bool ramp = l.E.T.IsRamp; void Add(int k, in Leg o, int into) => res.Add(new(l.E.Id, (sbyte)k, o.E.Id, (sbyte)into));
         if (!ramp) for (int j = 0; j < n.Legs.Length; j++) { var o = n.Legs[j]; if (j != leg && o.CanLeave && o.E.T.IsRamp && n.MayCross(leg, j) && Turn(n, leg, j) == 0 && !OnLeft(n, o.E)) exit = open - 1; }
         for (int j = 0; j < n.Legs.Length; j++)
         {
@@ -122,12 +122,14 @@ public static class LaneRules
     public static int Narrow = 1;
     /// <summary>Whether the city may have to join lanes here itself.</summary>
     internal static bool Spare(RoadNode n) { if (n.Shape == JunctionShape.Junction && n.Legs.Length > 2) for (int i = 0; i < n.Legs.Length; i++) if (n.Legs[i].CanArrive && (n.Legs[i].E.T.Lanes(n.Legs[i].Way) > 2 || Lanes.Pocket(n.Legs[i].E, n.Legs[i].Way))) return true; return false; }
+    /// <summary>Only the links that the player set, without those the city looks after itself.</summary>
+    public static LaneLink[] Hand(RoadNode n) => n.Own == null ? n.Links : n.Links.Where(k => !n.Own.Contains(k.From)).ToArray();
     /// <summary>Joins the lanes the city looks after (Shared) anew for the roads there are now, and leaves alone whatever the player joined. A city that was saved knows its own by what they look like.</summary>
     static void Fill(RoadNode n)
     {
-        HashSet<int> own = null; var links = n.Links; for (int i = 0; i < n.Legs.Length; i++)
+        HashSet<int> own = null; var links = n.Links; var split = !Parting.Old && Freeway(n) && Parting.At(n) is { Tells: true } p ? p : (Parting.Place?)null; for (int i = 0; i < n.Legs.Length; i++)
         {
-            if (!n.Legs[i].CanArrive) continue; int id = n.Legs[i].E.Id; var now = Shared(n, i, Narrow); int had = 0; foreach (var k in links) if (k.From == id) had++; bool Same(LaneLink[] q) => q != null && had == q.Length && q.All(k => links.Contains(k)); if (had == 0 && now == null) continue; if (had > 0) { if (n.Own?.Contains(id) != true && !Same(now) && !Same(Shared(n, i, 0)) /* as a city from before 7.2 has it */) continue; links = links.Where(k => k.From != id).ToArray(); } if (now != null) { links = links.Concat(now).ToArray(); (own ??= new()).Add(id); }
+            if (!n.Legs[i].CanArrive) continue; int id = n.Legs[i].E.Id; var now = split != null ? OnFreeway(n, i).ToArray() : Shared(n, i, Narrow); int had = 0; foreach (var k in links) if (k.From == id) had++; bool Same(LaneLink[] q) => q != null && had == q.Length && q.All(k => links.Contains(k)); if (had == 0 && now == null) continue; if (had > 0) { if (n.Own?.Contains(id) != true && !Same(now) && !Same(Shared(n, i, 0)) /* as a city from before 7.2 has it */) continue; links = links.Where(k => k.From != id).ToArray(); } if (now != null) { links = links.Concat(now).ToArray(); (own ??= new()).Add(id); }
         }
         n.Links = links; n.Own = own;
     }

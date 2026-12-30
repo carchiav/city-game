@@ -14,7 +14,7 @@ public partial class RealCity
     void Twins()
     {
         const float half = 8; /* where the two halves of the avenue are: RoadTool.OwnHalf */ int n = 0; var why = new Dictionary<string, List<string>>(); void No(string s, Kn k) { if (!why.TryGetValue(s, out var l)) why[s] = l = new(); l.Add($"{k.P.X:0},{k.P.Y:0}"); }
-        static bool Ground(Kn k) => !k.Edge && k.S.Any(s => !s.Link) && !k.S.Any(s => s.T.Fast && !s.Link); static bool Ramp(St s) => s.Link && s.T.Kind == RoadKind.Ramp && s.A != s.B; static Vector2 Out(St s, Kn k) { float l = Along(s.P), d = Math.Min(40, l); return ((s.A == k ? At(s.P, d).p : At(s.P, l - d).p) - k.P).Normalized(); }
+        static bool Ground(Kn k) => !k.Edge && k.S.Any(s => !s.Link) && !k.S.Any(s => s.T.Fast && !s.Link); static bool Ramp(St s) => s.Link && !s.Branch && s.T.Kind is RoadKind.Ramp or RoadKind.HighwayNarrow && s.A != s.B; static Vector2 Out(St s, Kn k) { float l = Along(s.P), d = Math.Min(40, l); return ((s.A == k ? At(s.P, d).p : At(s.P, l - d).p) - k.P).Normalized(); }
         foreach (var off in _s.Where(s => Ramp(s) && Ground(s.B)).ToList())
         {
             var k1 = off.B; if (!Ground(k1)) continue; var pairs = k1.S.Where(s => Ramp(s) && s.A == k1).Select(on => (on, by: (St)null)).ToList(); foreach (var s in k1.S.Where(s => !s.Link && s.A != s.B && Along(s.P) <= 95)) { var k2 = s.A == k1 ? s.B : s.A; if (Ground(k2)) pairs.AddRange(k2.S.Where(q => Ramp(q) && q.A == k2).Select(q => (q, s))); }

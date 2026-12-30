@@ -282,16 +282,16 @@ public sealed partial class City
     /// <summary>How much a developer type likes a spot, about 0 to 1.2. Growth needs 0.42.</summary>
     public float Score(Dev d, Vector2 p, RoadEdge e) => Appeal(d, SpotFor(d, p, e));
     /// <summary>Everything about a spot that counts in its score. Kept apart from the score itself, so the panel of an empty plot can ask what one better thing would change (PlotWhy.cs).</summary>
-    readonly record struct PlotSpot(float Land, float Air, float Crime, float Noise, float Park, float School, float Health, float Police, float Trip, float Customers, float Freight, float Garbage, float College, float Learned, float NoParking, float NoFire, float Litter);
+    readonly record struct PlotSpot(float Land, float Air, float Crime, float Noise, float Park, float School, float Health, float Police, float Trip, float Customers, float Freight, float Garbage, float College, float Learned, float NoParking, float NoFire, float Litter, float NoSchool, float NoDoctor);
     PlotSpot SpotFor(Dev d, Vector2 p, RoadEdge e)
     {
         int i = W.SimIndex(p.X, p.Y); var h = e?.Hood; float com = e == null ? 1 : Math.Clamp((e.CommuteMin - EasyTrip) / 30f, -0.25f, 1) + (d <= Dev.R3 ? 1.1f * Math.Max(0, e.Jobless - 0.07f) + 0.12f * e.Wear : 0);
-        return new(LandValue[i], Air[i], Crime[i], Noise[i], Math.Min(1, CovPark[i]), CovSchool[i] * 0.6f + CovHigh[i] * 0.4f, CovHealth[i], CovPolice[i], com, e?.Customers ?? 0, e == null ? 1 : Math.Clamp((e.FreightMin - 8f) / 40f, 0, 1), GarbageLoad, CovCollege[i], Education, h == null ? 0 : ParkLack(e), h == null ? 0 : h.Need[(int)NeedKind.Fire], h == null ? 0 : h.Need[(int)NeedKind.Garbage]);
+        return new(LandValue[i], Air[i], Crime[i], Noise[i], Math.Min(1, CovPark[i]), CovSchool[i] * 0.6f + CovHigh[i] * 0.4f, CovHealth[i], CovPolice[i], com, e?.Customers ?? 0, e == null ? 1 : Math.Clamp((e.FreightMin - 8f) / 40f, 0, 1), GarbageLoad, CovCollege[i], Education, h == null ? 0 : ParkLack(e), h == null ? 0 : h.Need[(int)NeedKind.Fire], h == null ? 0 : h.Need[(int)NeedKind.Garbage], h == null ? 0 : h.Need[(int)NeedKind.School] * Minds, h == null ? 0 : h.Need[(int)NeedKind.Health] * Minds);
     }
     static float Appeal(Dev d, in PlotSpot s)
     {
         float lv = s.Land, air = s.Air, cr = s.Crime, no = s.Noise, park = s.Park, sch = s.School, hp = s.Health, po = s.Police, com = s.Trip, cu = s.Customers, fr = s.Freight, g = s.Garbage, college = s.College;
-        return -Drawback(d, s.NoParking, s.NoFire, s.Litter) + d switch
+        return -Drawback(d, s.NoParking, s.NoFire, s.Litter) - (d <= Dev.R3 ? 0.15f * s.NoSchool + 0.11f * s.NoDoctor : 0) + d switch
         {
             Dev.R1 => 0.62f + 0.10f * lv + 0.10f * park + 0.08f * sch + 0.06f * hp - 0.42f * air - 0.20f * cr - 0.15f * no - 0.28f * com - 0.15f * g,
             Dev.R2 => 0.42f + 0.42f * lv + 0.18f * park + 0.16f * sch + 0.10f * hp + 0.06f * po - 0.80f * air - 0.36f * cr - 0.24f * no - 0.30f * com - 0.20f * g,
@@ -579,7 +579,7 @@ public sealed partial class City
         // Replace what stands here only for something clearly bigger, or for a wealthier crowd.
         bool richer = had > 0 && old.All(b => b.State == BuildState.Abandoned || b.Wealth < Lots.WealthOf(dev)) && people >= had * 0.45f;
         if (had > 0 && people < had * 1.7f && !richer) return false;
-        bool tall = zone is Zone.ResTower or Zone.ComTower || zone == Zone.ComHigh && Centers.Count > 0; if (people > Math.Max(Demand[(int)dev], 0) * (tall ? 2.4f : 1.35f) + (tall ? 130 : 26)) return false; // a tower is a bet on next year
+        bool tall = zone is Zone.ResTower or Zone.ComTower || zone == Zone.ComHigh && Centers.Count > 0; float heart = tall && Centers.Count > 0 ? Math.Clamp(1.4f - 1.4f * FromCenter(at.C), 0, 1) : 0; if (people > Math.Max(Demand[(int)dev], 0) * (tall ? 2.4f + 3 * heart : 1.35f) + (tall ? 130 + 700 * heart : 26)) return false; // a tower is a bet on next year, and the best address is worth the biggest bet: or towers halfway out take the demand first and the middle stays empty
         foreach (var b in old) Unregister(b);
 
         int seed = _rng.Next(1, 1 << 20); var e = st.E; float sm = e.C.Closest((quad[0] + quad[1]) * 0.5f, out _);
@@ -640,7 +640,8 @@ public sealed partial class City
     // ------------------------------------------------------------ power, water, garbage
 
     /// <summary>Free county pickup, and how much more a private hauler will take for a steep price.</summary>
-    public const float CountyHaul = 6, HaulerMax = 42; public float Hauled; /* what one unit inside the simulation is in the real world */ public const float MW = 0.25f, Tonnes = 7f; readonly Dictionary<int, (float power, float water)> _ratio = new();
+    public const float CountyHaul = 6, HaulerMax = 42; public float Hauled; /* what one unit inside the simulation is in the real world */ public const float MW = 0.25f, Tonnes = 7f; readonly Dictionary<int, (float power, float water)> _ratio = new(); /// <summary>Whether no road leads from a building to any power plant, though the city has one.</summary>
+    public bool CutOff(Building b) => !Guest && PowerMade > 0 && (b.Edge == null || _ratio.GetValueOrDefault(b.Edge.Comp).power <= 0);
     public bool HasPower(int comp) => _ratio.TryGetValue(comp, out var r) && r.power > 0.4f;
     public bool HasWater(int comp) => _ratio.TryGetValue(comp, out var r) && r.water > 0.4f;
 

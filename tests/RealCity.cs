@@ -217,7 +217,7 @@ public partial class RealCity : Node // the second half is RealFill.cs
     }
     void Lanes()
     {
-        int yes = 0; var no = new Dictionary<string, int>(); foreach (var n in _c.Net.Nodes.Values.ToArray()) { if (!_c.Net.Nodes.ContainsKey(n.Id)) continue; foreach (var e in City.RampsAt(n).ToArray()) { if (MergeLane.Length(n, e) > 1 || MergeLane.Own(n, e)) continue; if (_c.SetMergeLane(n, e, MergeLane.Auto) is { } why) no[why] = no.GetValueOrDefault(why) + 1; else yes++; } } Say($"{yes} merge lanes; not: " + string.Join("; ", no.Select(x => $"{x.Value} {x.Key}")));
+        int yes = 0; var no = new Dictionary<string, int>(); foreach (var n in _c.Net.Nodes.Values.ToArray()) { if (!_c.Net.Nodes.ContainsKey(n.Id)) continue; foreach (var e in City.RampsAt(n).ToArray()) { if (MergeLane.Length(n, e) > 1 || MergeLane.Own(n, e)) continue; if (_c.SetMergeLane(n, e, MergeLane.Auto) is { } why) no[why] = no.GetValueOrDefault(why) + 1; else yes++; } } int even = 0, own = 0; foreach (var n in _c.Net.Nodes.Values.ToArray()) if (_c.Net.Nodes.ContainsKey(n.Id) && Parting.At(n) is { Even: true }) { even++; if (_c.SpreadAt(n)) own++; } Say($"{even} places where a freeway parts or joins with as many lanes as before, {own} of them bent onto their own lanes"); Say($"{yes} merge lanes; not: " + string.Join("; ", no.Select(x => $"{x.Value} {x.Key}")));
     }
     /// <summary>--draw "x,z,size;..." with --out folder: the pieces as they lie, wide as they are; short ones red, junctions yellow, joints white.</summary>
     void Draw()

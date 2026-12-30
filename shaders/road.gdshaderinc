@@ -26,20 +26,20 @@ varying vec3 v_w;
 varying float v_top;
 
 // Indexed by RoadKind: street, road, one-way, avenue, highway, ramp, path, four-lane road, wide one-way, boulevard, wide highway, rail, subway, angled parking, one-way angled parking,
-// then road, avenue, four-lane road and boulevard with an extra lane each way instead of parking, two-lane highway, four-lane highway, narrow highway, promenade.
-const float ASPH[23] = float[](4.8, 5.6, 5.6, 11.0, 7.3, 3.3, 1.5, 8.4, 5.2, 14.2, 9.1, 4.6, 3.1, 8.9, 8.8, 5.6, 11.0, 8.4, 14.2, 6.3, 10.8, 5.5, 6.5);
-const float PARK[23] = float[](1.9, 2.2, 2.2, 2.4, 0.0, 0.0, 0.0, 2.0, 0.0, 2.3, 0.0, 0.0, 0.0, 5.3, 5.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-const float LANEW[23] = float[](2.9, 3.4, 3.4, 3.3, 3.6, 3.8, 1.5, 3.2, 3.3, 3.3, 3.6, 4.4, 4.6, 3.6, 3.5, 2.8, 3.0, 2.8, 3.05, 3.7, 3.6, 3.6, 6.5);
-const float MEDH[23] = float[](0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 2.0, 0.0, 1.2, 0.0, 0.0);
-const int LANES[23] = int[](1, 1, 2, 2, 3, 1, 1, 2, 3, 3, 4, 1, 1, 1, 2, 2, 3, 3, 4, 1, 2, 2, 1); // each way, or all of them on one-way roads
-const int ONEW[23] = int[](0, 0, 1, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0);
+// then road, avenue, four-lane road and boulevard with an extra lane each way instead of parking, two-lane highway, four-lane highway, narrow highway, promenade, highways with five and six lanes.
+const float ASPH[25] = float[](4.8, 5.6, 5.6, 11.0, 7.3, 3.3, 1.5, 8.4, 5.2, 14.2, 9.1, 4.6, 3.1, 8.9, 8.8, 5.6, 11.0, 8.4, 14.2, 6.3, 10.8, 5.5, 6.5, 10.9, 12.7);
+const float PARK[25] = float[](1.9, 2.2, 2.2, 2.4, 0.0, 0.0, 0.0, 2.0, 0.0, 2.3, 0.0, 0.0, 0.0, 5.3, 5.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+const float LANEW[25] = float[](2.9, 3.4, 3.4, 3.3, 3.6, 3.8, 1.5, 3.2, 3.3, 3.3, 3.6, 4.4, 4.6, 3.6, 3.5, 2.8, 3.0, 2.8, 3.05, 3.7, 3.6, 3.6, 6.5, 3.6, 3.6);
+const float MEDH[25] = float[](0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 2.0, 0.0, 1.2, 0.0, 0.0, 0.0, 0.0);
+const int LANES[25] = int[](1, 1, 2, 2, 3, 1, 1, 2, 3, 3, 4, 1, 1, 1, 2, 2, 3, 3, 4, 1, 2, 2, 1, 5, 6); // each way, or all of them on one-way roads
+const int ONEW[25] = int[](0, 0, 1, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1);
 // Flags on a stretch of road
 const int F_STOP_A = 1, F_STOP_B = 2, F_JUNCTION = 4, F_BUS = 8, F_TRAM = 16, F_NOPARK = 32, F_TURN_A = 64, F_TURN_B = 128, F_NOTRUCK = 256, F_RIGHT_A = 512, F_RIGHT_B = 1024, F_GRASS = 2048, F_PAVED = 4096, F_ON_A = 8192, F_ON_B = 16384, F_BEND = 32768; // ON: the same street goes on at this end
 const int F_LOOP_A = 65536, F_LOOP_B = 131072, F_SWAP_A = 262144, F_SWAP_B = 524288, F_RAIL_A = 1048576, F_RAIL_B = 2097152; // streetcars turn back at this end: around a loop, or over to the other track. The numbers are those of TramTurns.cs
 const int F_BARE = 4194304; // no lines of its own: LanePaint.cs draws them from the lanes
-const float LOOPR[23] = float[](0.0, 0.0, 0.0, 9.4, 0.0, 0.0, 0.0, 0.0, 0.0, 12.4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 9.4, 0.0, 12.4, 0.0, 0.0, 0.0, 0.0);
+const float LOOPR[25] = float[](0.0, 0.0, 0.0, 9.4, 0.0, 0.0, 0.0, 0.0, 0.0, 12.4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 9.4, 0.0, 12.4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
 // How wide the grass beside the kerb is.
-const float VERGE[23] = float[](1.15, 0.0, 0.0, 1.6, 0.0, 0.0, 0.0, 1.0, 0.0, 2.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.6, 1.0, 2.0, 0.0, 0.0, 0.0, 0.0);
+const float VERGE[25] = float[](1.15, 0.0, 0.0, 1.6, 0.0, 0.0, 0.0, 1.0, 0.0, 2.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.6, 1.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
 const float LOOP_SET = 4.0, LOOP_EASE = 12.0, OPEN_FROM = 1.8, OPEN_TO = 7.6;
 const float POCKET = 40.0, TAPER = 12.0; // length of a turn pocket and of the bit where it opens; the same numbers steer the cars (Lanes.cs)
 void vertex() {
@@ -143,7 +143,7 @@ void paint(int t, float x, float s, float d0, float d1, int fl, int slot, out fl
 	bool stopA = (fl & F_STOP_A) != 0, stopB = (fl & F_STOP_B) != 0, pocketA = (fl & F_TURN_A) != 0, pocketB = (fl & F_TURN_B) != 0;
 	float mergeR = 0.0, mergeL = 0.0; if (t == 4 || t == 10 || t >= 19) { if (pocketB) mergeR = merge_open(d0, d1, (fl & F_RIGHT_A) != 0, (fl & F_RIGHT_B) != 0); if (pocketA) mergeL = merge_open(d1, d0, (fl & F_GRASS) != 0, (fl & F_PAVED) != 0); }
 	bool offR = (fl & F_LOOP_A) != 0, offL = (fl & F_LOOP_B) != 0; // on highways: the merge lane on that side ends in an exit
-	if (t == 4 || t == 10 || t == 21) {
+	if (t == 4 || t == 10 || t == 21 || t >= 23) {
 		float e = 0.5 * float(n) * lw + 0.15;
 		for (int i = 1; i < n; i++) white = max(white, stripe(x, (float(i) - 0.5 * float(n)) * lw, 0.065, fx) * dashes(s, 3.5, 12.0, fs));
 		white = max(white, edge_line(x, e, lw, mergeR, (fl & F_ON_A) != 0, offR, s, fx, fs)); if (offR) white = max(white, exit_arrows(x - e - 0.5 * lw, d1)); yellow = stripe(x, -e, 0.08, fx) * ((fl & F_ON_B) != 0 ? dashes(s, 1.0, 4.0, fs) : 1.0); return;
@@ -215,7 +215,7 @@ float repairs(float x, float s, float old, float seed, float px) {
 
 void fragment() {
 	int surf = int(v_surf.x + 0.5);
-	int type = clamp(int(v_c.x + 0.5), 0, 22);
+	int type = clamp(int(v_c.x + 0.5), 0, 24);
 	int fl = int(v_c.w + 0.5);
 	// What the player chose for the strip beside the kerb: grass where there was paving, or paving where there was grass.
 	if (surf == 2 && (fl & F_GRASS) != 0 && abs(UV.x) < ASPH[type] + 1.45) surf = 4; if (surf == 4 && (fl & F_PAVED) != 0) surf = 2;

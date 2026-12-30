@@ -89,7 +89,7 @@ public sealed partial class City
     /// <summary>The road this one would lie in if it were made this wide; null when there is room.</summary>
     RoadEdge InTheWay(RoadEdge e, RoadType t)
     {
-        for (float s = e.CutA + 2; s < e.Length - e.CutB - 2; s += 4) { var p = e.C.At(s); foreach (var o in Net.EdgesIn(new Rect2(p, Vector2.Zero).Grow(t.Half))) { if (o == e || o.T.IsPath || o.A == e.A || o.A == e.B || o.B == e.A || o.B == e.B) continue; float q = o.C.Closest(p, out float d); if (d < t.Half + o.T.Half - 1 && d > e.T.Half + o.T.Half - 1 && MathF.Abs(o.HeightAt(q) - e.HeightAt(s)) < 4.5f) return o; } }
+        var half = OtherHalf(e); for (float s = e.CutA + 2; s < e.Length - e.CutB - 2; s += 4) { var p = e.C.At(s); foreach (var o in Net.EdgesIn(new Rect2(p, Vector2.Zero).Grow(t.Half))) { if (o == e || o.T.IsPath || half.Contains(o) || o.A == e.A || o.A == e.B || o.B == e.A || o.B == e.B) continue; float q = o.C.Closest(p, out float d); if (d < t.Half + o.T.Half - 1 && d > e.T.Half + o.T.Half - 1 && MathF.Abs(o.HeightAt(q) - e.HeightAt(s)) < 4.5f) return o; } }
         return null;
     }
 }

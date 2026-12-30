@@ -93,7 +93,7 @@ public sealed partial class City
     /// <summary>What the grant is for a city of this size: the root of how much bigger it is than the smallest that gets the offer, at most four times.</summary>
     public double SideGrant(int k) { var g = SideGoals[k]; return Math.Round(g.Grant * Prices * Math.Clamp(Math.Sqrt(Population / (double)g.Base), 1, 4) / 1e5) * 1e5; }
     public static double SideFirst(double grant) => Math.Round(grant / 3 / 1e4) * 1e4;
-    bool InSlump => Shock < -0.05f || ChapterNo == 4;
+    internal bool InSlump => Shock < -0.05f || ChapterNo == 4;
     /// <summary>Which side goals could be offered at this moment.</summary>
     public IEnumerable<int> SideFit() { for (int k = 0; k < SideGoals.Length; k++) { var g = SideGoals[k]; if (Population < g.People || InSlump && !g.Cheap || Aims.Any(r => r.K == k) || SideLog.Any(l => l.K == k && Day - l.Day < SideAgain)) continue; if (g.Fits(this, g.Now(this))) yield return k; } }
 

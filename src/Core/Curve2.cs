@@ -215,9 +215,9 @@ public static class PathMaker
     /// The way of a ramp from p to q. Where it leaves or joins a highway it peels off along one long gentle bend until it is clear of it, and only then turns
     /// towards where it goes. Of all the ways that fit, the one whose tightest bend is the widest wins. Null when there is no room for any.
     /// </summary>
-    public static List<Curve2> Slip(Vector2 p, Vector2? dp, Main? from, Vector2 q, Vector2? dq, Main? to)
+    public static List<Curve2> Slip(Vector2 p, Vector2? dp, Main? from, Vector2 q, Vector2? dq, Main? to, bool wide = false)
     {
-        p = from?.At ?? p; q = to?.At ?? q; List<Curve2> won = null; float top = 0; const float least = 30; foreach (float r in new[] { 420f, 320f, 240f, 180f, 130f, 95f, 70f })
+        p = from?.At ?? p; q = to?.At ?? q; List<Curve2> won = null; float top = 0; const float least = 30; foreach (float r in wide ? new[] { 1100f, 800f, 600f, 420f, 320f, 240f, 180f, 130f, 95f, 70f } /* whole highways part and join in much longer bends */ : new[] { 420f, 320f, 240f, 180f, 130f, 95f, 70f })
         {
             var a = p; var da = dp; var b = q; var db = dq; Curve2? first = null, last = null;
             if (from is { } f) { if (Peel(p, f.Dir, f, f.Side, q, r) is not { } c) continue; first = c; a = c.B; da = c.Dir(c.Length); }
@@ -225,7 +225,7 @@ public static class PathMaker
             if (da is { } u && u.Dot(b - a) < 0.1f * a.DistanceTo(b) || db is { } w && w.Dot(b - a) < 0.1f * a.DistanceTo(b)) continue;
             var mid = Smooth(a, da, b, db); if (mid == null || mid.Exists(c => c.IsArc && (c.R < least || MathF.Abs(c.Sweep) > 2.4f))) continue; if (da is { } d1 && mid[0].Dir(0).Dot(d1) < 0.999f || db is { } d2 && mid[^1].Dir(mid[^1].Length).Dot(d2) < 0.999f) continue;
             var all = new List<Curve2>(); if (first is { } x) all.Add(x); all.AddRange(mid); if (last is { } y) all.Add(y);
-            float worst = Math.Min(200, r); foreach (var c in mid) if (c.IsArc && MathF.Abs(c.Sweep) > 0.03f) worst = Math.Min(worst, c.R); if (worst > top * 1.05f) { top = worst; won = all; }
+            float worst = Math.Min(wide ? 600 : 200, r); foreach (var c in mid) if (c.IsArc && MathF.Abs(c.Sweep) > 0.03f) worst = Math.Min(worst, c.R); if (worst > top * 1.05f) { top = worst; won = all; }
         }
         return won ?? ((from ?? to) is { } main && (from?.Dir ?? dp) is { } go && (to?.Dir ?? dq) is { } come ? Loop(p, go, q, come, main.Side) : null);
         static Curve2? Peel(Vector2 at, Vector2 dir, Main m, float side, Vector2 goal, float r)

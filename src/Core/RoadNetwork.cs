@@ -5,7 +5,7 @@ using Godot;
 
 namespace CityGame;
 
-public enum RoadKind : byte { Street, Road, OneWay, Avenue, Highway, Ramp, Path, Road4, OneWay3, Boulevard, HighwayWide, Rail, Subway, Angled, AngledOneWay, RoadWide, AvenueWide, Road4Wide, BoulevardWide, Highway1, Highway2, HighwayNarrow, /* a foot path as wide as a road */ Promenade, Count }
+public enum RoadKind : byte { Street, Road, OneWay, Avenue, Highway, Ramp, Path, Road4, OneWay3, Boulevard, HighwayWide, Rail, Subway, Angled, AngledOneWay, RoadWide, AvenueWide, Road4Wide, BoulevardWide, Highway1, Highway2, HighwayNarrow, /* a foot path as wide as a road */ Promenade, /* one-way highways with five and six lanes */ Highway5, Highway6, Count }
 
 /// <summary>What the player has added to a stretch of road. Saved with it, and drawn by the road shader.</summary>
 [Flags] public enum RoadOpt : ushort { None = 0, BusLane = 1, Tram = 2, NoParking = 4, TurnA = 8, TurnB = 16, NoTrucks = 32, /* what grows beside the lanes: trees when neither is set, both together are shrubs */ Grass = 64, Paved = 128, Verge = 192, /* streetcar track in one direction only, along the road or against it; with neither there is a track each way */ TramFwd = 256, TramBack = 512, OneRail = 768, /* the outer lane is parking outside rush hour (RushLane.cs) */ RushLane = 1024 }
@@ -29,7 +29,7 @@ public sealed class RoadType
     public int Rank;
     public bool OneWay => Back == 0;
     public bool IsPath => Kind is RoadKind.Path or RoadKind.Promenade;
-    public bool Fast => Kind is RoadKind.Highway or RoadKind.Ramp or RoadKind.HighwayWide or RoadKind.HighwayNarrow or RoadKind.Highway1 or RoadKind.Highway2; /// <summary>One-way highways and ramps: traffic joins and leaves in motion, nobody ever stops.</summary>
+    public bool Fast => Kind is RoadKind.Highway or RoadKind.Ramp or RoadKind.HighwayWide or RoadKind.HighwayNarrow or RoadKind.Highway1 or RoadKind.Highway2 or RoadKind.Highway5 or RoadKind.Highway6; /// <summary>One-way highways and ramps: traffic joins and leaves in motion, nobody ever stops.</summary>
     public bool Merges => Fast && OneWay; /// <summary>The road this one is a repainted version of. Same width, same kerbs, one more lane each way instead of parking.</summary>
     public RoadKind Shape => Kind switch { RoadKind.RoadWide => RoadKind.Road, RoadKind.AvenueWide => RoadKind.Avenue, RoadKind.Road4Wide => RoadKind.Road4, RoadKind.BoulevardWide => RoadKind.Boulevard, _ => Kind };
     /// <summary>The version with an extra lane each way where cars used to park, or null when there is no room for one.</summary>
@@ -69,9 +69,9 @@ public sealed class RoadType
             Half = 8, Asphalt = 5.6f, LaneW = 3.4f, Parking = 2.2f, Fwd = 2, Back = 0, SpeedKmh = 55, Capacity = 7000, CostPerM = 2.4f, UpkeepPerM = 0.020f, MaxGrade = 0.16f, Zonable = true, HasWalk = true, Rank = 2 },
         new() { Kind = RoadKind.Avenue, Name = "Avenue", Blurb = "Four lanes with a planted median. Carries heavy traffic through the city.",
             Half = 16, Asphalt = 11f, MedianHalf = 2f, LaneW = 3.3f, Parking = 2.4f, Fwd = 2, Back = 2, SpeedKmh = 65, Capacity = 8200, CostPerM = 5.0f, UpkeepPerM = 0.045f, MaxGrade = 0.12f, Zonable = true, HasWalk = true, Trees = true, Rank = 4 },
-        new() { Kind = RoadKind.Highway, Name = "Highway", Blurb = "Three fast one-way lanes. No zoning or walking alongside. Build one each way.",
+        new() { Kind = RoadKind.Highway, Name = "Highway, 3 lanes", Blurb = "Three fast one-way lanes. No zoning or walking alongside. Build one each way.",
             Half = 8, Asphalt = 7.3f, LaneW = 3.6f, Fwd = 3, Back = 0, SpeedKmh = 110, Capacity = 21000, CostPerM = 9.0f, UpkeepPerM = 0.080f, MaxGrade = 0.09f, Rank = 6 },
-        new() { Kind = RoadKind.Ramp, Name = "Highway ramp", Blurb = "One-way single lane that joins highways to city roads.",
+        new() { Kind = RoadKind.Ramp, Name = "Highway, 1 lane", Blurb = "A single one-way lane: the usual ramp between a highway and city roads.",
             Half = 4, Asphalt = 3.3f, LaneW = 3.8f, Fwd = 1, Back = 0, SpeedKmh = 60, Capacity = 6000, CostPerM = 5.0f, UpkeepPerM = 0.040f, MaxGrade = 0.15f, Rank = 5 },
         new() { Kind = RoadKind.Path, Name = "Foot path", Blurb = "For walking only. A short cut between streets gets people out of their cars, and parks can sit along it.",
             Half = 2, Asphalt = 1.5f, LaneW = 1.5f, Fwd = 1, Back = 1, SpeedKmh = 5, Capacity = 1e6f, CostPerM = 0.35f, UpkeepPerM = 0.002f, MaxGrade = 0.25f, HasWalk = true },
@@ -81,7 +81,7 @@ public sealed class RoadType
             Half = 8, Asphalt = 5.2f, LaneW = 3.3f, Fwd = 3, Back = 0, SpeedKmh = 60, Capacity = 10400, MaxGrade = 0.14f, Zonable = true, HasWalk = true, Rank = 3 },
         new() { Kind = RoadKind.Boulevard, Name = "Boulevard", Blurb = "Three lanes each way around a planted median. For the heaviest traffic short of a highway.",
             Half = 20, Asphalt = 14.2f, MedianHalf = 2f, LaneW = 3.3f, Parking = 2.3f, Fwd = 3, Back = 3, SpeedKmh = 70, Capacity = 12400, MaxGrade = 0.10f, Zonable = true, HasWalk = true, Trees = true, Rank = 5 },
-        new() { Kind = RoadKind.HighwayWide, Name = "Wide highway", Blurb = "Four fast one-way lanes, for when three are full.",
+        new() { Kind = RoadKind.HighwayWide, Name = "Highway, 4 lanes", Blurb = "Four fast one-way lanes, for when three are full. It can part into two highways with two lanes each, or any others: every lane runs straight on into one of them.",
             Half = 10, Asphalt = 9.1f, LaneW = 3.6f, Fwd = 4, Back = 0, SpeedKmh = 110, Capacity = 28000, MaxGrade = 0.09f, Rank = 7 },
         new() { Kind = RoadKind.Rail, Name = "Railway", Blurb = "Double track. Carries the train lines you draw between the stations it joins. Where it reaches the map edge, freight goes by train too.",
             Half = 6, Asphalt = 4.6f, LaneW = 4.4f, Fwd = 1, Back = 1, SpeedKmh = 110, Capacity = 1e6f, MaxGrade = 0.045f, MinRadius = 70 },
@@ -99,14 +99,18 @@ public sealed class RoadType
             Half = 12, Asphalt = 8.4f, LaneW = 2.8f, Fwd = 3, Back = 3, SpeedKmh = 55, Capacity = 9600, MaxGrade = 0.14f, Zonable = true, HasWalk = true, Trees = true, Rank = 4 },
         new() { Kind = RoadKind.BoulevardWide, Name = "Boulevard, extra lanes", Blurb = "Four lanes each way instead of three and parking.",
             Half = 20, Asphalt = 14.2f, MedianHalf = 2f, LaneW = 3.05f, Fwd = 4, Back = 4, SpeedKmh = 70, Capacity = 15600, MaxGrade = 0.10f, Zonable = true, HasWalk = true, Trees = true, Rank = 6 },
-        new() { Kind = RoadKind.Highway1, Name = "Two-lane highway", Blurb = "One fast lane each way on a single road, with shoulders. For long links through open country. Side roads meet it at a stop sign or lights, ramps join on the right.",
+        new() { Kind = RoadKind.Highway1, Name = "Two-way highway, 2 lanes", Blurb = "One fast lane each way on a single road, with shoulders. For long links through open country. Side roads meet it at a stop sign or lights, ramps join on the right.",
             Half = 8, Asphalt = 6.3f, LaneW = 3.7f, Fwd = 1, Back = 1, SpeedKmh = 90, Capacity = 7600, MaxGrade = 0.10f, Rank = 6 },
-        new() { Kind = RoadKind.Highway2, Name = "Four-lane highway", Blurb = "Two fast lanes each way with a barrier between them, built as one road. Ramps join on the right, bigger roads can cross it at lights.",
+        new() { Kind = RoadKind.Highway2, Name = "Two-way highway, 4 lanes", Blurb = "Two fast lanes each way with a barrier between them, built as one road. Ramps join on the right, bigger roads can cross it at lights.",
             Half = 12, Asphalt = 10.8f, MedianHalf = 1.2f, LaneW = 3.6f, Fwd = 2, Back = 2, SpeedKmh = 105, Capacity = 16500, MaxGrade = 0.09f, Rank = 7 },
-        new() { Kind = RoadKind.HighwayNarrow, Name = "Narrow highway", Blurb = "Two fast one-way lanes. For quieter links, and for interchanges: two ramps can part from it or run into it, each with a lane of its own. Where it joins a highway from the right, both lanes run on beside it and end one after the other.",
+        new() { Kind = RoadKind.HighwayNarrow, Name = "Highway, 2 lanes", Blurb = "Two fast one-way lanes. For quieter links, and for wide ramps: it can leave a bigger highway or join it. Where it joins from the right, both lanes run on beside it and end one after the other.",
             Half = 6.2f, Asphalt = 5.5f, LaneW = 3.6f, Fwd = 2, Back = 0, SpeedKmh = 100, Capacity = 14000, MaxGrade = 0.09f, Rank = 6 },
         new() { Kind = RoadKind.Promenade, Name = "Promenade", Blurb = "A paved walk as wide as a street, with benches and lamps. For the middle of a campus, a park or a waterfront, where crowds go on foot.",
             Half = 8, Asphalt = 6.5f, LaneW = 6.5f, Fwd = 1, Back = 1, SpeedKmh = 5, Capacity = 1e6f, MaxGrade = 0.16f, MinRadius = 14, HasWalk = true },
+        new() { Kind = RoadKind.Highway5, Name = "Highway, 5 lanes", Blurb = "Five fast one-way lanes, for the busiest stretches between big interchanges.",
+            Half = 11.8f, Asphalt = 10.9f, LaneW = 3.6f, Fwd = 5, Back = 0, SpeedKmh = 110, Capacity = 35000, MaxGrade = 0.09f, Rank = 7 },
+        new() { Kind = RoadKind.Highway6, Name = "Highway, 6 lanes", Blurb = "Six fast one-way lanes. As wide as a highway gets.",
+            Half = 13.6f, Asphalt = 12.7f, LaneW = 3.6f, Fwd = 6, Back = 0, SpeedKmh = 110, Capacity = 42000, MaxGrade = 0.09f, Rank = 7 },
     };
     public static RoadType Of(RoadKind k) => All[(int)k];
 }
@@ -481,7 +485,7 @@ public sealed partial class RoadNetwork
     /// <summary>The same road under a new number: lanes joined to it by hand stay joined.</summary>
     public static void Rename(RoadNode n, int was, int now)
     {
-        if (n.Links.Length == 0) return; n.Links = n.Links.Select(k => new LaneLink(k.From == was ? now : k.From, k.Lane, k.To == was ? now : k.To, k.Into)).ToArray(); if (n.Known != null && n.Known.Remove(was)) n.Known.Add(now); if (n.Wide != null && n.Wide.Remove(was, out int lanes)) n.Wide[now] = lanes;
+        if (n.Links.Length == 0) return; n.Links = n.Links.Select(k => new LaneLink(k.From == was ? now : k.From, k.Lane, k.To == was ? now : k.To, k.Into)).ToArray(); if (n.Known != null && n.Known.Remove(was)) n.Known.Add(now); if (n.Wide != null && n.Wide.Remove(was, out int lanes)) n.Wide[now] = lanes; if (n.Own != null && n.Own.Remove(was)) n.Own.Add(now); /* or what the city joined itself would count as joined by hand from then on */
     }
     /// <summary>This road has other lanes now: what was joined to them starts over.</summary>
     static void Forget(RoadNode n, int id) { if (n.Links.Length > 0) n.Links = n.Links.Where(k => k.From != id && k.To != id).ToArray(); }
@@ -511,7 +515,7 @@ public sealed partial class RoadNetwork
         foreach (var n in nodes) Layout(n);
         var edges = new HashSet<RoadEdge>(_dirtyE);
         foreach (var n in nodes) foreach (var e in n.Edges) edges.Add(e);
-        foreach (var e in edges) { var (a, b) = (e.CutA, e.CutB); FixCuts(e); /* the far end may have got more or less room: it is drawn anew as well */ if (MathF.Abs(e.CutA - a) > 0.01f) nodes.Add(e.A); if (MathF.Abs(e.CutB - b) > 0.01f) nodes.Add(e.B); } foreach (var e in edges) e.Tapers = MergeLane.Tapers(e); foreach (var n in nodes.Concat(edges.SelectMany(e => new[] { e.A, e.B })).Distinct()) if (n.Links.Length > 0 || n.Exits.Length > 0 || LaneRules.Spare(n)) LaneRules.Settle(n); ByHand = Nodes.Values.Any(n => n.Exits.Length > 0);
+        foreach (var e in edges) { var (a, b) = (e.CutA, e.CutB); FixCuts(e); /* the far end may have got more or less room: it is drawn anew as well */ if (MathF.Abs(e.CutA - a) > 0.01f) nodes.Add(e.A); if (MathF.Abs(e.CutB - b) > 0.01f) nodes.Add(e.B); } foreach (var e in edges) e.Tapers = MergeLane.Tapers(e); foreach (var n in nodes.Concat(edges.SelectMany(e => new[] { e.A, e.B })).Distinct()) if (n.Links.Length > 0 || n.Exits.Length > 0 || LaneRules.Spare(n) || !Parting.Old && Parting.At(n) is { Tells: true }) LaneRules.Settle(n); ByHand = Nodes.Values.Any(n => n.Exits.Length > 0);
         var rect = _dirtyRect ?? new Rect2(); var removed = new HashSet<int>(_removed);
         _dirtyE.Clear(); _dirtyN.Clear(); _removed.Clear(); _dirtyRect = null; Places = _dirtyRects.Count == 0 ? new[] { rect } : Together(_dirtyRects); _dirtyRects.Clear();
         Changed?.Invoke(edges, nodes, removed, rect);
@@ -529,7 +533,7 @@ public sealed partial class RoadNetwork
         float wide = n.Edges.Max(e => e.T.Half) + 5f;
         // Where a ramp slips off a highway or on to it both simply follow the slope: a level spot there would be a bump, and each would have its own.
         // The same for two lanes that join (TwinLane): the highway gets wider there, was levelled a second time, and then too steep for the two lanes to stay beside it.
-        Vector2 Out(RoadEdge e) => e.A == n ? e.C.Dir(0) : -e.C.Dir(e.Length); if (roads > 2 && n.Edges.All(e => !e.T.IsPath) && n.Edges.Any(e => e.T.Kind == RoadKind.Ramp || TwinLane.Is(n, e)) && (n.Edges.Count(e => e.T.Kind != RoadKind.Ramp) == 2 || n.Edges.All(e => e.T.Merges)) && n.Edges.All(e => MathF.Abs(Out(e).Dot(Out(n.Edges[0]))) > 0.97f)) roads = 2;
+        Vector2 Out(RoadEdge e) => e.A == n ? e.C.Dir(0) : -e.C.Dir(e.Length); if (roads > 2 && n.Edges.All(e => !e.T.IsPath) && n.Edges.Any(e => e.T.Kind == RoadKind.Ramp || TwinLane.Is(n, e) || Parting.Aside(n, e)) && (n.Edges.Count(e => e.T.Kind != RoadKind.Ramp) == 2 || n.Edges.All(e => e.T.Merges)) && n.Edges.All(e => MathF.Abs(Out(e).Dot(Out(n.Edges[0]))) > 0.97f)) roads = 2;
         foreach (var e in n.Edges)
         {
             // A path joining a road never flattens the road, only itself.
@@ -652,7 +656,7 @@ public sealed partial class RoadNetwork
             {
                 // Roads that leave in the same direction (ramps) sort by which way they curve away.
                 var l = legs[i]; float s = Math.Min(20, l.E.Length * 0.5f);
-                l.Angle += 0.05f * MathF.Atan2((l.At(s) - n.P).Dot(l.Right(0)), s); legs[i] = l;
+                l.Angle += 0.05f * MathF.Atan2((l.At(s) - n.P).Dot(l.Right(0)), s); if (MathF.Abs(l.Angle) > MathF.PI) for (int j = 0; j < legs.Count; j++) if (j != i && MathF.Cos(legs[j].Angle - l.Angle) > 0.95f) { l.Angle -= MathF.CopySign(MathF.Tau, l.Angle); break; } /* two that come in from due west side by side lie on either side of the seam. One alone stays the first or last arm it always was: the signals go by that. */ legs[i] = l;
             }
         legs.Sort((a, b) => a.Angle.CompareTo(b.Angle));
         var L = legs.ToArray(); int k = L.Length;

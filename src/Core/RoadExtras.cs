@@ -144,7 +144,7 @@ public sealed partial class City
             var g = e.C.Bounds(e.Side + 4); for (int z = Math.Max(0, (int)(g.Position.Y / 4)); z <= Math.Min(W.HN - 1, (int)(g.End.Y / 4) + 1); z++) for (int x = Math.Max(0, (int)(g.Position.X / 4)); x <= Math.Min(W.HN - 1, (int)(g.End.X / 4) + 1); x++)
             {
                 var p = new Vector2(x * 4, z * 4); RoadEdge best = null; float bd = 2.9f, at = 0; foreach (var f in Net.EdgesIn(new Rect2(p, Vector2.Zero).Grow(3))) { if (f.T.IsSubway) continue; float s = f.C.Closest(p, out float d); if (f.BridgeAt(s)) continue; d -= f.Side; if (d < bd) { bd = d; best = f; at = s; } }
-                if (best != null && bad.Contains(best)) Hf.H[z * W.HN + x] = best.HeightAt(at) - 0.2f;
+                if (best != null && bad.Contains(best)) Hf.H[z * W.HN + x] = Math.Min(best.HeightAt(at) - 0.2f, RoadTop(p)); // a lower road beside it must stay clear, too
             }
         }
         return bad.Count;

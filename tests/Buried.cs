@@ -33,8 +33,8 @@ public partial class Buried : Node
         var v = new Vector2(bx, bz) * W.HStep; float hv = _c.Hf.H[bz * W.HN + bx]; float q = e.C.Closest(v, out float d), beside = d - Wide(e); bool own = e.BridgeAt(q);
         var near = _c.Net.EdgesIn(new Rect2(v, Vector2.Zero).Grow(40)).Concat(_c.Rail.EdgesIn(new Rect2(v, Vector2.Zero).Grow(40))).Where(f => f != e && !f.T.IsSubway).Select(f => { float z = f.C.Closest(v, out float dd); return (f, z, dd, y: f.HeightAt(z), br: f.BridgeAt(z), pad: f.Side + 4.4f); }).Where(f => f.dd < f.pad + 6).OrderBy(f => f.dd - f.pad).ToList();
         var lot = _c.BuildingsIn(new Rect2(v, Vector2.Zero).Grow(4)).FirstOrDefault(b => Poly.Contains(b.Ground, v, -2.9f));
-        float cap = beside <= 0 ? e.HeightAt(q) - 0.2f : e.HeightAt(q) - 0.1f + 0.2f * beside / Math.Max(0.1f, W.HStep + 0.6f - beside);
-        string why = own ? "its own bridge begins there" : beside >= W.HStep + 0.5f ? "beyond the edge" : hv > cap + 0.03f ? lot != null ? "raised later, a lot" : near.Any(f => f.dd < f.pad && !f.br && MathF.Abs(f.y - 0.2f - hv) < 0.05f) ? "raised later, at the height of another road" : "raised later, else" : "as wanted";
+        float cap = RoadPlanner.Most(e, q, d);
+        string why = own ? "its own bridge begins there" : cap > 1e8f ? "beyond the edge" : hv > cap + 0.03f ? lot != null ? "raised later, a lot" : near.Any(f => f.dd < f.pad && !f.br && MathF.Abs(f.y - 0.2f - hv) < 0.05f) ? "raised later, at the height of another road" : "raised later, else" : "as wanted";
         if (say) GD.Print($"   {up:0.00} m {e.T.Kind} {e.Id} {e.Name} at {s:0} of {e.Length:0} ({p.X:0},{p.Y:0}), road {y:0.0}: {why}; point {d:0.0} off, half {Wide(e):0.0}, land {hv:0.0}, limit {cap:0.0}; {string.Join(", ", near.Take(4).Select(f => $"{f.f.T.Kind} {f.f.Id} {f.dd:0.0} off (pad {f.pad:0.0}) at {f.y:0.0}{(f.br ? " bridge" : "")}"))}{(lot != null ? $"; lot {lot.Look} {lot.Y:0.0}" : "")}");
         return why;
     }

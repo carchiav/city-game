@@ -43,7 +43,7 @@ public sealed partial class City
     public string CreditName => Credit switch { >= 82 => "AAA", >= 70 => "AA", >= 58 => "A", >= 46 => "BBB", >= 34 => "BB", >= 20 => "B", _ => "Junk" };
     public float LoanRate => Prime + (100 - Credit) / 100f * 0.085f + (Level == Difficulty.Brutal ? 0.01f : 0);
     /// <summary>What lenders would still give: a multiple of yearly income that shrinks with the rating.</summary>
-    public double LoanRoom => Over || Credit < 20 ? 0 : Math.Max(0, Math.Floor((Income.Values.Sum() * 12 * (0.8 + Credit / 100 * 2.4) + 8e6 - Debt) / 1e5) * 1e5);
+    public double LoanRoom => Over || Credit < 20 ? 0 : Math.Max(0, Math.Floor(Math.Max(Income.Values.Sum() * 12 * (0.8 + Credit / 100 * 2.4) + 8e6 - Debt, 5e6 + Math.Min(20e6, Population * 7000.0) - Bonds.Where(b => b.Name != "Founding bond").Sum(b => b.Left)) / 1e5) * 1e5); // beside the founding bond a town can always borrow a little, and more with more people: enough for a bridge, and for the first school at about 2,000
     public bool Borrow(double sum) { if (Free || sum > LoanRoom || sum < 1e5) return false; Bonds.Add(NewBond($"{Date.Year} bond", sum, LoanRate, 240, 1)); Money += sum; return true; }
     public bool Repay(Bond b) { if (Money < b.Left) return false; Money -= b.Left; Bonds.Remove(b); return true; }
 

@@ -330,11 +330,13 @@ public static class RoadMesher
     {
         a = b = -1; if (n.Shape != JunctionShape.Merge) return false; var L = n.Legs; float best = 0.93f; for (int i = 0; i < L.Length; i++) for (int j = 0; j < L.Length; j++) if (i != j && L[i].E.T == L[j].E.T && L[i].E.T.TakesMergeLane && L[i].E.T.OneWay && L[i].CanArrive && L[j].CanLeave && -L[i].Dir(0).Dot(L[j].Dir(0)) is var d && d > best) { best = d; a = i; b = j; } return a >= 0;
     }
+    /// <summary>Whether this road comes out of the side of a highway: a ramp, or two lanes and more that leave it like one.</summary>
+    static bool Branch(RoadNode n, RoadEdge e) => e.T.Kind == RoadKind.Ramp || Parting.Leaves(n, e);
     /// <summary>What to paint where a highway runs through a junction: its merge lanes as far as they reach it, and a broken line on the sides where a ramp joins or leaves.</summary>
     static int PastFlags(RoadNode n, in Leg l)
     {
         var e = l.E; int f = EdgeFlags(e) & (FBus | FTram | FNoTruck) | FNoPark; if (!e.T.Fast) return f; f &= FNoTruck; float at = l.AtStart ? 0 : e.Length; if (e.Extra(at, 1) > 0.1f) f |= FTurnB; if (e.Extra(at, -1) > 0.1f) f |= FTurnA;
-        foreach (var r in n.Legs) if (r.E.T.Kind == RoadKind.Ramp && MergeLane.At(n, r.E, out _, out var main, out int way, out bool right)) { bool same = (main == e) || (main.A == n) != (e.A == n); f |= (way == 0) == right == same ? FOnA : FOnB; } return f;
+        foreach (var r in n.Legs) if (r.E != e && Branch(n, r.E) && MergeLane.At(n, r.E, out _, out var main, out int way, out bool right)) { bool same = (main == e) || (main.A == n) != (e.A == n); f |= (way == 0) == right == same ? FOnA : FOnB; } return f;
     }
 
     public static void Node(RoadBuf m, RoadNode n)
@@ -552,7 +554,7 @@ public static class RoadMesher
     {
         if (n.Shape != JunctionShape.Merge || !l.E.T.TakesMergeLane || Extra(l, side, 0) > 0.1f) return 0; var d = l.Dir(0); bool ramp = false; float w = 0; foreach (var o in n.Legs)
         {
-            if (o.E == l.E) continue; float dot = o.Dir(0).Dot(d); if (o.E.T.Kind == RoadKind.Ramp) { float s = Math.Min(30, o.E.Length * 0.5f); ramp |= dot > 0.6f && (o.At(s) - n.P).Dot(l.Right(0)) * side > 0; } else if (dot < -0.93f && o.E.T == l.E.T) w = Math.Max(w, Extra(o, -side, 0));
+            if (o.E == l.E) continue; float dot = o.Dir(0).Dot(d); if (Branch(n, o.E)) { float s = Math.Min(30, o.E.Length * 0.5f); ramp |= dot > 0.6f && (o.At(s) - n.P).Dot(l.Right(0)) * side > 0; } else if (dot < -0.93f && o.E.T == l.E.T) w = Math.Max(w, Extra(o, -side, 0));
         }
         return ramp ? w : 0;
     }
@@ -609,10 +611,10 @@ public static class RoadMesher
             kerb.Reverse(c0, kerb.Count - c0); outer.Reverse(c0, outer.Count - c0);
             return;
         }
-        if (n.Shape == JunctionShape.Merge && !li.E.T.HasWalk && !lj.E.T.HasWalk && (li.E.T.Kind == RoadKind.Ramp && (xj > 0.1f || Beside(n, li)) || lj.E.T.Kind == RoadKind.Ramp && (xi > 0.1f || Beside(n, lj))))
+        if (n.Shape == JunctionShape.Merge && !li.E.T.HasWalk && !lj.E.T.HasWalk && (Branch(n, li.E) && (xj > 0.1f || Beside(n, li)) || Branch(n, lj.E) && (xi > 0.1f || Beside(n, lj))))
         {
             // A merge lane and the ramp it belongs to: along the edge of whichever reaches further out.
-            bool first = li.E.T.Kind == RoadKind.Ramp; var r = first ? li : lj; var m = first ? lj : li; int sd = first ? 1 : -1; float ra = r.E.T.Asphalt, rh = r.E.T.Half, ma = first ? aj : ai, mh = first ? hj : hi; int c0 = kerb.Count, c = Math.Max(2, (int)(r.Cut / (far ? 6f : 2f))); float edge = 0;
+            bool first = Branch(n, li.E); var r = first ? li : lj; var m = first ? lj : li; int sd = first ? 1 : -1; float ra = r.E.T.Asphalt, rh = r.E.T.Half, ma = first ? aj : ai, mh = first ? hj : hi; int c0 = kerb.Count, c = Math.Max(2, (int)(r.Cut / (far ? 6f : 2f))); float edge = 0;
             for (int q = 0; q <= c; q++)
             {
                 float s = r.Cut * (1 - q / (float)c); var p = r.Off(s, sd * ra); float y = r.Y(s); var o = r.Off(s, sd * (rh + (mh - ma - rh + ra) * (1 - Mathf.SmoothStep(0, Math.Min(r.Cut, 20), s)))); foreach (var l in n.Legs)

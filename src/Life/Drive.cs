@@ -406,10 +406,20 @@ public partial class Life
     }
     /// <summary>Whether a ramp lies on the right of the highway it joins or leaves here.</summary>
     static bool OnRight(RoadNode n, RoadEdge ramp) => !MergeLane.At(n, ramp, out _, out _, out _, out bool right) || right;
+    /// <summary>Where the highway parts a few pieces further on and the city or the player joined its lanes there: the lanes that lead where this car goes, bit 0 the innermost. 0 where nothing of the kind is near.</summary>
+    uint LanesAhead(Car v, RoadEdge e)
+    {
+        if (!_c.Net.ByHand) return 0; float far = e.Length - v.S; var x = e; int w = v.Way; for (int k = v.I + 1; k < v.T.Edges.Length && far < 700; k++)
+        {
+            var n = w == 0 ? x.B : x.A; if (!_c.Net.Edges.TryGetValue(v.T.Edges[k], out var f)) return 0; int wf = v.T.Dirs[k]; if (n.Legs.Length > 2 && n.Exits.Length > 0 && LegOf(n, x, w == 1) is >= 0 and var leg && n.Linked(leg) && LegOf(n, f, wf == 0) is >= 0 and var to) { uint all = (1u << e.T.Lanes(v.Way)) - 1, m = LaneRules.LanesTo(n, leg, to) >> 1; if ((m & all) != all && m != 0) return (m & all) != 0 ? m & all : 1u << e.T.Lanes(v.Way) - 1; }
+            if (!f.T.TakesMergeLane || f.T.Lanes(wf) != e.T.Lanes(v.Way)) return 0; far += f.Length; x = f; w = wf;
+        }
+        return 0;
+    }
     /// <summary>The lane a car has to be in on a highway: the outer one or the one before the exit when it leaves soon, any but the merge lane otherwise. Nobody changes lanes without a reason.</summary>
     int HighwayLane(Car v, RoadEdge e)
     {
-        int n = e.T.Lanes(v.Way), on = GoOn(v, e); var at = v.Way == 0 ? e.B : e.A; for (int k = v.I + 1; k < v.T.Edges.Length && k < v.I + 4; k++)
+        if (LanesAhead(v, e) is > 0 and var lead) { if (v.Lane >= 0 && (lead >> v.Lane & 1) != 0) return v.Lane; int near = -1, few = int.MaxValue; for (int i = 0; i < e.T.Lanes(v.Way); i++) if ((lead >> i & 1) != 0 && Queue(e.Id, v.Way, i).Count * 2 + Math.Abs(i - v.Lane) is var c0 && c0 < few) { few = c0; near = i; } if (near >= 0) return near; } int n = e.T.Lanes(v.Way), on = GoOn(v, e); var at = v.Way == 0 ? e.B : e.A; for (int k = v.I + 1; k < v.T.Edges.Length && k < v.I + 4; k++)
         {
             if (!_c.Net.Edges.TryGetValue(v.T.Edges[k], out var f)) break; if (f.T.Kind == RoadKind.Ramp) { if (!OnRight(at, f) || at.Legs.Length == 2 || MergeLane.Fork(at, f) < 0) return 0; return k == v.I + 1 && e.Merge(v.Way) && !e.TaperOut(v.Way) ? n : on - 1; } if (!f.T.TakesMergeLane) return -2; at = v.T.Dirs[k] == 0 ? f.B : f.A;
         }
