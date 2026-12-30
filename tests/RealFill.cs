@@ -22,7 +22,7 @@ public partial class RealCity
 
     void Fill(string file)
     {
-        if (_zone == null) ReadUses(file); _c.RealPlaces.Clear(); _c.RealPlaces.AddRange(_places.Where(p => p.Kind == "hood").Select(p => (p.Name, p.P))); Assumed(); Shore(); Green(); Marks(); Campus(); Skyline(); Services(); Sites(); Zones(); Bases(); NoteFronts(); RealLots(); Houses(); Groves(); Middles(); Schooled(); Closed("built"); Works(); Care(); Closed("services"); Leftover("filled"); SayAssumed(); Compare(); Around(); Live(int.Parse(ShotRig.Arg("days", "12"))); SkylineCheck(); SiteWork(); WalkCheck(); Leftover("after some days"); HoodNamesAnew(); if (_c.MyLines.Count > 0) { TransitReport("after some days"); CheckTracks(); }
+        if (_zone == null) ReadUses(file); _c.RealPlaces.Clear(); _c.RealPlaces.AddRange(_places.Where(p => p.Kind == "hood").Select(p => (p.Name, p.P))); Assumed(); Shore(); ShellWay(); Green(); Marks(); Campus(); Skyline(); Services(); Sites(); Zones(); Bases(); NoteFronts(); RealLots(); Houses(); Groves(); Middles(); Schooled(); Closed("built"); Works(); Care(); Closed("services"); Leftover("filled"); SayAssumed(); Compare(); Around(); Live(int.Parse(ShotRig.Arg("days", "12"))); SkylineCheck(); SiteWork(); WalkCheck(); Leftover("after some days"); HoodNamesAnew(); if (_c.MyLines.Count > 0) { TransitReport("after some days"); CheckTracks(); }
     }
 
     /// <summary>Who lives and works beyond the outline, as it really is: workers a day in both directions and minutes from the edge. Worked out from the 2023 job and home counts for each city around, county surveys of 2016 to 2020 and a border survey of 2020; the parts inside the outline are estimates. Counted for about 1.5 million people inside, so it shrinks with the city.</summary>

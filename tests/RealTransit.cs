@@ -23,7 +23,7 @@ public partial class RealCity
 
     void Transit(string file)
     {
-        ReadTransit(file); Joins1(); Stations(); Tracks(); Lines1(); Buses(); _c.LineChanged(); Fleets(); TransitReport("laid"); ViaductReport(); TransitMap1();
+        if (_tk.Count == 0) ReadTransit(file); Depot(); Joins1(); Stations(); Tracks(); Lines1(); Buses(); _c.LineChanged(); Fleets(); TransitReport("laid"); ViaductReport(); TransitMap1();
     }
     void ReadTransit(string file)
     {
@@ -33,6 +33,39 @@ public partial class RealCity
             else if (v[0] == "S" && v[7] == "1") _halts.Add(new Halt { No = int.Parse(v[1]), Name = v[2], P = new Vector2(F(v[3]), F(v[4])) + shift, Lines = v[6].Split(',') }); else if (v[0] == "L") _tl.Add((v[1], v[2], v[3] == "" ? Array.Empty<int>() : v[3].Split(',').Select(int.Parse).ToArray(), int.Parse(v[4]))); else if (v[0] == "B") _bus.Add((v[1], v[2] == "1", v[3].Split(';').Select(q => q.Split(',')).Select(q => new Vector2(F(q[0]), F(q[1])) + shift).ToList()));
         }
         Say($"transit: {_tk.Count} tracks, {_tk.Sum(t => t.Len) / 1000:0.0} km, {_tl.Count} lines on rails, {_bus.Count} bus lines");
+    }
+    /// <summary>Six tracks lie side by side at the Santa Fe Depot, and only the easternmost pair, close to its wall, is on our list. The one line the game has runs down the middle of them, so that both platforms and the building find room.</summary>
+    void Depot()
+    {
+        var o = new Vector2(W.TX, W.TZ) * W.Tile; float n = 0; foreach (var t in _tk) { for (int i = 0; i < t.P.Count; i++) { var p = t.P[i] + o; if (p.X < 4436 || p.X > 4458 || p.Y < 4150 || p.Y > 4450) continue; float k = Math.Clamp((p.Y - 4150) / 110, 0, 1); k = k * k * (3 - 2 * k); float x = Mathf.Lerp(p.X, 4440.5f, k); if (p.X - x < 0.3f) continue; t.P[i] = new Vector2(x, p.Y) - o; n = MathF.Max(n, p.X - x); }
+            // where two lines part south of the hall the curve begins at the new place
+            for (int i = 0; i < t.P.Count; i++) { var p = t.P[i] + o; if (p.Y >= 4436 && p.Y < 4470 && p.X > 4440 && p.X < 4467 && t.Name == "Blue Line") { float a = (p.Y - 4432) / 38; t.P[i] = new Vector2(4440.5f + 26 * a * a, p.Y) - o; } } t.Len = Along(t.P); }
+        if (n > 0) Say($"tracks at the Santa Fe Depot moved by up to {n:0.0} m to the middle of the real ones");
+    }
+    /// <summary>A street drawn along a trolley track, but not in its middle, moves aside until track and platforms have their own ground: C Street, Park Boulevard. Where the track really runs in the middle of a street (Commercial Street) nothing is changed.</summary>
+    void Beside(string file)
+    {
+        if (_tk.Count == 0) ReadTransit(file); const float Cell = 40, Own = 7; var near = new Dictionary<(int, int), List<(Vector2 p, Vector2 d)>>();
+        foreach (var t in _tk.Where(t => t.Kind != "coaster")) for (float s = 4; s < t.Len - 4; s += 6) { if (t.L[Math.Clamp((int)(s / t.Len * (t.L.Count - 1)), 0, t.L.Count - 1)] != 0) continue; var p = At(t.P, s).p; var k = ((int)MathF.Floor(p.X / Cell), (int)MathF.Floor(p.Y / Cell)); if (!near.TryGetValue(k, out var l)) near[k] = l = new(); l.Add((p, DirAt(t.P, s, 10))); }
+        // the nearest track that runs the same way: on which side of the street it lies and how far
+        (float off, Vector2 right)? Track(Vector2 p, Vector2 dir) { float best = 24; (float, Vector2)? r = null; int x = (int)MathF.Floor(p.X / Cell), z = (int)MathF.Floor(p.Y / Cell); var right = Curve2.RightOf(dir); for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) if (near.TryGetValue((x + i, z + j), out var l)) foreach (var (q, d) in l) { if (MathF.Abs(d.Dot(dir)) < 0.97f || MathF.Abs((q - p).Dot(dir)) > 5) continue; float o = (q - p).Dot(right); if (MathF.Abs(o) < best) { best = MathF.Abs(o); r = (o, right); } } return r; }
+        int n = 0; float most = 0; /* beside the library there is no room to move */ var tight = MarkSites().Where(m => m.Look == Look.LmLibrary).ToList(); bool Tight(St s) => tight.Exists(m => Foot(s.P, m.P).d < m.Def.D * 4 + 24 && MathF.Abs(DirAt(s.P, Foot(s.P, m.P).s, 10).Dot(Curve2.Unit(m.Angle))) < 0.5f); var stay = new HashSet<Kn>(); foreach (var s in _s) if (tight.Count > 0 && Tight(s)) { stay.Add(s.A); stay.Add(s.B); } var push = new Dictionary<Kn, Vector2>(); var mine = new Dictionary<St, float>(); foreach (var s in _s)
+        {
+            if (s.Main || s.Link || s.Branch || s.A == s.B || s.P.Count < 2 || s.L.Any(l => l != 0)) continue; float len = Along(s.P), need = s.T.Half + Own; if (len < 30 || stay.Contains(s.A) && stay.Contains(s.B)) continue; int all = 0, hit = 0; float sum = 0, least = 1e9f; for (float d = 5; d < len - 3; d += 8) { all++; if (Track(At(s.P, d).p, DirAt(s.P, d, 10)) is { } r && MathF.Abs(r.off) < need) { hit++; sum += r.off; least = MathF.Min(least, MathF.Abs(r.off)); } }
+            if (hit < 3 || hit < all * 0.6f) continue; float mean = sum / hit; if (MathF.Abs(mean) < (s.T.OneWay ? 1.8f : 5)) { if (ShotRig.Arg("beside") == "1") GD.Print($"   track in the middle: {s.T.Kind} {s.Name} at {At(s.P, len / 2).p.Round()}"); continue; } mine[s] = MathF.Sign(mean); n++;
+            if (ShotRig.Arg("beside") == "1") GD.Print($"   aside: {s.T.Kind} {s.Name} at {At(s.P, len / 2).p.Round()}, {len:0} m, track {mean:0.0} m to one side");
+            foreach (var (k, d) in new[] { (s.A, 0f), (s.B, len) }) { if (k.Edge || stay.Contains(k) || k.S.Exists(x => x.Main || x.Link || x.Branch)) continue; var dir = DirAt(s.P, Math.Clamp(d, 3, len - 3), 12); if (Track(k.P, dir) is { } r && MathF.Abs(r.off) < need) { var v = -r.right * MathF.Sign(mean) * (need - MathF.Sign(mean) * r.off); if (v.Length() <= 22 && (!push.TryGetValue(k, out var o) || o.Length() < v.Length())) push[k] = v; } }
+        }
+        foreach (var s in _s)
+        {
+            bool own = mine.TryGetValue(s, out float side); bool a = push.TryGetValue(s.A, out var va), b = push.TryGetValue(s.B, out var vb); if (!own && !a && !b) continue; if (s.Main || s.Link || s.Branch) continue; float len = Along(s.P), need = s.T.Half + Own, fade = Math.Min(60, len * 0.8f); var ds = new List<float>(); float at = 0; for (int i = 0; i < s.P.Count; i++) { if (i > 0) at += s.P[i].DistanceTo(s.P[i - 1]); ds.Add(at); } if (own) for (float d = 10; d < len - 8; d += 12) ds.Add(d); ds.Sort(); var p1 = new List<Vector2>(); foreach (float d in ds)
+            {
+                var p = At(s.P, d).p; Vector2 v = Vector2.Zero; if (own) { if (Track(p, DirAt(s.P, Math.Clamp(d, 3, len - 3), 12)) is { } r && side * r.off < need && MathF.Abs(r.off) < 24) v = -r.right * side * (need - side * r.off); if (!a) v *= Math.Min(1, d / 50); if (!b) v *= Math.Min(1, (len - d) / 50); if (d < 1) v = va; else if (d > len - 1) v = vb; if (v.Length() > 22) v = Vector2.Zero; } else v = va * Math.Max(0, 1 - d / fade) + vb * Math.Max(0, 1 - (len - d) / fade); most = MathF.Max(most, v.Length()); p += v; if (p1.Count == 0 || p1[^1].DistanceTo(p) > 1) p1.Add(p);
+            }
+            if (p1.Count < 2) continue; if (s.L.Count != p1.Count) s.L = p1.Select(_ => s.L[0]).ToList(); s.P = p1;
+        }
+        foreach (var (k, v) in push) k.P += v; foreach (var s in _s) if (push.ContainsKey(s.A) || push.ContainsKey(s.B)) { if (s.P.Count > 0) { s.P[0] = s.A.P; s.P[^1] = s.B.P; } }
+        Say($"{n} streets and {push.Count} junctions moved aside from a trolley track, by up to {most:0.0} m");
     }
     static (float s, float d) Foot(List<Vector2> p, Vector2 q) { float s = 0, best = 1e9f, at = 0; for (int i = 1; i < p.Count; i++) { float l = p[i].DistanceTo(p[i - 1]); var c = Curve2.Line(p[i - 1], p[i]); if (l < 1e-3f) continue; float k = c.Closest(q, out float d); if (d < best) { best = d; at = s + k; } s += l; } return (at, best); }
 
@@ -84,7 +117,7 @@ public partial class RealCity
             foreach (var (s, y) in at) if (y is { } q) Pin(s, q); for (int i = 0; i < n; i++) if (g[i] < 0.3f && lo[i] < -1e5f && hi[i] > 1e5f) lo[i] = 3.6f; float st = 0; var up = new bool[n]; var said = new List<string>(); foreach (var (c, _) in cs) { foreach (var e in _c.Net.EdgesIn(c.Bounds(2))) { hits.Clear(); Curve2.Intersect(c, e.C, hits); foreach (var (sa, sb) in hits) { int i = Math.Clamp((int)MathF.Round((st + sa) / ds), 0, n - 1); float oy = e.HeightAt(sb); int l = lv[i]; bool pinned = lo[i] == hi[i]; if (pinned) continue; if (l > 0 && !(e.BridgeAt(sb) && oy > g[i] + 8)) { lo[i] = Math.Max(lo[i], oy + 6.2f); over++; for (int k = Math.Max(0, i - 3); k <= Math.Min(n - 1, i + 3); k++) up[k] = true; } else if (e.T.Fast && !e.BridgeAt(sb) && oy < g[i] + 4.2f) { lo[i] = Math.Max(lo[i], oy + 6.2f); over++; for (int k = Math.Max(0, i - 3); k <= Math.Min(n - 1, i + 3); k++) up[k] = true; } else if (e.BridgeAt(sb) && oy > g[i] + 4.2f) { hi[i] = Math.Min(hi[i], oy - 5.6f); under++; } else { lo[i] = hi[i] = oy - 0.4f; levels++; } } } st += c.Length; }
             float[] Env(float[] v, bool low) { var o = (float[])v.Clone(); float m = Grade * ds; for (int i = 1; i < n; i++) o[i] = low ? Math.Max(o[i], o[i - 1] - m) : Math.Min(o[i], o[i - 1] + m); for (int i = n - 2; i >= 0; i--) o[i] = low ? Math.Max(o[i], o[i + 1] - m) : Math.Min(o[i], o[i + 1] + m); return o; }
             Viaduct(t, lv, g, want, lo, hi, ds, Grade, s => On(s).p);
-            var L = Env(lo, true); var H = Env(hi, false); var wa = Env(want, true); var wb = Env(want, false); var Y = new float[n]; for (int i = 0; i < n; i++) { float y = (wa[i] + wb[i]) / 2; if (L[i] > H[i] + 0.01f) { if (L[i] > H[i] + 1.5f) bad++; y = (L[i] + H[i]) / 2; } else y = Math.Clamp(y, L[i], H[i]); Y[i] = y; } { var a1 = new float[n]; var a2 = new float[n]; Array.Fill(a1, -1e6f); Array.Fill(a2, 1e6f); foreach (var (i, y) in hard) a1[i] = a2[i] = y; a1 = Env(a1, true); a2 = Env(a2, false); for (int i = 0; i < n; i++) Y[i] = hard.TryGetValue(i, out float y) ? y : a1[i] > a2[i] ? (a1[i] + a2[i]) / 2 : Math.Clamp(Y[i], a1[i], a2[i]); } for (int i = 1; i < n; i++) steep = Math.Max(steep, MathF.Abs(Y[i] - Y[i - 1]) / ds);
+            var L = Env(lo, true); var H = Env(hi, false); var wa = Env(want, true); var wb = Env(want, false); var Y = new float[n]; for (int i = 0; i < n; i++) { float y = (wa[i] + wb[i]) / 2; if (L[i] > H[i] + 0.01f) { if (L[i] > H[i] + 1.5f) bad++; y = (L[i] + H[i]) / 2; } else y = Math.Min(H[i], Math.Max(L[i], y)); Y[i] = y; } { var a1 = new float[n]; var a2 = new float[n]; Array.Fill(a1, -1e6f); Array.Fill(a2, 1e6f); foreach (var (i, y) in hard) a1[i] = a2[i] = y; a1 = Env(a1, true); a2 = Env(a2, false); for (int i = 0; i < n; i++) Y[i] = hard.TryGetValue(i, out float y) ? y : a1[i] > a2[i] ? (a1[i] + a2[i]) / 2 : Math.Clamp(Y[i], a1[i], a2[i]); } for (int i = 1; i < n; i++) steep = Math.Max(steep, MathF.Abs(Y[i] - Y[i - 1]) / ds);
             float High(float s) { float q = Math.Clamp(s / ds, 0, n - 1.001f); int i = (int)q; return Mathf.Lerp(Y[i], Y[Math.Min(n - 1, i + 1)], q - i); } foreach (var (j, s) in joinAt) { var (p, d) = On(s); joinY[(t, j)] = (p, d, High(s)); }
             float pos = 0; Vector2? was = null; foreach (var (c, from) in cs)
             {

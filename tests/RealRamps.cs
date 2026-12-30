@@ -46,19 +46,25 @@ public partial class RealCity
         }
         Say($"{n} ramps end as a one-way street at their junction, {tight} are too short for that");
     }
-    /// <summary>A bridge goes on until the road below is behind it, also when the crossing lies at the seam of two pieces: a bank there would bury the lower road.</summary>
+    /// <summary>A bridge goes on until the road below is behind it, also when the crossing lies at the seam of two pieces: a bank there would bury the lower road. The bank is level for 4.4 m beside the road before it falls (RoadPlanner.Conform), so what counts is where that strip ends and where the lanes and sidewalks below begin. --over old: only until the two roads themselves are apart, as in 7.2.</summary>
     void Over()
     {
         var cell = new Dictionary<(int, int), List<Pc>>(); foreach (var p in _p) { var b = p.C.Bounds(p.S.T.Half); for (int x = (int)MathF.Floor(b.Position.X / 64); x <= (int)MathF.Floor(b.End.X / 64); x++) for (int z = (int)MathF.Floor(b.Position.Y / 64); z <= (int)MathF.Floor(b.End.Y / 64); z++) { if (!cell.TryGetValue((x, z), out var l)) cell[(x, z)] = l = new(); l.Add(p); } }
-        int n = 0; System.Threading.Tasks.Parallel.ForEach(_p, p =>
+        bool old = ShotRig.Arg("over") == "old"; var why = ShotRig.Arg("under") is { Length: > 3 } spots ? spots.Split(';').Select(t => t.Split(',')).Select(t => new Vector2(float.Parse(t[0]), float.Parse(t[1]))).ToList() : null; /* --under x,z;...: what lies side by side there */ int n = 0; var more = new System.Collections.Concurrent.ConcurrentBag<(Pc p, Pc o, float d, float up, Vector2 q, bool dug)>(); System.Threading.Tasks.Parallel.ForEach(_p, p =>
         {
-            float half = p.S.T.Half; for (int i = 0; i < p.Y.Length; i++)
+            float half = p.S.T.Half, pad = half + 4.4f; for (int i = 0; i < p.Y.Length; i++)
             {
-                if (p.Br[i]) continue; var q = p.C.At(Math.Min(p.C.Length, i * p.Ds)); bool under = false; for (int a = 0; a < 4 && !under; a++) if (cell.TryGetValue(((int)MathF.Floor((q.X + (a & 1) * 32 - 16) / 64), (int)MathF.Floor((q.Y + (a >> 1) * 32 - 16) / 64)), out var l)) foreach (var o in l) { if (o == p) continue; float s = o.C.Closest(q, out float d); if (d < half + o.S.T.Half - 0.5f && p.Y[i] - o.Y[o.I(s)] > 2.2f && p.Y[i] - p.G[i] > 1.2f) { under = true; break; } }
+                if (p.Br[i]) continue; var q = p.C.At(Math.Min(p.C.Length, i * p.Ds)); bool under = false; for (int a = 0; a < 4 && !under; a++) if (cell.TryGetValue(((int)MathF.Floor((q.X + (a & 1) * 48 - 24) / 64), (int)MathF.Floor((q.Y + (a >> 1) * 48 - 24) / 64)), out var l)) foreach (var o in l) { if (o == p) continue; float s = o.C.Closest(q, out float d); float up = p.Y[i] - o.Y[o.I(s)], wide = o.S.T.HasWalk ? o.S.T.Half : o.S.T.Asphalt; bool air = p.Y[i] - p.G[i] > 1.2f; if (d < half + o.S.T.Half - 0.5f && up > 2.2f && air) { under = true; break; } if (old || o.S.T.IsPath) continue; /* right above the lower road it is a bridge even where that one lies in a cut */ bool on = d < p.S.T.Asphalt + wide && up > 4.5f; /* one step of the ground further: between two of its points it is a straight slope */ if (why != null && why.Any(w => w.DistanceTo(q) < 40) && up > 2 && d < pad + wide + 8) lock (more) GD.Print($"   OVER {p.S.T.Kind} {p.S.Name} ({q.X:0},{q.Y:0}) {up:0.0} m over {o.S.T.Kind} {o.S.Name}, {d:0.0} m beside (strip {pad + wide:0.0}), {p.Y[i] - p.G[i]:0.0} m over the land, the lower one {o.Y[o.I(s)] - o.G[o.I(s)]:0.0}"); if (on || d < pad + wide + W.HStep && up > 2.8f && air) { under = true; more.Add((p, o, d, up, q, !air)); break; } }
                 if (under) { p.Br[i] = true; System.Threading.Interlocked.Increment(ref n); }
             }
         });
-        Say($"{n} points of road became a bridge because another road lies under them");
+        Say($"{n} points of road became a bridge because another road lies under them, {more.Count} of them because only its bank would reach it ({more.Count(q => q.dug)} over a cut); " + string.Join(", ", more.GroupBy(q => $"{q.p.S.T.Kind} over {q.o.S.T.Kind}").OrderByDescending(g => g.Count()).Take(12).Select(g => $"{g.Key} {g.Count()}")));
+    }
+    /// <summary>Roads that have ground over their lanes once everything lies there: the ground is shaped to them once more, now that every road beside them is where it stays.</summary>
+    void Bare(string when)
+    {
+        List<(float up, RoadEdge e, Vector2 p)> Look() { var l = new System.Collections.Concurrent.ConcurrentBag<(float up, RoadEdge e, Vector2 p)>(); System.Threading.Tasks.Parallel.ForEach(_c.Net.Edges.Values.Where(e => !e.T.IsPath).ToArray(), e => { float worst = 0; Vector2 at = default; for (float s = e.CutA + 0.1f; s < e.Length - e.CutB; s += 2) { if (e.BridgeAt(s)) continue; float y = e.HeightAt(s); for (float x = -e.T.Asphalt; x <= e.T.Asphalt; x += 1.8f) { var p = e.C.Offset(s, x); float up = _c.Hf.Sample(p.X, p.Y) - y; if (up > worst) { worst = up; at = p; } } } if (worst > 0) l.Add((worst, e, at)); }); return l.OrderByDescending(q => q.up).ThenBy(q => q.e.Id).ToList(); }
+        string Tell(List<(float up, RoadEdge e, Vector2 p)> l) => $"{l.Count} roads have ground over them, {l.Count(q => q.up > 0.1f)} by more than 0.1 m, {l.Count(q => q.up > 0.5f)} by more than 0.5 m; " + string.Join(", ", l.Take(4).Select(q => $"{q.up:0.00} m {q.e.T.Kind} {q.e.Name} ({q.p.X:0},{q.p.Y:0})")); var bad = Look(); Say($"{when}: {Tell(bad)}"); foreach (var g in bad.Select(q => q.e).GroupBy(e => ((int)(e.C.At(e.Length / 2).X / 384), (int)(e.C.At(e.Length / 2).Y / 384))).OrderBy(g => g.Key).ToList()) _c.ShapeAgain(g.ToList(), false); Say($"shaped again: {Tell(Look())}");
     }
     /// <summary>The game takes two streets that meet at less than 32 degrees for a merge, without signals and crosswalks. The lesser one turns a little in its last meters.</summary>
     void Sharp()

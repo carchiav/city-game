@@ -1,4 +1,22 @@
-CITY GAME, version 7.2 (29 December 2026)
+CITY GAME, version 7.3 (29 December 2026)
+
+NEW IN VERSION 7.3
+Two one-way roads, or two highways, join one two-way road side by side, each in its
+own half. Roads you have already stay as they are.
+Seven more landmarks of San Diego to build in any city: Central Library, The Shell,
+Air and Space Museum, Serra Museum, The Immaculata, Balboa Theatre and Louis Bank of
+Commerce. The Santa Fe Depot is new from the ground up.
+A new finished San Diego with 1.36 million people: freeways that were missing in the
+east, better bridges and ramps, and the new landmarks at their real places. It is a
+file of its own on GitHub, San.Diego.7.3.city; your own San Diego stays as it is.
+At driveways cars leave a gap only where they would come to stand.
+Nobody parks right behind an intersection in a rush-hour lane.
+Cars wait before the tracks at a level crossing, not on them.
+Train stops without a building keep clear of the streets.
+The wheel over a window no longer moves the city, and more numbers explain themselves.
+The Borrow buttons are gray while nobody lends. The school icon waits until a town
+has 500 people.
+Cities saved with version 7.3 do not open in older versions.
 
 NEW IN VERSION 7.2
 Cars turn left into a lot, and out of it, from the lane beside the middle of the

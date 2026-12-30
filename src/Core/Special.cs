@@ -68,7 +68,7 @@ public static class Special
         U(Look.LmGeisel, "Geisel Library", "Eight floors of books held up by concrete arms, wider in the middle than at the foot.", Landmarks, Dev.CO3, 10, 10, 40, 0, 310, 270),
         U(Look.LmTemple, "San Diego Temple", "White spires beside the freeway, lit all night.", Landmarks, Dev.CS2, 10, 9, 58, 0, 50, 140),
         U(Look.LmCoaster, "Giant Dipper", "A wooden roller coaster by the beach, from 1925. You hear it before you see it.", Landmarks, Dev.CS1, 18, 8, 23, 0, 70, 26),
-        U(Look.LmDepot, "Santa Fe Depot", "Tiled domes and a hall with wooden beams. Trains have stopped here since 1915.", Landmarks, Dev.CS2, 14, 8, 26, 0, 130, 72),
+        U(Look.LmDepot, "Santa Fe Depot", "Two domes of colored tiles, one great arch and a hall with wooden beams. Trains have stopped here since 1915.", Landmarks, Dev.CS2, 7, 20, 30, 0, 130, 72),
         U(Look.LmBallpark, "Downtown ballpark", "Forty thousand seats, a lawn behind center field and an old brick warehouse for a foul pole.", Landmarks, Dev.CS3, 27, 26, 45, 0, 1400, 960),
         U(Look.LmConvention, "Convention center", "White sails on the roof and a glass hall as long as three blocks.", Landmarks, Dev.CO2, 40, 14, 38, 0, 1700, 880),
         U(Look.LmCounty, "County building", "Palms in front, the bay behind and a tower with a tiled cap in the middle.", Landmarks, Dev.CO2, 16, 10, 52, 0, 760, 190),
@@ -77,6 +77,13 @@ public static class Special
         U(Look.LmEmerald, "Emerald Plaza", "Seven hexagons of different heights with slanted tops that glow green at night.", Landmarks, Dev.CO3, 8, 8, 135, 0, 1900, 360),
         U(Look.LmHarborHotels, "Harbor towers", "Two hotel towers with green roofs, right on the bay.", Landmarks, Dev.CS3, 14, 9, 158, 0, 1500, 640),
         U(Look.LmMcParlane, "McParlane & Associates", "Mechanical engineers in a low, pale building on Viewridge Avenue, behind a bank full of trees.", Landmarks, Dev.CO2, 9, 9, 6, 0, 60, 9.5),
+        U(Look.LmLibrary, "Central Library", "Nine floors of books under a dome of steel lattice that was never meant to keep the rain out.", Landmarks, Dev.CO2, 11, 7, 61, 0, 240, 260),
+        U(Look.LmShell, "The Shell", "White rings around a stage, a lawn full of chairs and the bay behind it.", Landmarks, Dev.CS3, 8, 10, 19, 0, 60, 98),
+        U(Look.LmAirSpace, "Air and Space Museum", "A round hall from the fair of 1935, built like a gear wheel. A black spy plane stands at the door.", Landmarks, Dev.CS2, 13, 14, 28, 0, 90, 120),
+        U(Look.LmSerra, "Serra Museum", "White walls and a tower on the hill where San Diego began.", Landmarks, Dev.CS2, 12, 6, 22, 0, 12, 26),
+        U(Look.LmImmaculata, "The Immaculata", "A blue dome and a tall bell tower high over Mission Valley.", Landmarks, Dev.CS2, 7, 10, 51, 0, 20, 85),
+        U(Look.LmBalboa, "Balboa Theatre", "A playhouse from 1924 with a dome of colored tiles at the corner.", Landmarks, Dev.CS2, 6, 4, 34, 0, 70, 48),
+        U(Look.LmLouisBank, "Louis Bank of Commerce", "Granite, bay windows and two little towers from 1888, the first stone building in town.", Landmarks, Dev.CO2, 2, 4, 27, 0, 40, 14),
 
         // The university on the mesa (Buildings/LotCampus.cs). The last four may be built as often as one likes.
         U(Look.UcUnion, "Student center", "A square with a fountain, terraces to sit on, and food on every side of it.", Campus, Dev.CS2, 14, 23, 20, 0, 520, 190),

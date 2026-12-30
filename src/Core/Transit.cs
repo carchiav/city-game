@@ -206,5 +206,5 @@ public sealed partial class City
 
     readonly HashSet<RoadEdge> _gated = new(); (int, int) _gatedFor = (-2, -2); // roads with a level crossing: asked for every arm of every junction
     /// <summary>How much of the time the gates of its level crossings leave a road open.</summary>
-    float GateShare(RoadEdge e) { if (Rail.Edges.Count == 0) return 1; var all = Crossings; if (_gatedFor != _levelFor) { _gatedFor = _levelFor; _gated.Clear(); foreach (var x in all) _gated.Add(x.Road); } if (!_gated.Contains(e)) return 1; float open = 1; foreach (var x in all) if (x.Road == e) { var l = Lines.FirstOrDefault(l => l.Way.Any(w => w.e == x.Track)); if (l != null && l.Vehicles > 0) open *= Math.Clamp(1 - 2 * 22f / l.Headway, 0.3f, 1); } return open; }
+    float GateShare(RoadEdge e) { if (Rail.Edges.Count == 0) return 1; var all = Crossings; if (_gatedFor != _levelFor) { _gatedFor = _levelFor; _gated.Clear(); foreach (var x in all) _gated.Add(x.Road); } if (!_gated.Contains(e)) return 1; float open = 1; foreach (var x in all) if (x.Road == e) { var l = Lines.FirstOrDefault(l => l.Way.Any(w => x.Has(w.e))); if (l != null && l.Vehicles > 0) open *= Math.Clamp(1 - 2 * 22f / l.Headway, 0.3f, 1); } return open; }
 }

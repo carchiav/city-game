@@ -25,24 +25,46 @@ public partial class RealCity
         Say($"the sea is back at {n} points");
         static float Off(Vector2[] a, Vector2 p) { if (Poly.Contains(a, p)) return 0; float d = 1e9f; for (int i = 0; i < a.Length; i++) d = Math.Min(d, p.DistanceTo(Geometry2D.GetClosestPointToSegment(p, a[i], a[(i + 1) % a.Length]))); return d; }
     }
+    /// <summary>What a finished city still lacks: landmarks that something else took the place of, the way to the Shell, and the platforms of America Plaza on their own side of the street.</summary>
+    void Touch()
+    {
+        var o = new Vector2(W.TX, W.TZ) * W.Tile; _c.Free = true; foreach (var site in MarkSites().Where(s => !_c.HasUnique(s.Look)).ToList()) { var q = City.FreeQuad(site.P, site.Angle, site.Def.W, site.Def.D); foreach (var b in _c.BuildingsIn(Poly.Bounds(q)).Where(b => Poly.Penetration(b.Ground, q) > 0.4f).ToList()) { bool goes = !b.Fixed && (b.Civic == null || Poly.Area(b.Ground) <= 2600); GD.Print($"   on the spot of {site.Def.Name}: {b.Name ?? b.Look.ToString()} ({b.Look}, {Poly.Area(b.Ground):0} m2) at {b.Center.Round()}, {(goes ? "goes" : "stays")}"); if (goes) _c.TearDown(b); } } Marks(); foreach (var b in _c.BuildingsIn(new Rect2(new Vector2(5040, 5640) - o, Vector2.Zero).Grow(150)).Where(b => b.Civic != null)) GD.Print($"   by the way to the Shell: {b.Look} {b.Name} corners {string.Join(" ", b.Ground.Select(p => p.Round()))}");
+        ShellWay(); PlazaStop();
+    }
+    /// <summary>Marina Park Way, from Harbor Drive out to the Shell: laid before the parks, or the waterfront park takes its place.</summary>
+    void ShellWay()
+    {
+        var o = new Vector2(W.TX, W.TZ) * W.Tile; if (!W.Inside((new Vector2(5122, 5582) - o).X, (new Vector2(5122, 5582) - o).Y, 200) || _c.Net.Edges.Values.Any(e => e.Name == "Marina Park Way" && e.C.At(0).DistanceTo(new Vector2(4990, 5716) - o) < 90)) return;
+        var way = new[] { new Vector2(5122, 5582), new Vector2(5066, 5602), new Vector2(5010, 5677), new Vector2(4990, 5716), new Vector2(4915, 5722) }.Select(p => p - o).ToArray(); if (_c.Net.Nearest(way[0], 140, out float s0, x => x.T.Zonable && !x.T.Fast) is { } from) { if (from.C.At(s0).DistanceTo(way[0]) > 12) way = way.Prepend(from.C.At(s0)).ToArray(); else way[0] = from.C.At(s0); }
+        for (int i = 0; i + 1 < way.Length; i++) { var pl = _c.Planner.Plan(new List<Curve2> { Curve2.Line(way[i], way[i + 1]) }, RoadType.Of(RoadKind.Street), 0, 0); var made = pl.Ok ? _c.BuildRoad(pl) : null; if (made != null) foreach (var e in made) e.Name = "Marina Park Way"; GD.Print($"   Marina Park Way {way[i].Round()} to {way[i + 1].Round()}: {(made != null ? "laid" : pl.Error)}"); }
+    }
+    void PlazaStop()
+    {
+        var o = new Vector2(W.TX, W.TZ) * W.Tile;
+        // the real America Plaza lies east of Kettner Boulevard, beside the tower
+        var plaza = new Vector2(4525, 4457) - o; foreach (var st in _c.MyLines.Where(l => l.Kind == TransitKind.Train).SelectMany(l => l.Stops).Where(q => q.B == 0 && q.P.DistanceTo(plaza) < 25)) { float least = 1e9f; Vector2 best = st.P; foreach (var e in _c.Rail.EdgesIn(new Rect2(plaza, Vector2.Zero).Grow(90))) for (float s = 2; s < e.Length && e.T.Kind == RoadKind.Rail; s += 3) { var p = e.C.At(s); float d = p.DistanceTo(plaza); if (p.X > plaza.X + 4 && d < least && _c.BareHits(e, s) == 0) { least = d; best = p; } } GD.Print($"   America Plaza: {st.P.Round()} to {best.Round()}"); st.P = best; } _c.LineChanged();
+    }
     /// <summary>Which way the front of each looks (degrees on the map: 0 east, 90 south, 180 west, 270 north), and the middle of its lot in coordinates of the first map where that is not the middle of the outline in the map data.
     /// The outline says how exactly it is turned (Snap); a shape with no clear long side, or one that lies crosswise, gets the plain angle.</summary>
     static readonly Dictionary<Look, (float Front, float X, float Z, bool Snap)> Turned = new()
     {
         [Look.LmHotelDel] = (315, 3654, 8351, true), [Look.LmMidway] = (0, 3944, 4710, false), [Look.LmStarOfIndia] = (0, 4078, 3995, false), [Look.LmCrystalPier] = (344.4f, -3813, -4415, false), [Look.LmCalifornia] = (90, 6086, 2726, false), [Look.LmBotanical] = (90, 6383, 2682, false), [Look.LmOrgan] = (270, 6271, 2955, false),
-        [Look.LmMission] = (135, 0, 0, true), [Look.LmCabrillo] = (90, -2043, 9121, false), [Look.LmSalk] = (0, 0, 0, false), [Look.LmGeisel] = (90, 0, 0, false), [Look.LmCoaster] = (0, -3278, -1592, false), [Look.LmDepot] = (0, 0, 0, false), [Look.LmBallpark] = (90, 0, 0, false), [Look.LmConvention] = (303, 0, 0, true),
+        [Look.LmMission] = (135, 0, 0, true), [Look.LmCabrillo] = (90, -2043, 9121, false), [Look.LmSalk] = (0, 0, 0, false), [Look.LmGeisel] = (90, 0, 0, false), [Look.LmCoaster] = (0, -3278, -1592, false), [Look.LmDepot] = (90, 4466.5f, 4360, false), [Look.LmBallpark] = (90, 0, 0, false), [Look.LmConvention] = (303, 0, 0, true),
         [Look.LmCounty] = (0, 0, 0, false), [Look.LmElCortez] = (90, 0, 0, false), [Look.LmObelisk] = (90, 4551, 4444, false), [Look.LmEmerald] = (90, 0, 0, false), [Look.LmHarborHotels] = (302, 0, 0, true),
         [Look.UcUnion] = (180, -1756, -13702, false), [Look.UcPortal] = (136, 0, 0, true), [Look.UcArena] = (90, 0, 0, true), [Look.UcHospital] = (280, 0, 0, true), [Look.UcTheater] = (60, 0, 0, true), [Look.UcSunBird] = (0, -2063, -13554, false)
     };
+    /// <summary>Landmarks since 7.3: the middle of the lot in coordinates of the first map and which way the front looks. From the outlines in the map data; the bank from its address.</summary>
+    static readonly (Look look, float X, float Z, float Front)[] Added = { (Look.LmLibrary, 5914, 5261, 0), (Look.LmShell, 4827, 5718, 42), (Look.LmAirSpace, 5899, 3334, 270), (Look.LmSerra, 2247, -358, 165), (Look.LmImmaculata, 2500, -1769, 77), (Look.LmBalboa, 5244, 4655, 0), (Look.LmLouisBank, 5385, 4687, 180) };
     readonly record struct MarkSite(Place M, Look Look, SpecialDef Def, Vector2 P, float Angle, bool Known);
     IEnumerable<MarkSite> MarkSites()
     {
         foreach (var m in _places.Where(p => p.Kind.StartsWith("mark:")))
         {
-            if (!Enum.TryParse<Look>(m.Kind[5..], out var look) || Special.Of(look) is not { } def) continue; float a = m.Angle * MathF.PI / 180; var p = m.P; bool known = Turned.TryGetValue(look, out var t); if (!known) { yield return new(m, look, def, p, def.W >= def.D ? a + MathF.PI / 2 : a, false); continue; }
+            if (!Enum.TryParse<Look>(m.Kind[5..], out var look) || Special.Of(look) is not { } def) continue; if (look == Look.LmDepot) def = def with { W = 5 }; /* the real tracks run beside it */ float a = m.Angle * MathF.PI / 180; var p = m.P; bool known = Turned.TryGetValue(look, out var t); if (!known) { yield return new(m, look, def, p, def.W >= def.D ? a + MathF.PI / 2 : a, false); continue; }
             float front = t.Front * MathF.PI / 180; if (t.X != 0) p = new Vector2(t.X, t.Z) - new Vector2(W.TX, W.TZ) * W.Tile; if (t.Snap) { float best = 9; for (int k = 0; k < 4; k++) { float off = MathF.Abs(Mathf.AngleDifference(a + k * MathF.PI / 2, front)); if (off < best) { best = off; a += 0; front = off < MathF.PI / 4 ? a + k * MathF.PI / 2 : front; } } } yield return new(m, look, def, p, front, true);
         }
 		// the map data has no name for this one: the offices of McParlane & Associates, 4830 Viewridge Avenue
+		foreach (var (look, x, z, front) in Added) { if (_places.Any(p => p.Kind == "mark:" + look)) continue; var p = new Vector2(x, z) - new Vector2(W.TX, W.TZ) * W.Tile; var def = Special.Of(look); if (def != null && W.Inside(p.X, p.Y, 60)) yield return new(new("mark:" + look, def.Name, p, 0, def.W * 8, def.D * 8), look, def, p, front * MathF.PI / 180, true); }
 		if (!_places.Any(p => p.Kind == "mark:LmMcParlane")) { var p = new Vector2(8981, -7697) - new Vector2(W.TX, W.TZ) * W.Tile; var def = Special.Of(Look.LmMcParlane); if (W.Inside(p.X, p.Y, 40)) yield return new(new("mark:LmMcParlane", def.Name, p, 0, 50, 34), Look.LmMcParlane, def, p, 0, true); }
     }
 

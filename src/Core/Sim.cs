@@ -710,7 +710,7 @@ public sealed partial class City
         if (!Free && Net_ < 0 && Money > 0 && Money < -Net_ * 12) Tell("deficit", $"The city is losing {Usd(-Net_)} a month. At that rate the money lasts {Math.Max(1, Money / -Net_):0} more months.", 2, null, 90);
         for (int lv = 0; lv < 2; lv++) if (Seats[lv] > 0 && SchoolAge[lv] > Seats[lv] * 1.15f) Tell("seats" + lv, $"{SchoolAge[lv]:N0} children want {(lv == 0 ? "an elementary" : "a high")} school place. There are {Seats[lv]:N0}.", 2, null, 200);
         int gap = 0; for (int k = 1; k < 3; k++) if (Offered[k] > 60 && Vacant[k] > 0.18f) gap = k; if (gap > 0) Tell("skills", $"Employers can't fill {Vacant[gap] * 100:0}% of the jobs that need a {(gap == 2 ? "college degree" : "high school diploma")}.".Replace("''", "\u2019").Replace("'", "\u2019"), 2, null, 200);
-        if (pop > 600 && Connections == 0) Tell("conn", "Extend a road to the edge of the map to trade with the neighbours.", 0, null, 300);
+        if (pop > 600 && Connections == 0) Tell("conn", "Extend a road to the edge of the map to trade with the neighbors.", 0, null, 300);
         if (Capped[(int)Dev.R2] && OpenJobs > Jobs * 0.08f && pop > 3000) Tell("cap", "Employers can\u2019t find enough people. Families would move here for more parks, landmarks or road links.", 0, null, 300); else if (Capped[(int)Dev.R2] && DemandBar[(int)Dev.R1] > 0) Tell("cap", "Middle-income families want more parks before they move here.", 0, null, 300);
     }
 }

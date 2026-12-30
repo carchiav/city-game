@@ -101,6 +101,7 @@ public enum Look : byte
     LmHotelDel, LmMidway, LmStarOfIndia, LmCrystalPier, LmCalifornia, LmBotanical, LmOrgan, LmMission, LmLighthouse, LmPalomar, LmCabrillo, LmSalk, LmGeisel, LmTemple, LmCoaster, LmDepot, LmBallpark, LmConvention, LmCounty, LmElCortez, LmObelisk, LmEmerald, LmHarborHotels, // landmarks of San Diego, one of each (Core/Special.cs, Buildings/LotLandmark.cs)
     UcUnion, UcPortal, UcTheater, UcArena, UcHospital, UcSunBird, UcConcrete, UcScience, UcHall, UcTower, // the university: six of a kind, then four that may be built again and again (Core/Special.cs, Buildings/LotCampus.cs)
     LmMcParlane, // one more landmark; new ones go at the end, saved cities know them by number
+    LmLibrary, LmShell, LmAirSpace, LmSerra, LmImmaculata, LmBalboa, LmLouisBank, // since 7.3 (Buildings/LotLandmarkF.cs and G)
     Count
 }
 

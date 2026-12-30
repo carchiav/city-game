@@ -96,6 +96,7 @@ public static partial class SignalPhase
     public static float RightFor(RoadNode n, int leg, LightRound r, out uint to) { float len = RightTurn(n, leg, r).len; to = len > 0 ? Rights(n).To[leg] : 0; return len; }
     /// <summary>The right arrow of an arm: 0 lit, 1 about to go, 2 none.</summary>
     public static int Right(RoadNode n, int leg) { var (at, len, _) = RightTurn(n, leg, Now(n)); if (len <= 0) return 2; float t = Mathf.PosMod(At(n) - at, n.Cycle); return t < len ? 0 : t < len + Yellow ? 1 : 2; }
+    public static float RightRemains(RoadNode n, int leg) { var (at, len, _) = RightTurn(n, leg, Now(n)); return len <= 0 ? 0 : Math.Max(0, len - Mathf.PosMod(At(n) - at, n.Cycle)); }
     /// <summary>The same for somebody who goes to this arm: 2 where the arrow does not lead there.</summary>
     public static int Right(RoadNode n, int leg, int to) { int s = Right(n, leg); return s == 2 || to < 0 || (Rights(n).To[leg] >> to & 1) == 0 ? 2 : s; }
     /// <summary>Whether this arm has a lamp for a right arrow at all. It stays dark while the round has no time for one.</summary>

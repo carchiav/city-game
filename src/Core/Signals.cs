@@ -61,6 +61,8 @@ public static partial class SignalPhase
     public static int State(RoadNode n, int leg) { var (at, len) = Turn(n, leg); float t = At(n) - at; return t < 0 ? 2 : t < len ? 0 : t < len + Yellow ? 1 : 2; }
     /// <summary>Whether cars turning left have the junction to themselves now: 0 arrow, 1 the arrow is about to go, 2 none.</summary>
     public static int Arrow(RoadNode n, int leg) { int g = Group(n, leg); if (Split(n, g)) return State(n, leg); float len = g == 0 ? n.Left0 : n.Left1; if (len <= 0) return 2; float t = At(n) - Start(n, g) + len; return t < 0 || t >= len ? 2 : t < len - ArrowEnd ? 0 : 1; }
+    /// <summary>Seconds of a green left arrow that are left.</summary>
+    public static float ArrowRemains(RoadNode n, int leg) { int g = Group(n, leg); if (Split(n, g)) return Remains(n, leg); float len = g == 0 ? n.Left0 : n.Left1, t = At(n) - Start(n, g) + len; return len <= 0 || t < 0 || t >= len - ArrowEnd ? 0 : len - ArrowEnd - t; }
     /// <summary>Seconds until this road next gets a green or an arrow, from whichever side, or this arm its right arrow.</summary>
     public static float UntilGreen(RoadNode n, int leg) { int g = Group(n, leg); float s = Start(n, g) - (g == 0 ? n.Left0 : n.Left1), until = Mathf.PosMod(s - At(n), n.Cycle); var (at, len, _) = RightTurn(n, leg, Now(n)); return len > 0 ? Math.Min(until, Mathf.PosMod(at - At(n), n.Cycle)) : until; }
 

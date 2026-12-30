@@ -21,13 +21,16 @@ public static class Updates
     public static UpdateNote Found { get; private set; } static bool _asked; /// <summary>Whether GitHub or the room server said anything the last time.</summary>
     public static bool Answered { get; private set; }
     /// <summary>What the player gets to read once after an update, and any time from the title screen. Written anew for every version; RoomTest complains when it was forgotten.</summary>
-    public const string NewsFor = "7.2"; public static readonly string[] News =
+    public const string NewsFor = "7.3"; public static readonly string[] News =
     {
-        "New in 7.2: cars turn left into a lot, and out of it, from the lane beside the middle of the road, no longer from the curb across everybody else. Fewer cars get in each other's way at driveways and disappear.",
-        "Cars that turn around wait within one lane.",
-        "Intersections share out their lanes better: where a wide road meets a small street straight ahead, one lane goes straight on and the others turn. Lanes you joined by hand stay as they are.",
-        "A new landmark: the offices of McParlane & Associates on Viewridge Avenue. They also stand at their real place in the finished San Diego, a new file beside this version on GitHub.",
-        "In 7.1: the real San Diego. As land to build on: New city, San Diego, then The real San Diego. And as a finished city with 1.27 million people, a file of its own beside this version on GitHub. The finished one needs a strong computer.",
+        "New in 7.3: two one-way roads, or two highways, join one two-way road side by side, each in its own half. Roads you have already stay as they are.",
+        "Seven more landmarks of San Diego to build in any city, among them the Central Library with its dome, The Shell on the bay, the Air and Space Museum and the Balboa Theatre. The Santa Fe Depot is new from the ground up.",
+        "The finished San Diego is new as well, a file of its own beside this version on GitHub: freeways that were missing in the east, better bridges and ramps, all the new landmarks at their real places. Your own San Diego stays as it is.",
+        "At driveways cars leave a gap only where they would come to stand. Nobody parks right behind an intersection in a rush-hour lane, and nobody waits on the tracks at a level crossing.",
+        "Train stops without a building keep clear of the streets.",
+        "In the menus: the wheel over a window no longer moves the city, more numbers explain themselves, Borrow is gray while nobody lends, and the school icon waits until a town has 500 people.",
+        "In 7.2: cars turn into a lot, and out of it, from the lane beside the middle of the road, those that turn around keep to one lane, and intersections share out their lanes better. A landmark: the offices of McParlane & Associates.",
+        "In 7.1: the real San Diego. As land to build on: New city, San Diego, then The real San Diego. And as a finished city with 1.36 million people, a file of its own beside this version on GitHub. The finished one needs a strong computer.",
         "Landmarks of San Diego: 23 to build in any city, from the big hotel on the beach to an aircraft carrier in the harbor. Ships and the pier go into the water, off a street along the shore.",
         "Much smoother in very big cities, and they use far less of the processor.",
         "Tutorial, on the title screen: a small town, step by step, that shows you each button. Side goals beside the chapters give you more to do, and each says how to reach it.",

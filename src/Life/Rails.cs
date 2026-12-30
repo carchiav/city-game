@@ -40,7 +40,7 @@ public partial class Life
         Vector2 a = now, b = now; bool far = true; for (int k = 0; k < 3; k++)
         {
             if (k > 0) { a = b; if (!Spot(l, l.Place(t + k * 3.5f).at, 0, gap, 0, out var next, out _)) return; b = Flat(next); if (a.DistanceSquaredTo(b) < 0.01f) continue; }
-            foreach (var x in _gates) { if (x.Train) continue; var d = b - a; float q = d.LengthSquared(); if (x.P.DistanceTo(q < 0.01f ? a : a + d * Math.Clamp((x.P - a).Dot(d) / q, 0, 1)) < half + 6 && l.Way.Any(w => w.e == x.Track)) x.Train = true; }
+            foreach (var x in _gates) { if (x.Train) continue; var d = b - a; float q = d.LengthSquared(); if (x.P.DistanceTo(q < 0.01f ? a : a + d * Math.Clamp((x.P - a).Dot(d) / q, 0, 1)) < half + 6 && l.Way.Any(w => x.Has(w.e))) x.Train = true; }
         }
     }
     /// <summary>Cars don't stop on the tracks: before them, until there is room behind them, and until the light just behind them stays green for long enough. at: where the tracks cross.</summary>
@@ -52,12 +52,14 @@ public partial class Life
 		int leg = LegOf(n, e, v.Way == 1); if (leg < 0) return false; if (slow) return true; bool signals = n.Control == NodeControl.Signals, left = v.Turn < -0.6f, arrow = false;
 		if (signals)
 		{
-			int next = v.I + 1; var f = _c.Net.Edges.GetValueOrDefault(v.T.Edges[next]); int into = f == null ? -1 : LegOf(n, f, v.T.Dirs[next] == 0); arrow = left && SignalPhase.Arrow(n, leg) == 0 || v.Turn > 0.6f && into >= 0 && SignalPhase.Right(n, leg, into) == 0;
-			if (!arrow && (SignalPhase.State(n, leg) != 0 || SignalPhase.Remains(n, leg) < Math.Max((line - v.Nose) / 11, (MathF.Sqrt(v.V * v.V + 3.6f * Math.Max(0, line - v.Nose)) - v.V) / 1.8f) + 1.2f + 1.5f * ahead)) return true;
+			int next = v.I + 1; var f = _c.Net.Edges.GetValueOrDefault(v.T.Edges[next]); int into = f == null ? -1 : LegOf(n, f, v.T.Dirs[next] == 0); float need = Math.Max((line - v.Nose) / 11, (MathF.Sqrt(v.V * v.V + 3.6f * Math.Max(0, line - v.Nose)) - v.V) / 1.8f) + 1.2f + 1.5f * ahead; /* an arrow has to last as long as a green light, or the car stands on the tracks when it goes out */ arrow = left && SignalPhase.Arrow(n, leg) == 0 && SignalPhase.ArrowRemains(n, leg) >= need || v.Turn > 0.6f && into >= 0 && SignalPhase.Right(n, leg, into) == 0 && SignalPhase.RightRemains(n, leg) >= need;
+			if (!arrow && (SignalPhase.State(n, leg) != 0 || SignalPhase.Remains(n, leg) < need)) return true;
 		}
 		if (ahead > 0) return false; if (!signals && !v.Stopped && (n.Control is NodeControl.Stop or NodeControl.RightOnly && n.Legs[leg].Stop || n.Control == NodeControl.AllStop)) { if (v.V < 0.5f && (v.Hold += dt) > 0.5f) { v.Stopped = true; v.Hold = 0; } return true; } /* the stop is made before the tracks */
 		float far = line - v.Nose; int was = _why; bool go = MayGo(v, e, n, left || !signals || v.V < 3 || v.Turn > 0.6f ? Math.Min(far, 15.9f) : far, 0); int why = _why; _why = was; if (!go) return why != 6 || v.Wait < 12; return signals && left && !arrow && v.Wait <= 22 && !Clear(n, leg, true, false, 1.7f, v);
     }
+    /// <summary>Where a car is put when a street gets its cars: not on the tracks but before them, or it would stand there for a whole red light.</summary>
+    float OffRails(RoadEdge e, int way, float s, float half) { if (!OldTracks) foreach (var x in _c.Crossings) if (x.Road == e) { float at = way == 0 ? x.S : e.Length - x.S; if (s + half > at - x.Before && s - half < at + x.Behind) s = at - x.Before - half - 0.1f; } return s; }
     /// <summary>The tracks run through the intersection itself, across the way out of this road, and a train is coming: nobody goes in.</summary>
     bool TracksInside(RoadEdge e, int way, float line) { if (OldTracks) return false; foreach (var x in _gates) if (x.Road == e && (x.Gate > 0.05f || x.Train) && (way == 0 ? x.S : e.Length - x.S) - x.Before > line - 1) return true; return false; }
     /// <summary>For tests: from the middle of a train to its end.</summary>

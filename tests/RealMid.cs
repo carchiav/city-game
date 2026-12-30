@@ -12,6 +12,20 @@ public partial class RealCity
     void Assumed() { _assumed = new bool[_zone.Length]; for (int i = 0; i < _zone.Length; i++) if (_zone[i] is > 100 and < 200) { _zone[i] -= 100; _assumed[i] = true; } }
     void SayAssumed() { int n = _c.Buildings.Values.Count(b => Use(b.Center) is >= 0 and var u && _assumed[u]); Say($"{n} of the {_c.Buildings.Count} buildings are assumed: the map has their street but no outlines there"); }
 
+    /// <summary>Where the map tool pulled junctions together, a street may still go out to where the old one was and come back before it goes its own way: a curl on top of itself. Such a spike at an end becomes a straight line. A corner stays, and so does a hairpin further along.</summary>
+    void Spikes()
+    {
+        int n = 0; float most = 0; foreach (var s in _s)
+        {
+            if (s.Main || s.Branch || s.A == s.B || s.P.Count < 4 || s.L.Any(l => l != 0)) continue; bool any = false; for (int end = 0; end < 2; end++)
+            {
+                s.P.Reverse(); float len = Along(s.P), cut = 0, was = 0; if (len < 24) continue; var a = s.P[0]; for (float d = 12; d <= Math.Min(48, len - 8); d += 2) { float straight = a.DistanceTo(At(s.P, d).p); if (straight < d * 0.66f) { cut = d; was = d - straight; } }
+                if (cut == 0) continue; /* on to where the street really goes away from its junction */ while (cut + 2 < Math.Min(64, len - 6) && a.DistanceTo(At(s.P, cut + 2).p) < a.DistanceTo(At(s.P, cut).p) + 1.2f) cut += 2; var rest = Part(s.P, cut, len); if (a.DistanceTo(rest[0]) < 6 && rest.Count > 2) rest.RemoveAt(0); rest.Insert(0, a); s.P = rest; any = true; most = Math.Max(most, was);
+            }
+            if (any) { n++; s.L = s.P.Select(_ => (sbyte)0).ToList(); if (ShotRig.Arg("spikes") == "1") GD.Print($"   spike: {s.T.Kind} {s.Name} at {s.A.P.Round()} to {s.B.P.Round()}, {Along(s.P):0} m"); }
+        }
+        Say($"{n} streets no longer go out and back at a junction, up to {most:0} m of it");
+    }
     /// <summary>A curve must not leave the line of the map, or the fit is a circle of kilometers that only passes by both ends. Such a street keeps its ends and follows the map in between.</summary>
     void Circles()
     {

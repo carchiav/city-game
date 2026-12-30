@@ -11,7 +11,7 @@ public sealed class LandTool : ITool
     readonly City _c; readonly Action<string, int> _toast; public LandTool(City c, Action<string, int> toast) { _c = c; _toast = toast; }
     public readonly HashSet<(int x, int z)> Picked = new(); public double Price { get; private set; } public List<RoadNode> Cut { get; private set; } = new(); public string CutText { get; private set; }
     (int x, int z) _at, _from; bool _down, _off; List<(int x, int z)> _drag = new(); double _dragPrice; bool _far;
-    public string Hint => _down ? "Let go to choose these squares" : Picked.Count == 0 ? "Drag over the squares around your city to choose land.  Each is a quarter of the first map" : "Drag to choose more, or drag over chosen ones to let them go.  Buy them in the panel below";
+    public string Hint => _down ? "Let go to choose these squares" : Picked.Count == 0 ? "Drag over the squares around your city to choose land" : "Drag to choose more, or drag over chosen ones to let them go.  Buy them in the panel below";
     public void Enter() { Clear(); } public void Exit() { Clear(); }
     public void Clear() { Picked.Clear(); _drag.Clear(); _down = false; Count(); }
     public bool Cancel() { if (_down) { _down = false; _drag.Clear(); return true; } if (Picked.Count == 0) return false; Clear(); return true; }
