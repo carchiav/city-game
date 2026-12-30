@@ -366,10 +366,10 @@ public static class RoadMesher
         {
             for (int li = 0; li < k; li++)
             {
-                if (Main(li)) continue; var l = L[li]; float under = right || bent || lined ? 0.03f : 0; var near = Near(l.E); int prev = -1; int c = Math.Max(1, (int)(l.Cut / (near != null ? 2f : 4f))); if (bent && (li == ma || li == mb)) under = 0;
+                if (Main(li)) continue; var l = L[li]; float under = right || bent || lined ? 0.03f : 0; var near = Near(l.E); int prev = -1; int c = Math.Max(1, (int)(l.Cut / (near != null ? 2f : 4f))); if (bent && (li == ma || li == mb)) under = 0; float less = Math.Max(0, RoadNetwork.Narrows(L, li)); /* the wide end of a highway closes in on the two roads that it goes on as */ if (less > 0.05f) c = Math.Max(c, (int)(l.Cut / 2));
                 for (int i = 0; i <= c; i++)
                 {
-                    float s = l.Cut * i / c, a = l.E.T.Asphalt, y = l.Y(s) - (near != null ? Under(l.E, near, l.AtStart ? s : l.E.Length - s) : under * (1 - i / (float)c));
+                    float s = l.Cut * i / c, a = l.E.T.Asphalt - less * (1 - Mathf.SmoothStep(0, l.Cut, s)), y = l.Y(s) - (near != null ? Under(l.E, near, l.AtStart ? s : l.E.Length - s) : under * (1 - i / (float)c));
                     int v = Flat(l.Off(s, -a), y, SPlain, Vector3.Up, kind); Flat(l.Off(s, a), y, SPlain, Vector3.Up, kind);
                     if (prev >= 0) m.Quad(prev, prev + 1, v + 1, v);
                     prev = v;

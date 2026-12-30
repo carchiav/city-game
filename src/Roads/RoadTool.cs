@@ -179,9 +179,9 @@ public sealed class RoadTool : ITool
 
     void Build()
     {
-        if (!_plan.Ok) { _toast(_plan.Error, 2); Sfx.Play("deny"); return; }
+        if (!_plan.Ok) { _toast(_plan.Error, 2); Sfx.Play("deny"); return; } var moves = Astray(_plan.From != null, _plan.To != null).ToList(); if (moves.Count > 0) { _c.BeginGroup("upgrade"); int over = 0; foreach (var (n, e) in moves) if (_c.IntoHalf(n, e)) over++; var again = Planner.Plan(_way, T, _up0, _up1, _plan.From, _plan.To, null, _even); if (!again.Ok) { _c.EndGroup(); if (over > 0) _c.Undo(); _key = ""; _toast(again.Error, 2); Sfx.Play("deny"); return; } _plan = again; }
         var end = _plan.Pieces[^1]; var endP = end.B; var endD = end.Dir(end.Length); float elev = _up1; bool joined = _plan.Cross.Any(x => !x.Over && x.S > _plan.Length - 2);
-        bool ramp = Kind is RoadKind.Ramp or RoadKind.HighwayNarrow /* two lanes that join a highway get two to run on in */ && MergeSize > 0, two = _twin is { Ok: true }; if (ramp || two) _c.BeginGroup("upgrade"); var made = T.IsRail ? _c.BuildTrack(_plan) : _c.BuildRoad(_plan); if (two && made != null) { var tw = Planner.Plan(_twin.Pieces, T, T.OneWay ? _up1 : _up0, T.OneWay ? _up0 : _up1, null, null, null, Second); if (tw.Ok) _c.BuildRoad(tw); else _toast($"The second road was left out. {tw.Error}", 2); _c.EndGroup(); } if (made == null) { if (ramp || two) _c.EndGroup(); _toast("Not enough money", 2); return; }
+        bool ramp = Kind is RoadKind.Ramp or RoadKind.HighwayNarrow /* two lanes that join a highway get two to run on in */ && MergeSize > 0, two = _twin is { Ok: true }; if ((ramp || two) && moves.Count == 0) _c.BeginGroup("upgrade"); var made = T.IsRail ? _c.BuildTrack(_plan) : _c.BuildRoad(_plan); if (two && made != null) { var tw = Planner.Plan(_twin.Pieces, T, T.OneWay ? _up1 : _up0, T.OneWay ? _up0 : _up1, null, null, null, Second); if (tw.Ok) _c.BuildRoad(tw); else _toast($"The second road was left out. {tw.Error}", 2); _c.EndGroup(); } if (moves.Count > 0 && !ramp && !two) _c.EndGroup(); if (made == null) { if (ramp || two) _c.EndGroup(); _toast("Not enough money", 2); return; }
         if (ramp)
         {
             // A new ramp brings its merge lane, where there is room for one.
@@ -215,8 +215,8 @@ public sealed class RoadTool : ITool
         var a = _start.Value.P; var b = _hover.P;
         var way = (b - a).Normalized(); if (On(_start.Value.Node, way, true) is not { } da || On(_hover.Node, way, false) is not { } db) return null;
         // At a road with a median each direction has a half of its own: the strand runs right into the middle of that, beside the point where the road ends.
-        float ha = Half(_start.Value.Node), hb = Half(_hover.Node);
-        if (ha + hb > 0) { var a1 = a + Curve2.RightOf(da) * ha; var b1 = b + Curve2.RightOf(db) * hb; if (PathMaker.Smooth(a1, da, b1, db) is { } own && Planner.Plan(own, T, _up0, _up1, ha > 0 ? a : null, hb > 0 ? b : null, null, _even) is { Ok: true } side) return side; }
+        float ha = Half(_start.Value.Node), hb = Half(_hover.Node); if (ha == 0 && Own(_start.Value, true, b) is { } own0) ha = own0.at.DistanceTo(a); if (hb == 0 && Own(_hover, false, a) is { } own1) hb = own1.at.DistanceTo(b);
+        if (ha + hb > 0) { var a1 = a + Curve2.RightOf(da) * ha; var b1 = b + Curve2.RightOf(db) * hb; if (PathMaker.Smooth(a1, da, b1, db) is { } own && (_way = own) != null && Aside(() => Planner.Plan(own, T, _up0, _up1, ha > 0 ? a : null, hb > 0 ? b : null, null, _even)) is { Ok: true } side) return side; if (Own(_start.Value, true, b) is { sure: true } || Own(_hover, false, a) is { sure: true }) return null; }
         if (PathMaker.Smooth(a, da, b, db) is not { } l) return null;
         var plan = Planner.Plan(l, T, _up0, _up1, null, null, null, _even); return plan.Ok ? plan : null;
     }
@@ -229,18 +229,32 @@ public sealed class RoadTool : ITool
     /// its traffic uses, once the other direction has a road of its own there or when it is drawn towards that side. Null when there is no such half, it is taken, or that doesn't fit.
     /// </summary>
     RoadPlan OwnHalf()
-    {
-        if (RoadPlanner.OldEnds || !T.OneWay || T.Fast || _inking || _bend != null || Pair || _start is not { } s) return null; var a = s.P; var b = _hover.P; var way = (b - a).Normalized();
-        Vector2? Own(Anchor q, bool leave)
-        {
-            if (q.Node is not { Edges.Count: > 0 and < 3 } n) return null; float h = Half(n); if (h <= 0 || On(n, way, leave) is not { } d || n.Edges.Any(e => e.T.OneWay && (e.A == n) == leave)) return null;
-            var r = Curve2.RightOf(d) * h; return n.Edges.Any(e => e.T.OneWay) || (leave ? b - a : a - b).Dot(r) > h * h * 0.5f ? q.P + r : null;
-        }
-        var a1 = Own(s, true); var b1 = Own(_hover, false); if (a1 == null && b1 == null) return null;
-        var keep = (_start, _hover); var end = _hover; s.P = a1 ?? a; end.P = b1 ?? b; _start = s; _hover = end; var l = Shape(); (_start, _hover) = keep; if (l == null) return null;
-        var plan = Planner.Plan(l, T, _up0, _up1, a1 != null ? a : null, b1 != null ? b : null, null, _even); return plan.Ok ? plan : null;
-    }
-    /// <summary>How high over the ground the road in hand begins and ends.</summary>
+	{
+		if (RoadPlanner.OldEnds || !T.OneWay || T.Fast && Halves.Old || _inking || _bend != null || Pair || _start is not { } s) return null; var a = s.P; var b = _hover.P;
+		var a1 = Own(s, true, b); var b1 = Own(_hover, false, a); if (a1 == null && b1 == null) return null; bool must = a1 is { sure: true } || b1 is { sure: true };
+		var keep = (_start, _hover, _from, _to, _main0, _main1, _no); var end = _hover; if (a1 is { } p0) { s.P = p0.at; s.Dir = p0.dir; } if (b1 is { } p1) { end.P = p1.at; end.Dir = p1.dir; } _start = s; _hover = end;
+		/* a bend that reaches a road at its far end runs into that one in line as well */ var l = Mode == RoadMode.Curve && (b1 ?? null) is var q && (q != null || end.Node is { Edges.Count: 1 }) ? PathMaker.Smooth(s.P, StartDir(end.P), end.P, q?.dir ?? Along(end, end.P - s.P, false)) : Mode == RoadMode.Curve && Variant == 0 && a1 is { } u && !end.Tied && (b - s.P).Normalized().Dot(u.dir) > (u.sure ? 0.75f : 0.985f) ? /* away from the other one in one even bend */ PathMaker.Smooth(s.P, u.dir, b, null) : Path(); var (from, to, no) = (_from, _to, _no); (_start, _hover, _from, _to, _main0, _main1, _no) = keep; if (l == null || no != null) return null; _way = l;
+		var plan = Aside(() => Planner.Plan(l, T, _up0, _up1, a1 != null ? a : from, b1 != null ? b : to, null, _even)); return plan.Ok || must ? plan : null;
+	}
+	/// <summary>
+	/// Where the road in hand begins (or ends) in its own half of the road that ends here, and the way it runs there. Null where there is no such half, where it is taken, or where the road goes straight on alone. sure: the
+	/// other direction has its road here already, so that this one belongs beside it and nowhere else.
+	/// </summary>
+	(Vector2 at, Vector2 dir, bool sure)? Own(Anchor q, bool leave, Vector2 other)
+	{
+		if (q.Node is not { Edges.Count: > 0 and < 3 } n || Halves.Way(n, leave) != null) return null; var way = (leave ? other - q.P : q.P - other).Normalized(); var spot = Halves.Spot(n, T, leave); if (spot is { } x && x.dir.Dot(way) <= 0.5f) return null;
+		if (spot == null) { float h = T.Fast ? 0 : Half(n); if (h <= 0 || On(n, way, leave) is not { } d) return null; spot = (q.P + Curve2.RightOf(d) * h, d); }
+		var (at, dir) = spot.Value; bool both = n.Edges.Any(e => e.T.OneWay); var r = at - q.P; bool fast = Halves.Main(n) is { } m && (m.T.Fast || T.Fast && _start is { Tied: true } && _hover.Tied); return both || fast || (other - q.P).Dot(r) > r.LengthSquared() * 0.5f ? (at, dir, both && Halves.Main(n) != null) : null;
+	}
+	/// <summary>The way of such a road as it was planned, before corners were rounded.</summary>
+	List<Curve2> _way;
+	/// <summary>The one-way roads at either end of the road in hand that will move over into their own half when it is built.</summary>
+	IEnumerable<(RoadNode n, RoadEdge e)> Astray(bool from, bool to)
+	{
+		foreach (var (q, leave, on) in new[] { (_start ?? default, true, from), (_hover, false, to) }) if (on && q.Node is { } n && Halves.Way(n, !leave) is { } e && Halves.Astray(n, e)) yield return (n, e);
+	}
+	RoadPlan Aside(Func<RoadPlan> plan) { var l = Astray(true, true).Select(x => x.e).ToHashSet(); if (l.Count > 0) Planner.Ignore = l; try { return plan(); } finally { Planner.Ignore = null; } }
+	/// <summary>How high over the ground the road in hand begins and ends.</summary>
     float _up0, _up1;
     (float, float) Heights(List<Curve2> way)
     {
@@ -532,7 +546,7 @@ public sealed class RoadTool : ITool
         }
         if (Flows && T.Merges)
         {
-            Vector2? da = _start.Value.Dir ?? (_start.Value.Tied ? Along(_start.Value, b - a, true) : null), db = _hover.Tied ? Along(_hover, b - a, false) : null; var from = _start.Value.Dir == null && da is { } u ? MainAt(_start.Value, u, true, b) : null; var to = db is { } w ? MainAt(_hover, w, false, a) : null;
+            Vector2? da = _start.Value.Dir ?? (_start.Value.Tied ? Along(_start.Value, b - a, true) : null), db = _hover.Dir ?? (_hover.Tied ? Along(_hover, b - a, false) : null); var from = _start.Value.Dir == null && da is { } u ? MainAt(_start.Value, u, true, b) : null; var to = _hover.Dir == null && db is { } w ? MainAt(_hover, w, false, a) : null;
             if ((from != null || to != null) && (PathMaker.Slip(a, da, from, b, db, to) ?? Tight(from?.At ?? a, da, to?.At ?? b, db)) is { } slip) { if (Kind == RoadKind.Ramp) { _from = from != null ? a : null; _to = to != null ? b : null; _main0 = from; _main1 = to; } return Mode == RoadMode.Curve ? Bends(slip) : slip; }
             if (Kind == RoadKind.Ramp && (from != null || to != null)) { _main0 = from; _main1 = to; return null; }
             // With Tab: the same gentle way out of the highway, and then another bend towards an open end.
@@ -543,7 +557,7 @@ public sealed class RoadTool : ITool
             // Where there is no room for a long gentle bend, any that still flows along the highway.
             List<Curve2> Tight(Vector2 p, Vector2? dp, Vector2 q, Vector2? dq) => PathMaker.Smooth(p, dp, q, dq) is { } s && (from == null || s[0].Dir(0).Dot(dp.Value) > 0.99f) && (to == null || s[^1].Dir(s[^1].Length).Dot(dq.Value) > 0.99f) && s.TrueForAll(c => !c.IsArc || c.R >= minR && MathF.Abs(c.Sweep) < 3) ? s : null;
         }
-        if (Flows) return PathMaker.Smooth(a, _start.Value.Dir ?? (_start.Value.Tied ? Along(_start.Value, b - a, true) : null), b, _hover.Tied ? Along(_hover, b - a, false) : null);
+        if (Flows) return PathMaker.Smooth(a, _start.Value.Dir ?? (_start.Value.Tied ? Along(_start.Value, b - a, true) : null), b, _hover.Dir ?? (_hover.Tied ? Along(_hover, b - a, false) : null));
         if (Mode == RoadMode.Straight) return new() { Curve2.Line(a, b) };
         if (Mode == RoadMode.Free)
         {

@@ -57,6 +57,7 @@ public static partial class SignalPhase
     }
     static float At(RoadNode n) => Mathf.PosMod(Time + n.Offset, n.Cycle);
     /// <summary>What traffic going straight on or right sees: 0 green, 1 yellow, 2 red.</summary>
+    public static float Remains(RoadNode n, int leg) { var (at, len) = Turn(n, leg); float t = At(n) - at; return t < 0 || t >= len ? 0 : len - t; } /* seconds of green that are left */
     public static int State(RoadNode n, int leg) { var (at, len) = Turn(n, leg); float t = At(n) - at; return t < 0 ? 2 : t < len ? 0 : t < len + Yellow ? 1 : 2; }
     /// <summary>Whether cars turning left have the junction to themselves now: 0 arrow, 1 the arrow is about to go, 2 none.</summary>
     public static int Arrow(RoadNode n, int leg) { int g = Group(n, leg); if (Split(n, g)) return State(n, leg); float len = g == 0 ? n.Left0 : n.Left1; if (len <= 0) return 2; float t = At(n) - Start(n, g) + len; return t < 0 || t >= len ? 2 : t < len - ArrowEnd ? 0 : 1; }

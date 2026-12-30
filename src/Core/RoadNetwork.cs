@@ -719,7 +719,7 @@ public sealed partial class RoadNetwork
             }
             L[i].Cut = Math.Max(L[i].Cut, si); L[j].Cut = Math.Max(L[j].Cut, sj);
         }
-        for (int i = 0; i < k; i++) L[i].Cut = Math.Max(L[i].Cut, 1.5f);
+        for (int i = 0; i < k; i++) L[i].Cut = Math.Max(L[i].Cut, 1.5f); if (k == 3 && n.Shape == JunctionShape.Merge) for (int i = 0; i < k; i++) if (Narrows(L, i) is > 0.5f and var less) L[i].Cut = Math.Max(L[i].Cut, Math.Min(16 + 4 * less, L[i].E.Length * 0.4f));
         // A wide road that goes on as a narrow one at a blunt angle: the kerbs on the inside meet behind the end of the wide one, so no round corner fits. Those two don't part, they are one road that narrows in a bend. (Ramps and one-way highways keep their own rules.)
         float blunt = k == 2 ? Math.Min(L[0].Gap, L[1].Gap) : 0; bool soft = n.Shape == JunctionShape.Merge && blunt >= MathF.PI / 2 && !L[0].E.T.Merges && !L[1].E.T.Merges;
         if (soft) { n.Shape = JunctionShape.Taper; n.Parted = Math.Max(L[0].Cut, L[1].Cut); /* long enough that the inner edge never folds over */ float ease = Math.Max(L[0].E.T.Fast || L[1].E.T.Fast ? 16 : 9, Math.Max(L[0].E.T.Half, L[1].E.T.Half) * 1.25f * MathF.Tan((MathF.PI - blunt) / 2)); for (int i = 0; i < 2; i++) L[i].Cut = Math.Min(ease, L[i].E.Length * 0.4f); }
@@ -747,6 +747,11 @@ public sealed partial class RoadNetwork
         SetCrossings(n, L);
     }
 
+    /// <summary>A two-way highway that goes on as two one-way roads side by side, each in its own half (Halves.cs): by how much it is wider than the two of them, on either side. 0 for every other arm.</summary>
+    public static float Narrows(Leg[] L, int i)
+    {
+        if (L.Length != 3 || L[i].E.T.OneWay || !L[i].E.T.Fast) return 0; float w = 0; for (int j = 0; j < 3; j++) { if (j == i) continue; var o = L[j]; if (!o.E.T.OneWay || !o.E.T.Fast) return 0; float off = MathF.Abs((o.At(0) - L[i].At(0)).Dot(L[i].Right(0))); if (off < 1) return 0; w = Math.Max(w, off + o.E.T.Asphalt); } return L[i].E.T.Asphalt - w;
+    }
     /// <summary>The two arms that make one straight road of a single kind, the biggest if there are several.</summary>
     static (int a, int b) Through(Leg[] L)
     {

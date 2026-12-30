@@ -55,7 +55,7 @@ public static class LanePaint
         {
             if (!L[i].CanArrive) continue; foreach (var x in LaneRules.Of(n, i))
             {
-                int j = Array.FindIndex(L, l => l.E.Id == x.To && l.CanLeave); if (j < 0 || j == i || x.Lane < 0) continue; var a = Start(L[i], (Edge(L[i], L[i].Way, x.Lane) + Edge(L[i], L[i].Way, x.Lane + 1)) * 0.5f, out var da); var d = End(L[j], (Edge(L[j], 1 - L[j].Way, x.Into) + Edge(L[j], 1 - L[j].Way, x.Into + 1)) * 0.5f, out var dd);
+                int j = Array.FindIndex(L, l => l.E.Id == x.To && l.CanLeave); if (j < 0 || j == i || x.Lane < 0 || L[i].Dir(0).Dot(L[j].Dir(0)) > 0.5f && L[i].E.T.OneWay && L[j].E.T.OneWay /* back out of the other road at a fork: nobody paints lines for that */) continue; var a = Start(L[i], (Edge(L[i], L[i].Way, x.Lane) + Edge(L[i], L[i].Way, x.Lane + 1)) * 0.5f, out var da); var d = End(L[j], (Edge(L[j], 1 - L[j].Way, x.Into) + Edge(L[j], 1 - L[j].Way, x.Into + 1)) * 0.5f, out var dd);
                 Life.Curve(a, da, d, dd, out var b, out var c); var mid = new Vector2[21]; for (int q = 0; q <= 20; q++) mid[q] = Flat(Life.Bez(a, b, c, d, q / 20f)); leads.Add(new() { I = i, A = x.Lane, J = j, C = x.Into, Mid = mid });
             }
         }

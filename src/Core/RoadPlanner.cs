@@ -438,7 +438,7 @@ public sealed partial class RoadPlanner
         {
             bool start = c.S < 1; if (c.Over || !start && c.S < plan.Length - 1) continue; plan.At(c.S, out var d); if (!start) d = -d; RoadEdge sharp = null;
             bool Sharp(RoadEdge e) => Level(plan.Type, e.T) && !(e.T.Fast && plan.Type.OneWay); /* one-way roads may leave a highway the way a ramp does */
-            if (c.Node != null) { foreach (var e in c.Node.Edges) if (Sharp(e) && !plan.Trims.Any(t => t.e == e) && !Parts(c.Node, e, plan.Type, start) && d.Dot(e.A == c.Node ? e.C.Dir(0) : -e.C.Dir(e.Length)) > 0.92f) sharp = e; }
+            if (c.Node != null) { foreach (var e in c.Node.Edges) if (Counts(e) && Sharp(e) && !plan.Trims.Any(t => t.e == e) && !Parts(c.Node, e, plan.Type, start) && d.Dot(e.A == c.Node ? e.C.Dir(0) : -e.C.Dir(e.Length)) > 0.92f) sharp = e; }
             else if (Sharp(c.E) && !plan.Trims.Any(t => t.e == c.E) && !plan.Square.Any(q => q.e == c.E) && MathF.Abs(d.Dot(c.E.C.Dir(c.ES))) > 0.92f) sharp = c.E;
             if (sharp != null) plan.Error ??= $"Meets {sharp.Name ?? "another road"} at too sharp an angle";
         }
@@ -451,10 +451,10 @@ public sealed partial class RoadPlanner
     static float Needs(RoadNode n, RoadEdge e) => e.T.Fast && !n.Legs.Any(l => Level(e.T, l.E.T)) ? 0 : RoadNetwork.Takes(n, e);
     /// <summary>Metres of the planned road that the junction here takes, 0 where it only carries on another road, or where a ramp or two highways are involved.</summary>
     public static bool OldEnds;
-    static float TakenBy(RoadPlan plan, in RoadPlan.Crossing c)
+    float TakenBy(RoadPlan plan, in RoadPlan.Crossing c)
     {
         plan.At(c.S, out var d); if (c.Node == null) return !Level(plan.Type, c.E.T) ? 0 : RoadNetwork.Takes(plan.Type, c.E.T, d.Dot(c.E.C.Dir(c.ES)));
-        if (!OldEnds && c.Node.Edges.Count == 1 && c.Node.Edges[0] is { T.IsPath: false } only && (c.S < 1 ? -1 : 1) * d.Dot(only.A == c.Node ? only.C.Dir(0) : -only.C.Dir(only.Length)) > 0.75f) return 0; /* a road that carries on from the end of another bends there, and that is no junction */ float most = 0; foreach (var e in c.Node.Edges) { if (e.T.IsRamp || e.T.Fast && plan.Type.Fast) return 0; if (e.T.IsPath) continue; float cos = d.Dot(e.A == c.Node ? e.C.Dir(0) : e.C.Dir(e.Length)); if (MathF.Abs(cos) < 0.94f) most = Math.Max(most, RoadNetwork.Takes(plan.Type, e.T, cos)); } return most;
+        var there = c.Node.Edges; if (Ignore != null) there = there.FindAll(Counts); if (!OldEnds && there.Count == 1 && there[0] is { T.IsPath: false } only && (c.S < 1 ? -1 : 1) * d.Dot(only.A == c.Node ? only.C.Dir(0) : -only.C.Dir(only.Length)) > 0.75f) return 0; /* a road that carries on from the end of another bends there, and that is no junction */ float most = 0; foreach (var e in there) { if (e.T.IsRamp || e.T.Fast && plan.Type.Fast) return 0; if (e.T.IsPath) continue; float cos = d.Dot(e.A == c.Node ? e.C.Dir(0) : e.C.Dir(e.Length)); if (MathF.Abs(cos) < 0.94f) most = Math.Max(most, RoadNetwork.Takes(plan.Type, e.T, cos)); } return most;
     }
 
     /// <summary>Tracks may only join along each other, or cross.</summary>

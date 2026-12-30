@@ -14,7 +14,7 @@ public partial class CurbCreep : Node3D
 {
     Game _g; City _c; int _bad; SignalAwaiter Frame() => ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
     static float Num(string a, string or) => float.Parse(ShotRig.Arg(a, or), System.Globalization.CultureInfo.InvariantCulture);
-    public override async void _Ready() { try { await All(); } catch (Exception e) { _bad++; GD.Print("BAD  stopped: " + e); } GD.Print(_bad == 0 ? "CURB LANE DONE" : $"{_bad} PROBLEMS"); GetTree().Quit(); }
+    public override async void _Ready() { if (ShotRig.Arg("was") == "7.2") { RushLane.OldOut = Life.OldYield = true; } /* --was 7.2: cars at driveways and behind junctions as they were then */  try { await All(); } catch (Exception e) { _bad++; GD.Print("BAD  stopped: " + e); } GD.Print(_bad == 0 ? "CURB LANE DONE" : $"{_bad} PROBLEMS"); GetTree().Quit(); }
 
     /// <summary>What the equations and the road say about one direction of a piece of street.</summary>
     string Road(RoadEdge e, int w)

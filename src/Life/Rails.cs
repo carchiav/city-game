@@ -23,7 +23,7 @@ public partial class Life
             for (int u = 0; u < l.Vehicles; u++)
             {
                 var (where, v, doors, stop) = l.Place((float)((_rails + u * (double)l.Headway) % l.Trip)); if (!Spot(l, where, 0, gap, up, out var mid, out _)) continue; if (Flat(mid).DistanceTo(at) > reach * 4 + 900) continue; Trains.Add((l, u, mid)); int first = Below.Count; float off = len / 2, load = Math.Clamp(l.Riders / Math.Max(1, l.Vehicles * 900f), 0.06f, 0.95f);
-                if (!deep) foreach (var x in _gates) if (Flat(mid).DistanceTo(x.P) < len / 2 + 30 + v * 5) x.Train = true;
+                if (!deep && _gates.Count > 0) { if (OldTracks) { foreach (var x in _gates) if (Flat(mid).DistanceTo(x.P) < len / 2 + 30 + v * 5) x.Train = true; } else Warn(l, (float)((_rails + u * (double)l.Headway) % l.Trip), Flat(mid), len / 2, gap); }
                 for (int i = 0; i < set.Length; i++) { float L = RailSizes.Length[(int)set[i]]; off -= L / 2; if (Spot(l, where, off, gap, up, out var p, out var d)) { var car = new RailCar { Pos = p, Dir = d, Kind = set[i], Paint = l.Paint, Doors = doors, DoorSide = 1, Full = load }; if (deep) Below.Add(car); else { if (n >= _ri.Length) Array.Resize(ref _ri, n * 2); _ri[n++] = car; } } off -= L / 2; }
                 if (deep && Below.Count > first) AtPlatform(l, stop, doors, Below[first].Dir, first);
             }
@@ -32,6 +32,46 @@ public partial class Life
         _rn = n; _rr?.SetFrame(_ri.AsSpan(0, n), cam);
     }
 
+    /// <summary>For tests: gates and cars at the tracks as up to 7.2.</summary>
+    public static bool OldTracks;
+    /// <summary>Closes the gates that this train reaches within the next seconds, or stands on. Not those it has left behind, and not those in front of a platform where it still stands.</summary>
+    void Warn(TransitLine l, float t, Vector2 now, float half, float gap)
+    {
+        Vector2 a = now, b = now; bool far = true; for (int k = 0; k < 3; k++)
+        {
+            if (k > 0) { a = b; if (!Spot(l, l.Place(t + k * 3.5f).at, 0, gap, 0, out var next, out _)) return; b = Flat(next); if (a.DistanceSquaredTo(b) < 0.01f) continue; }
+            foreach (var x in _gates) { if (x.Train) continue; var d = b - a; float q = d.LengthSquared(); if (x.P.DistanceTo(q < 0.01f ? a : a + d * Math.Clamp((x.P - a).Dot(d) / q, 0, 1)) < half + 6 && l.Way.Any(w => w.e == x.Track)) x.Train = true; }
+        }
+    }
+    /// <summary>Cars don't stop on the tracks: before them, until there is room behind them, and until the light just behind them stays green for long enough. at: where the tracks cross.</summary>
+    bool OffTracks(Car v, RoadEdge e, City.LevelCrossing x, float at, float line, bool last, float dt)
+    {
+        if (OldTracks || v.Urgent || v.Wait > 90) return false; float clear = at + x.Behind + v.Len, stand = ComesToStand(v, e); if (stand < clear && stand > at - x.Before) return true; if (last) return false;
+        var n = v.Way == 0 ? e.B : e.A; if (n.Legs.Length <= 2 && n.Control == NodeControl.None) return false; float stop = line - (n.Zebra ? 3.2f : 0.9f); int ahead = 0; bool slow = false; foreach (var o in Queue(e.Id, v.Way, v.Lane)) if (o != v && o.S > v.S) { stop -= o.Len + Gap; ahead++; slow |= o.V < 2; } if (stop >= clear) return false;
+        // No room to wait between the tracks and the intersection: only whoever can go all the way through it sets out. Everything that would hold them at the line holds them here.
+		int leg = LegOf(n, e, v.Way == 1); if (leg < 0) return false; if (slow) return true; bool signals = n.Control == NodeControl.Signals, left = v.Turn < -0.6f, arrow = false;
+		if (signals)
+		{
+			int next = v.I + 1; var f = _c.Net.Edges.GetValueOrDefault(v.T.Edges[next]); int into = f == null ? -1 : LegOf(n, f, v.T.Dirs[next] == 0); arrow = left && SignalPhase.Arrow(n, leg) == 0 || v.Turn > 0.6f && into >= 0 && SignalPhase.Right(n, leg, into) == 0;
+			if (!arrow && (SignalPhase.State(n, leg) != 0 || SignalPhase.Remains(n, leg) < Math.Max((line - v.Nose) / 11, (MathF.Sqrt(v.V * v.V + 3.6f * Math.Max(0, line - v.Nose)) - v.V) / 1.8f) + 1.2f + 1.5f * ahead)) return true;
+		}
+		if (ahead > 0) return false; if (!signals && !v.Stopped && (n.Control is NodeControl.Stop or NodeControl.RightOnly && n.Legs[leg].Stop || n.Control == NodeControl.AllStop)) { if (v.V < 0.5f && (v.Hold += dt) > 0.5f) { v.Stopped = true; v.Hold = 0; } return true; } /* the stop is made before the tracks */
+		float far = line - v.Nose; int was = _why; bool go = MayGo(v, e, n, left || !signals || v.V < 3 || v.Turn > 0.6f ? Math.Min(far, 15.9f) : far, 0); int why = _why; _why = was; if (!go) return why != 6 || v.Wait < 12; return signals && left && !arrow && v.Wait <= 22 && !Clear(n, leg, true, false, 1.7f, v);
+    }
+    /// <summary>The tracks run through the intersection itself, across the way out of this road, and a train is coming: nobody goes in.</summary>
+    bool TracksInside(RoadEdge e, int way, float line) { if (OldTracks) return false; foreach (var x in _gates) if (x.Road == e && (x.Gate > 0.05f || x.Train) && (way == 0 ? x.S : e.Length - x.S) - x.Before > line - 1) return true; return false; }
+    /// <summary>For tests: from the middle of a train to its end.</summary>
+    public static float TrainHalf => Consist.Sum(k => RailSizes.Length[(int)k]) / 2;
+    /// <summary>How much of the room at the start of a road is left when somebody has to stop before the tracks that cross it: while the gate is down, or where there is no room behind them.</summary>
+    float UpToTracks(RoadEdge f, int way, int lane, RoadNode n, Car me, float free, bool stands)
+    {
+        foreach (var x in _gates) if (x.Road == f)
+        {
+            float at = way == 0 ? x.S : f.Length - x.S, start = CutIn(f, way); bool shut = x.Gate > 0.05f || x.Train; if (!shut && (at < start || !(stands && start + free - Gap - me.Len < at + x.Behind))) continue; float to = at - x.Before - start + Gap;
+            foreach (var c in Queue(f.Id, way, lane)) if (c.Tail < at) to -= c.Len + Gap; foreach (var o in InNode(n.Id)) if (o != me && o.To >= 0 && n.Legs[o.To].E == f && o.NextLane == lane) to -= o.Len + Gap; free = Math.Min(free, to);
+        }
+        return free;
+    }
     /// <summary>A point on the track some metres ahead of (or behind) the middle of the train. At the end of the line the track goes on; the train doesn't fold back over itself.</summary>
     bool Spot(TransitLine l, float at, float ahead, float gap, float up, out Vector3 p, out Vector3 dir)
     {

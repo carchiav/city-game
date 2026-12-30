@@ -115,7 +115,7 @@ public sealed partial class City
     public void BulldozeTrack(RoadEdge e) { var u = Begin("bulldoze", e.C.Bounds(60)); Spend(u, TrackClearCost(e)); Rail.Remove(e); Rail.Commit(); }
 
     /// <summary>One place where a track crosses a road on the level.</summary>
-    public sealed class LevelCrossing { public RoadEdge Track, Road; public float TrackS, S; public Vector2 P; public float Y; /* 0 open, 1 closed */ public float Gate; public bool Train; }
+    public sealed class LevelCrossing { public RoadEdge Track, Road; public float TrackS, S; public Vector2 P; public float Y; /* 0 open, 1 closed */ public float Gate; public bool Train; /* half as wide as the trains need it, along the road: more where the track crosses at an angle */ public float Half = 3.9f; public float Before => Math.Max(7.5f, Half + 2.5f); public float Behind => Half + 1; }
     readonly List<LevelCrossing> _level = new(); (int, int) _levelFor = (-1, -1);
     public List<LevelCrossing> Crossings
     {
@@ -124,7 +124,7 @@ public sealed partial class City
             if (_levelFor == (RoadsVersion, RailVersion)) return _level; _levelFor = (RoadsVersion, RailVersion); _level.Clear(); var hits = new List<(float, float)>();
             foreach (var t in Rail.Edges.Values) if (t.T.Kind == RoadKind.Rail) foreach (var e in Net.EdgesIn(t.C.Bounds(2)))
             {
-                hits.Clear(); Curve2.Intersect(t.C, e.C, hits); foreach (var (ts, s) in hits) if (MathF.Abs(t.HeightAt(ts) - e.HeightAt(s)) < 2.5f && !_level.Any(x => x.Road == e && MathF.Abs(x.S - s) < 4)) _level.Add(new LevelCrossing { Track = t, Road = e, TrackS = ts, S = s, P = e.C.At(s), Y = e.HeightAt(s) });
+                hits.Clear(); Curve2.Intersect(t.C, e.C, hits); foreach (var (ts, s) in hits) if (MathF.Abs(t.HeightAt(ts) - e.HeightAt(s)) < 2.5f && !_level.Any(x => x.Road == e && MathF.Abs(x.S - s) < 4)) _level.Add(new LevelCrossing { Track = t, Road = e, TrackS = ts, S = s, P = e.C.At(s), Y = e.HeightAt(s), Half = 3.9f / Math.Max(0.4f, MathF.Abs(t.C.Dir(ts).Cross(e.C.Dir(s)))) });
             }
             return _level;
         }

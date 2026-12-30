@@ -14,9 +14,14 @@ public partial class Life
     int LanesNow(RoadEdge e, int way) { int n = e.Open(way); return n > 1 && e.Flex && n == e.T.Lanes(way) && _parkedIn.Contains(e.Id * 2 + way) ? n - 1 : n; }
     int CarLanes(RoadEdge e, int way) => e.Flex ? LanesNow(e, way) : e.CarLanes(way);
     /// <summary>Whether a driver may park at this kerb now.</summary>
-    bool Offers(RoadEdge e, int way) { if (!e.Flex) return true; if (!e.Parks || !RushLane.Takes(_c.Hour)) return false; float last = e.Length - CutOut(e, way) - RushLane.RightRoom(e, way); foreach (var v in Queue(e.Id, way, e.T.Lanes(way) - 1)) if (v.Tail < last) return false; return true; }
+    bool Offers(RoadEdge e, int way) { if (!e.Flex) return true; if (!e.Parks || !RushLane.Takes(_c.Hour)) return false; float last = e.Length - CutOut(e, way) - RushLane.RightRoom(e, way); foreach (var v in Queue(e.Id, way, e.T.Lanes(way) - 1)) if (v.Tail < last && !Pinched(v, e)) return false; return true; }
     /// <summary>Whether the end of the lane is a turn lane to the right now, while cars are parked further back in it.</summary>
     bool RightOpen(RoadEdge e, int way) => e.Flex && LanesNow(e, way) < e.T.Lanes(way) && RushLane.RightRoom(e, way) > 0;
+    /// <summary>Whether the lane is open for a few metres behind the junction, while cars are parked further on in it.</summary>
+    bool OutOpen(RoadEdge e, int way) => e.Flex && LanesNow(e, way) < e.T.Lanes(way) && RushLane.OutRoom(e, way) > 0 && On(e.Id) is not { Coarse: true };
+    float OutEnd(RoadEdge e, int way) => CutIn(e, way) + RushLane.OutRoom(e, way);
+    /// <summary>Somebody who has just come over the junction in that lane and has to be out of it before the first parked car.</summary>
+    bool Pinched(Car v, RoadEdge e) => v.Lane == e.T.Lanes(v.Way) - 1 && OutOpen(e, v.Way) && v.S < OutEnd(e, v.Way);
     /// <summary>The same for this car, which turns right there and is past the last parked one.</summary>
     bool MayRight(Car v, RoadEdge e) => v.Turn > 0.6f && RightOpen(e, v.Way) && e.Length - CutOut(e, v.Way) - v.S < RushLane.RightRoom(e, v.Way) - 1;
     /// <summary>The lane is about to be for parking: whoever drives in it moves over.</summary>

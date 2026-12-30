@@ -13,7 +13,7 @@ namespace CityGame;
 public partial class Despawns : Node3D
 {
     SignalAwaiter Frame() => ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); static float Num(string k, string d) => float.Parse(ShotRig.Arg(k, d), System.Globalization.CultureInfo.InvariantCulture); static Vector2 Flat(Vector3 p) => new(p.X, p.Z);
-    public override async void _Ready() { try { await All(); } catch (Exception e) { GD.Print("BAD  stopped: " + e); } GetTree().Quit(); }
+    public override async void _Ready() { if (ShotRig.Arg("was") == "7.2") { RushLane.OldOut = Life.OldYield = true; } /* --was 7.2: cars at driveways and behind junctions as they were then */  try { await All(); } catch (Exception e) { GD.Print("BAD  stopped: " + e); } GetTree().Quit(); }
     async Task All()
     {
         string file = ShotRig.Arg("city"), how = ShotRig.Arg("as", "now"); bool why = ShotRig.Arg("why") == "1"; Life.OldSides = Life.OldSwing = how == "7.1"; Life.OldExit = how != "now"; float hour = Num("hour", "17"); Game.TestCity = () => { var c = SaveGame.Load(file); c.SetHour(hour); return c; }; var g = new Game(); AddChild(g); while (g.Life == null || g.Busy) await Frame(); var c = g.City; while (c.Current is { } m0) c.Answer(m0, 0); g.Hud.Visible = false; Engine.TimeScale = 3; c.Speed = 1;

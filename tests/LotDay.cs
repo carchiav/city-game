@@ -14,7 +14,7 @@ public partial class LotDay : Node3D
 {
     int _bad; Game _g; City _c; SignalAwaiter Frame() => ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
     void Check(string n, bool ok, string more = "") { if (!ok) _bad++; GD.Print($"{(ok ? "ok  " : "BAD ")} {n}   {more}"); }
-    public override async void _Ready() { try { await Run(); } catch (Exception e) { _bad++; GD.Print("BAD  stopped: " + e); } GD.Print(_bad == 0 ? "LOTS GOOD" : $"{_bad} PROBLEMS"); GetTree().Quit(); }
+    public override async void _Ready() { if (ShotRig.Arg("was") == "7.2") { RushLane.OldOut = Life.OldYield = true; } /* --was 7.2: cars at driveways and behind junctions as they were then */  try { await Run(); } catch (Exception e) { _bad++; GD.Print("BAD  stopped: " + e); } GD.Print(_bad == 0 ? "LOTS GOOD" : $"{_bad} PROBLEMS"); GetTree().Quit(); }
     async Task Run()
     {
         float from = float.Parse(ShotRig.Arg("from", "6.3")), to = float.Parse(ShotRig.Arg("to", "10")); string file = ShotRig.Arg("city"), kind = ShotRig.Arg("kind", "office"); Game.TestCity = () => { var c = SaveGame.Load(file); c.SetHour(from); return c; };

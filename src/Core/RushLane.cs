@@ -28,6 +28,10 @@ public static class RushLane
     /// <summary>Whether anybody still parks there: not once the others are leaving, and not right after rush hour.</summary>
     public static bool Takes(float hour) => !Rush(hour) && Until(hour) > Clear && Room(hour) > 0.4f;
     public const string Hours = "7 to 10 am and 3 to 7 pm";
+    /// <summary>For tests: cars park right behind a junction too, as up to 7.2.</summary>
+    public static bool OldOut;
+    /// <summary>Metres behind a junction where nobody may park in the lane at any hour: whoever comes over in it gets into the lane beside it there, and not in the middle of the junction. 0 where there is no junction, or the road is too short.</summary>
+    public static float OutRoom(RoadEdge e, int way) { if (OldOut || !e.Flex || way == 1 && e.T.OneWay) return 0; var n = way == 0 ? e.A : e.B; if (n == null || n.Legs.Length < 3 || n.Shape != JunctionShape.Junction) return 0; float len = e.Length - e.CutA - e.CutB; return len < 55 ? 0 : Math.Min(35, len * 0.3f); }
     /// <summary>Metres before the stop line where nobody may park in the lane, because whoever turns right there needs it, at any hour. 0 where nobody can turn right, or the road is too short.</summary>
     public static float RightRoom(RoadEdge e, int way)
     {
