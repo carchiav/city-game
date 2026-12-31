@@ -1,6 +1,6 @@
 # City Game: history
 
-What was done, when and why, newest first. What is still open is in `OPEN REQUESTS.md`, how to work here in `CLAUDE.md`. Last changed: 29 December 2026.
+What was done, when and why, newest first. What is still open is in `OPEN REQUESTS.md`, how to work here in `CLAUDE.md`. Last changed: 30 December 2026.
 
 **How this file works:** when an entry of `OPEN REQUESTS.md` is in a version the user can play, it moves here: one row in the table of requests, and under its version a line or two with the cause and the change, so that nobody makes the same mistake again. Nothing is deleted here. Older texts in full are in `_engine/backups/notes`.
 
@@ -8,6 +8,7 @@ What was done, when and why, newest first. What is still open is in `OPEN REQUES
 
 | When | What |
 |---|---|
+| 30 December | Cleaning up the folder: copies, old test files and the San Diego test game may go (9.25 GB). The games 1 to 4.4 were offered too and not chosen |
 | 29 December | No tool that brings the cities of players up to newer road rules; only the demo cities are renewed |
 | 29 December | McParlane & Associates stands in the game under its own name, because the user asked for it |
 | 29 December | The finished San Diego goes into the public release and names SANDAG and SanGIS ("Credit"); their raw files stay out |
